@@ -163,6 +163,16 @@ async function runTurn(
 
     // 3. 无工具调用 → 这是最终回复
     finalText = content ?? finalText
+    // 正文为空:回弹一轮「只输出正文」(保证玩家永远看到叙事,回放有记录)
+    if (!finalText.trim()) {
+      session.messages.push({
+        role: 'user',
+        content:
+          '【引擎强制】你还没有输出正文!请立即输出完整的正文:细致描写玩家刚才行动的直接结果、环境与所见所闻(这是玩家唯一看到的叙事)。本轮不允许再调用任何工具,只输出正文。',
+      })
+      const retry = await chatCompletion(buildMessages(session), [])
+      finalText = retry.content?.trim() ? retry.content : '(AI 未产生有效回复,请重试)'
+    }
     session.messages.push({ role: 'assistant', content: finalText })
     return finishTurn(session, finalText, countTurn)
   }

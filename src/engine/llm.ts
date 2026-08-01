@@ -140,6 +140,9 @@ function parseAnthropicResponse(data: unknown): ChatResult {
 
 /* ---------------- 公共入口 ---------------- */
 
+/** 请求超时(毫秒):防止 AI 响应慢时界面无限等待 */
+const REQUEST_TIMEOUT = 90_000
+
 /** 获取当前 API 的可用模型列表(OpenAI 兼容 GET /models;Anthropic GET /v1/models) */
 export async function fetchModels(): Promise<string[]> {
   const cfg = getLlmConfig()
@@ -150,6 +153,7 @@ export async function fetchModels(): Promise<string[]> {
       'X-Api-Key': cfg.apiKey,
       'X-Api-Base': cfg.baseUrl,
     },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT),
   })
   if (!res.ok) throw new Error(`模型列表请求失败 (${res.status})`)
   const data = (await res.json()) as { data?: Array<{ id?: string }> }
@@ -190,6 +194,7 @@ export async function chatCompletion(
         'X-Api-Base': cfg.baseUrl,
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT),
     })
     return await handleResponse(res, true)
   }
@@ -204,6 +209,7 @@ export async function chatCompletion(
       'X-Api-Base': cfg.baseUrl,
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT),
   })
   return await handleResponse(res, false)
 }

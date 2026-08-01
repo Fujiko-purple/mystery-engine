@@ -49,13 +49,23 @@ function llmProxyPlugin(defaultKey: string): Plugin {
             headers.Authorization = `Bearer ${apiKey}`
           }
 
-          // 4. 转发并回写(支持 GET/POST)
+          // 4. 转发并回写(支持 GET/POST,120s 超时)
+          const started = Date.now()
           const upstream = await fetch(url, {
             method,
             headers,
             ...(body ? { body } : {}),
+            signal: AbortSignal.timeout(120_000),
           })
           const text = await upstream.text()
+          // 诊断日志:记录请求模型与耗时,方便排查
+          let model = '?'
+          try {
+            model = (JSON.parse(body) as { model?: string }).model ?? '?'
+          } catch {
+            /* 非 JSON body(GET) */
+          }
+          console.log(`[llm-proxy] ${method} ${path} model=${model} → ${upstream.status} (${Date.now() - started}ms)`)
           res.statusCode = upstream.status
           res.setHeader('Content-Type', 'application/json')
           res.end(text)
