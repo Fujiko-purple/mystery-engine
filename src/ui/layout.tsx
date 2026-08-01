@@ -7,6 +7,7 @@
 import { useState, type ReactNode } from 'react'
 import { useGameStore, selectState } from '../store'
 import { ApiSettings } from './ApiSettings'
+import { PromptEditor } from './PromptEditor'
 import { ArchiveModal } from './ArchiveModal'
 
 /** 全局背景(渐变 + 暗角) */
@@ -92,6 +93,8 @@ export function Hud() {
         >
           📚 档案库
         </button>
+        {/* 游戏规则编辑入口 */}
+        <PromptEditor />
         {/* API 设置入口 */}
         <ApiSettings />
       </div>

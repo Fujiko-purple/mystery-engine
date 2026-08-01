@@ -65,3 +65,22 @@ export function saveLlmConfig(cfg: LlmConfig): void {
     /* 存储不可用时静默失败 */
   }
 }
+
+/* ---------------- 游戏规则文件读写(前端编辑器) ---------------- */
+
+/** 读取 config/system-prompt.md(经本地 dev server) */
+export async function loadPromptFile(): Promise<string> {
+  const res = await fetch('/api/config/system-prompt')
+  if (!res.ok) throw new Error(`读取失败 (${res.status})`)
+  return await res.text()
+}
+
+/** 保存到 config/system-prompt.md(写入本地文件,下一回合即生效) */
+export async function savePromptFile(content: string): Promise<void> {
+  const res = await fetch('/api/config/system-prompt', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    body: content,
+  })
+  if (!res.ok) throw new Error(`保存失败 (${res.status}): ${await res.text()}`)
+}

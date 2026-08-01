@@ -5,26 +5,25 @@
  *    用户在 config/system-prompt.md 里改,保存后刷新浏览器即生效(动态 ?raw 导入 + HMR)
  */
 
-/** 用户规则缓存(浏览器 HMR 整页刷新会重置;Node 测试每次进程内缓存一次) */
+/** 用户规则缓存(仅 Node 测试环境用;浏览器每次动态导入取最新,前端保存后下一回合即生效) */
 let cachedUserRules: string | null = null
 
-/** 加载用户可编辑规则(浏览器:Vite ?raw 导入;Node 测试:直接读文件) */
+/** 加载用户可编辑规则(浏览器:Vite ?raw 动态导入,不缓存;Node 测试:直接读文件) */
 async function loadUserRules(): Promise<string> {
-  if (cachedUserRules !== null) return cachedUserRules
   try {
     if (typeof process !== 'undefined') {
-      // Node 测试环境:直接读配置文件
+      // Node 测试环境:直接读配置文件(缓存一次)
+      if (cachedUserRules !== null) return cachedUserRules
       const fs = await import('node:fs')
       cachedUserRules = fs.readFileSync(new URL('../../config/system-prompt.md', import.meta.url), 'utf-8')
-    } else {
-      // 浏览器:Vite 动态导入(raw 嵌入 + HMR 支持,用户改文件保存即生效)
-      const mod = (await import('../../config/system-prompt.md?raw')) as { default: string }
-      cachedUserRules = mod.default
+      return cachedUserRules
     }
+    // 浏览器:每次动态导入(Vite dev 下会返回最新内容,前端编辑器保存后无需刷新)
+    const mod = (await import('../../config/system-prompt.md?raw')) as { default: string }
+    return mod.default
   } catch {
-    cachedUserRules = ''
+    return ''
   }
-  return cachedUserRules
 }
 
 /** 引擎骨架:契约与机制(不可改) */

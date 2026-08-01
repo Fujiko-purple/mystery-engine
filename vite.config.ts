@@ -1,6 +1,13 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+/** 用户可编辑的游戏规则文件(前端编辑器读写目标) */
+const USER_RULES_FILE = fileURLToPath(new URL('./config/system-prompt.md', import.meta.url))
+/** 写入长度上限,防止异常数据撑爆文件 */
+const MAX_RULES_SIZE = 50_000
 
 /**
  * 项目配置文件
@@ -26,6 +33,42 @@ function llmProxyPlugin(defaultKey: string): Plugin {
     name: 'llm-proxy',
     configureServer(server) {
       server.middlewares.use('/api', async (req, res) => {
+        // 本地配置读写端点:GET/POST /api/config/system-prompt(前端编辑器使用)
+        const rawPath = req.url ?? ''
+        if (rawPath === '/config/system-prompt') {
+          const method = (req.method ?? 'GET').toUpperCase()
+          if (method === 'GET') {
+            try {
+              res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+              res.end(readFileSync(USER_RULES_FILE, 'utf-8'))
+            } catch {
+              res.statusCode = 404
+              res.end('规则文件不存在')
+            }
+            return
+          }
+          if (method === 'POST') {
+            const body = await readBody(req)
+            if (body.length > MAX_RULES_SIZE) {
+              res.statusCode = 413
+              res.end('内容过长(上限 50KB)')
+              return
+            }
+            try {
+              writeFileSync(USER_RULES_FILE, body, 'utf-8')
+              console.log(`[config] 游戏规则已写入本地文件 (${body.length} 字符)`)
+              res.end('OK')
+            } catch (e) {
+              res.statusCode = 500
+              res.end(`写入失败: ${e instanceof Error ? e.message : String(e)}`)
+            }
+            return
+          }
+          res.statusCode = 405
+          res.end('仅支持 GET/POST')
+          return
+        }
+
         try {
           // 1. 读取前端配置头
           const apiKey = String(req.headers['x-api-key'] ?? '').trim() || defaultKey
