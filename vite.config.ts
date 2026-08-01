@@ -159,6 +159,12 @@ function llmProxyPlugin(defaultKey: string): Plugin {
           res.end()
           console.log(`[llm-proxy] ${method} ${path} model=${model} → ${upstream.status} (${Date.now() - started}ms)`)
         } catch (e) {
+          console.error('[llm-proxy] 转发异常:', e instanceof Error ? e.message : String(e))
+          // 流式输出已开始后不能再设置响应头,直接结束(ERR_HTTP_HEADERS_SENT 崩溃修复)
+          if (res.headersSent) {
+            res.end()
+            return
+          }
           res.statusCode = 502
           res.setHeader('Content-Type', 'application/json')
           res.end(JSON.stringify({ error: { message: `代理转发失败: ${e instanceof Error ? e.message : String(e)}` } }))
