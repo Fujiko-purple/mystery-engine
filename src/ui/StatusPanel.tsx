@@ -1,0 +1,65 @@
+/**
+ * 状态栏面板:线索列表 + 疑点列表
+ * 数据来自引擎状态(结构化),🔔 标记本轮新增,✔️ 标记已解决疑点。
+ */
+
+import { useGameStore, selectState } from '../store'
+import { CLUE_ICONS } from '../engine/types'
+
+export function StatusPanel() {
+  const state = useGameStore(selectState)
+
+  return (
+    <div className="grid gap-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5 backdrop-blur sm:grid-cols-2">
+      {/* 线索 */}
+      <div>
+        <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-300">
+          🔑 已发现线索 <span className="text-xs text-slate-500">({state.clues.length})</span>
+        </div>
+        {state.clues.length === 0 ? (
+          <p className="text-sm text-slate-600">尚未发现任何线索</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {state.clues.map((c) => (
+              <li
+                key={c.id}
+                className={`rounded px-2 py-1 text-sm leading-relaxed ${
+                  c.isKey ? 'bg-amber-500/10 text-amber-200' : 'text-slate-400'
+                }`}
+              >
+                {CLUE_ICONS[c.category]} {c.text}
+                {c.isKey && <span className="ml-1 text-[10px] text-amber-500">关键</span>}
+                {c.isNew && <span className="ml-1 text-amber-400">🔔</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* 疑点 */}
+      <div>
+        <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-300">
+          ❓ 待解疑点 <span className="text-xs text-slate-500">({state.suspicions.filter((s) => !s.resolved).length})</span>
+        </div>
+        {state.suspicions.length === 0 ? (
+          <p className="text-sm text-slate-600">暂无明确疑点</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {state.suspicions.map((s) => (
+              <li
+                key={s.id}
+                className={`rounded px-2 py-1 text-sm leading-relaxed ${
+                  s.resolved ? 'text-slate-600 line-through' : 'text-slate-400'
+                }`}
+              >
+                {s.text}
+                {s.resolved && <span className="ml-1 text-green-400">✔️</span>}
+                {s.isNew && !s.resolved && <span className="ml-1 text-amber-400">🔔</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}
