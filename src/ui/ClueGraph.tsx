@@ -6,7 +6,7 @@
 
 import { useMemo, useState } from 'react'
 import { useGameStore, selectState } from '../store'
-import { CLUE_ICONS, type Clue, type ClueLink, type LinkRelation } from '../engine/types'
+import { CLUE_ICONS, type LinkRelation } from '../engine/types'
 
 /** 关系符号含义(图例) */
 const RELATION_MEANING: Record<LinkRelation, string> = {
