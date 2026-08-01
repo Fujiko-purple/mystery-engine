@@ -6,6 +6,7 @@
 
 /** 游戏阶段 */
 export type GamePhase =
+  | 'lobby' // 主菜单(等待玩家点开始,不触发任何 AI 调用)
   | 'scene-select' // 开局选择场景
   | 'difficulty-select' // 选择难度
   | 'playing' // 正式调查中

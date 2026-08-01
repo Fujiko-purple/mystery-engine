@@ -50,37 +50,40 @@ export function Hud() {
 
       <div className="flex items-center gap-4">
         {busy && <span className="animate-pulse text-xs text-violet-300">AI 思考中...</span>}
-        {/* AP 条:5 格电池 */}
-        <div className="flex items-center gap-1.5" title="行动点">
-          <span className="text-xs text-slate-500">⏳ AP</span>
-          {Array.from({ length: state.maxAp }, (_, i) => (
-            <div
-              key={i}
-              className={`h-3.5 w-4 rounded-sm ${
-                i < state.ap
-                  ? state.ap <= 1
-                    ? 'bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.6)]'
-                    : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.4)]'
-                  : 'bg-slate-800'
-              }`}
-            />
-          ))}
-          <span className={`ml-1 text-xs ${state.ap <= 1 ? 'font-bold text-red-400' : 'text-slate-400'}`}>
-            {state.ap}/{state.maxAp}
-          </span>
-        </div>
-        {/* 负面影响 */}
-        <div className="flex items-center gap-1.5" title="负面影响">
-          <span className="text-xs text-slate-500">⚠️</span>
-          {Array.from({ length: state.maxNegativeImpacts }, (_, i) => (
-            <div
-              key={i}
-              className={`h-3.5 w-3.5 rounded-full ${
-                i < state.negativeImpacts ? 'bg-red-500' : 'bg-slate-800'
-              }`}
-            />
-          ))}
-        </div>
+        {/* AP 条与负面影响:大厅阶段不显示 */}
+        {state.phase !== 'lobby' && (
+          <>
+            <div className="flex items-center gap-1.5" title="行动点">
+              <span className="text-xs text-slate-500">⏳ AP</span>
+              {Array.from({ length: state.maxAp }, (_, i) => (
+                <div
+                  key={i}
+                  className={`h-3.5 w-4 rounded-sm ${
+                    i < state.ap
+                      ? state.ap <= 1
+                        ? 'bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.6)]'
+                        : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.4)]'
+                      : 'bg-slate-800'
+                  }`}
+                />
+              ))}
+              <span className={`ml-1 text-xs ${state.ap <= 1 ? 'font-bold text-red-400' : 'text-slate-400'}`}>
+                {state.ap}/{state.maxAp}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5" title="负面影响">
+              <span className="text-xs text-slate-500">⚠️</span>
+              {Array.from({ length: state.maxNegativeImpacts }, (_, i) => (
+                <div
+                  key={i}
+                  className={`h-3.5 w-3.5 rounded-full ${
+                    i < state.negativeImpacts ? 'bg-red-500' : 'bg-slate-800'
+                  }`}
+                />
+              ))}
+            </div>
+          </>
+        )}
         {/* 档案库入口 */}
         <button
           onClick={() => setArchiveOpen(true)}

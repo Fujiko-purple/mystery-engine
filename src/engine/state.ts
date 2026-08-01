@@ -11,10 +11,10 @@ import { CLUE_ICONS, type ClueCategory, type Difficulty, type LinkRelation } fro
 let seq = 0
 const nextId = (prefix: string) => `${prefix}${++seq}${Date.now().toString(36)}`
 
-/** 初始状态:进入场景选择 */
+/** 初始状态:主菜单(玩家点开始后才进入场景选择) */
 export function createInitialState(): GameState {
   return {
-    phase: 'scene-select',
+    phase: 'lobby',
     difficulty: null,
     sceneOptions: [],
     sceneName: '',
@@ -119,7 +119,8 @@ export const executors: Record<
       desc: String(o.desc ?? ''),
     }))
     return {
-      state: { ...createInitialState(), sceneOptions },
+      // 场景选项就绪 → 进入场景选择(不能停留在 lobby)
+      state: { ...createInitialState(), phase: 'scene-select', sceneOptions },
       result: { ok: true },
     }
   },
