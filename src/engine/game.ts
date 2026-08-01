@@ -98,10 +98,10 @@ function trimHistory(session: GameSession): void {
 }
 
 /** 组装发送给 AI 的消息:规则 + 快照 + 滑动窗口历史 */
-function buildMessages(session: GameSession): LlmMessage[] {
+async function buildMessages(session: GameSession): Promise<LlmMessage[]> {
   trimHistory(session)
   return [
-    { role: 'system', content: buildSystemPrompt() },
+    { role: 'system', content: await buildSystemPrompt() },
     { role: 'user', content: buildSnapshot(session.state) },
     ...session.messages,
   ]
@@ -138,9 +138,11 @@ async function runTurn(
   session.messages.push({ role: 'user', content: userContent + protocol })
   let finalText = ''
   let finalReasoning: string | null = null
+  /** AI 本轮是否扣过 AP(未扣且是选项行动时,引擎兜底补扣) */
+  let apCharged = false
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const { content, toolCalls, reasoning } = await chatCompletion(buildMessages(session), TOOLS, {}, callbacks)
+    const { content, toolCalls, reasoning } = await chatCompletion(await buildMessages(session), TOOLS, {}, callbacks)
     // 记录思维链(取最后一次回复的,供前端诊断查看)
     if (reasoning) finalReasoning = reasoning
 
@@ -154,6 +156,7 @@ async function runTurn(
         console.log('[工具调用]', toolCalls.map((t) => `${t.name}(${JSON.stringify(t.args)})`).join(' | '))
       }
       for (const call of toolCalls) {
+        if (call.name === 'spend_ap') apCharged = true
         const { state, result } = applyTool(session.state, call)
         session.state = state
         session.messages.push({
@@ -174,10 +177,11 @@ async function runTurn(
         content:
           '【引擎强制】你还没有输出正文!请立即输出完整的正文:细致描写玩家刚才行动的直接结果、环境与所见所闻(这是玩家唯一看到的叙事)。本轮不允许再调用任何工具,只输出正文。',
       })
-      const retry = await chatCompletion(buildMessages(session), [])
+      const retry = await chatCompletion(await buildMessages(session), [])
       finalText = retry.content?.trim() ? retry.content : '(AI 未产生有效回复,请重试)'
       if (retry.reasoning) finalReasoning = retry.reasoning
     }
+    ensureApCharged(session, userContent, countTurn, apCharged)
     session.messages.push({ role: 'assistant', content: finalText })
     return finishTurn(session, finalText, countTurn, finalReasoning)
   }
@@ -189,12 +193,23 @@ async function runTurn(
       content:
         '【引擎强制】你还没有输出正文!请立即输出完整的正文:细致描写玩家刚才行动的直接结果、环境与所见所闻(这是玩家唯一看到的叙事)。本轮不允许再调用任何工具,只输出正文。',
     })
-    const { content, reasoning } = await chatCompletion(buildMessages(session), [])
+    const { content, reasoning } = await chatCompletion(await buildMessages(session), [])
     finalText = content?.trim() ? content : '(AI 未产生有效回复,请重试)'
     if (reasoning) finalReasoning = reasoning
     session.messages.push({ role: 'assistant', content: finalText })
   }
+  ensureApCharged(session, userContent, countTurn, apCharged)
   return finishTurn(session, finalText, countTurn, finalReasoning)
+}
+
+/**
+ * 引擎兜底:选项行动(A-D,非自由行动)若 AI 忘了调 spend_ap,自动补扣 1 AP。
+ * 追问/自由行动(AI 可判定 0 AP)不受影响——玩家体验上 AP 永远准确。
+ */
+function ensureApCharged(session: GameSession, userContent: string, countTurn: boolean, apCharged: boolean): void {
+  if (!countTurn || apCharged || userContent.includes('自由行动:')) return
+  const { state } = applyTool(session.state, { name: 'spend_ap', args: { amount: 1 } })
+  session.state = state
 }
 
 /** 从回合消息中提取玩家动作(去掉协议与前缀) */

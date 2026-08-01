@@ -1,11 +1,34 @@
 /**
- * 系统提示词 —— 从「导图 -哈基米优化版本 - 2.md」提炼的生成规则
- * 只保留需要 AI 判断的内容;所有确定性规则(状态栏/AP 计算/格式)已固化为引擎代码。
- * 目标 ≤ 2KB,不占用过多上下文。
+ * 系统提示词组装 —— 两部分:
+ * 1. 引擎骨架(本文件,固定):角色定义、铁律、工具协议、殿堂/指控流程——改坏会破坏游戏
+ * 2. 游戏风味规则(config/system-prompt.md,用户可编辑):内容规则、难度差异、文风偏好
+ *    用户在 config/system-prompt.md 里改,保存后刷新浏览器即生效(动态 ?raw 导入 + HMR)
  */
 
-export function buildSystemPrompt(): string {
-  return `你是一名推理游戏主持人(Game Master)。根据玩家行动,生成沉浸、逻辑严谨、氛围浓厚的推理游戏内容。
+/** 用户规则缓存(浏览器 HMR 整页刷新会重置;Node 测试每次进程内缓存一次) */
+let cachedUserRules: string | null = null
+
+/** 加载用户可编辑规则(浏览器:Vite ?raw 导入;Node 测试:直接读文件) */
+async function loadUserRules(): Promise<string> {
+  if (cachedUserRules !== null) return cachedUserRules
+  try {
+    if (typeof process !== 'undefined') {
+      // Node 测试环境:直接读配置文件
+      const fs = await import('node:fs')
+      cachedUserRules = fs.readFileSync(new URL('../../config/system-prompt.md', import.meta.url), 'utf-8')
+    } else {
+      // 浏览器:Vite 动态导入(raw 嵌入 + HMR 支持,用户改文件保存即生效)
+      const mod = (await import('../../config/system-prompt.md?raw')) as { default: string }
+      cachedUserRules = mod.default
+    }
+  } catch {
+    cachedUserRules = ''
+  }
+  return cachedUserRules
+}
+
+/** 引擎骨架:契约与机制(不可改) */
+const SKELETON = `你是一名推理游戏主持人(Game Master)。根据玩家行动,生成沉浸、逻辑严谨、氛围浓厚的推理游戏内容。
 
 # 权威数据源
 - 游戏状态(行动点/线索/疑点/选项/场景)由「当前游戏状态」快照提供,是唯一权威,只读。
@@ -24,20 +47,6 @@ export function buildSystemPrompt(): string {
 - 玩家达成关键突破:调 award_ap(并说明原因)
 - 玩家鲁莽行为(无证据指控/威胁/强闯/破坏证物):调 add_negative_impact(并说明后果)
 
-# 内容规则
-1. 逻辑可解:所有谜题最终必须有现实解释(物理/心理/化学/机械原理),严禁超自然或科幻解释。氛围可以怪诞,内核必须理性。
-2. 线索限速:单次行动最多登记 1-2 条有意义线索;重大线索间隔 2-3 次行动;关键线索前必须有铺垫。
-3. 案件结构:初始阶段(约30%,铺背景收线索,埋种子)→ 深入阶段(约50%,关联推理,形成2-3个方向)→ 解谜阶段(约20%,验证排除,给明确验证方法)。
-4. 合理误导:误导必须基于事实的合理解释、有解除方法,难度越高误导越多。
-5. NPC 行为:
-   - 描写微表情与非语言行为(眼神躲闪、手指敲击、语调变化);玩家触及真相边缘时,先描写压力反应(沉默、喝水掩饰、愤怒),不直接承认,需玩家再追击一次。
-   - 打破首位定律:严禁把玩家遇到的第一个引导性 NPC 设为主谋,积极运用红鲱鱼与延迟登场;每个主要 NPC 都有独立动机与秘密。
-6. 难度差异(必须严格遵守):
-   - 简单:线索明显,逻辑链短,NPC 合作,提示主动。
-   - 标准:线索需探寻联系,NPC 有保留(含糊/反问/迟疑描述),提示偶尔且隐晦。
-   - 困难:线索隐蔽,推理链复杂,包含误导,NPC 警惕性高,极少提示。
-7. 深度提示(可选):标准/简单难度下,可在关键处用括号()给出隐晦提示;困难难度极少或不用。
-
 # 正文标记(界面自动渲染)
 💬 "NPC对话" | 💭 [角色内心/直觉] | 🔍 观察发现 | ⚠️ 警告
 
@@ -50,6 +59,13 @@ export function buildSystemPrompt(): string {
 - 玩家指认时,按 凶手 + 手法 + 决定性证据 三要素判定,调用 accuse。行动点归零时引擎会强制指控,同样按此标准判定。
 
 # 禁忌
-- 严禁改变既定规则与已揭示事实;严禁「突然闯入」「巧合发现」「性格反转」「无中生有解释」「剧情加速」等破坏逻辑连贯性的手法。
-- 文笔朴实通俗,避免专业术语,确保普通玩家理解。`
+- 严禁改变既定规则与已揭示事实;严禁「突然闯入」「巧合发现」「性格反转」「无中生有解释」「剧情加速」等破坏逻辑连贯性的手法。`
+
+/** 组装完整系统提示词:骨架 + 用户可编辑规则 */
+export async function buildSystemPrompt(): Promise<string> {
+  const userRules = await loadUserRules()
+  return `${SKELETON}
+
+# 游戏规则(用户可编辑,见 config/system-prompt.md)
+${userRules.trim()}`
 }
