@@ -67,16 +67,17 @@ export function MainPlay() {
 
   return (
     <div className="space-y-4">
-      {/* AI 思考中:实时思维链(流式,不用等全部生成完) */}
+      {/* AI 思考中:深度思考按钮,点击才展开流式思维链(平时不显示固定 UI) */}
       {busy && thinkingStream && (
-        <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
-          <div className="mb-1 flex items-center gap-2 text-xs text-violet-300">
-            <span className="animate-pulse">💭 AI 思考中...</span>
-            <span className="text-slate-500">(思维链实时显示,可判断 AI 是否正常工作中)</span>
-          </div>
-          <div className="max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-slate-500">
-            {thinkingStream}
-          </div>
+        <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-3">
+          <button onClick={() => setThinkingOpen(!thinkingOpen)} className="text-xs text-violet-300 transition hover:text-violet-200">
+            🧠 深度思考中...{thinkingOpen ? ' ▴ 收起' : ' ▾ 查看'}
+          </button>
+          {thinkingOpen && (
+            <div className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-slate-500">
+              {thinkingStream}
+            </div>
+          )}
         </div>
       )}
 
@@ -95,22 +96,6 @@ export function MainPlay() {
           </div>
         )}
 
-        {/* AI 思维链(默认折叠,展开可诊断:区分是 API 问题还是模型没输出) */}
-        {state.lastReasoning && (
-          <div className="mt-3">
-            <button
-              onClick={() => setThinkingOpen(!thinkingOpen)}
-              className="text-xs text-slate-600 transition hover:text-slate-400"
-            >
-              💭 {thinkingOpen ? '收起思维链 ▴' : 'AI 思维链(诊断用)▾'}
-            </button>
-            {thinkingOpen && (
-              <div className="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap rounded border border-slate-800 bg-slate-950/80 p-3 text-xs leading-relaxed text-slate-500">
-                {state.lastReasoning}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* 状态栏 */}

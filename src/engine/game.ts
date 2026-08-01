@@ -209,11 +209,16 @@ function extractAction(content: string): string {
 
 /** 回合收尾:更新正文/思维链/玩家动作/回合数 */
 function finishTurn(session: GameSession, finalText: string, countTurn: boolean, finalReasoning: string | null = null): GameState {
-  // 提取本回合玩家动作(从最后一条 user 消息,排除状态快照)
+  // 提取本回合玩家动作(从最后一条 user 消息,排除状态快照与引擎回弹消息)
   let lastAction = ''
   for (let i = session.messages.length - 1; i >= 0; i--) {
     const m = session.messages[i]
-    if (m.role === 'user' && m.content && !m.content.startsWith('【当前游戏状态】')) {
+    if (
+      m.role === 'user' &&
+      m.content &&
+      !m.content.startsWith('【当前游戏状态】') &&
+      !m.content.startsWith('【引擎强制】')
+    ) {
       lastAction = extractAction(m.content)
       break
     }
@@ -259,6 +264,15 @@ export function selectScene(session: GameSession, sceneIndex: number, callbacks:
 /** 场景选定后进入难度选择(纯流程切换,无需 AI 参与) */
 export function enterDifficultySelect(session: GameSession): GameState {
   session.state = { ...session.state, phase: 'difficulty-select' }
+  return session.state
+}
+
+/** 关闭思维殿堂(纯 UI 流程:重置 open 状态,否则弹窗关不掉) */
+export function closeMindPalace(session: GameSession): GameState {
+  session.state = {
+    ...session.state,
+    mindPalace: { ...session.state.mindPalace, open: false },
+  }
   return session.state
 }
 

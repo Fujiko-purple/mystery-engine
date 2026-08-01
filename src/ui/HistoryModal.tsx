@@ -39,8 +39,10 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
               }`}
             >
               <div className="mb-2 flex items-center justify-between text-xs">
-                <span className={h.action ? 'text-slate-500' : 'text-violet-400'}>
-                  {h.action ? `🎮 第 ${h.turn} 回合 · ${h.action.slice(0, 40)}${h.action.length > 40 ? '…' : ''}` : '🌅 开场'}
+                <span className={h.turn > 0 ? 'text-slate-500' : 'text-violet-400'}>
+                  {h.turn > 0
+                    ? `🎮 第 ${h.turn} 回合${h.action ? ` · ${h.action.slice(0, 40)}${h.action.length > 40 ? '…' : ''}` : '(动作未记录)'}`
+                    : '🌅 开场'}
                 </span>
                 <span className="text-slate-600">#{i + 1}</span>
               </div>

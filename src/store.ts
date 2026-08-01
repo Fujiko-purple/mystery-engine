@@ -10,6 +10,7 @@ import {
   requestSceneOptions,
   selectScene,
   enterDifficultySelect,
+  closeMindPalace,
   startGame,
   playerAction,
   mindPalaceOpen,
@@ -43,6 +44,8 @@ interface GameStore {
   submitHypothesis(hypothesis: string): Promise<void>
   doAccuse(text: string): Promise<void>
   doSwitchScene(): Promise<void>
+  /** 关闭思维殿堂弹窗(重置引擎 open 状态) */
+  closePalace(): void
   clearError(): void
 }
 
@@ -178,6 +181,13 @@ export const useGameStore = create<GameStore>((set) => {
         await switchScene(s.session, streamCallbacks())
         return s.session.state
       })
+    },
+
+    /** 关闭思维殿堂:本地弹窗 + 引擎状态一起重置 */
+    closePalace() {
+      const s = useGameStore.getState()
+      closeMindPalace(s.session)
+      set(() => ({ error: null }))
     },
 
     clearError() {

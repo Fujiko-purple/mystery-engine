@@ -57,7 +57,6 @@ function llmProxyPlugin(defaultKey: string): Plugin {
             ...(body ? { body } : {}),
             signal: AbortSignal.timeout(300_000),
           })
-          const text = await upstream.text()
           // 诊断日志:记录请求模型与耗时,方便排查
           let model = '?'
           try {
@@ -65,10 +64,20 @@ function llmProxyPlugin(defaultKey: string): Plugin {
           } catch {
             /* 非 JSON body(GET) */
           }
-          console.log(`[llm-proxy] ${method} ${path} model=${model} → ${upstream.status} (${Date.now() - started}ms)`)
+          // 关键:流式转发(不能 text() 缓冲后一次性返回,否则前端拿不到增量,
+          // 思维链/正文会变成「生成一点停一会」的假流式)
           res.statusCode = upstream.status
-          res.setHeader('Content-Type', 'application/json')
-          res.end(text)
+          res.setHeader('Content-Type', upstream.headers.get('content-type') ?? 'application/json')
+          const reader = upstream.body?.getReader()
+          if (reader) {
+            for (;;) {
+              const { done, value } = await reader.read()
+              if (done) break
+              res.write(Buffer.from(value))
+            }
+          }
+          res.end()
+          console.log(`[llm-proxy] ${method} ${path} model=${model} → ${upstream.status} (${Date.now() - started}ms)`)
         } catch (e) {
           res.statusCode = 502
           res.setHeader('Content-Type', 'application/json')

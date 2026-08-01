@@ -13,6 +13,7 @@ export function MindPalace({ onClose }: { onClose: () => void }) {
   const busy = useGameStore((s) => s.busy)
   const submitHypothesis = useGameStore((s) => s.submitHypothesis)
   const doAccuse = useGameStore((s) => s.doAccuse)
+  const closePalace = useGameStore((s) => s.closePalace)
   const [hypothesis, setHypothesis] = useState('')
   const [accuseText, setAccuseText] = useState('')
 
@@ -28,7 +29,13 @@ export function MindPalace({ onClose }: { onClose: () => void }) {
       <div className="w-full max-w-xl rounded-2xl border border-violet-500/40 bg-slate-900 p-6 shadow-[0_0_60px_rgba(139,92,246,0.15)]">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-lg font-semibold text-violet-200">🌌 思维殿堂</h3>
-          <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
+          <button
+            onClick={() => {
+              closePalace()
+              onClose()
+            }}
+            className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300"
+          >
             ✕ 离开殿堂
           </button>
         </div>
