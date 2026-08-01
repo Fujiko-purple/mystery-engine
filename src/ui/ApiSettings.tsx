@@ -1,0 +1,149 @@
+/**
+ * API 设置面板(前端实时切换 LLM 提供商)
+ * 支持:DeepSeek/GPT/Kimi/智谱/通义/Claude,自定义 baseUrl 与模型名。
+ * 配置存 localStorage,即时生效;提供「测试连接」验证。
+ */
+
+import { useState } from 'react'
+import { getLlmConfig, saveLlmConfig, PROVIDERS, type LlmConfig } from '../config'
+import { chatCompletion } from '../engine/llm'
+
+export function ApiSettings() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        onClick={() => setOpen(true)}
+        className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+        title="切换 AI 提供商"
+      >
+        ⚙️ API
+      </button>
+      {open && <ApiSettingsModal onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function ApiSettingsModal({ onClose }: { onClose: () => void }) {
+  const [cfg, setCfg] = useState<LlmConfig>(() => getLlmConfig())
+  const [testState, setTestState] = useState<{ busy: boolean; ok?: boolean; msg: string }>({ busy: false, msg: '' })
+
+  // 切换提供商时自动填充默认 baseUrl/model(用户手动改过的不覆盖)
+  function changeProvider(id: string) {
+    const p = PROVIDERS.find((x) => x.id === id)
+    setCfg((c) => ({
+      ...c,
+      provider: id,
+      baseUrl: p?.baseUrl ?? c.baseUrl,
+      model: p?.model ?? c.model,
+    }))
+  }
+
+  function save() {
+    saveLlmConfig(cfg)
+    setTestState({ busy: false, msg: '✓ 已保存,立即生效' })
+  }
+
+  /** 发送最小请求验证连通性 */
+  async function test() {
+    saveLlmConfig(cfg)
+    setTestState({ busy: true, msg: '测试中...' })
+    try {
+      const r = await chatCompletion([{ role: 'user', content: '只回复两个字:正常' }], [], { maxTokens: 10 })
+      setTestState({ busy: false, ok: true, msg: `✓ 连接成功,模型回复:${r.content?.slice(0, 30) ?? '(空)'}` })
+    } catch (e) {
+      setTestState({ busy: false, ok: false, msg: `✗ 连接失败:${e instanceof Error ? e.message : String(e)}` })
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6">
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="font-semibold text-slate-200">⚙️ AI 接入设置</h3>
+          <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
+            ✕
+          </button>
+        </div>
+
+        <div className="space-y-3 text-sm">
+          {/* 提供商 */}
+          <div>
+            <label className="mb-1 block text-xs text-slate-500">提供商</label>
+            <select
+              value={cfg.provider}
+              onChange={(e) => changeProvider(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
+            >
+              {PROVIDERS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}({p.note})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 模型 */}
+          <div>
+            <label className="mb-1 block text-xs text-slate-500">模型名</label>
+            <input
+              value={cfg.model}
+              onChange={(e) => setCfg({ ...cfg, model: e.target.value })}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
+              placeholder="如 deepseek-chat / gpt-4o-mini / claude-sonnet-5"
+            />
+          </div>
+
+          {/* Key */}
+          <div>
+            <label className="mb-1 block text-xs text-slate-500">
+              API Key(DeepSeek 留空则用本地 .env 默认 Key)
+            </label>
+            <input
+              type="password"
+              value={cfg.apiKey}
+              onChange={(e) => setCfg({ ...cfg, apiKey: e.target.value })}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
+              placeholder="sk-..."
+            />
+          </div>
+
+          {/* baseUrl */}
+          <div>
+            <label className="mb-1 block text-xs text-slate-500">API 基础地址</label>
+            <input
+              value={cfg.baseUrl}
+              onChange={(e) => setCfg({ ...cfg, baseUrl: e.target.value })}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
+            />
+          </div>
+
+          {/* 状态提示 */}
+          <div className={`min-h-6 text-xs ${testState.ok ? 'text-green-400' : testState.ok === false ? 'text-red-400' : 'text-slate-500'}`}>
+            {testState.msg}
+          </div>
+
+          {/* 操作 */}
+          <div className="flex gap-2">
+            <button
+              onClick={() => void test()}
+              disabled={testState.busy}
+              className="flex-1 rounded-lg border border-violet-500/40 bg-violet-500/10 p-2.5 font-semibold text-violet-300 transition hover:bg-violet-500/20 disabled:opacity-50"
+            >
+              {testState.busy ? '测试中...' : '🔌 测试连接'}
+            </button>
+            <button
+              onClick={save}
+              className="flex-1 rounded-lg bg-violet-600 p-2.5 font-semibold text-white transition hover:bg-violet-500"
+            >
+              💾 保存
+            </button>
+          </div>
+          <p className="text-xs leading-relaxed text-slate-600">
+            Key 仅保存在本机浏览器 localStorage,通过本地代理转发,不会上传任何服务器。
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}

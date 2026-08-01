@@ -6,6 +6,7 @@
 
 import type { ReactNode } from 'react'
 import { useGameStore, selectState } from '../store'
+import { ApiSettings } from './ApiSettings'
 
 /** 全局背景(渐变 + 暗角) */
 export function GameBackground({ children }: { children: ReactNode }) {
@@ -78,6 +79,8 @@ export function Hud() {
             />
           ))}
         </div>
+        {/* API 设置入口 */}
+        <ApiSettings />
       </div>
     </div>
   )
