@@ -54,10 +54,11 @@ export interface StreamCallbacks {
 
 /**
  * 请求超时(毫秒)
- * 注意:推理模型(如 deepseek-v4-pro)思考可能长达数分钟,
- * 超时只是「无响应保护」,不能设太短——默认 5 分钟,长思考不会被误杀。
+ * 注意:推理模型的 thinking 计入输出 token,思考可能长达数分钟、
+ * 输出可达数万 token,超时只是「无响应保护」——默认 10 分钟,
+ * 与 max_tokens=64K 的预算匹配(输出 64K 约需 8-10 分钟)。
  */
-const REQUEST_TIMEOUT = 300_000
+const REQUEST_TIMEOUT = 600_000
 
 /** 运行环境探测 */
 const g = globalThis as { process?: { env?: Record<string, string | undefined> } }
@@ -75,9 +76,10 @@ function buildOpenAiBody(messages: LlmMessage[], tools: LlmTool[], opts: ChatOpt
     })),
     tools,
     temperature: opts.temperature ?? 0.7,
-    // 输出上限 8192:正文 + 思维链都可能很长,2048 会导致正文被截断、
-    // 选项/扣AP等工具调用根本来不及发出(已实测复现)
-    max_tokens: opts.maxTokens ?? 8192,
+    // 输出上限 64K(DeepSeek v4 默认上限):thinking 与正文共享输出预算,
+    // 8192 会被长思考占满导致正文截断(实测复现);64K 是「上限不是目标」,
+    // 按实际生成计费,设高不增加成本,只是给 AI 留足预算
+    max_tokens: opts.maxTokens ?? 65_536,
   }
 }
 
@@ -146,7 +148,7 @@ function toAnthropic(messages: LlmMessage[], tools: LlmTool[], opts: ChatOptions
 
   return {
     model: undefined as string | undefined,
-    max_tokens: opts.maxTokens ?? 8192,
+    max_tokens: opts.maxTokens ?? 32_768,
     temperature: opts.temperature ?? 0.7,
     ...(system ? { system } : {}),
     messages: out,

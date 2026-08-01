@@ -129,13 +129,13 @@ function llmProxyPlugin(defaultKey: string): Plugin {
             headers.Authorization = `Bearer ${apiKey}`
           }
 
-          // 4. 转发并回写(支持 GET/POST,5 分钟超时——推理模型长思考不会被误杀)
+          // 4. 转发并回写(支持 GET/POST,10 分钟超时——推理模型长思考不会被误杀)
           const started = Date.now()
           const upstream = await fetch(url, {
             method,
             headers,
             ...(body ? { body } : {}),
-            signal: AbortSignal.timeout(300_000),
+            signal: AbortSignal.timeout(600_000),
           })
           // 诊断日志:记录请求模型与耗时,方便排查
           let model = '?'
