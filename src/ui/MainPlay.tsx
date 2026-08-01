@@ -20,6 +20,7 @@ export function MainPlay() {
   const [palaceOpen, setPalaceOpen] = useState(false)
   const [graphOpen, setGraphOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [thinkingOpen, setThinkingOpen] = useState(false)
   /** 当前选中的行动(点选高亮,点发送才提交,防连点) */
   const [selected, setSelected] = useState<string | null>(null)
 
@@ -77,6 +78,23 @@ export function MainPlay() {
         {state.lastWarning && (
           <div className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
             {state.lastWarning}
+          </div>
+        )}
+
+        {/* AI 思维链(默认折叠,展开可诊断:区分是 API 问题还是模型没输出) */}
+        {state.lastReasoning && (
+          <div className="mt-3">
+            <button
+              onClick={() => setThinkingOpen(!thinkingOpen)}
+              className="text-xs text-slate-600 transition hover:text-slate-400"
+            >
+              💭 {thinkingOpen ? '收起思维链 ▴' : 'AI 思维链(诊断用)▾'}
+            </button>
+            {thinkingOpen && (
+              <div className="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap rounded border border-slate-800 bg-slate-950/80 p-3 text-xs leading-relaxed text-slate-500">
+                {state.lastReasoning}
+              </div>
+            )}
           </div>
         )}
       </div>

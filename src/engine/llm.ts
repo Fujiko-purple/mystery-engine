@@ -20,9 +20,11 @@ export interface LlmMessage {
   tool_call_id?: string
 }
 
-/** 一次聊天返回:正文 + 工具调用(保留原始结构以便回传) */
+/** 一次聊天返回:正文 + 思维链 + 工具调用(保留原始结构以便回传) */
 export interface ChatResult {
   content: string | null
+  /** AI 思维链(deepseek reasoning_content / anthropic thinking) */
+  reasoning: string | null
   toolCalls: Array<{
     id: string
     name: string
@@ -57,8 +59,9 @@ function buildOpenAiBody(messages: LlmMessage[], tools: LlmTool[], opts: ChatOpt
 }
 
 function parseOpenAiResponse(data: unknown): ChatResult {
-  const message = (data as { choices?: Array<{ message?: { content?: string | null; tool_calls?: NonNullable<LlmMessage['tool_calls']> } }> })
-    ?.choices?.[0]?.message
+  const message = (data as {
+    choices?: Array<{ message?: { content?: string | null; reasoning_content?: string | null; tool_calls?: NonNullable<LlmMessage['tool_calls']> } }>
+  })?.choices?.[0]?.message
   if (!message) throw new Error('LLM 返回空响应')
   const toolCalls = (message.tool_calls ?? []).map((tc) => ({
     id: tc.id,
@@ -66,7 +69,7 @@ function parseOpenAiResponse(data: unknown): ChatResult {
     args: safeParse(tc.function.arguments),
     raw: tc,
   }))
-  return { content: message.content ?? null, toolCalls }
+  return { content: message.content ?? null, reasoning: message.reasoning_content ?? null, toolCalls }
 }
 
 /* ---------------- Anthropic 格式转换 ---------------- */
@@ -118,13 +121,14 @@ function toAnthropic(messages: LlmMessage[], tools: LlmTool[], opts: ChatOptions
   }
 }
 
-/** Anthropic 响应 → 引擎通用格式(工具调用转回 OpenAI 形状) */
+/** Anthropic 响应 → 引擎通用格式(工具调用转回 OpenAI 形状;thinking 块作为思维链) */
 function parseAnthropicResponse(data: unknown): ChatResult {
   const d = data as {
-    content?: Array<{ type: string; text?: string; id?: string; name?: string; input?: unknown }>
+    content?: Array<{ type: string; text?: string; thinking?: string; id?: string; name?: string; input?: unknown }>
   }
   const blocks = d.content ?? []
   const text = blocks.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('')
+  const thinking = blocks.filter((b) => b.type === 'thinking').map((b) => b.thinking ?? '').join('\n')
   const toolCalls = blocks
     .filter((b) => b.type === 'tool_use' && b.id && b.name)
     .map((b) => {
@@ -135,13 +139,17 @@ function parseAnthropicResponse(data: unknown): ChatResult {
       }
       return { id: raw.id, name: raw.function.name, args: b.input as Record<string, unknown>, raw }
     })
-  return { content: text || null, toolCalls }
+  return { content: text || null, reasoning: thinking || null, toolCalls }
 }
 
 /* ---------------- 公共入口 ---------------- */
 
-/** 请求超时(毫秒):防止 AI 响应慢时界面无限等待 */
-const REQUEST_TIMEOUT = 90_000
+/**
+ * 请求超时(毫秒)
+ * 注意:推理模型(如 deepseek-v4-pro)思考可能长达数分钟,
+ * 超时只是「无响应保护」,不能设太短——默认 5 分钟,长思考不会被误杀。
+ */
+const REQUEST_TIMEOUT = 300_000
 
 /** 获取当前 API 的可用模型列表(OpenAI 兼容 GET /models;Anthropic GET /v1/models) */
 export async function fetchModels(): Promise<string[]> {

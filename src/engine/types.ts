@@ -135,6 +135,8 @@ export interface GameState {
 
   /** 最近一次 AI 文本 */
   lastText: string
+  /** AI 思维链(deepseek reasoning_content / anthropic thinking),前端可展开查看 */
+  lastReasoning: string | null
   /** 玩家上轮动作确认(回复顶部) */
   lastAction: string
   /** 奖励通知(🎯 关键发现),回合内展示后清除 */

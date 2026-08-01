@@ -136,9 +136,12 @@ async function runTurn(
 ): Promise<GameState> {
   session.messages.push({ role: 'user', content: userContent + protocol })
   let finalText = ''
+  let finalReasoning: string | null = null
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const { content, toolCalls } = await chatCompletion(buildMessages(session), TOOLS)
+    const { content, toolCalls, reasoning } = await chatCompletion(buildMessages(session), TOOLS)
+    // 记录思维链(取最后一次回复的,供前端诊断查看)
+    if (reasoning) finalReasoning = reasoning
 
     if (toolCalls.length > 0) {
       // 记录正文(如有),AI 可能边写正文边调工具
@@ -172,9 +175,10 @@ async function runTurn(
       })
       const retry = await chatCompletion(buildMessages(session), [])
       finalText = retry.content?.trim() ? retry.content : '(AI 未产生有效回复,请重试)'
+      if (retry.reasoning) finalReasoning = retry.reasoning
     }
     session.messages.push({ role: 'assistant', content: finalText })
-    return finishTurn(session, finalText, countTurn)
+    return finishTurn(session, finalText, countTurn, finalReasoning)
   }
 
   // 4. 超限保护:正文为空时,回弹一轮「只准输出正文」的请求(不提供工具)
@@ -184,11 +188,12 @@ async function runTurn(
       content:
         '【引擎强制】你还没有输出正文!请立即输出完整的正文:细致描写玩家刚才行动的直接结果、环境与所见所闻(这是玩家唯一看到的叙事)。本轮不允许再调用任何工具,只输出正文。',
     })
-    const { content } = await chatCompletion(buildMessages(session), [])
+    const { content, reasoning } = await chatCompletion(buildMessages(session), [])
     finalText = content?.trim() ? content : '(AI 未产生有效回复,请重试)'
+    if (reasoning) finalReasoning = reasoning
     session.messages.push({ role: 'assistant', content: finalText })
   }
-  return finishTurn(session, finalText, countTurn)
+  return finishTurn(session, finalText, countTurn, finalReasoning)
 }
 
 /** 从回合消息中提取玩家动作(去掉协议与前缀) */
@@ -201,8 +206,8 @@ function extractAction(content: string): string {
     .trim()
 }
 
-/** 回合收尾:更新正文/玩家动作/回合数 */
-function finishTurn(session: GameSession, finalText: string, countTurn: boolean): GameState {
+/** 回合收尾:更新正文/思维链/玩家动作/回合数 */
+function finishTurn(session: GameSession, finalText: string, countTurn: boolean, finalReasoning: string | null = null): GameState {
   // 提取本回合玩家动作(从最后一条 user 消息,排除状态快照)
   let lastAction = ''
   for (let i = session.messages.length - 1; i >= 0; i--) {
@@ -215,6 +220,7 @@ function finishTurn(session: GameSession, finalText: string, countTurn: boolean)
   session.state = clearTurnFlags({
     ...session.state,
     lastText: finalText,
+    lastReasoning: finalReasoning,
     lastAction,
     turnCount: countTurn ? session.state.turnCount + 1 : session.state.turnCount,
   })

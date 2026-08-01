@@ -29,6 +29,7 @@ export function createInitialState(): GameState {
     options: [],
     mindPalace: { open: false, mode: null, feedback: '', accuseAvailable: false },
     lastText: '',
+    lastReasoning: null,
     lastAction: '',
     lastReward: null,
     lastWarning: null,
