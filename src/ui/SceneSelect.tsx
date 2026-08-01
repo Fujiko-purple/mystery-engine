@@ -17,6 +17,7 @@ export function SceneSelect() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
   const chooseScene = useGameStore((s) => s.chooseScene)
+  const doSwitchScene = useGameStore((s) => s.doSwitchScene)
 
   return (
     <div className="space-y-6">
@@ -27,9 +28,11 @@ export function SceneSelect() {
       )}
 
       <div>
-        <h2 className="mb-4 text-center text-xl font-semibold tracking-wide text-slate-200">
-          三个世界,等你踏入
-        </h2>
+        <div className="mb-4 flex items-center justify-center gap-3">
+          <h2 className="text-center text-xl font-semibold tracking-wide text-slate-200">
+            三个世界,等你踏入
+          </h2>
+        </div>
         <div className="grid gap-4 sm:grid-cols-3">
           {state.sceneOptions.map((s) => (
             <button
@@ -48,6 +51,17 @@ export function SceneSelect() {
               </div>
             </button>
           ))}
+        </div>
+
+        {/* 换一批场景:三个都不满意时重新生成 */}
+        <div className="mt-4 text-center">
+          <button
+            disabled={busy}
+            onClick={() => void doSwitchScene()}
+            className="rounded-lg border border-slate-700 bg-slate-900/60 px-6 py-2.5 text-sm text-slate-400 transition hover:border-violet-500 hover:text-slate-200 disabled:opacity-50"
+          >
+            {busy ? '正在生成新场景...' : '🔄 三个都不喜欢?换一批场景'}
+          </button>
         </div>
       </div>
     </div>

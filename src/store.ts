@@ -109,11 +109,15 @@ export const useGameStore = create<GameStore>((set) => ({
     })
   },
 
-  /** 玩家选择场景(AI 生成氛围铺垫后进入难度选择) */
+  /** 玩家选择场景(AI 生成氛围铺垫后进入难度选择;场景名由引擎直接补上,不依赖 AI) */
   chooseScene(index: number) {
     return wrap(set, async (s) => {
+      const scene = s.session.state.sceneOptions[index - 1]
       await selectScene(s.session, index)
       enterDifficultySelect(s.session)
+      if (scene) {
+        s.session.state = { ...s.session.state, sceneName: scene.name, sceneDesc: scene.desc }
+      }
       return s.session.state
     })
   },

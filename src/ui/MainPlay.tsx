@@ -12,6 +12,7 @@ import { HistoryModal } from './HistoryModal'
 
 export function MainPlay() {
   const state = useGameStore(selectState)
+  const busy = useGameStore((s) => s.busy)
   const act = useGameStore((s) => s.act)
   const openMindPalace = useGameStore((s) => s.openMindPalace)
   const doSwitchScene = useGameStore((s) => s.doSwitchScene)
@@ -19,26 +20,47 @@ export function MainPlay() {
   const [palaceOpen, setPalaceOpen] = useState(false)
   const [graphOpen, setGraphOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  /** 当前选中的行动(点选高亮,点发送才提交,防连点) */
+  const [selected, setSelected] = useState<string | null>(null)
 
   // AP=0 时硬规则强制指控 → 自动打开思维殿堂
   const showPalace = palaceOpen || state.mindPalace.open
 
-  /** 选项点击分发 */
+  /** 选项点击:行动选项先选中高亮;功能选项直接执行 */
   function handleOption(o: (typeof state.options)[number]) {
+    if (busy) return
     if (o.kind === 'mind-palace') {
+      setSelected(null)
       setPalaceOpen(true)
       void openMindPalace()
     } else if (o.kind === 'switch-scene') {
+      setSelected(null)
       void doSwitchScene()
     } else if (o.kind === 'free') {
-      const text = freeInput.trim()
-      if (text) {
-        setFreeInput('')
-        void act(`自由行动:${text}`)
-      }
+      setSelected(null)
+      // 自由行动:聚焦输入框,输入后点发送
+      const input = document.getElementById('free-input') as HTMLInputElement | null
+      input?.focus()
     } else {
-      void act(o.text)
+      setSelected((cur) => (cur === o.text ? null : o.text)) // 再次点击取消选择
     }
+  }
+
+  /** 发送选中的行动 */
+  function sendSelected() {
+    if (busy || !selected) return
+    const text = selected
+    setSelected(null)
+    void act(text)
+  }
+
+  /** 发送自由行动 */
+  function sendFree() {
+    if (busy) return
+    const text = freeInput.trim()
+    if (!text) return
+    setFreeInput('')
+    void act(`自由行动:${text}`)
   }
 
   return (
@@ -83,10 +105,11 @@ export function MainPlay() {
         </div>
       )}
 
-      {/* 选项 */}
+      {/* 选项:点选高亮 → 点发送提交 */}
       <div className="space-y-2">
         {state.options.map((o) => {
-          const disabled = o.cost > state.ap
+          const disabled = busy || o.cost > state.ap
+          const isSelected = selected === o.text
           return (
             <button
               key={o.id}
@@ -95,11 +118,13 @@ export function MainPlay() {
               className={`w-full rounded-lg border p-3.5 text-left text-sm transition-all duration-150 ${
                 disabled
                   ? 'cursor-not-allowed border-slate-800 text-slate-600'
-                  : o.kind === 'action'
-                    ? 'border-slate-700 bg-slate-900/70 hover:border-violet-500 hover:bg-slate-900 hover:shadow-[0_0_16px_rgba(139,92,246,0.12)]'
-                    : o.kind === 'mind-palace'
-                      ? 'border-violet-500/40 bg-violet-500/5 hover:bg-violet-500/10'
-                      : 'border-slate-800 bg-slate-900/40 text-slate-400 hover:text-slate-200'
+                  : isSelected
+                    ? 'border-violet-400 bg-violet-500/15 shadow-[0_0_16px_rgba(139,92,246,0.25)]'
+                    : o.kind === 'action'
+                      ? 'border-slate-700 bg-slate-900/70 hover:border-violet-500 hover:bg-slate-900'
+                      : o.kind === 'mind-palace'
+                        ? 'border-violet-500/40 bg-violet-500/5 hover:bg-violet-500/10'
+                        : 'border-slate-800 bg-slate-900/40 text-slate-400 hover:text-slate-200'
               }`}
             >
               <span className={`mr-2 font-bold ${disabled ? 'text-slate-700' : 'text-violet-400'}`}>
@@ -111,26 +136,49 @@ export function MainPlay() {
                   ⏱️ {o.cost}点
                 </span>
               )}
+              {isSelected && <span className="ml-2 text-violet-300">✓ 已选</span>}
             </button>
           )
         })}
       </div>
 
-      {/* 自由行动输入 */}
-      <div className="flex gap-2">
-        <input
-          value={freeInput}
-          onChange={(e) => setFreeInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && freeInput.trim()) {
-              const text = freeInput.trim()
-              setFreeInput('')
-              void act(`自由行动:${text}`)
-            }
-          }}
-          placeholder="✍️ 自由行动:描述你想做的事(如:仔细检查柜台下的污渍)"
-          className="flex-1 rounded-lg border border-slate-800 bg-slate-900/70 p-3 text-sm text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-500"
-        />
+      {/* 发送栏:已选行动 or 自由行动输入 */}
+      <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-2">
+        {selected ? (
+          <div className="flex items-center gap-2">
+            <span className="flex-1 truncate text-sm text-violet-200">
+              ✓ 已选择:{selected}
+            </span>
+            <button
+              onClick={sendSelected}
+              disabled={busy}
+              className="shrink-0 rounded-lg bg-violet-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+            >
+              {busy ? '等待 AI...' : '➤ 发送'}
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <input
+              id="free-input"
+              value={freeInput}
+              onChange={(e) => setFreeInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') sendFree()
+              }}
+              disabled={busy}
+              placeholder="✍️ 自由行动:描述你想做的事(如:仔细检查柜台下的污渍)"
+              className="flex-1 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 text-sm text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-500 disabled:opacity-50"
+            />
+            <button
+              onClick={sendFree}
+              disabled={busy || !freeInput.trim()}
+              className="shrink-0 rounded-lg bg-violet-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+            >
+              {busy ? '等待 AI...' : '➤ 发送'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 思维殿堂弹窗 */}

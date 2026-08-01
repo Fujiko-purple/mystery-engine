@@ -28,12 +28,12 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        {/* 回放列表(倒序:最新在上) */}
+        {/* 回放列表(时间正序:开场在最上,最新在最下) */}
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {history.length === 0 && <p className="py-10 text-center text-sm text-slate-600">还没有剧情记录</p>}
-          {[...history].reverse().map((h, i) => (
+          {history.map((h, i) => (
             <div
-              key={history.length - i}
+              key={i}
               className={`rounded-xl border p-4 ${
                 h.action ? 'border-slate-800 bg-slate-950/60' : 'border-violet-500/20 bg-violet-500/5'
               }`}
@@ -42,7 +42,7 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
                 <span className={h.action ? 'text-slate-500' : 'text-violet-400'}>
                   {h.action ? `🎮 第 ${h.turn} 回合 · ${h.action.slice(0, 40)}${h.action.length > 40 ? '…' : ''}` : '🌅 开场'}
                 </span>
-                <span className="text-slate-600">#{history.length - i}</span>
+                <span className="text-slate-600">#{i + 1}</span>
               </div>
               <div className="text-sm leading-relaxed text-slate-300">{renderAiText(h.text)}</div>
               {h.reward && <div className="mt-2 text-xs text-amber-400">{h.reward}</div>}
