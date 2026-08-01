@@ -1,0 +1,157 @@
+/**
+ * 引擎核心类型定义
+ * 这里的每个类型都对应游戏中的一个「确定性要素」——由引擎管理,
+ * AI 只能通过工具调用来改变它们,不能直接输出格式。
+ */
+
+/** 游戏阶段 */
+export type GamePhase =
+  | 'scene-select' // 开局选择场景
+  | 'difficulty-select' // 选择难度
+  | 'playing' // 正式调查中
+  | 'ended' // 游戏结束
+
+/** 难度(文案由引擎固定渲染,AI 不参与) */
+export type Difficulty = '简单' | '标准' | '困难'
+
+/** 线索分类(对应原提示词 4.4 的分类图标规则) */
+export type ClueCategory = '物证' | '证言' | '时间线' | '技术数据' | '推理' | '关键发现'
+
+/** 分类 → 图标映射 */
+export const CLUE_ICONS: Record<ClueCategory, string> = {
+  物证: '🔍',
+  证言: '👤',
+  时间线: '⏱️',
+  技术数据: '💻',
+  推理: '💭',
+  关键发现: '🔑',
+}
+
+/** 一条线索 */
+export interface Clue {
+  id: string
+  category: ClueCategory
+  text: string
+  /** 是否关键线索(完整案卷中优先展示) */
+  isKey: boolean
+  /** 本轮新增标记(🔔),回合结束时清除 */
+  isNew: boolean
+}
+
+/** 一条疑点 */
+export interface Suspicion {
+  id: string
+  text: string
+  resolved: boolean
+  isNew: boolean
+}
+
+/** 线索关系符号(与原提示词图例一致) */
+export type LinkRelation = '→' | '←' | '↔' | '✓' | '⊗' | '@' | '🗣️' | '❓'
+
+/** 线索之间的关系(引擎渲染关系图的数据源) */
+export interface ClueLink {
+  fromId: string
+  toId: string
+  relation: LinkRelation
+  note?: string
+}
+
+/** 选项类型 */
+export type OptionKind =
+  | 'action' // AI 生成的内容选项(A/B/C/D)
+  | 'free' // 自由行动(固定)
+  | 'mind-palace' // 思维殿堂(固定)
+  | 'switch-scene' // 切换场景(固定)
+  | 'view-status' // 查看完整案卷(固定,UI 层)
+  | 'accuse' // 指认凶手(思维殿堂 complete 后出现)
+
+/** 玩家可用选项(引擎渲染成按钮) */
+export interface GameOption {
+  id: string
+  kind: OptionKind
+  text: string
+  /** AP 消耗 */
+  cost: number
+  disabled?: boolean
+}
+
+/** 开局/切换时的场景选项(三个) */
+export interface SceneOption {
+  index: number
+  category: string // 日常/悬疑/犯罪
+  name: string
+  desc: string
+}
+
+/** 思维殿堂状态 */
+export interface MindPalaceState {
+  open: boolean
+  /** 最近一次反馈模式:引导调查 / 纠错 / 结案 */
+  mode: 'guide' | 'correct' | 'complete' | null
+  /** AI 的最新反馈文本 */
+  feedback: string
+  /** 逻辑完备后出现「指认凶手」入口 */
+  accuseAvailable: boolean
+}
+
+/** 游戏结束结算信息 */
+export interface EndingInfo {
+  result: 'win' | 'lose' | 'ap-exhausted' | 'social-fail'
+  title: string
+  summary: string
+  stats: {
+    turnCount: number
+    cluesFound: number
+    keyCluesFound: number
+  }
+}
+
+/** 完整游戏状态 —— 引擎的唯一数据源 */
+export interface GameState {
+  phase: GamePhase
+  difficulty: Difficulty | null
+  sceneOptions: SceneOption[]
+  sceneName: string
+  sceneDesc: string
+
+  /** 核心数值 */
+  ap: number
+  maxAp: number
+  negativeImpacts: number
+  maxNegativeImpacts: number
+
+  /** 收集要素 */
+  clues: Clue[]
+  suspicions: Suspicion[]
+  clueLinks: ClueLink[]
+
+  /** 本轮可用选项 */
+  options: GameOption[]
+
+  /** 思维殿堂 */
+  mindPalace: MindPalaceState
+
+  /** 最近一次 AI 文本 */
+  lastText: string
+  /** 玩家上轮动作确认(回复顶部) */
+  lastAction: string
+  /** 奖励通知(🎯 关键发现),回合内展示后清除 */
+  lastReward: string | null
+  /** 警告通知(⚠️ 负面影响等) */
+  lastWarning: string | null
+
+  turnCount: number
+  ending: EndingInfo | null
+}
+
+/** 工具调用(AI 输出) */
+export interface ToolCall {
+  name: string
+  args: Record<string, unknown>
+}
+
+/** 工具执行结果 */
+export type ToolResult =
+  | { ok: true; feedback?: string }
+  | { ok: false; error: string }

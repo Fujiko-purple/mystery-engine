@@ -1,0 +1,367 @@
+/**
+ * 状态机:工具调用的执行器
+ * 所有游戏状态变更必须经过这里 —— 纯函数,不可变更新。
+ * AI 的每个工具调用都会被解析成 { name, args },由 applyTool 执行并返回新状态。
+ */
+
+import type { GameState, ToolCall, ToolResult, Clue, Suspicion, ClueLink, GameOption, SceneOption, EndingInfo } from './types'
+import { CLUE_ICONS, type ClueCategory, type Difficulty, type LinkRelation } from './types'
+
+/** 简单自增 id 生成(保证同局内唯一) */
+let seq = 0
+const nextId = (prefix: string) => `${prefix}${++seq}${Date.now().toString(36)}`
+
+/** 初始状态:进入场景选择 */
+export function createInitialState(): GameState {
+  return {
+    phase: 'scene-select',
+    difficulty: null,
+    sceneOptions: [],
+    sceneName: '',
+    sceneDesc: '',
+    ap: 5,
+    maxAp: 5,
+    negativeImpacts: 0,
+    maxNegativeImpacts: 3,
+    clues: [],
+    suspicions: [],
+    clueLinks: [],
+    options: [],
+    mindPalace: { open: false, mode: null, feedback: '', accuseAvailable: false },
+    lastText: '',
+    lastAction: '',
+    lastReward: null,
+    lastWarning: null,
+    turnCount: 0,
+    ending: null,
+  }
+}
+
+/** 数字钳制到 [min, max] */
+const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max)
+
+/** 通用构建选项工具 */
+function makeOptions(custom: Array<{ text: string; cost: number }>, accuseAvailable: boolean): GameOption[] {
+  const base: GameOption[] = custom.map((o, i) => ({
+    id: String.fromCharCode(65 + i), // A, B, C...
+    kind: 'action',
+    text: o.text,
+    cost: o.cost,
+  }))
+  base.push(
+    { id: 'free', kind: 'free', text: '✍️ 自由行动(描述你想做的事)', cost: 1 },
+    { id: 'mind-palace', kind: 'mind-palace', text: '🧠 进入思维殿堂(整理思路,验证假说)', cost: 0 },
+    { id: 'switch-scene', kind: 'switch-scene', text: '🔄 切换场景(重置游戏)', cost: 0 },
+  )
+  if (accuseAvailable) {
+    base.push({ id: 'accuse', kind: 'accuse', text: '⚖️ 指认凶手(结束游戏)', cost: 1 })
+  }
+  return base
+}
+
+/** 每个工具执行后的「硬规则」检查:胜负边界由引擎保证,AI 无法绕过 */
+function enforceHardRules(state: GameState): GameState {
+  // 硬规则 1:负面影响达到上限 → 社交失败
+  if (state.negativeImpacts >= state.maxNegativeImpacts && state.phase === 'playing') {
+    return finishGame(state, {
+      result: 'social-fail',
+      title: '社交失败',
+      summary: '你的鲁莽行为让所有关键人物对你关上大门。调查无法继续,真相沉入黑暗。',
+      stats: { turnCount: state.turnCount, cluesFound: state.clues.length, keyCluesFound: state.clues.filter((c) => c.isKey).length },
+    })
+  }
+  // 硬规则 2:AP 归零 → 强制进入最终指控(最后机会)
+  if (state.ap <= 0 && state.phase === 'playing' && !state.mindPalace.accuseAvailable) {
+    return {
+      ...state,
+      ap: 0,
+      mindPalace: {
+        ...state.mindPalace,
+        open: true,
+        accuseAvailable: true,
+        feedback:
+          state.mindPalace.feedback ||
+          '行动点已耗尽。这是你的最后机会:请给出完整的推理(凶手 / 手法 / 决定性证据)。正确则胜利,错误则案件就此终结。',
+      },
+    }
+  }
+  return state
+}
+
+/** 统一结算入口 */
+function finishGame(state: GameState, ending: EndingInfo): GameState {
+  return {
+    ...state,
+    phase: 'ended',
+    ending,
+    options: [],
+    mindPalace: { ...state.mindPalace, open: false },
+  }
+}
+
+/** 工具执行器表:name → 执行函数 */
+export const executors: Record<
+  string,
+  (state: GameState, args: Record<string, unknown>) => { state: GameState; result: ToolResult }
+> = {
+  /**
+   * 开局/切换场景:提供三个全新场景选项,并重置游戏状态
+   */
+  set_scene_options(state, args) {
+    const list = args.options as Array<{ category?: string; name?: string; desc?: string }>
+    if (!Array.isArray(list) || list.length < 3) {
+      return { state, result: { ok: false, error: '必须提供至少 3 个场景选项' } }
+    }
+    const sceneOptions: SceneOption[] = list.slice(0, 3).map((o, i) => ({
+      index: i + 1,
+      category: String(o.category ?? '悬疑'),
+      name: String(o.name ?? `场景 ${i + 1}`),
+      desc: String(o.desc ?? ''),
+    }))
+    return {
+      state: { ...createInitialState(), sceneOptions },
+      result: { ok: true },
+    }
+  },
+
+  /**
+   * 玩家选定场景后:确认难度,进入游戏
+   */
+  start_game(state, args) {
+    const difficulty = String(args.difficulty ?? '')
+    if (difficulty !== '简单' && difficulty !== '标准' && difficulty !== '困难') {
+      return { state, result: { ok: false, error: '难度必须是 简单/标准/困难' } }
+    }
+    return {
+      state: {
+        ...state,
+        phase: 'playing',
+        difficulty: difficulty as Difficulty,
+        ap: 5,
+        negativeImpacts: 0,
+        turnCount: 1,
+        sceneName: String(args.sceneName ?? state.sceneName),
+        sceneDesc: String(args.sceneDesc ?? state.sceneDesc),
+      },
+      result: { ok: true },
+    }
+  },
+
+  /**
+   * 更新当前场景(移动/环境变化)
+   */
+  set_scene(state, args) {
+    return {
+      state: {
+        ...state,
+        sceneName: String(args.name ?? state.sceneName),
+        sceneDesc: String(args.desc ?? state.sceneDesc),
+      },
+      result: { ok: true },
+    }
+  },
+
+  /**
+   * 消耗行动点
+   */
+  spend_ap(state, args) {
+    const amount = clamp(Number(args.amount ?? 1), 0, state.ap)
+    return { state: { ...state, ap: state.ap - amount }, result: { ok: true } }
+  },
+
+  /**
+   * 奖励行动点(触发 🎯 关键发现)
+   */
+  award_ap(state, args) {
+    const amount = clamp(Number(args.amount ?? 1), 1, state.maxAp - state.ap)
+    const reason = String(args.reason ?? '关键发现')
+    return {
+      state: {
+        ...state,
+        ap: state.ap + amount,
+        lastReward: `🎯 关键发现!${reason} +${amount} 行动点`,
+      },
+      result: { ok: true },
+    }
+  },
+
+  /**
+   * 添加线索(带分类图标)
+   */
+  add_clue(state, args) {
+    const category = String(args.category ?? '物证') as ClueCategory
+    if (!(category in CLUE_ICONS)) {
+      return { state, result: { ok: false, error: `分类必须是:${Object.keys(CLUE_ICONS).join('/')}` } }
+    }
+    const clue: Clue = {
+      id: nextId('c'),
+      category,
+      text: String(args.text ?? ''),
+      isKey: Boolean(args.isKey),
+      isNew: true,
+    }
+    if (!clue.text) return { state, result: { ok: false, error: '线索内容不能为空' } }
+    return { state: { ...state, clues: [...state.clues, clue] }, result: { ok: true } }
+  },
+
+  /**
+   * 添加疑点
+   */
+  add_suspicion(state, args) {
+    const text = String(args.text ?? '')
+    if (!text) return { state, result: { ok: false, error: '疑点内容不能为空' } }
+    const suspicion: Suspicion = { id: nextId('s'), text, resolved: false, isNew: true }
+    return { state: { ...state, suspicions: [...state.suspicions, suspicion] }, result: { ok: true } }
+  },
+
+  /**
+   * 解决疑点(参数是疑点编号,来自状态快照 [1][2]...)
+   */
+  resolve_suspicion(state, args) {
+    const index = Number(args.index) - 1
+    const target = state.suspicions[index]
+    if (!target) return { state, result: { ok: false, error: `疑点编号无效:${args.index}` } }
+    const suspicions = state.suspicions.map((s, i) => (i === index ? { ...s, resolved: true, isNew: true } : s))
+    return { state: { ...state, suspicions }, result: { ok: true } }
+  },
+
+  /**
+   * 建立线索关系(参数是线索编号,来自状态快照 [1][2]...)
+   */
+  add_link(state, args) {
+    const from = Number(args.from) - 1
+    const to = Number(args.to) - 1
+    if (!state.clues[from] || !state.clues[to]) {
+      return { state, result: { ok: false, error: '线索编号无效,请检查状态快照中的编号' } }
+    }
+    const relation = String(args.relation ?? '→') as LinkRelation
+    const link: ClueLink = {
+      fromId: state.clues[from].id,
+      toId: state.clues[to].id,
+      relation,
+      note: args.note ? String(args.note) : undefined,
+    }
+    return { state: { ...state, clueLinks: [...state.clueLinks, link] }, result: { ok: true } }
+  },
+
+  /**
+   * 负面影响 +1(触发 ⚠️)
+   */
+  add_negative_impact(state, args) {
+    if (state.negativeImpacts >= state.maxNegativeImpacts) {
+      return { state, result: { ok: false, error: '负面影响已达上限,无法继续叠加' } }
+    }
+    return {
+      state: {
+        ...state,
+        negativeImpacts: state.negativeImpacts + 1,
+        lastWarning: `⚠️ ${String(args.reason ?? '你的行为引发了不良后果')} 负面影响 +1`,
+      },
+      result: { ok: true },
+    }
+  },
+
+  /**
+   * 设置本轮行动选项(引擎自动追加固定选项)
+   */
+  set_options(state, args) {
+    const list = args.options as Array<{ text?: string; cost?: number }>
+    if (!Array.isArray(list) || list.length < 1) {
+      return { state, result: { ok: false, error: '至少提供 1 个选项' } }
+    }
+    const custom = list.slice(0, 4).map((o) => ({
+      text: String(o.text ?? ''),
+      cost: clamp(Number(o.cost ?? 1), 0, 1),
+    }))
+    if (custom.some((o) => !o.text)) return { state, result: { ok: false, error: '选项文本不能为空' } }
+    return {
+      state: { ...state, options: makeOptions(custom, state.mindPalace.accuseAvailable) },
+      result: { ok: true },
+    }
+  },
+
+  /**
+   * 思维殿堂反馈(玩家提交假说后 AI 的判定)
+   */
+  feedback_mind_palace(state, args) {
+    const mode = String(args.mode ?? 'guide')
+    if (mode !== 'guide' && mode !== 'correct' && mode !== 'complete') {
+      return { state, result: { ok: false, error: 'mode 必须是 guide/correct/complete' } }
+    }
+    return {
+      state: {
+        ...state,
+        mindPalace: {
+          open: true,
+          mode,
+          feedback: String(args.feedback ?? ''),
+          accuseAvailable: mode === 'complete' || state.mindPalace.accuseAvailable,
+        },
+      },
+      result: { ok: true },
+    }
+  },
+
+  /**
+   * 最终指控结果:成功 → 胜利,失败 → 失败
+   */
+  accuse(state, args) {
+    const success = args.result === 'success'
+    const summary = String(args.summary ?? '')
+    const keyClues = state.clues.filter((c) => c.isKey).length
+    return {
+      state: finishGame(state, {
+        result: success ? 'win' : 'lose',
+        title: success ? '真相大白' : '指认失败',
+        summary,
+        stats: { turnCount: state.turnCount, cluesFound: state.clues.length, keyCluesFound: keyClues },
+      }),
+      result: { ok: true },
+    }
+  },
+
+  /**
+   * 主动结束游戏(如玩家放弃/直接揭示真相)
+   */
+  end_game(state, args) {
+    const result = String(args.result ?? 'lose')
+    if (result !== 'win' && result !== 'lose') {
+      return { state, result: { ok: false, error: 'result 必须是 win/lose' } }
+    }
+    return {
+      state: finishGame(state, {
+        result,
+        title: result === 'win' ? '真相大白' : '调查终止',
+        summary: String(args.summary ?? ''),
+        stats: {
+          turnCount: state.turnCount,
+          cluesFound: state.clues.length,
+          keyCluesFound: state.clues.filter((c) => c.isKey).length,
+        },
+      }),
+      result: { ok: true },
+    }
+  },
+}
+
+/** 入口:执行工具调用 + 硬规则检查 */
+export function applyTool(state: GameState, call: ToolCall): { state: GameState; result: ToolResult } {
+  const executor = executors[call.name]
+  if (!executor) return { state, result: { ok: false, error: `未知工具:${call.name}` } }
+  const { state: next, result } = executor(state, call.args)
+  if (!result.ok) return { state, result }
+  return { state: enforceHardRules(next), result }
+}
+
+/**
+ * 回合结束收尾:清除本轮临时标记(🔔 新增、🎯 奖励、⚠️ 警告)
+ */
+export function clearTurnFlags(state: GameState): GameState {
+  return {
+    ...state,
+    clues: state.clues.map((c) => ({ ...c, isNew: false })),
+    suspicions: state.suspicions.map((s) => ({ ...s, isNew: false })),
+    lastReward: null,
+    lastWarning: null,
+  }
+}
