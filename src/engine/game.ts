@@ -11,8 +11,8 @@ import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
 import type { GameState, Difficulty, ToolCall } from './types'
 import { CLUE_ICONS } from './types'
 
-/** 单回合内工具调用循环上限(防死循环) */
-const MAX_TOOL_ROUNDS = 5
+/** 单回合内工具调用循环上限(防死循环;也限制 AI 一回合连续推进多个剧情) */
+const MAX_TOOL_ROUNDS = 4
 /** 发送给 AI 的历史条数上限(滑动窗口,控制上下文) */
 const HISTORY_LIMIT = 12
 
@@ -114,7 +114,8 @@ const ACTION_PROTOCOL = `
 1. 正文:最终回复必须包含完整正文,细致描写玩家行动的结果、环境与 NPC 反应,推进剧情。正文是玩家唯一看到的叙事,严禁空泛语句(如"请做出你的选择")、严禁只调工具不写正文。
 2. 登记:本轮任何新发现/证言/物品 → add_clue;新疑问 → add_suspicion;疑点已查明 → resolve_suspicion;线索间存在因果/矛盾/支持关系 → add_link。
 3. 选项:必须调用 set_options 提供 1-4 个下一步行动选项。
-4. 效率:所有工具调用尽量在同一轮内一次性并行完成,不要拆成多轮反复调用;不要重复调用已执行成功的工具。`
+4. 效率:所有工具调用尽量在同一轮内一次性并行完成,不要拆成多轮反复调用;不要重复调用已执行成功的工具。
+5. 节奏(重要):一次玩家行动只推进一个剧情步骤——最多登记 2 条线索、最多解决 1 个疑点、最多推进 1 个事件。禁止在一回合内连续完成多个调查目标(如同时救人+取证+破案);未完成的部分留给玩家后续回合。`
 
 /** 场景选择回合协议 */
 const SCENE_PROTOCOL = `
@@ -136,6 +137,8 @@ async function runTurn(
   callbacks: StreamCallbacks = {},
 ): Promise<GameState> {
   session.messages.push({ role: 'user', content: userContent + protocol })
+  // 玩家动作提前提取(不依赖消息历史——长工具回合裁剪历史后会导致 action 丢失)
+  const playerAction = extractAction(userContent)
   let finalText = ''
   let finalReasoning: string | null = null
   /** AI 本轮是否扣过 AP(未扣且是选项行动时,引擎兜底补扣) */
@@ -189,7 +192,7 @@ async function runTurn(
     ensureApCharged(session, userContent, countTurn, apCharged)
     await ensureOptions(session, countTurn, hasSetOptions, callbacks)
     session.messages.push({ role: 'assistant', content: finalText })
-    return finishTurn(session, finalText, countTurn, finalReasoning)
+    return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
   }
 
   // 4. 超限保护:正文为空时,回弹一轮「只准输出正文」的请求(不提供工具)
@@ -206,7 +209,7 @@ async function runTurn(
   }
   ensureApCharged(session, userContent, countTurn, apCharged)
   await ensureOptions(session, countTurn, hasSetOptions, callbacks)
-  return finishTurn(session, finalText, countTurn, finalReasoning)
+  return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
 }
 
 /**
@@ -258,26 +261,18 @@ function extractAction(content: string): string {
 }
 
 /** 回合收尾:更新正文/思维链/玩家动作/回合数 */
-function finishTurn(session: GameSession, finalText: string, countTurn: boolean, finalReasoning: string | null = null): GameState {
-  // 提取本回合玩家动作(从最后一条 user 消息,排除状态快照与引擎回弹消息)
-  let lastAction = ''
-  for (let i = session.messages.length - 1; i >= 0; i--) {
-    const m = session.messages[i]
-    if (
-      m.role === 'user' &&
-      m.content &&
-      !m.content.startsWith('【当前游戏状态】') &&
-      !m.content.startsWith('【引擎强制】')
-    ) {
-      lastAction = extractAction(m.content)
-      break
-    }
-  }
+function finishTurn(
+  session: GameSession,
+  finalText: string,
+  countTurn: boolean,
+  finalReasoning: string | null,
+  playerAction: string,
+): GameState {
   session.state = clearTurnFlags({
     ...session.state,
     lastText: finalText,
     lastReasoning: finalReasoning,
-    lastAction,
+    lastAction: playerAction,
     turnCount: countTurn ? session.state.turnCount + 1 : session.state.turnCount,
   })
   return session.state
