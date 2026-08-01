@@ -9,6 +9,7 @@ import {
   newSession,
   requestSceneOptions,
   enterDifficultySelect,
+  backToSceneSelect,
   closeMindPalace,
   startGame,
   playerAction,
@@ -43,6 +44,8 @@ interface GameStore {
   init(): Promise<void>
   /** 选择场景:直接进入难度选择(不调 AI,选完难度才一次性开局) */
   chooseScene(index: number): void
+  /** 从难度选择返回重选剧情(纯流程,无 AI 调用) */
+  backToSceneSelect(): void
   chooseDifficulty(d: Difficulty): Promise<void>
   act(text: string): Promise<void>
   openMindPalace(): Promise<void>
@@ -160,6 +163,14 @@ export const useGameStore = create<GameStore>((set) => {
         s.session.state = { ...s.session.state, sceneName: scene.name, sceneDesc: scene.desc }
       }
       enterDifficultySelect(s.session)
+      set(() => ({}))
+    },
+
+    /** 返回重选剧情(纯流程切换,无副作用) */
+    backToSceneSelect() {
+      const s = useGameStore.getState()
+      if (s.busy) return
+      backToSceneSelect(s.session)
       set(() => ({}))
     },
 

@@ -305,6 +305,12 @@ export function enterDifficultySelect(session: GameSession): GameState {
   return session.state
 }
 
+/** 从难度选择返回场景选择(纯流程,无 AI 调用,可随时返回) */
+export function backToSceneSelect(session: GameSession): GameState {
+  session.state = { ...session.state, phase: 'scene-select' }
+  return session.state
+}
+
 /** 关闭思维殿堂(纯 UI 流程:重置 open 状态,否则弹窗关不掉) */
 export function closeMindPalace(session: GameSession): GameState {
   session.state = {
@@ -315,16 +321,41 @@ export function closeMindPalace(session: GameSession): GameState {
 }
 
 /** 玩家选定难度后一次性开局(场景+难度一起给 AI,只生成一次) */
-export function startGame(session: GameSession, difficulty: Difficulty, callbacks: StreamCallbacks = {}): Promise<GameState> {
+export async function startGame(
+  session: GameSession,
+  difficulty: Difficulty,
+  callbacks: StreamCallbacks = {},
+): Promise<GameState> {
   const sceneName = session.state.sceneName || '未命名案件'
   const sceneDesc = session.state.sceneDesc
-  return runTurn(
+  await runTurn(
     session,
     `【开局】玩家选择了场景《${sceneName}》${sceneDesc ? `(${sceneDesc})` : ''},难度:${difficulty}。请调用 start_game 开始游戏,并生成完整开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点、第一组行动选项。`,
     false,
     ACTION_PROTOCOL,
     callbacks,
   )
+
+  // 兜底:AI 漏调 start_game 时强制回弹补调(否则阶段不切换,界面停留在难度选择)
+  if (session.state.phase !== 'playing') {
+    session.messages.push({
+      role: 'user',
+      content:
+        '【引擎】你还没有调用 start_game 工具!请立即调用 start_game(难度已确定),本回合无需重复输出正文,直接开始游戏。',
+    })
+    const retry = await chatCompletion(await buildMessages(session), TOOLS, {}, callbacks)
+    if (retry.toolCalls.length > 0) {
+      session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
+      for (const call of retry.toolCalls) {
+        const { state, result } = applyTool(session.state, call)
+        session.state = state
+        session.messages.push({ role: 'tool', tool_call_id: call.id, content: result.ok ? '已执行' : `错误: ${result.error}` })
+      }
+    } else {
+      session.messages.push({ role: 'assistant', content: retry.content ?? '' })
+    }
+  }
+  return session.state
 }
 
 /** 常规回合:玩家选择选项或自由行动 */
