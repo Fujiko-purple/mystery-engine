@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { useGameStore, selectState } from '../store'
 import { renderAiText } from './renderText'
 import { StatusPanel } from './StatusPanel'
+import { ClueGraph } from './ClueGraph'
 import { MindPalace } from './MindPalace'
 
 export function MainPlay() {
@@ -15,6 +16,7 @@ export function MainPlay() {
   const doSwitchScene = useGameStore((s) => s.doSwitchScene)
   const [freeInput, setFreeInput] = useState('')
   const [palaceOpen, setPalaceOpen] = useState(false)
+  const [graphOpen, setGraphOpen] = useState(false)
 
   // AP=0 时硬规则强制指控 → 自动打开思维殿堂
   const showPalace = palaceOpen || state.mindPalace.open
@@ -57,6 +59,21 @@ export function MainPlay() {
 
       {/* 状态栏 */}
       <StatusPanel />
+
+      {/* 线索关系图(可折叠) */}
+      <div>
+        <button
+          onClick={() => setGraphOpen(!graphOpen)}
+          className="w-full rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:text-slate-200"
+        >
+          🕸️ 线索关系图 {graphOpen ? '▾ 收起' : '▸ 展开'}
+        </button>
+        {graphOpen && (
+          <div className="mt-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4 backdrop-blur">
+            <ClueGraph />
+          </div>
+        )}
+      </div>
 
       {/* 选项 */}
       <div className="space-y-2">
