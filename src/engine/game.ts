@@ -113,7 +113,7 @@ const ACTION_PROTOCOL = `
 【本回合协议】(引擎强制,必须逐条遵守)
 1. 正文:最终回复必须包含完整正文,具体描写玩家行动的实际结果——NPC 说了什么原话(用引号)、观察到了什么细节、环境发生了什么变化。严禁只写氛围过渡句(如"他的话在空气中落下")、严禁输出"已生成回应完毕""等待玩家下一步行动""请做出你的选择"之类的占位文本。正文是玩家唯一看到的叙事,玩家必须能从中知道到底发生了什么。
 2. 登记:本轮任何新发现/证言/物品 → add_clue;新疑问 → add_suspicion;疑点已查明 → resolve_suspicion;线索间存在因果/矛盾/支持关系 → add_link。
-3. 选项:必须调用 set_options 提供 1-4 个下一步行动选项。
+3. 选项:必须调用 set_options 提供 1-4 个下一步行动选项。严禁在正文中输出任何选项列表(「选项:」字样、数字/字母序号如 "1. 2. 3." 或 "A. B. C." 都不允许)——正文出现选项列表即视为严重违规。
 4. 效率:所有工具调用尽量在同一轮内一次性并行完成,不要拆成多轮反复调用;不要重复调用已执行成功的工具。
 5. 节奏(重要):一次玩家行动只推进一个剧情步骤——最多登记 2 条线索、最多解决 1 个疑点、最多推进 1 个事件。禁止在一回合内连续完成多个调查目标(如同时救人+取证+破案);未完成的部分留给玩家后续回合。`
 
@@ -178,8 +178,8 @@ async function runTurn(
 
     // 3. 无工具调用 → 这是最终回复
     finalText = content ?? finalText
-    // 正文为空或占位:回弹一轮「只输出正文」(保证玩家永远看到实际内容)
-    if (isPlaceholderText(finalText)) {
+    // 正文为空/占位/夹带选项列表:回弹一轮「只输出正文」(保证玩家永远看到实际内容)
+    if (isPlaceholderText(finalText) || hasOptionList(finalText)) {
       const rewrite = await forceRewrite(session, callbacks)
       finalText = rewrite.text
       if (rewrite.reasoning) finalReasoning = rewrite.reasoning
@@ -190,8 +190,8 @@ async function runTurn(
     return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
   }
 
-  // 4. 超限保护:正文为空或占位时,回弹一轮「只准输出正文」的请求(不提供工具)
-  if (isPlaceholderText(finalText)) {
+  // 4. 超限保护:正文为空/占位/夹带选项列表时,回弹一轮「只准输出正文」的请求(不提供工具)
+  if (isPlaceholderText(finalText) || hasOptionList(finalText)) {
     const rewrite = await forceRewrite(session, callbacks)
     finalText = rewrite.text
     if (rewrite.reasoning) finalReasoning = rewrite.reasoning
@@ -209,7 +209,7 @@ async function forceRewrite(
   session.messages.push({
     role: 'user',
     content:
-      '【引擎强制】你的正文为空或只是占位话!请立即输出有效的正文:具体描写玩家刚才行动的直接结果——NPC 说了什么原话、看到了什么细节、现场发生了什么。禁止输出"已生成回应完毕""等待玩家下一步行动"等占位文本。本轮不允许调用任何工具,只输出正文。',
+      '【引擎强制】你的正文为空、只是占位话、或夹带了选项列表!请立即输出有效的正文:具体描写玩家刚才行动的直接结果——NPC 说了什么原话、看到了什么细节、现场发生了什么。禁止输出"已生成回应完毕""等待玩家下一步行动"等占位文本;严禁在正文中列出选项(禁止「选项:」和 "1. 2. 3." 这类序号,选项由引擎生成)。本轮不允许调用任何工具,只输出正文。',
   })
   const retry = await chatCompletion(await buildMessages(session), [], {}, callbacks)
   const text = retry.content?.trim() ?? ''
@@ -252,6 +252,29 @@ async function ensureOptions(
   } else {
     session.messages.push({ role: 'assistant', content: retry.content ?? '' })
   }
+}
+
+/**
+ * 检测正文是否夹带选项列表:AI 常犯的错误是把 set_options 的选项又抄进正文。
+ * 信号:显式「选项:」标题;或连续 ≥3 个以序号(数字/A./-)开头的行。
+ * (推理反馈的「1. 凶手:…2. 手法:…」不含「选项:」且多成段,不触发)
+ */
+function hasOptionList(text: string): boolean {
+  if (/选项\s*[:：]/.test(text)) return true
+  const lines = text.split('\n').map((l) => l.trim())
+  let seq = 0
+  for (const l of lines) {
+    if (/^(\d+[\.、)]|[A-D][\.、])\s*/.test(l)) {
+      seq++
+      if (seq >= 3) return true
+    } else if (!l || /^-{3,}\s*$/.test(l)) {
+      // 空行/分隔线不打断序号组(「--- 选项:」格式中间常有空行)
+      // 故意不清零:连续序号可跨空行累计,成段正文不受影响
+    } else {
+      seq = 0
+    }
+  }
+  return false
 }
 
 /** 检测正文是否为「空泛占位」:空、纯过渡句、占位话、过短 */
@@ -355,6 +378,9 @@ export async function startGame(
       session.messages.push({ role: 'assistant', content: retry.content ?? '' })
     }
   }
+  // 回放动作覆盖:开局消息是引擎指令(「玩家选择了场景…请调用 start_game」),
+  // 直接显示会泄漏指令原文,换成简短的人类可读描述
+  session.state = { ...session.state, lastAction: `开局:场景《${sceneName}》 难度:${difficulty}` }
   return session.state
 }
 
