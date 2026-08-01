@@ -5,26 +5,41 @@
  */
 import type { ReactNode } from 'react'
 
-/** 行内解析 💬 "..." 与 💭 [...] */
+/** 行内粗体解析 **xxx** → <strong> */
+function renderBold(text: string): ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g)
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={i} className="font-bold text-slate-100">
+          {part.slice(2, -2)}
+        </strong>
+      )
+    }
+    return <span key={i}>{part}</span>
+  })
+}
+
+/** 行内解析 💬 "..." / 💭 [...] / **粗体** */
 function inlineParse(line: string): ReactNode[] {
-  // 按标记切分,保留分隔符
+  // 先按对话/内心标记切分,保留分隔符
   const parts = line.split(/(💬\s*"[^"]*"|💭\s*\[[^\]]*\])/g)
   return parts.map((part, i) => {
     if (part.startsWith('💬')) {
       return (
         <span key={i} className="text-sky-300 italic">
-          {part}
+          {renderBold(part)}
         </span>
       )
     }
     if (part.startsWith('💭')) {
       return (
         <span key={i} className="text-slate-400 italic">
-          {part}
+          {renderBold(part)}
         </span>
       )
     }
-    return <span key={i}>{part}</span>
+    return <span key={i}>{renderBold(part)}</span>
   })
 }
 
@@ -32,25 +47,25 @@ function inlineParse(line: string): ReactNode[] {
 export function renderAiText(text: string): ReactNode[] {
   return text.split('\n').map((line, i) => {
     const trimmed = line.trimStart()
-    // 整行前缀 → 专用样式
+    // 整行前缀 → 专用样式(行内仍解析粗体)
     if (trimmed.startsWith('🎯')) {
       return (
         <p key={i} className="text-amber-400 font-bold">
-          {line}
+          {inlineParse(line)}
         </p>
       )
     }
     if (trimmed.startsWith('⚠️')) {
       return (
         <p key={i} className="text-red-400">
-          {line}
+          {inlineParse(line)}
         </p>
       )
     }
     if (trimmed.startsWith('🔍')) {
       return (
         <p key={i} className="text-yellow-200 font-semibold">
-          {line}
+          {inlineParse(line)}
         </p>
       )
     }
