@@ -4,7 +4,7 @@
  * 观察点:每轮是否调用 set_options / spend_ap 是否正确 / 线索疑点登记 / 描述质量
  */
 
-import { newSession, requestSceneOptions, selectScene, startGame, playerAction, mindPalaceSubmit } from '../src/engine/game'
+import { newSession, requestSceneOptions, enterDifficultySelect, startGame, playerAction, mindPalaceSubmit } from '../src/engine/game'
 
 /** 打印一回合的紧凑摘要 */
 function logTurn(session: ReturnType<typeof newSession>, label: string) {
@@ -23,7 +23,7 @@ async function main() {
   await requestSceneOptions(session)
   console.log(`开局场景: ${session.state.sceneOptions.map((s) => `${s.name}(${s.category})`).join(' | ')}`)
 
-  await selectScene(session, 1)
+  enterDifficultySelect(session)
   await startGame(session, '标准')
   logTurn(session, '开局')
 

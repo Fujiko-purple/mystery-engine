@@ -297,18 +297,6 @@ export function requestSceneOptions(session: GameSession, historyTopics = '', ca
   )
 }
 
-/** 玩家选定场景(简短氛围铺垫;正式开场在选完难度后展开,避免重复) */
-export function selectScene(session: GameSession, sceneIndex: number, callbacks: StreamCallbacks = {}): Promise<GameState> {
-  const scene = session.state.sceneOptions[sceneIndex - 1]
-  return runTurn(
-    session,
-    `【选择场景】玩家选择了场景 ${sceneIndex}:「${scene?.name ?? ''}」。请输出简短的氛围铺垫(两三句话即可),正式开场将在玩家选择难度后展开,本回合不要展开完整剧情。`,
-    false,
-    SCENE_PROTOCOL,
-    callbacks,
-  )
-}
-
 /** 场景选定后进入难度选择(纯流程切换,无需 AI 参与) */
 export function enterDifficultySelect(session: GameSession): GameState {
   session.state = { ...session.state, phase: 'difficulty-select' }
@@ -324,11 +312,13 @@ export function closeMindPalace(session: GameSession): GameState {
   return session.state
 }
 
-/** 玩家选定难度后正式开局(承接之前的环境,不重复铺垫) */
+/** 玩家选定难度后一次性开局(场景+难度一起给 AI,只生成一次) */
 export function startGame(session: GameSession, difficulty: Difficulty, callbacks: StreamCallbacks = {}): Promise<GameState> {
+  const sceneName = session.state.sceneName || '未命名案件'
+  const sceneDesc = session.state.sceneDesc
   return runTurn(
     session,
-    `【开局】玩家选择了难度:${difficulty}。请调用 start_game 开始游戏,并生成正式开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点、第一组行动选项。注意:直接承接之前已铺垫的氛围与场景,不要重复叙述玩家已知的背景介绍。`,
+    `【开局】玩家选择了场景《${sceneName}》${sceneDesc ? `(${sceneDesc})` : ''},难度:${difficulty}。请调用 start_game 开始游戏,并生成完整开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点、第一组行动选项。`,
     false,
     ACTION_PROTOCOL,
     callbacks,

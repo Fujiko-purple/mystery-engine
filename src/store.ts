@@ -8,7 +8,6 @@ import { create } from 'zustand'
 import {
   newSession,
   requestSceneOptions,
-  selectScene,
   enterDifficultySelect,
   closeMindPalace,
   startGame,
@@ -39,7 +38,8 @@ interface GameStore {
   palacePrevText: string
 
   init(): Promise<void>
-  chooseScene(index: number): Promise<void>
+  /** 选择场景:直接进入难度选择(不调 AI,选完难度才一次性开局) */
+  chooseScene(index: number): void
   chooseDifficulty(d: Difficulty): Promise<void>
   act(text: string): Promise<void>
   openMindPalace(): Promise<void>
@@ -125,29 +125,33 @@ export const useGameStore = create<GameStore>((set) => {
       })
     },
 
-    /** 玩家选择场景(AI 生成氛围铺垫后进入难度选择;场景名由引擎直接补上,不依赖 AI) */
+    /**
+     * 玩家选择场景:直接进入难度选择(不调 AI,防连点、防重复生成)
+     * 选完难度后,AI 一次性根据「剧情+难度」生成开局。
+     */
     chooseScene(index: number) {
-      return wrap(set, async (s) => {
-        const scene = s.session.state.sceneOptions[index - 1]
-        await selectScene(s.session, index, streamCallbacks())
-        enterDifficultySelect(s.session)
-        if (scene) {
-          s.session.state = { ...s.session.state, sceneName: scene.name, sceneDesc: scene.desc }
-        }
-        return s.session.state
-      })
+      const s = useGameStore.getState()
+      if (s.busy) return
+      const scene = s.session.state.sceneOptions[index - 1]
+      if (scene) {
+        s.session.state = { ...s.session.state, sceneName: scene.name, sceneDesc: scene.desc }
+      }
+      enterDifficultySelect(s.session)
+      set(() => ({}))
     },
 
-    /** 玩家选择难度后正式开局 */
+    /** 玩家选择难度后正式开局(AI 一次性生成,含场景+难度信息) */
     chooseDifficulty(d: Difficulty) {
+      if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
         await startGame(s.session, d, streamCallbacks())
         return s.session.state
       })
     },
 
-    /** 常规行动(选项/自由行动) */
+    /** 常规行动(选项/自由行动)——busy 时直接忽略,防连点 */
     act(text: string) {
+      if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
         await playerAction(s.session, text, streamCallbacks())
         return s.session.state
@@ -156,6 +160,7 @@ export const useGameStore = create<GameStore>((set) => {
 
     /** 进入思维殿堂(保存进入前正文,供关闭时恢复) */
     openMindPalace() {
+      if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
         set(() => ({ palacePrevText: s.session.state.lastText }))
         await mindPalaceOpen(s.session, streamCallbacks())
@@ -165,6 +170,7 @@ export const useGameStore = create<GameStore>((set) => {
 
     /** 思维殿堂提交推理 */
     submitHypothesis(hypothesis: string) {
+      if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
         await mindPalaceSubmit(s.session, hypothesis, streamCallbacks())
         return s.session.state
@@ -173,6 +179,7 @@ export const useGameStore = create<GameStore>((set) => {
 
     /** 最终指控 */
     doAccuse(text: string) {
+      if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
         await accuse(s.session, text, streamCallbacks())
         return s.session.state
@@ -181,6 +188,7 @@ export const useGameStore = create<GameStore>((set) => {
 
     /** 切换场景 */
     doSwitchScene() {
+      if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
         await switchScene(s.session, streamCallbacks())
         return s.session.state
