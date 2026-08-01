@@ -31,6 +31,12 @@ export interface ChatResult {
     args: Record<string, unknown>
     raw: NonNullable<LlmMessage['tool_calls']>[number]
   }>
+  /**
+   * 输出是否被 max_tokens 截断(finish_reason=length)。
+   * 推理模型的 reasoning_content 与正文共享预算,思考过长会硬截断正文;
+   * 截断的正文绝不能当作完整正文(引擎必须触发重写)。
+   */
+  truncated?: boolean
 }
 
 export interface ChatOptions {
@@ -77,9 +83,13 @@ function buildOpenAiBody(messages: LlmMessage[], tools: LlmTool[], opts: ChatOpt
 
 /** 解析 OpenAI 非流式响应 */
 function parseOpenAiResponse(data: unknown): ChatResult {
-  const message = (data as {
-    choices?: Array<{ message?: { content?: string | null; reasoning_content?: string | null; tool_calls?: NonNullable<LlmMessage['tool_calls']> } }>
-  })?.choices?.[0]?.message
+  const choice = (data as {
+    choices?: Array<{
+      message?: { content?: string | null; reasoning_content?: string | null; tool_calls?: NonNullable<LlmMessage['tool_calls']> }
+      finish_reason?: string | null
+    }>
+  })?.choices?.[0]
+  const message = choice?.message
   if (!message) throw new Error('LLM 返回空响应')
   const toolCalls = (message.tool_calls ?? []).map((tc) => ({
     id: tc.id,
@@ -87,7 +97,12 @@ function parseOpenAiResponse(data: unknown): ChatResult {
     args: safeParse(tc.function.arguments),
     raw: tc,
   }))
-  return { content: message.content ?? null, reasoning: message.reasoning_content ?? null, toolCalls }
+  return {
+    content: message.content ?? null,
+    reasoning: message.reasoning_content ?? null,
+    toolCalls,
+    truncated: choice?.finish_reason === 'length',
+  }
 }
 
 /* ---------------- Anthropic 格式转换 ---------------- */
@@ -142,6 +157,7 @@ function toAnthropic(messages: LlmMessage[], tools: LlmTool[], opts: ChatOptions
 /** Anthropic 响应 → 引擎通用格式(工具调用转回 OpenAI 形状;thinking 块作为思维链) */
 function parseAnthropicResponse(data: unknown): ChatResult {
   const d = data as {
+    stop_reason?: string
     content?: Array<{ type: string; text?: string; thinking?: string; id?: string; name?: string; input?: unknown }>
   }
   const blocks = d.content ?? []
@@ -157,7 +173,7 @@ function parseAnthropicResponse(data: unknown): ChatResult {
       }
       return { id: raw.id, name: raw.function.name, args: b.input as Record<string, unknown>, raw }
     })
-  return { content: text || null, reasoning: thinking || null, toolCalls }
+  return { content: text || null, reasoning: thinking || null, toolCalls, truncated: d.stop_reason === 'max_tokens' }
 }
 
 /* ---------------- 公共请求与流式解析 ---------------- */
@@ -208,6 +224,7 @@ async function chatStreamOpenAi(
   let buffer = ''
   let content = ''
   let reasoning = ''
+  let finishReason: string | undefined
   // 流式工具调用:按 index 增量拼接
   const toolCalls: NonNullable<LlmMessage['tool_calls']> = []
 
@@ -223,13 +240,16 @@ async function chatStreamOpenAi(
         if (!t.startsWith('data:')) continue
         const payload = t.slice(5).trim()
         if (!payload || payload === '[DONE]') continue
-        let json: { choices?: Array<{ delta?: { content?: string; reasoning_content?: string; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> } }> }
+        let json: { choices?: Array<{ finish_reason?: string | null; delta?: { content?: string; reasoning_content?: string; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> } }> }
         try {
           json = JSON.parse(payload)
         } catch {
           continue
         }
-        const delta = json?.choices?.[0]?.delta
+        const choice = json?.choices?.[0]
+        // 关键:截断检测(推理内容与正文共享 max_tokens 预算,思考过长会截断正文)
+        if (choice?.finish_reason) finishReason = choice.finish_reason
+        const delta = choice?.delta
         if (!delta) continue
         if (typeof delta.reasoning_content === 'string') {
           reasoning += delta.reasoning_content
@@ -262,6 +282,7 @@ async function chatStreamOpenAi(
       args: safeParse(tc.function.arguments),
       raw: tc,
     })),
+    truncated: finishReason === 'length',
   }
 }
 

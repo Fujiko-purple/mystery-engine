@@ -111,7 +111,7 @@ async function buildMessages(session: GameSession): Promise<LlmMessage[]> {
 const ACTION_PROTOCOL = `
 
 【本回合协议】(引擎强制,必须逐条遵守)
-1. 正文:最终回复必须包含完整正文,具体描写玩家行动的实际结果——NPC 说了什么原话(用引号)、观察到了什么细节、环境发生了什么变化。严禁只写氛围过渡句(如"他的话在空气中落下")、严禁输出"已生成回应完毕""等待玩家下一步行动""请做出你的选择"之类的占位文本。正文是玩家唯一看到的叙事,玩家必须能从中知道到底发生了什么。
+1. 正文:最终回复必须包含完整正文,具体描写玩家行动的实际结果——NPC 说了什么原话(用引号)、观察到了什么细节、环境发生了什么变化。正文第一段必须直接描写本回合行动的后果(被问的人如何回应/现场发生了什么),严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形")。严禁只写氛围过渡句(如"他的话在空气中落下")、严禁输出"已生成回应完毕""等待玩家下一步行动""请做出你的选择"之类的占位文本。正文是玩家唯一看到的叙事,玩家必须能从中知道到底发生了什么。
 2. 登记:本轮任何新发现/证言/物品 → add_clue;新疑问 → add_suspicion;疑点已查明 → resolve_suspicion;线索间存在因果/矛盾/支持关系 → add_link。
 3. 选项:必须调用 set_options 提供 1-4 个下一步行动选项。严禁在正文中输出任何选项列表(「选项:」字样、数字/字母序号如 "1. 2. 3." 或 "A. B. C." 都不允许)——正文出现选项列表即视为严重违规。
 4. 效率:所有工具调用尽量在同一轮内一次性并行完成,不要拆成多轮反复调用;不要重复调用已执行成功的工具。
@@ -145,15 +145,32 @@ async function runTurn(
   let apCharged = false
   /** AI 本轮是否提供过选项(未提供时引擎回弹强制补调 set_options) */
   let hasSetOptions = false
+  /** 正文是否被 max_tokens 截断(推理思考过长挤掉正文预算)——截断正文必须重写 */
+  let truncated = false
+  /** 本回合 set_options 已执行过(重复调用不再执行,防 AI 空转) */
+  let setOptionsDone = false
+  /** 连续「无正文 + 纯 set_options」轮数(≥2 视为空转,提前结束循环) */
+  let emptyRounds = 0
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const { content, toolCalls, reasoning } = await chatCompletion(await buildMessages(session), TOOLS, {}, callbacks)
+    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), TOOLS, {}, callbacks)
+    truncated = truncated || !!isTruncated
     // 记录思维链(取最后一次回复的,供前端诊断查看)
     if (reasoning) finalReasoning = reasoning
 
     if (toolCalls.length > 0) {
       // 记录正文(如有),AI 可能边写正文边调工具
-      if (content?.trim()) finalText = content
+      if (content?.trim()) {
+        finalText = content
+        emptyRounds = 0
+      }
+      // 空转检测:无正文且本轮只有重复的 set_options → 提前结束(AI 在浪费请求)
+      if (content?.trim() || toolCalls.some((t) => t.name !== 'set_options')) {
+        emptyRounds = 0
+      } else {
+        emptyRounds++
+        if (emptyRounds >= 2) break
+      }
       // 1. 回传 assistant 消息(含原始 tool_calls,API 要求)
       session.messages.push({ role: 'assistant', content, tool_calls: toolCalls.map((t) => t.raw) })
       // 2. 逐个执行工具,结果作为 tool 消息回传(DEBUG_TOOLS=1 时打印调用日志)
@@ -162,7 +179,15 @@ async function runTurn(
       }
       for (const call of toolCalls) {
         if (call.name === 'spend_ap') apCharged = true
-        if (call.name === 'set_options') hasSetOptions = true
+        if (call.name === 'set_options') {
+          hasSetOptions = true
+          // 同回合去重:选项已在上一轮设置,重复执行只会无意义覆盖
+          if (setOptionsDone) {
+            session.messages.push({ role: 'tool', tool_call_id: call.id, content: '选项已在上一轮设置,无需重复调用。请直接输出正文结束本回合。' })
+            continue
+          }
+          setOptionsDone = true
+        }
         const { state, result } = applyTool(session.state, call)
         session.state = state
         session.messages.push({
@@ -178,8 +203,8 @@ async function runTurn(
 
     // 3. 无工具调用 → 这是最终回复
     finalText = content ?? finalText
-    // 正文为空/占位/夹带选项列表:回弹一轮「只输出正文」(保证玩家永远看到实际内容)
-    if (isPlaceholderText(finalText) || hasOptionList(finalText)) {
+    // 正文为空/占位/夹带选项列表/被截断:回弹一轮「只输出正文」(保证玩家永远看到实际内容)
+    if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText)) {
       const rewrite = await forceRewrite(session, callbacks)
       finalText = rewrite.text
       if (rewrite.reasoning) finalReasoning = rewrite.reasoning
@@ -190,8 +215,8 @@ async function runTurn(
     return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
   }
 
-  // 4. 超限保护:正文为空/占位/夹带选项列表时,回弹一轮「只准输出正文」的请求(不提供工具)
-  if (isPlaceholderText(finalText) || hasOptionList(finalText)) {
+  // 4. 超限保护:正文为空/占位/夹带选项列表/被截断时,回弹一轮「只准输出正文」的请求(不提供工具)
+  if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText)) {
     const rewrite = await forceRewrite(session, callbacks)
     finalText = rewrite.text
     if (rewrite.reasoning) finalReasoning = rewrite.reasoning
@@ -209,11 +234,14 @@ async function forceRewrite(
   session.messages.push({
     role: 'user',
     content:
-      '【引擎强制】你的正文为空、只是占位话、或夹带了选项列表!请立即输出有效的正文:具体描写玩家刚才行动的直接结果——NPC 说了什么原话、看到了什么细节、现场发生了什么。禁止输出"已生成回应完毕""等待玩家下一步行动"等占位文本;严禁在正文中列出选项(禁止「选项:」和 "1. 2. 3." 这类序号,选项由引擎生成)。本轮不允许调用任何工具,只输出正文。',
+      '【引擎强制】你的正文为空、只是占位话、夹带了选项列表、或被截断了!请立即输出有效的正文:第一段直接描写玩家刚才行动的直接结果——被问的 NPC 如何回应(原话)、看到了什么细节、现场发生了什么。严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形")。禁止输出"已生成回应完毕""等待玩家下一步行动"等占位文本;严禁在正文中列出选项(禁止「选项:」和 "1. 2. 3." 这类序号,选项由引擎生成)。本轮不允许调用任何工具,只输出正文。',
   })
   const retry = await chatCompletion(await buildMessages(session), [], {}, callbacks)
   const text = retry.content?.trim() ?? ''
-  return { text: isPlaceholderText(text) ? '(AI 未产生有效回复,请重试)' : text, reasoning: retry.reasoning }
+  return {
+    text: retry.truncated || isPlaceholderText(text) ? '(AI 未产生有效回复,请重试)' : text,
+    reasoning: retry.reasoning,
+  }
 }
 
 /**
