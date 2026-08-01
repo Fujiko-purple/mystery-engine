@@ -33,6 +33,14 @@ export interface ChatOptions {
   maxTokens?: number
 }
 
+/**
+ * 请求端点:浏览器(Vite)走 /api 代理(Key 由 dev server 注入);
+ * Node 测试环境通过环境变量 LLM_ENDPOINT 直连,并自行携带 Key。
+ */
+const g = globalThis as { process?: { env?: Record<string, string | undefined> } }
+const endpoint = g.process?.env?.LLM_ENDPOINT ?? '/api/chat/completions'
+const isProxy = endpoint.startsWith('/')
+
 /** 调用 DeepSeek 对话接口(非流式) */
 export async function chatCompletion(
   messages: LlmMessage[],
@@ -52,9 +60,15 @@ export async function chatCompletion(
     max_tokens: opts.maxTokens ?? 2048,
   }
 
-  const res = await fetch('/api/chat/completions', {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (!isProxy) {
+    // Node 直连模式:注入 Authorization(代理模式由 dev server 注入,此处不带)
+    headers.Authorization = `Bearer ${g.process?.env?.DEEPSEEK_API_KEY ?? ''}`
+  }
+
+  const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
   })
 

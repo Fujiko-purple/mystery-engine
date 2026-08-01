@@ -64,12 +64,40 @@ function buildSnapshot(state: GameState): string {
   return lines.join('\n')
 }
 
+/**
+ * 历史裁剪(滑动窗口)
+ * 关键:tool 消息必须紧跟其前导 assistant(tool_calls) 消息,裁剪不能把链截断,
+ * 否则会产生「孤儿 tool 消息」,API 会拒绝(400)。
+ */
+function trimHistory(session: GameSession): void {
+  const msgs = session.messages
+  let cut = Math.max(0, msgs.length - HISTORY_LIMIT)
+  for (;;) {
+    const at = msgs[cut]
+    if (!at) break
+    if (at.role === 'tool') {
+      // 切割点落在 tool 消息上:向前找到其前导 assistant(tool_calls) 并整体保留
+      let j = cut - 1
+      while (j >= 0 && msgs[j].role !== 'assistant') j--
+      if (j >= 0 && msgs[j].tool_calls) {
+        cut = j
+        continue
+      }
+      cut++ // 数据异常:找不到前导,丢弃该孤儿消息
+      continue
+    }
+    break // 普通消息或 assistant(无 tool_calls):安全切割点
+  }
+  session.messages = msgs.slice(cut)
+}
+
 /** 组装发送给 AI 的消息:规则 + 快照 + 滑动窗口历史 */
 function buildMessages(session: GameSession): LlmMessage[] {
+  trimHistory(session)
   return [
     { role: 'system', content: buildSystemPrompt() },
     { role: 'user', content: buildSnapshot(session.state) },
-    ...session.messages.slice(-HISTORY_LIMIT),
+    ...session.messages,
   ]
 }
 
