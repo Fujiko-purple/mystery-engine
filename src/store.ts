@@ -19,6 +19,7 @@ import {
   type GameSession,
 } from './engine/game'
 import type { Difficulty, GameState } from './engine/types'
+import type { StreamCallbacks } from './engine/llm'
 import { getArchive, saveArchiveEntry, buildHistoryTopics, type TurnEntry, type ArchiveEntry } from './archive'
 
 interface GameStore {
@@ -31,6 +32,8 @@ interface GameStore {
   history: TurnEntry[]
   /** 结局档案(已归档的案件) */
   archive: ArchiveEntry[]
+  /** AI 思维链实时流(等待回复期间增量显示) */
+  thinkingStream: string
 
   init(): Promise<void>
   chooseScene(index: number): Promise<void>
@@ -45,7 +48,7 @@ interface GameStore {
 
 /** 包装引擎调用:统一 busy/error 处理,成功回合后记录回放;结局时自动归档 */
 async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn: (s: GameStore) => Promise<GameState>) {
-  set(() => ({ busy: true, error: null }))
+  set(() => ({ busy: true, error: null, thinkingStream: '' }))
   try {
     const s = useGameStore.getState()
     await fn(s)
@@ -93,87 +96,95 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
   }
 }
 
-export const useGameStore = create<GameStore>((set) => ({
-  session: newSession(),
-  busy: false,
-  error: null,
-  history: [],
-  archive: getArchive(),
+export const useGameStore = create<GameStore>((set) => {
+  /** 流式回调:思维链增量写入 thinkingStream */
+  const streamCallbacks = (): StreamCallbacks => ({
+    onReasoning: (d) => set((s) => ({ thinkingStream: s.thinkingStream + d })),
+  })
 
-  /** 启动/再来一局:清空旧回放,请求三个场景选项(注入历史案件防同质化) */
-  init() {
-    set(() => ({ history: [] }))
-    return wrap(set, async (s) => {
-      await requestSceneOptions(s.session, buildHistoryTopics())
-      return s.session.state
-    })
-  },
+  return {
+    session: newSession(),
+    busy: false,
+    error: null,
+    history: [],
+    archive: getArchive(),
+    thinkingStream: '',
 
-  /** 玩家选择场景(AI 生成氛围铺垫后进入难度选择;场景名由引擎直接补上,不依赖 AI) */
-  chooseScene(index: number) {
-    return wrap(set, async (s) => {
-      const scene = s.session.state.sceneOptions[index - 1]
-      await selectScene(s.session, index)
-      enterDifficultySelect(s.session)
-      if (scene) {
-        s.session.state = { ...s.session.state, sceneName: scene.name, sceneDesc: scene.desc }
-      }
-      return s.session.state
-    })
-  },
+    /** 启动/再来一局:清空旧回放,请求三个场景选项(注入历史案件防同质化) */
+    init() {
+      set(() => ({ history: [] }))
+      return wrap(set, async (s) => {
+        await requestSceneOptions(s.session, buildHistoryTopics(), streamCallbacks())
+        return s.session.state
+      })
+    },
 
-  /** 玩家选择难度后正式开局 */
-  chooseDifficulty(d: Difficulty) {
-    return wrap(set, async (s) => {
-      await startGame(s.session, d)
-      return s.session.state
-    })
-  },
+    /** 玩家选择场景(AI 生成氛围铺垫后进入难度选择;场景名由引擎直接补上,不依赖 AI) */
+    chooseScene(index: number) {
+      return wrap(set, async (s) => {
+        const scene = s.session.state.sceneOptions[index - 1]
+        await selectScene(s.session, index, streamCallbacks())
+        enterDifficultySelect(s.session)
+        if (scene) {
+          s.session.state = { ...s.session.state, sceneName: scene.name, sceneDesc: scene.desc }
+        }
+        return s.session.state
+      })
+    },
 
-  /** 常规行动(选项/自由行动) */
-  act(text: string) {
-    return wrap(set, async (s) => {
-      await playerAction(s.session, text)
-      return s.session.state
-    })
-  },
+    /** 玩家选择难度后正式开局 */
+    chooseDifficulty(d: Difficulty) {
+      return wrap(set, async (s) => {
+        await startGame(s.session, d, streamCallbacks())
+        return s.session.state
+      })
+    },
 
-  /** 进入思维殿堂 */
-  openMindPalace() {
-    return wrap(set, async (s) => {
-      await mindPalaceOpen(s.session)
-      return s.session.state
-    })
-  },
+    /** 常规行动(选项/自由行动) */
+    act(text: string) {
+      return wrap(set, async (s) => {
+        await playerAction(s.session, text, streamCallbacks())
+        return s.session.state
+      })
+    },
 
-  /** 思维殿堂提交推理 */
-  submitHypothesis(hypothesis: string) {
-    return wrap(set, async (s) => {
-      await mindPalaceSubmit(s.session, hypothesis)
-      return s.session.state
-    })
-  },
+    /** 进入思维殿堂 */
+    openMindPalace() {
+      return wrap(set, async (s) => {
+        await mindPalaceOpen(s.session, streamCallbacks())
+        return s.session.state
+      })
+    },
 
-  /** 最终指控 */
-  doAccuse(text: string) {
-    return wrap(set, async (s) => {
-      await accuse(s.session, text)
-      return s.session.state
-    })
-  },
+    /** 思维殿堂提交推理 */
+    submitHypothesis(hypothesis: string) {
+      return wrap(set, async (s) => {
+        await mindPalaceSubmit(s.session, hypothesis, streamCallbacks())
+        return s.session.state
+      })
+    },
 
-  /** 切换场景 */
-  doSwitchScene() {
-    return wrap(set, async (s) => {
-      await switchScene(s.session)
-      return s.session.state
-    })
-  },
+    /** 最终指控 */
+    doAccuse(text: string) {
+      return wrap(set, async (s) => {
+        await accuse(s.session, text, streamCallbacks())
+        return s.session.state
+      })
+    },
 
-  clearError() {
-    set(() => ({ error: null }))
-  },
-}))
+    /** 切换场景 */
+    doSwitchScene() {
+      return wrap(set, async (s) => {
+        await switchScene(s.session, streamCallbacks())
+        return s.session.state
+      })
+    },
+
+    clearError() {
+      set(() => ({ error: null }))
+    },
+  }
+})
 
 /** 便捷派生:当前游戏状态 */
 export const selectState = (s: GameStore): GameState => s.session.state

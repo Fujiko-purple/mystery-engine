@@ -13,6 +13,7 @@ import { HistoryModal } from './HistoryModal'
 export function MainPlay() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
+  const thinkingStream = useGameStore((s) => s.thinkingStream)
   const act = useGameStore((s) => s.act)
   const openMindPalace = useGameStore((s) => s.openMindPalace)
   const doSwitchScene = useGameStore((s) => s.doSwitchScene)
@@ -66,6 +67,19 @@ export function MainPlay() {
 
   return (
     <div className="space-y-4">
+      {/* AI 思考中:实时思维链(流式,不用等全部生成完) */}
+      {busy && thinkingStream && (
+        <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
+          <div className="mb-1 flex items-center gap-2 text-xs text-violet-300">
+            <span className="animate-pulse">💭 AI 思考中...</span>
+            <span className="text-slate-500">(思维链实时显示,可判断 AI 是否正常工作中)</span>
+          </div>
+          <div className="max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-slate-500">
+            {thinkingStream}
+          </div>
+        </div>
+      )}
+
       {/* 描述区 */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur">
         {state.lastAction && <div className="mb-3 text-sm text-slate-500">✓ 您选择了:{state.lastAction}</div>}

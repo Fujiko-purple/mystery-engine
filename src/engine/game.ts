@@ -7,7 +7,7 @@
 import { applyTool, clearTurnFlags, createInitialState } from './state'
 import { buildSystemPrompt } from './prompt'
 import { TOOLS } from './tools'
-import { chatCompletion, type LlmMessage } from './llm'
+import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
 import type { GameState, Difficulty, ToolCall } from './types'
 import { CLUE_ICONS } from './types'
 
@@ -133,13 +133,14 @@ async function runTurn(
   userContent: string,
   countTurn = false,
   protocol = ACTION_PROTOCOL,
+  callbacks: StreamCallbacks = {},
 ): Promise<GameState> {
   session.messages.push({ role: 'user', content: userContent + protocol })
   let finalText = ''
   let finalReasoning: string | null = null
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const { content, toolCalls, reasoning } = await chatCompletion(buildMessages(session), TOOLS)
+    const { content, toolCalls, reasoning } = await chatCompletion(buildMessages(session), TOOLS, {}, callbacks)
     // 记录思维链(取最后一次回复的,供前端诊断查看)
     if (reasoning) finalReasoning = reasoning
 
@@ -230,7 +231,7 @@ function finishTurn(session: GameSession, finalText: string, countTurn: boolean,
 /* ---------------- 对外入口 ---------------- */
 
 /** 开局:请求三个场景选项(historyTopics 为历史案件列表,用于防同质化) */
-export function requestSceneOptions(session: GameSession, historyTopics = ''): Promise<GameState> {
+export function requestSceneOptions(session: GameSession, historyTopics = '', callbacks: StreamCallbacks = {}): Promise<GameState> {
   const historyNote = historyTopics
     ? `\n【历史案件】(你已主持过以下案件,新案件的主题/谜题/设定不得与它们雷同,务必创新):${historyTopics}`
     : ''
@@ -239,17 +240,19 @@ export function requestSceneOptions(session: GameSession, historyTopics = ''): P
     `【开局】游戏开始,请提供三个场景选项。${historyNote}`,
     false,
     SCENE_PROTOCOL,
+    callbacks,
   )
 }
 
 /** 玩家选定场景(生成氛围铺垫后进入难度选择) */
-export function selectScene(session: GameSession, sceneIndex: number): Promise<GameState> {
+export function selectScene(session: GameSession, sceneIndex: number, callbacks: StreamCallbacks = {}): Promise<GameState> {
   const scene = session.state.sceneOptions[sceneIndex - 1]
   return runTurn(
     session,
     `【选择场景】玩家选择了场景 ${sceneIndex}:「${scene?.name ?? ''}」。请生成一段氛围感强的开场描述,并做好开局准备。`,
     false,
     SCENE_PROTOCOL,
+    callbacks,
   )
 }
 
@@ -260,57 +263,62 @@ export function enterDifficultySelect(session: GameSession): GameState {
 }
 
 /** 玩家选定难度后正式开局 */
-export function startGame(session: GameSession, difficulty: Difficulty): Promise<GameState> {
+export function startGame(session: GameSession, difficulty: Difficulty, callbacks: StreamCallbacks = {}): Promise<GameState> {
   return runTurn(
     session,
     `【开局】玩家选择了难度:${difficulty}。请调用 start_game 开始游戏,并生成开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点、第一组行动选项。`,
     false,
     ACTION_PROTOCOL,
+    callbacks,
   )
 }
 
 /** 常规回合:玩家选择选项或自由行动 */
-export function playerAction(session: GameSession, actionText: string): Promise<GameState> {
-  return runTurn(session, `【行动】玩家:${actionText}`, true)
+export function playerAction(session: GameSession, actionText: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
+  return runTurn(session, `【行动】玩家:${actionText}`, true, ACTION_PROTOCOL, callbacks)
 }
 
 /** 进入思维殿堂(AI 列出矛盾并询问假说) */
-export function mindPalaceOpen(session: GameSession): Promise<GameState> {
+export function mindPalaceOpen(session: GameSession, callbacks: StreamCallbacks = {}): Promise<GameState> {
   return runTurn(
     session,
     '【思维殿堂】玩家进入思维殿堂整理思路。请列出当前 2-3 个核心矛盾或断裂的逻辑链,并询问玩家的核心假说。本回合无需提供选项。',
     false,
     '',
+    callbacks,
   )
 }
 
 /** 思维殿堂:玩家提交推理 */
-export function mindPalaceSubmit(session: GameSession, hypothesis: string): Promise<GameState> {
+export function mindPalaceSubmit(session: GameSession, hypothesis: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
   return runTurn(
     session,
     `【思维殿堂】玩家的推理:${hypothesis}。请评估并调用 feedback_mind_palace 反馈。本回合无需提供选项。`,
     true,
     '',
+    callbacks,
   )
 }
 
 /** 最终指控 */
-export function accuse(session: GameSession, accusation: string): Promise<GameState> {
+export function accuse(session: GameSession, accusation: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
   return runTurn(
     session,
     `【最终指控】玩家指认:${accusation}。请按凶手/手法/决定性证据三要素判定,调用 accuse。本回合无需提供选项。`,
     true,
     '',
+    callbacks,
   )
 }
 
 /** 切换场景 */
-export function switchScene(session: GameSession): Promise<GameState> {
+export function switchScene(session: GameSession, callbacks: StreamCallbacks = {}): Promise<GameState> {
   return runTurn(
     session,
     '【切换场景】玩家请求切换场景(游戏状态将自动重置)。',
     false,
     SCENE_PROTOCOL,
+    callbacks,
   )
 }
 

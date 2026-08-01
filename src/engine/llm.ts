@@ -1,7 +1,7 @@
 /**
- * LLM API 封装 —— 多提供商支持
- * - OpenAI 兼容系(DeepSeek/GPT/Kimi/智谱/通义):走 /api 代理,原生格式
- * - Anthropic 系(Claude):走 /api/anthropic 代理,引擎内做协议转换
+ * LLM API 封装 —— 多提供商 + 流式输出
+ * - OpenAI 兼容系(DeepSeek/GPT/Kimi/智谱/通义):流式(SSE),思维链/正文实时增量回调
+ * - Anthropic 系(Claude):非流式,引擎内做协议转换
  * 引擎内部统一用 OpenAI 消息格式存储历史,llm.ts 负责双向转换。
  */
 
@@ -38,6 +38,19 @@ export interface ChatOptions {
   maxTokens?: number
 }
 
+/** 流式增量回调:前端可实时展示思维链/正文,不用等全部生成完 */
+export interface StreamCallbacks {
+  onReasoning?: (delta: string) => void
+  onText?: (delta: string) => void
+}
+
+/**
+ * 请求超时(毫秒)
+ * 注意:推理模型(如 deepseek-v4-pro)思考可能长达数分钟,
+ * 超时只是「无响应保护」,不能设太短——默认 5 分钟,长思考不会被误杀。
+ */
+const REQUEST_TIMEOUT = 300_000
+
 /** 运行环境探测 */
 const g = globalThis as { process?: { env?: Record<string, string | undefined> } }
 
@@ -54,10 +67,13 @@ function buildOpenAiBody(messages: LlmMessage[], tools: LlmTool[], opts: ChatOpt
     })),
     tools,
     temperature: opts.temperature ?? 0.7,
-    max_tokens: opts.maxTokens ?? 2048,
+    // 输出上限 8192:正文 + 思维链都可能很长,2048 会导致正文被截断、
+    // 选项/扣AP等工具调用根本来不及发出(已实测复现)
+    max_tokens: opts.maxTokens ?? 8192,
   }
 }
 
+/** 解析 OpenAI 非流式响应 */
 function parseOpenAiResponse(data: unknown): ChatResult {
   const message = (data as {
     choices?: Array<{ message?: { content?: string | null; reasoning_content?: string | null; tool_calls?: NonNullable<LlmMessage['tool_calls']> } }>
@@ -113,7 +129,7 @@ function toAnthropic(messages: LlmMessage[], tools: LlmTool[], opts: ChatOptions
 
   return {
     model: undefined as string | undefined,
-    max_tokens: opts.maxTokens ?? 2048,
+    max_tokens: opts.maxTokens ?? 8192,
     temperature: opts.temperature ?? 0.7,
     ...(system ? { system } : {}),
     messages: out,
@@ -142,14 +158,110 @@ function parseAnthropicResponse(data: unknown): ChatResult {
   return { content: text || null, reasoning: thinking || null, toolCalls }
 }
 
-/* ---------------- 公共入口 ---------------- */
+/* ---------------- 公共请求与流式解析 ---------------- */
+
+/** 非 2xx 时提取错误信息并抛出 */
+async function ensureOk(res: Response): Promise<void> {
+  if (res.ok) return
+  let detail = ''
+  try {
+    const data = await res.json()
+    detail = data?.error?.message ?? JSON.stringify(data).slice(0, 200)
+  } catch {
+    /* 忽略响应体解析失败 */
+  }
+  throw new Error(`LLM 请求失败 (${res.status}): ${detail}`)
+}
+
+/** 统一非流式响应处理 */
+async function handleResponse(res: Response, isAnthropic: boolean): Promise<ChatResult> {
+  await ensureOk(res)
+  const data = await res.json()
+  return isAnthropic ? parseAnthropicResponse(data) : parseOpenAiResponse(data)
+}
 
 /**
- * 请求超时(毫秒)
- * 注意:推理模型(如 deepseek-v4-pro)思考可能长达数分钟,
- * 超时只是「无响应保护」,不能设太短——默认 5 分钟,长思考不会被误杀。
+ * OpenAI 兼容流式请求(SSE)
+ * - reasoning_content / content 增量实时回调(前端可流式展示思维链)
+ * - tool_calls 按 index 增量拼接(流式协议要求)
  */
-const REQUEST_TIMEOUT = 300_000
+async function chatStreamOpenAi(
+  url: string,
+  headers: Record<string, string>,
+  bodyObj: Record<string, unknown>,
+  callbacks: StreamCallbacks,
+): Promise<ChatResult> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ ...bodyObj, stream: true }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+  })
+  await ensureOk(res)
+
+  const reader = res.body?.getReader()
+  if (!reader) throw new Error('LLM 流式响应不可读')
+
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let content = ''
+  let reasoning = ''
+  // 流式工具调用:按 index 增量拼接
+  const toolCalls: NonNullable<LlmMessage['tool_calls']> = []
+
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const events = buffer.split('\n\n')
+    buffer = events.pop() ?? ''
+    for (const ev of events) {
+      for (const line of ev.split('\n')) {
+        const t = line.trim()
+        if (!t.startsWith('data:')) continue
+        const payload = t.slice(5).trim()
+        if (!payload || payload === '[DONE]') continue
+        let json: { choices?: Array<{ delta?: { content?: string; reasoning_content?: string; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> } }> }
+        try {
+          json = JSON.parse(payload)
+        } catch {
+          continue
+        }
+        const delta = json?.choices?.[0]?.delta
+        if (!delta) continue
+        if (typeof delta.reasoning_content === 'string') {
+          reasoning += delta.reasoning_content
+          callbacks.onReasoning?.(delta.reasoning_content)
+        }
+        if (typeof delta.content === 'string') {
+          content += delta.content
+          callbacks.onText?.(delta.content)
+        }
+        if (Array.isArray(delta.tool_calls)) {
+          for (const tc of delta.tool_calls) {
+            const idx = tc.index ?? 0
+            if (!toolCalls[idx]) toolCalls[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } }
+            if (tc.id) toolCalls[idx].id = tc.id
+            if (tc.function?.name) toolCalls[idx].function.name = tc.function.name
+            if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments
+          }
+        }
+      }
+    }
+  }
+
+  const completed = toolCalls.filter((tc) => tc.id && tc.function.name)
+  return {
+    content: content || null,
+    reasoning: reasoning || null,
+    toolCalls: completed.map((tc) => ({
+      id: tc.id,
+      name: tc.function.name,
+      args: safeParse(tc.function.arguments),
+      raw: tc,
+    })),
+  }
+}
 
 /** 获取当前 API 的可用模型列表(OpenAI 兼容 GET /models;Anthropic GET /v1/models) */
 export async function fetchModels(): Promise<string[]> {
@@ -163,21 +275,22 @@ export async function fetchModels(): Promise<string[]> {
     },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT),
   })
-  if (!res.ok) throw new Error(`模型列表请求失败 (${res.status})`)
+  await ensureOk(res)
   const data = (await res.json()) as { data?: Array<{ id?: string }> }
   return (data?.data ?? []).map((m) => m.id ?? '').filter(Boolean)
 }
 
-/** 调用 LLM(自动分派:Node 直连 / 浏览器代理 / Anthropic 协议) */
+/** 调用 LLM(自动分派;OpenAI 兼容系走流式,Anthropic/Node 测试走非流式) */
 export async function chatCompletion(
   messages: LlmMessage[],
   tools: LlmTool[],
   opts: ChatOptions = {},
+  callbacks: StreamCallbacks = {},
 ): Promise<ChatResult> {
   const cfg = getLlmConfig()
   const model = cfg.model || 'deepseek-v4-flash'
 
-  // Node 直连模式(测试脚本):OpenAI 兼容协议直连
+  // Node 直连模式(测试脚本):OpenAI 兼容协议非流式直连
   if (g.process?.env?.LLM_ENDPOINT) {
     const body = { ...buildOpenAiBody(messages, tools, opts), model }
     const res = await fetch(g.process.env.LLM_ENDPOINT, {
@@ -191,7 +304,7 @@ export async function chatCompletion(
     return await handleResponse(res, false)
   }
 
-  // 浏览器:Anthropic 协议走专用路径
+  // 浏览器:Anthropic 协议走专用路径(非流式)
   if (cfg.provider === 'anthropic') {
     const body = { ...toAnthropic(messages, tools, opts), model }
     const res = await fetch('/api/anthropic/messages', {
@@ -207,35 +320,18 @@ export async function chatCompletion(
     return await handleResponse(res, true)
   }
 
-  // 浏览器:OpenAI 兼容协议,Key/Base 经请求头传给本地代理
+  // 浏览器:OpenAI 兼容协议 → 流式(Key/Base 经请求头传给本地代理)
   const body = { ...buildOpenAiBody(messages, tools, opts), model }
-  const res = await fetch('/api/chat/completions', {
-    method: 'POST',
-    headers: {
+  return await chatStreamOpenAi(
+    '/api/chat/completions',
+    {
       'Content-Type': 'application/json',
       'X-Api-Key': cfg.apiKey,
       'X-Api-Base': cfg.baseUrl,
     },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT),
-  })
-  return await handleResponse(res, false)
-}
-
-/** 统一响应处理与错误提取 */
-async function handleResponse(res: Response, isAnthropic: boolean): Promise<ChatResult> {
-  if (!res.ok) {
-    let detail = ''
-    try {
-      const data = await res.json()
-      detail = data?.error?.message ?? JSON.stringify(data).slice(0, 200)
-    } catch {
-      /* 忽略响应体解析失败 */
-    }
-    throw new Error(`LLM 请求失败 (${res.status}): ${detail}`)
-  }
-  const data = await res.json()
-  return isAnthropic ? parseAnthropicResponse(data) : parseOpenAiResponse(data)
+    body,
+    callbacks,
+  )
 }
 
 /** 解析 JSON 参数(容错:解析失败给空对象,让引擎报错回传 AI 修正) */
