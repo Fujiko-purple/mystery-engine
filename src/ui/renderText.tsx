@@ -20,10 +20,16 @@ function renderBold(text: string): ReactNode[] {
   })
 }
 
-/** 行内解析 💬 "..." / 💭 [...] / **粗体** */
+/**
+ * 行内解析:
+ * 💬 "..."  → 对话(蓝)
+ * "..." / "..." /「...」 → 对话(蓝)——即使 AI 没写 💬 前缀也识别
+ * 💭 [...]  → 内心(灰)
+ * **粗体**  → 加粗
+ */
 function inlineParse(line: string): ReactNode[] {
-  // 先按对话/内心标记切分,保留分隔符
-  const parts = line.split(/(💬\s*"[^"]*"|💭\s*\[[^\]]*\])/g)
+  // 先按对话/内心/普通引号切分,保留分隔符
+  const parts = line.split(/(💬\s*"[^"]*"|💭\s*\[[^\]]*\]|[""][^""]*[""]|「[^」]*」)/g)
   return parts.map((part, i) => {
     if (part.startsWith('💬')) {
       return (
@@ -35,6 +41,18 @@ function inlineParse(line: string): ReactNode[] {
     if (part.startsWith('💭')) {
       return (
         <span key={i} className="text-slate-400 italic">
+          {renderBold(part)}
+        </span>
+      )
+    }
+    // 普通引号包裹的内容(无 💬 前缀)→ 对话色
+    if (
+      (part.startsWith('"') && part.endsWith('"')) ||
+      (part.startsWith('"') && part.endsWith('"')) ||
+      (part.startsWith('「') && part.endsWith('」'))
+    ) {
+      return (
+        <span key={i} className="text-sky-300 italic">
           {renderBold(part)}
         </span>
       )

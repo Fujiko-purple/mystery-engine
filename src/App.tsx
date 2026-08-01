@@ -6,7 +6,7 @@
  */
 
 import { useGameStore, selectState } from './store'
-import { GameBackground, Hud, ErrorBanner } from './ui/layout'
+import { GameBackground, Hud, ErrorBanner, ThinkingIndicator } from './ui/layout'
 import { Lobby } from './ui/Lobby'
 import { SceneSelect } from './ui/SceneSelect'
 import { DifficultySelect } from './ui/DifficultySelect'
@@ -20,6 +20,8 @@ export default function App() {
     <GameBackground>
       <Hud />
       <ErrorBanner />
+      {/* 深度思考指示器:所有阶段(AI 思考处)都可见 */}
+      <ThinkingIndicator />
       {state.phase === 'lobby' && <Lobby />}
       {state.phase === 'scene-select' && <SceneSelect />}
       {state.phase === 'difficulty-select' && <DifficultySelect />}

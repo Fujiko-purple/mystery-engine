@@ -13,7 +13,6 @@ import { HistoryModal } from './HistoryModal'
 export function MainPlay() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
-  const thinkingStream = useGameStore((s) => s.thinkingStream)
   const act = useGameStore((s) => s.act)
   const openMindPalace = useGameStore((s) => s.openMindPalace)
   const doSwitchScene = useGameStore((s) => s.doSwitchScene)
@@ -21,7 +20,6 @@ export function MainPlay() {
   const [palaceOpen, setPalaceOpen] = useState(false)
   const [graphOpen, setGraphOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [thinkingOpen, setThinkingOpen] = useState(false)
   /** 当前选中的行动(点选高亮,点发送才提交,防连点) */
   const [selected, setSelected] = useState<string | null>(null)
 
@@ -67,20 +65,6 @@ export function MainPlay() {
 
   return (
     <div className="space-y-4">
-      {/* AI 思考中:深度思考按钮,点击才展开流式思维链(平时不显示固定 UI) */}
-      {busy && thinkingStream && (
-        <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-3">
-          <button onClick={() => setThinkingOpen(!thinkingOpen)} className="text-xs text-violet-300 transition hover:text-violet-200">
-            🧠 深度思考中...{thinkingOpen ? ' ▴ 收起' : ' ▾ 查看'}
-          </button>
-          {thinkingOpen && (
-            <div className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-slate-500">
-              {thinkingStream}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* 描述区 */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur">
         {state.lastAction && <div className="mb-3 text-sm text-slate-500">✓ 您选择了:{state.lastAction}</div>}

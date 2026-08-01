@@ -140,6 +140,8 @@ async function runTurn(
   let finalReasoning: string | null = null
   /** AI 本轮是否扣过 AP(未扣且是选项行动时,引擎兜底补扣) */
   let apCharged = false
+  /** AI 本轮是否提供过选项(未提供时引擎回弹强制补调 set_options) */
+  let hasSetOptions = false
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const { content, toolCalls, reasoning } = await chatCompletion(await buildMessages(session), TOOLS, {}, callbacks)
@@ -157,6 +159,7 @@ async function runTurn(
       }
       for (const call of toolCalls) {
         if (call.name === 'spend_ap') apCharged = true
+        if (call.name === 'set_options') hasSetOptions = true
         const { state, result } = applyTool(session.state, call)
         session.state = state
         session.messages.push({
@@ -182,6 +185,7 @@ async function runTurn(
       if (retry.reasoning) finalReasoning = retry.reasoning
     }
     ensureApCharged(session, userContent, countTurn, apCharged)
+    await ensureOptions(session, countTurn, hasSetOptions, callbacks)
     session.messages.push({ role: 'assistant', content: finalText })
     return finishTurn(session, finalText, countTurn, finalReasoning)
   }
@@ -199,6 +203,7 @@ async function runTurn(
     session.messages.push({ role: 'assistant', content: finalText })
   }
   ensureApCharged(session, userContent, countTurn, apCharged)
+  await ensureOptions(session, countTurn, hasSetOptions, callbacks)
   return finishTurn(session, finalText, countTurn, finalReasoning)
 }
 
@@ -210,6 +215,34 @@ function ensureApCharged(session: GameSession, userContent: string, countTurn: b
   if (!countTurn || apCharged || userContent.includes('自由行动:')) return
   const { state } = applyTool(session.state, { name: 'spend_ap', args: { amount: 1 } })
   session.state = state
+}
+
+/**
+ * 引擎兜底:玩家行动回合若 AI 忘了调 set_options,回弹一轮强制补调,
+ * 保证选项按钮永远有内容(否则会出现「正文更新了、选项还是旧的」)。
+ */
+async function ensureOptions(
+  session: GameSession,
+  countTurn: boolean,
+  hasSetOptions: boolean,
+  callbacks: StreamCallbacks,
+): Promise<void> {
+  if (!countTurn || hasSetOptions || session.state.phase === 'ended') return
+  session.messages.push({
+    role: 'user',
+    content: '【引擎】你还没有调用 set_options 提供下一轮的行动选项!请立即调用 set_options 提供 1-4 个选项,不需要输出正文。',
+  })
+  const retry = await chatCompletion(await buildMessages(session), TOOLS, {}, callbacks)
+  if (retry.toolCalls.length > 0) {
+    session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
+    for (const call of retry.toolCalls) {
+      const { state, result } = applyTool(session.state, call)
+      session.state = state
+      session.messages.push({ role: 'tool', tool_call_id: call.id, content: result.ok ? '已执行' : `错误: ${result.error}` })
+    }
+  } else {
+    session.messages.push({ role: 'assistant', content: retry.content ?? '' })
+  }
 }
 
 /** 从回合消息中提取玩家动作(去掉协议与前缀) */
@@ -264,12 +297,12 @@ export function requestSceneOptions(session: GameSession, historyTopics = '', ca
   )
 }
 
-/** 玩家选定场景(生成氛围铺垫后进入难度选择) */
+/** 玩家选定场景(简短氛围铺垫;正式开场在选完难度后展开,避免重复) */
 export function selectScene(session: GameSession, sceneIndex: number, callbacks: StreamCallbacks = {}): Promise<GameState> {
   const scene = session.state.sceneOptions[sceneIndex - 1]
   return runTurn(
     session,
-    `【选择场景】玩家选择了场景 ${sceneIndex}:「${scene?.name ?? ''}」。请生成一段氛围感强的开场描述,并做好开局准备。`,
+    `【选择场景】玩家选择了场景 ${sceneIndex}:「${scene?.name ?? ''}」。请输出简短的氛围铺垫(两三句话即可),正式开场将在玩家选择难度后展开,本回合不要展开完整剧情。`,
     false,
     SCENE_PROTOCOL,
     callbacks,
@@ -291,11 +324,11 @@ export function closeMindPalace(session: GameSession): GameState {
   return session.state
 }
 
-/** 玩家选定难度后正式开局 */
+/** 玩家选定难度后正式开局(承接之前的环境,不重复铺垫) */
 export function startGame(session: GameSession, difficulty: Difficulty, callbacks: StreamCallbacks = {}): Promise<GameState> {
   return runTurn(
     session,
-    `【开局】玩家选择了难度:${difficulty}。请调用 start_game 开始游戏,并生成开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点、第一组行动选项。`,
+    `【开局】玩家选择了难度:${difficulty}。请调用 start_game 开始游戏,并生成正式开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点、第一组行动选项。注意:直接承接之前已铺垫的氛围与场景,不要重复叙述玩家已知的背景介绍。`,
     false,
     ACTION_PROTOCOL,
     callbacks,

@@ -4,7 +4,7 @@
  * 对应原前端需求文档的暗色氛围配色。
  */
 
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useGameStore, selectState } from '../store'
 import { ApiSettings } from './ApiSettings'
 import { PromptEditor } from './PromptEditor'
@@ -116,6 +116,38 @@ export function ErrorBanner() {
       <button onClick={clearError} className="text-xs text-red-400 underline">
         关闭
       </button>
+    </div>
+  )
+}
+
+/**
+ * 深度思考指示器(全局,所有阶段可见)
+ * AI 思考时显示按钮,点击展开流式思维链;平时不显示。
+ */
+export function ThinkingIndicator() {
+  const busy = useGameStore((s) => s.busy)
+  const thinkingStream = useGameStore((s) => s.thinkingStream)
+  const [open, setOpen] = useState(false)
+
+  // 新一轮思考开始时自动收起
+  useEffect(() => {
+    if (busy && !thinkingStream) setOpen(false)
+  }, [busy, thinkingStream])
+
+  if (!busy || !thinkingStream) return null
+  return (
+    <div className="mb-4 rounded-xl border border-violet-500/20 bg-violet-500/5 p-3">
+      <button
+        onClick={() => setOpen(!open)}
+        className="text-xs text-violet-300 transition hover:text-violet-200"
+      >
+        🧠 深度思考中...{open ? ' ▴ 收起' : ' ▾ 查看'}
+      </button>
+      {open && (
+        <div className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-slate-500">
+          {thinkingStream}
+        </div>
+      )}
     </div>
   )
 }

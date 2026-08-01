@@ -35,6 +35,8 @@ interface GameStore {
   archive: ArchiveEntry[]
   /** AI 思维链实时流(等待回复期间增量显示) */
   thinkingStream: string
+  /** 进入思维殿堂前的正文(关闭殿堂时恢复,避免主界面残留殿堂内容) */
+  palacePrevText: string
 
   init(): Promise<void>
   chooseScene(index: number): Promise<void>
@@ -44,7 +46,7 @@ interface GameStore {
   submitHypothesis(hypothesis: string): Promise<void>
   doAccuse(text: string): Promise<void>
   doSwitchScene(): Promise<void>
-  /** 关闭思维殿堂弹窗(重置引擎 open 状态) */
+  /** 关闭思维殿堂弹窗(重置引擎 open 状态,恢复进入前的正文) */
   closePalace(): void
   clearError(): void
 }
@@ -112,6 +114,7 @@ export const useGameStore = create<GameStore>((set) => {
     history: [],
     archive: getArchive(),
     thinkingStream: '',
+    palacePrevText: '',
 
     /** 启动/再来一局:清空旧回放,请求三个场景选项(注入历史案件防同质化) */
     init() {
@@ -151,9 +154,10 @@ export const useGameStore = create<GameStore>((set) => {
       })
     },
 
-    /** 进入思维殿堂 */
+    /** 进入思维殿堂(保存进入前正文,供关闭时恢复) */
     openMindPalace() {
       return wrap(set, async (s) => {
+        set(() => ({ palacePrevText: s.session.state.lastText }))
         await mindPalaceOpen(s.session, streamCallbacks())
         return s.session.state
       })
@@ -183,11 +187,14 @@ export const useGameStore = create<GameStore>((set) => {
       })
     },
 
-    /** 关闭思维殿堂:本地弹窗 + 引擎状态一起重置 */
+    /** 关闭思维殿堂:重置引擎状态 + 恢复进入前的正文(殿堂内容只留在弹窗里) */
     closePalace() {
       const s = useGameStore.getState()
       closeMindPalace(s.session)
-      set(() => ({ error: null }))
+      if (s.palacePrevText) {
+        s.session.state = { ...s.session.state, lastText: s.palacePrevText }
+      }
+      set(() => ({ palacePrevText: '' }))
     },
 
     clearError() {
