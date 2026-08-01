@@ -8,6 +8,7 @@ import { renderAiText } from './renderText'
 import { StatusPanel } from './StatusPanel'
 import { ClueGraph } from './ClueGraph'
 import { MindPalace } from './MindPalace'
+import { HistoryModal } from './HistoryModal'
 
 export function MainPlay() {
   const state = useGameStore(selectState)
@@ -17,6 +18,7 @@ export function MainPlay() {
   const [freeInput, setFreeInput] = useState('')
   const [palaceOpen, setPalaceOpen] = useState(false)
   const [graphOpen, setGraphOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
 
   // AP=0 时硬规则强制指控 → 自动打开思维殿堂
   const showPalace = palaceOpen || state.mindPalace.open
@@ -60,20 +62,26 @@ export function MainPlay() {
       {/* 状态栏 */}
       <StatusPanel />
 
-      {/* 线索关系图(可折叠) */}
-      <div>
+      {/* 工具行:剧情回放 + 线索关系图 */}
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          onClick={() => setHistoryOpen(true)}
+          className="rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:text-slate-200"
+        >
+          📜 剧情回放
+        </button>
         <button
           onClick={() => setGraphOpen(!graphOpen)}
-          className="w-full rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:text-slate-200"
+          className="rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:text-slate-200"
         >
           🕸️ 线索关系图 {graphOpen ? '▾ 收起' : '▸ 展开'}
         </button>
-        {graphOpen && (
-          <div className="mt-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4 backdrop-blur">
-            <ClueGraph />
-          </div>
-        )}
       </div>
+      {graphOpen && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 backdrop-blur">
+          <ClueGraph />
+        </div>
+      )}
 
       {/* 选项 */}
       <div className="space-y-2">
@@ -127,6 +135,9 @@ export function MainPlay() {
 
       {/* 思维殿堂弹窗 */}
       {showPalace && <MindPalace onClose={() => setPalaceOpen(false)} />}
+
+      {/* 剧情回放弹窗 */}
+      {historyOpen && <HistoryModal onClose={() => setHistoryOpen(false)} />}
     </div>
   )
 }

@@ -181,11 +181,31 @@ async function runTurn(
   return finishTurn(session, finalText, countTurn)
 }
 
-/** 回合收尾:更新正文与回合数 */
+/** 从回合消息中提取玩家动作(去掉协议与前缀) */
+function extractAction(content: string): string {
+  const idx = content.indexOf('【本回合协议】')
+  const base = idx >= 0 ? content.slice(0, idx) : content
+  return base
+    .replace(/^【行动】玩家:/, '')
+    .replace(/^【[^】]*】/, '')
+    .trim()
+}
+
+/** 回合收尾:更新正文/玩家动作/回合数 */
 function finishTurn(session: GameSession, finalText: string, countTurn: boolean): GameState {
+  // 提取本回合玩家动作(从最后一条 user 消息,排除状态快照)
+  let lastAction = ''
+  for (let i = session.messages.length - 1; i >= 0; i--) {
+    const m = session.messages[i]
+    if (m.role === 'user' && m.content && !m.content.startsWith('【当前游戏状态】')) {
+      lastAction = extractAction(m.content)
+      break
+    }
+  }
   session.state = clearTurnFlags({
     ...session.state,
     lastText: finalText,
+    lastAction,
     turnCount: countTurn ? session.state.turnCount + 1 : session.state.turnCount,
   })
   return session.state

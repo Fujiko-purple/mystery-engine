@@ -19,12 +19,23 @@ import {
 } from './engine/game'
 import type { Difficulty, GameState } from './engine/types'
 
+/** 剧情回放条目:每轮玩家动作与 AI 正文 */
+export interface TurnEntry {
+  turn: number
+  action: string
+  text: string
+  reward: string | null
+  warning: string | null
+}
+
 interface GameStore {
   session: GameSession
   /** 是否正在等待 AI 回复 */
   busy: boolean
   /** 错误信息(网络/API/工具异常) */
   error: string | null
+  /** 剧情回放:全部历史正文(引擎快照不含,防止上下文膨胀) */
+  history: TurnEntry[]
 
   init(): Promise<void>
   chooseScene(index: number): Promise<void>
@@ -37,12 +48,29 @@ interface GameStore {
   clearError(): void
 }
 
-/** 包装引擎调用:统一 busy/error 处理 */
+/** 包装引擎调用:统一 busy/error 处理,成功回合后记录回放 */
 async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn: (s: GameStore) => Promise<GameState>) {
   set(() => ({ busy: true, error: null }))
   try {
     const s = useGameStore.getState()
     await fn(s)
+    // 记录剧情回放(有正文且与上一条不同,避免开局重复记录)
+    const { session, history } = useGameStore.getState()
+    const st = session.state
+    if (st.lastText && history[history.length - 1]?.text !== st.lastText) {
+      set((s2) => ({
+        history: [
+          ...s2.history,
+          {
+            turn: st.turnCount,
+            action: st.lastAction,
+            text: st.lastText,
+            reward: st.lastReward,
+            warning: st.lastWarning,
+          },
+        ],
+      }))
+    }
     set(() => ({ busy: false }))
   } catch (e) {
     set(() => ({ busy: false, error: e instanceof Error ? e.message : String(e) }))
@@ -53,9 +81,11 @@ export const useGameStore = create<GameStore>((set) => ({
   session: newSession(),
   busy: false,
   error: null,
+  history: [],
 
-  /** 启动:请求三个场景选项 */
+  /** 启动/再来一局:清空旧回放,请求三个场景选项 */
   init() {
+    set(() => ({ history: [] }))
     return wrap(set, async (s) => {
       await requestSceneOptions(s.session)
       return s.session.state

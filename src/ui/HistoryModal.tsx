@@ -1,0 +1,57 @@
+/**
+ * 剧情回放弹窗
+ * 按时间顺序(最新在上)展示全部历史轮次:玩家动作 + AI 正文 + 奖励/警告。
+ * 数据来自 store.history(引擎快照不含,不占上下文)。
+ */
+
+import { useEffect, useRef } from 'react'
+import { useGameStore } from '../store'
+import { renderAiText } from './renderText'
+
+export function HistoryModal({ onClose }: { onClose: () => void }) {
+  const history = useGameStore((s) => s.history)
+  const bottomRef = useRef<HTMLDivElement>(null)
+
+  // 打开时滚动到底部(最新)
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'instant' })
+  }, [])
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      <div className="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+        {/* 头部 */}
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
+          <h3 className="font-semibold text-slate-200">📜 剧情回放({history.length} 轮)</h3>
+          <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
+            ✕ 关闭
+          </button>
+        </div>
+
+        {/* 回放列表(倒序:最新在上) */}
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {history.length === 0 && <p className="py-10 text-center text-sm text-slate-600">还没有剧情记录</p>}
+          {[...history].reverse().map((h, i) => (
+            <div
+              key={history.length - i}
+              className={`rounded-xl border p-4 ${
+                h.action ? 'border-slate-800 bg-slate-950/60' : 'border-violet-500/20 bg-violet-500/5'
+              }`}
+            >
+              <div className="mb-2 flex items-center justify-between text-xs">
+                <span className={h.action ? 'text-slate-500' : 'text-violet-400'}>
+                  {h.action ? `🎮 第 ${h.turn} 回合 · ${h.action.slice(0, 40)}${h.action.length > 40 ? '…' : ''}` : '🌅 开场'}
+                </span>
+                <span className="text-slate-600">#{history.length - i}</span>
+              </div>
+              <div className="text-sm leading-relaxed text-slate-300">{renderAiText(h.text)}</div>
+              {h.reward && <div className="mt-2 text-xs text-amber-400">{h.reward}</div>}
+              {h.warning && <div className="mt-1 text-xs text-red-400">{h.warning}</div>}
+            </div>
+          ))}
+          <div ref={bottomRef} />
+        </div>
+      </div>
+    </div>
+  )
+}
