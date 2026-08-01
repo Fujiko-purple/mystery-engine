@@ -4,9 +4,10 @@
  * 对应原前端需求文档的暗色氛围配色。
  */
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useGameStore, selectState } from '../store'
 import { ApiSettings } from './ApiSettings'
+import { ArchiveModal } from './ArchiveModal'
 
 /** 全局背景(渐变 + 暗角) */
 export function GameBackground({ children }: { children: ReactNode }) {
@@ -20,10 +21,11 @@ export function GameBackground({ children }: { children: ReactNode }) {
   )
 }
 
-/** HUD 顶栏:场景/难度/回合 + AP 条 + 负面影响 */
+/** HUD 顶栏:场景/难度/回合 + AP 条 + 负面影响 + 档案库/API 入口 */
 export function Hud() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
+  const [archiveOpen, setArchiveOpen] = useState(false)
 
   return (
     <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -79,9 +81,20 @@ export function Hud() {
             />
           ))}
         </div>
+        {/* 档案库入口 */}
+        <button
+          onClick={() => setArchiveOpen(true)}
+          className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+          title="查看已归档的完结案件"
+        >
+          📚 档案库
+        </button>
         {/* API 设置入口 */}
         <ApiSettings />
       </div>
+
+      {/* 档案库弹窗 */}
+      {archiveOpen && <ArchiveModal onClose={() => setArchiveOpen(false)} />}
     </div>
   )
 }

@@ -213,11 +213,14 @@ function finishTurn(session: GameSession, finalText: string, countTurn: boolean)
 
 /* ---------------- 对外入口 ---------------- */
 
-/** 开局:请求三个场景选项 */
-export function requestSceneOptions(session: GameSession): Promise<GameState> {
+/** 开局:请求三个场景选项(historyTopics 为历史案件列表,用于防同质化) */
+export function requestSceneOptions(session: GameSession, historyTopics = ''): Promise<GameState> {
+  const historyNote = historyTopics
+    ? `\n【历史案件】(你已主持过以下案件,新案件的主题/谜题/设定不得与它们雷同,务必创新):${historyTopics}`
+    : ''
   return runTurn(
     session,
-    '【开局】游戏开始,请提供三个场景选项。',
+    `【开局】游戏开始,请提供三个场景选项。${historyNote}`,
     false,
     SCENE_PROTOCOL,
   )

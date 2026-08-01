@@ -18,15 +18,7 @@ import {
   type GameSession,
 } from './engine/game'
 import type { Difficulty, GameState } from './engine/types'
-
-/** 剧情回放条目:每轮玩家动作与 AI 正文 */
-export interface TurnEntry {
-  turn: number
-  action: string
-  text: string
-  reward: string | null
-  warning: string | null
-}
+import { getArchive, saveArchiveEntry, buildHistoryTopics, type TurnEntry, type ArchiveEntry } from './archive'
 
 interface GameStore {
   session: GameSession
@@ -36,6 +28,8 @@ interface GameStore {
   error: string | null
   /** 剧情回放:全部历史正文(引擎快照不含,防止上下文膨胀) */
   history: TurnEntry[]
+  /** 结局档案(已归档的案件) */
+  archive: ArchiveEntry[]
 
   init(): Promise<void>
   chooseScene(index: number): Promise<void>
@@ -48,7 +42,7 @@ interface GameStore {
   clearError(): void
 }
 
-/** 包装引擎调用:统一 busy/error 处理,成功回合后记录回放 */
+/** 包装引擎调用:统一 busy/error 处理,成功回合后记录回放;结局时自动归档 */
 async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn: (s: GameStore) => Promise<GameState>) {
   set(() => ({ busy: true, error: null }))
   try {
@@ -71,6 +65,27 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         ],
       }))
     }
+    // 走到结局 → 自动归档(仅一次)
+    if (st.phase === 'ended' && st.ending) {
+      const cur = useGameStore.getState()
+      if (!cur.archive.some((a) => a.id === `game-${st.turnCount}`)) {
+        const entry: ArchiveEntry = {
+          id: `game-${Date.now()}`,
+          date: new Date().toLocaleString('zh-CN'),
+          sceneName: st.sceneName || '未命名案件',
+          difficulty: st.difficulty ?? '标准',
+          result: st.ending.result,
+          title: st.ending.title,
+          summary: st.ending.summary,
+          turns: st.ending.stats.turnCount,
+          clues: st.ending.stats.cluesFound,
+          keyClues: st.ending.stats.keyCluesFound,
+          history: [...cur.history],
+        }
+        saveArchiveEntry(entry)
+        set(() => ({ archive: [entry, ...cur.archive] }))
+      }
+    }
     set(() => ({ busy: false }))
   } catch (e) {
     set(() => ({ busy: false, error: e instanceof Error ? e.message : String(e) }))
@@ -82,12 +97,13 @@ export const useGameStore = create<GameStore>((set) => ({
   busy: false,
   error: null,
   history: [],
+  archive: getArchive(),
 
-  /** 启动/再来一局:清空旧回放,请求三个场景选项 */
+  /** 启动/再来一局:清空旧回放,请求三个场景选项(注入历史案件防同质化) */
   init() {
     set(() => ({ history: [] }))
     return wrap(set, async (s) => {
-      await requestSceneOptions(s.session)
+      await requestSceneOptions(s.session, buildHistoryTopics())
       return s.session.state
     })
   },
