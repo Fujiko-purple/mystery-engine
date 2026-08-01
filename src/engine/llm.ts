@@ -42,6 +42,8 @@ export interface ChatOptions {
 export interface StreamCallbacks {
   onReasoning?: (delta: string) => void
   onText?: (delta: string) => void
+  /** 本轮工具调用(用于游玩记录,排查 AI 是否漏调工具) */
+  onTools?: (tools: Array<{ name: string; args: Record<string, unknown> }>) => void
 }
 
 /**

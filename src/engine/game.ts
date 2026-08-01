@@ -168,6 +168,8 @@ async function runTurn(
           content: result.ok ? (result.feedback ?? '已执行') : `执行失败: ${result.error}`,
         })
       }
+      // 游玩记录:本轮工具调用摘要
+      callbacks.onTools?.(toolCalls.map((t) => ({ name: t.name, args: t.args })))
       continue // 进入下一轮请求(AI 看到工具结果后继续)
     }
 

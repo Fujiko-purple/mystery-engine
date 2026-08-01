@@ -1,11 +1,15 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 
 /** 用户可编辑的游戏规则文件(前端编辑器读写目标) */
 const USER_RULES_FILE = fileURLToPath(new URL('./config/system-prompt.md', import.meta.url))
+/** 游玩记录文件(每回合自动追加,便于排查问题) */
+const LOG_DIR = fileURLToPath(new URL('./logs', import.meta.url))
+const GAME_LOG_FILE = join(LOG_DIR, 'latest-game.jsonl')
 /** 写入长度上限,防止异常数据撑爆文件 */
 const MAX_RULES_SIZE = 50_000
 
@@ -57,6 +61,39 @@ function llmProxyPlugin(defaultKey: string): Plugin {
             try {
               writeFileSync(USER_RULES_FILE, body, 'utf-8')
               console.log(`[config] 游戏规则已写入本地文件 (${body.length} 字符)`)
+              res.end('OK')
+            } catch (e) {
+              res.statusCode = 500
+              res.end(`写入失败: ${e instanceof Error ? e.message : String(e)}`)
+            }
+            return
+          }
+          res.statusCode = 405
+          res.end('仅支持 GET/POST')
+          return
+        }
+
+        // 游玩记录端点:GET 读取 / POST {action:'clear'|'append', entry}
+        if (rawPath === '/log') {
+          const method = (req.method ?? 'GET').toUpperCase()
+          if (method === 'GET') {
+            try {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end(readFileSync(GAME_LOG_FILE, 'utf-8'))
+            } catch {
+              res.end('[]')
+            }
+            return
+          }
+          if (method === 'POST') {
+            try {
+              const body = JSON.parse(await readBody(req))
+              mkdirSync(LOG_DIR, { recursive: true })
+              if (body.action === 'clear') {
+                writeFileSync(GAME_LOG_FILE, '', 'utf-8')
+              } else if (body.action === 'append' && body.entry) {
+                appendFileSync(GAME_LOG_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
+              }
               res.end('OK')
             } catch (e) {
               res.statusCode = 500

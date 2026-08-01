@@ -21,6 +21,7 @@ import {
 import type { Difficulty, GameState } from './engine/types'
 import type { StreamCallbacks } from './engine/llm'
 import { getArchive, saveArchiveEntry, buildHistoryTopics, type TurnEntry, type ArchiveEntry } from './archive'
+import { logAppend, logClear } from './log'
 
 interface GameStore {
   session: GameSession
@@ -36,6 +37,8 @@ interface GameStore {
   thinkingStream: string
   /** 进入思维殿堂前的正文(关闭殿堂时恢复,避免主界面残留殿堂内容) */
   palacePrevText: string
+  /** 本回合 AI 调用的工具名(用于游玩记录) */
+  turnTools: string[]
 
   init(): Promise<void>
   /** 选择场景:直接进入难度选择(不调 AI,选完难度才一次性开局) */
@@ -51,9 +54,9 @@ interface GameStore {
   clearError(): void
 }
 
-/** 包装引擎调用:统一 busy/error 处理,成功回合后记录回放;结局时自动归档 */
+/** 包装引擎调用:统一 busy/error 处理,成功回合后记录回放与游玩日志;结局时自动归档 */
 async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn: (s: GameStore) => Promise<GameState>) {
-  set(() => ({ busy: true, error: null, thinkingStream: '' }))
+  set(() => ({ busy: true, error: null, thinkingStream: '', turnTools: [] }))
   try {
     const s = useGameStore.getState()
     await fn(s)
@@ -73,6 +76,23 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           },
         ],
       }))
+    }
+    // 游玩记录:每回合追加到本地 logs/latest-game.jsonl(供排查剧情问题)
+    if (st.lastText) {
+      const cur = useGameStore.getState()
+      void logAppend({
+        ts: new Date().toISOString(),
+        phase: st.phase,
+        turn: st.turnCount,
+        scene: st.sceneName,
+        difficulty: st.difficulty,
+        action: st.lastAction,
+        tools: cur.turnTools,
+        ap: st.ap,
+        clues: st.clues.length,
+        suspicions: st.suspicions.length,
+        text: st.lastText.slice(0, 2000),
+      })
     }
     // 走到结局 → 自动归档(仅一次)
     if (st.phase === 'ended' && st.ending) {
@@ -102,9 +122,10 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
 }
 
 export const useGameStore = create<GameStore>((set) => {
-  /** 流式回调:思维链增量写入 thinkingStream */
+  /** 流式回调:思维链增量写入 thinkingStream;工具调用记入 turnTools */
   const streamCallbacks = (): StreamCallbacks => ({
     onReasoning: (d) => set((s) => ({ thinkingStream: s.thinkingStream + d })),
+    onTools: (tools) => set((s) => ({ turnTools: [...s.turnTools, ...tools.map((t) => t.name)] })),
   })
 
   return {
@@ -115,10 +136,12 @@ export const useGameStore = create<GameStore>((set) => {
     archive: getArchive(),
     thinkingStream: '',
     palacePrevText: '',
+    turnTools: [],
 
-    /** 启动/再来一局:清空旧回放,请求三个场景选项(注入历史案件防同质化) */
+    /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
     init() {
       set(() => ({ history: [] }))
+      void logClear()
       return wrap(set, async (s) => {
         await requestSceneOptions(s.session, buildHistoryTopics(), streamCallbacks())
         return s.session.state
