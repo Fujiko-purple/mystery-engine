@@ -16,6 +16,12 @@ const MAX_TOOL_ROUNDS = 5
 /** 发送给 AI 的历史条数上限(滑动窗口,控制上下文) */
 const HISTORY_LIMIT = 12
 
+/** 调试开关:DEBUG_TOOLS=1 打印工具调用日志 */
+const g = globalThis as { debug?: { includes: (s: string) => boolean }; process?: { env?: Record<string, string | undefined> } }
+if (g.process?.env?.DEBUG_TOOLS) {
+  g.debug = { includes: (s) => s === 'tools' }
+}
+
 /** 会话:引擎状态 + 消息历史 */
 export interface GameSession {
   state: GameState
@@ -101,20 +107,48 @@ function buildMessages(session: GameSession): LlmMessage[] {
   ]
 }
 
+/** 常规回合协议:注入到每条玩家行动消息末尾,约束模型行为 */
+const ACTION_PROTOCOL = `
+
+【本回合协议】(引擎强制,必须逐条遵守)
+1. 正文:最终回复必须包含完整正文,细致描写玩家行动的结果、环境与 NPC 反应,推进剧情。正文是玩家唯一看到的叙事,严禁空泛语句(如"请做出你的选择")、严禁只调工具不写正文。
+2. 登记:本轮任何新发现/证言/物品 → add_clue;新疑问 → add_suspicion;疑点已查明 → resolve_suspicion;线索间存在因果/矛盾/支持关系 → add_link。
+3. 选项:必须调用 set_options 提供 1-4 个下一步行动选项。
+4. 效率:所有工具调用尽量在同一轮内一次性并行完成,不要拆成多轮反复调用;不要重复调用已执行成功的工具。`
+
+/** 场景选择回合协议 */
+const SCENE_PROTOCOL = `
+
+【本回合协议】(引擎强制)
+调用 set_scene_options 提供 3 个类型各异、设定显著不同的场景选项(类别覆盖 日常/悬疑/犯罪 三种)。`
+
 /**
  * 核心回合循环:发送 → 执行工具 → 回传结果 → 再发送,直到无工具调用
+ * countTurn=true 时回合数 +1(仅玩家行动类入口)
+ * protocol:注入到消息末尾的回合协议(离模型注意力最近,遵循度最高)
+ * 正文兜底:工具循环超限且无正文时,强制回弹一轮「只输出正文」的请求。
  */
-async function runTurn(session: GameSession, userContent: string): Promise<GameState> {
-  session.messages.push({ role: 'user', content: userContent })
+async function runTurn(
+  session: GameSession,
+  userContent: string,
+  countTurn = false,
+  protocol = ACTION_PROTOCOL,
+): Promise<GameState> {
+  session.messages.push({ role: 'user', content: userContent + protocol })
   let finalText = ''
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const { content, toolCalls } = await chatCompletion(buildMessages(session), TOOLS)
 
     if (toolCalls.length > 0) {
+      // 记录正文(如有),AI 可能边写正文边调工具
+      if (content?.trim()) finalText = content
       // 1. 回传 assistant 消息(含原始 tool_calls,API 要求)
       session.messages.push({ role: 'assistant', content, tool_calls: toolCalls.map((t) => t.raw) })
-      // 2. 逐个执行工具,结果作为 tool 消息回传
+      // 2. 逐个执行工具,结果作为 tool 消息回传(DEBUG_TOOLS=1 时打印调用日志)
+      if (g.debug?.includes('tools')) {
+        console.log('[工具调用]', toolCalls.map((t) => `${t.name}(${JSON.stringify(t.args)})`).join(' | '))
+      }
       for (const call of toolCalls) {
         const { state, result } = applyTool(session.state, call)
         session.state = state
@@ -128,14 +162,32 @@ async function runTurn(session: GameSession, userContent: string): Promise<GameS
     }
 
     // 3. 无工具调用 → 这是最终回复
-    finalText = content ?? ''
+    finalText = content ?? finalText
     session.messages.push({ role: 'assistant', content: finalText })
-    session.state = clearTurnFlags({ ...session.state, lastText: finalText })
-    return session.state
+    return finishTurn(session, finalText, countTurn)
   }
 
-  // 超限保护:兜底用最后一次正文
-  session.state = clearTurnFlags({ ...session.state, lastText: finalText || '(AI 未产生有效回复,请重试)' })
+  // 4. 超限保护:正文为空时,回弹一轮「只准输出正文」的请求(不提供工具)
+  if (!finalText.trim()) {
+    session.messages.push({
+      role: 'user',
+      content:
+        '【引擎强制】你还没有输出正文!请立即输出完整的正文:细致描写玩家刚才行动的直接结果、环境与所见所闻(这是玩家唯一看到的叙事)。本轮不允许再调用任何工具,只输出正文。',
+    })
+    const { content } = await chatCompletion(buildMessages(session), [])
+    finalText = content?.trim() ? content : '(AI 未产生有效回复,请重试)'
+    session.messages.push({ role: 'assistant', content: finalText })
+  }
+  return finishTurn(session, finalText, countTurn)
+}
+
+/** 回合收尾:更新正文与回合数 */
+function finishTurn(session: GameSession, finalText: string, countTurn: boolean): GameState {
+  session.state = clearTurnFlags({
+    ...session.state,
+    lastText: finalText,
+    turnCount: countTurn ? session.state.turnCount + 1 : session.state.turnCount,
+  })
   return session.state
 }
 
@@ -143,7 +195,12 @@ async function runTurn(session: GameSession, userContent: string): Promise<GameS
 
 /** 开局:请求三个场景选项 */
 export function requestSceneOptions(session: GameSession): Promise<GameState> {
-  return runTurn(session, '【开局】请调用 set_scene_options 提供三个类型各异、时代/文化/地点/玩家身份显著不同的场景选项。')
+  return runTurn(
+    session,
+    '【开局】游戏开始,请提供三个场景选项。',
+    false,
+    SCENE_PROTOCOL,
+  )
 }
 
 /** 玩家选定场景 */
@@ -152,6 +209,8 @@ export function selectScene(session: GameSession, sceneIndex: number): Promise<G
   return runTurn(
     session,
     `【选择场景】玩家选择了场景 ${sceneIndex}:「${scene?.name ?? ''}」。请生成一段氛围感强的开场描述,并做好开局准备。`,
+    false,
+    SCENE_PROTOCOL,
   )
 }
 
@@ -160,32 +219,54 @@ export function startGame(session: GameSession, difficulty: Difficulty): Promise
   return runTurn(
     session,
     `【开局】玩家选择了难度:${difficulty}。请调用 start_game 开始游戏,并生成开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点、第一组行动选项。`,
+    false,
+    ACTION_PROTOCOL,
   )
 }
 
 /** 常规回合:玩家选择选项或自由行动 */
 export function playerAction(session: GameSession, actionText: string): Promise<GameState> {
-  return runTurn(session, `【行动】玩家:${actionText}`)
+  return runTurn(session, `【行动】玩家:${actionText}`, true)
 }
 
 /** 进入思维殿堂(AI 列出矛盾并询问假说) */
 export function mindPalaceOpen(session: GameSession): Promise<GameState> {
-  return runTurn(session, '【思维殿堂】玩家进入思维殿堂整理思路。请列出当前 2-3 个核心矛盾或断裂的逻辑链,并询问玩家的核心假说。')
+  return runTurn(
+    session,
+    '【思维殿堂】玩家进入思维殿堂整理思路。请列出当前 2-3 个核心矛盾或断裂的逻辑链,并询问玩家的核心假说。本回合无需提供选项。',
+    false,
+    '',
+  )
 }
 
 /** 思维殿堂:玩家提交推理 */
 export function mindPalaceSubmit(session: GameSession, hypothesis: string): Promise<GameState> {
-  return runTurn(session, `【思维殿堂】玩家的推理:${hypothesis}。请评估并调用 feedback_mind_palace 反馈。`)
+  return runTurn(
+    session,
+    `【思维殿堂】玩家的推理:${hypothesis}。请评估并调用 feedback_mind_palace 反馈。本回合无需提供选项。`,
+    true,
+    '',
+  )
 }
 
 /** 最终指控 */
 export function accuse(session: GameSession, accusation: string): Promise<GameState> {
-  return runTurn(session, `【最终指控】玩家指认:${accusation}。请按凶手/手法/决定性证据三要素判定,调用 accuse。`)
+  return runTurn(
+    session,
+    `【最终指控】玩家指认:${accusation}。请按凶手/手法/决定性证据三要素判定,调用 accuse。本回合无需提供选项。`,
+    true,
+    '',
+  )
 }
 
 /** 切换场景 */
 export function switchScene(session: GameSession): Promise<GameState> {
-  return runTurn(session, '【切换场景】玩家请求切换场景。请调用 set_scene_options 提供三个全新的场景选项(游戏状态将自动重置)。')
+  return runTurn(
+    session,
+    '【切换场景】玩家请求切换场景(游戏状态将自动重置)。',
+    false,
+    SCENE_PROTOCOL,
+  )
 }
 
 /** 发送内部提示(如 AI 需要玩家配合的元动作),导出供调试 */

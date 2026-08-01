@@ -126,8 +126,12 @@ export const executors: Record<
 
   /**
    * 玩家选定场景后:确认难度,进入游戏
+   * 幂等:游戏已开始时重复调用直接放行,不重置状态
    */
   start_game(state, args) {
+    if (state.phase === 'playing') {
+      return { state, result: { ok: true } }
+    }
     const difficulty = String(args.difficulty ?? '')
     if (difficulty !== '简单' && difficulty !== '标准' && difficulty !== '困难') {
       return { state, result: { ok: false, error: '难度必须是 简单/标准/困难' } }
@@ -139,7 +143,6 @@ export const executors: Record<
         difficulty: difficulty as Difficulty,
         ap: 5,
         negativeImpacts: 0,
-        turnCount: 1,
         sceneName: String(args.sceneName ?? state.sceneName),
         sceneDesc: String(args.sceneDesc ?? state.sceneDesc),
       },
