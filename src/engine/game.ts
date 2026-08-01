@@ -226,7 +226,7 @@ export function requestSceneOptions(session: GameSession, historyTopics = ''): P
   )
 }
 
-/** 玩家选定场景 */
+/** 玩家选定场景(生成氛围铺垫后进入难度选择) */
 export function selectScene(session: GameSession, sceneIndex: number): Promise<GameState> {
   const scene = session.state.sceneOptions[sceneIndex - 1]
   return runTurn(
@@ -235,6 +235,12 @@ export function selectScene(session: GameSession, sceneIndex: number): Promise<G
     false,
     SCENE_PROTOCOL,
   )
+}
+
+/** 场景选定后进入难度选择(纯流程切换,无需 AI 参与) */
+export function enterDifficultySelect(session: GameSession): GameState {
+  session.state = { ...session.state, phase: 'difficulty-select' }
+  return session.state
 }
 
 /** 玩家选定难度后正式开局 */

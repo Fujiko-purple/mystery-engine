@@ -3,7 +3,7 @@
  * 三档难度文案由引擎固定(与提示词一致),AI 不参与。
  */
 
-import { useGameStore } from '../store'
+import { useGameStore, selectState } from '../store'
 import type { Difficulty } from '../engine/types'
 
 const OPTIONS: Array<{ d: Difficulty; icon: string; desc: string; style: string }> = [
@@ -28,12 +28,14 @@ const OPTIONS: Array<{ d: Difficulty; icon: string; desc: string; style: string 
 ]
 
 export function DifficultySelect() {
+  const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
   const chooseDifficulty = useGameStore((s) => s.chooseDifficulty)
 
   return (
     <div className="space-y-6">
       <h2 className="text-center text-xl font-semibold tracking-wide text-slate-200">选择调查的难度</h2>
+      <p className="text-center text-sm text-slate-400">已选案件:《{state.sceneName}》</p>
       <div className="mx-auto max-w-md space-y-3">
         {OPTIONS.map((o) => (
           <button

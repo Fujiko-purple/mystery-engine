@@ -30,26 +30,30 @@ function llmProxyPlugin(defaultKey: string): Plugin {
           // 1. 读取前端配置头
           const apiKey = String(req.headers['x-api-key'] ?? '').trim() || defaultKey
           const apiBase = String(req.headers['x-api-base'] ?? 'https://api.deepseek.com').trim()
-          const body = await readBody(req)
+          const method = (req.method ?? 'POST').toUpperCase()
+          const body = method === 'GET' ? '' : await readBody(req)
 
-          // 2. 路径映射:统一 /api/xxx → {apiBase}/xxx(Anthropic 走 /api/anthropic/messages)
-          const path = req.url?.replace(/^\/api/, '') ?? ''
+          // 2. 路径映射:/api/xxx → {apiBase}/xxx;Anthropic 特殊映射 /api/anthropic/* → {apiBase}/v1/*
+          let path = req.url?.replace(/^\/api/, '') ?? ''
+          if (path.startsWith('/anthropic')) {
+            path = `/v1${path.replace(/^\/anthropic/, '')}`
+          }
           const url = `${apiBase}${path}`
 
           // 3. 构造转发头(按协议类型注入鉴权)
           const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-          if (path.startsWith('/anthropic')) {
+          if (path.startsWith('/v1/')) {
             headers['x-api-key'] = apiKey
             headers['anthropic-version'] = '2023-06-01'
           } else {
             headers.Authorization = `Bearer ${apiKey}`
           }
 
-          // 4. 转发并回写
+          // 4. 转发并回写(支持 GET/POST)
           const upstream = await fetch(url, {
-            method: 'POST',
+            method,
             headers,
-            body,
+            ...(body ? { body } : {}),
           })
           const text = await upstream.text()
           res.statusCode = upstream.status

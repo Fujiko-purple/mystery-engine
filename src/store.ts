@@ -9,6 +9,7 @@ import {
   newSession,
   requestSceneOptions,
   selectScene,
+  enterDifficultySelect,
   startGame,
   playerAction,
   mindPalaceOpen,
@@ -108,10 +109,11 @@ export const useGameStore = create<GameStore>((set) => ({
     })
   },
 
-  /** 玩家选择场景 */
+  /** 玩家选择场景(AI 生成氛围铺垫后进入难度选择) */
   chooseScene(index: number) {
     return wrap(set, async (s) => {
       await selectScene(s.session, index)
+      enterDifficultySelect(s.session)
       return s.session.state
     })
   },

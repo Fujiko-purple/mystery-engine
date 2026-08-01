@@ -17,7 +17,7 @@ export interface LlmConfig {
 
 /** 内置提供商预设 */
 export const PROVIDERS: Array<{ id: string; name: string; baseUrl: string; model: string; note: string }> = [
-  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat', note: 'OpenAI 兼容协议' },
+  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', note: 'OpenAI 兼容协议' },
   { id: 'openai', name: 'OpenAI (GPT)', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', note: '需海外网络' },
   { id: 'kimi', name: 'Kimi (Moonshot)', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k', note: 'OpenAI 兼容协议' },
   { id: 'zhipu', name: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash', note: 'OpenAI 兼容协议' },
@@ -28,7 +28,7 @@ export const PROVIDERS: Array<{ id: string; name: string; baseUrl: string; model
 /** 默认配置:DeepSeek(与本地 .env 配合,Key 可为空走代理兜底) */
 export const DEFAULT_CONFIG: LlmConfig = {
   provider: 'deepseek',
-  model: 'deepseek-chat',
+  model: 'deepseek-v4-flash',
   apiKey: '',
   baseUrl: 'https://api.deepseek.com',
 }

@@ -6,7 +6,7 @@
 
 import { useState } from 'react'
 import { getLlmConfig, saveLlmConfig, PROVIDERS, type LlmConfig } from '../config'
-import { chatCompletion } from '../engine/llm'
+import { chatCompletion, fetchModels } from '../engine/llm'
 
 export function ApiSettings() {
   const [open, setOpen] = useState(false)
@@ -27,8 +27,10 @@ export function ApiSettings() {
 function ApiSettingsModal({ onClose }: { onClose: () => void }) {
   const [cfg, setCfg] = useState<LlmConfig>(() => getLlmConfig())
   const [testState, setTestState] = useState<{ busy: boolean; ok?: boolean; msg: string }>({ busy: false, msg: '' })
+  const [models, setModels] = useState<string[]>([])
+  const [modelsMsg, setModelsMsg] = useState('')
 
-  // 切换提供商时自动填充默认 baseUrl/model(用户手动改过的不覆盖)
+  // 切换提供商时自动填充默认 baseUrl/model,并清空已拉取的模型列表
   function changeProvider(id: string) {
     const p = PROVIDERS.find((x) => x.id === id)
     setCfg((c) => ({
@@ -37,6 +39,21 @@ function ApiSettingsModal({ onClose }: { onClose: () => void }) {
       baseUrl: p?.baseUrl ?? c.baseUrl,
       model: p?.model ?? c.model,
     }))
+    setModels([])
+    setModelsMsg('')
+  }
+
+  /** 拉取该 API 的可用模型列表 */
+  async function loadModels() {
+    saveLlmConfig(cfg)
+    setModelsMsg('拉取中...')
+    try {
+      const list = await fetchModels()
+      setModels(list)
+      setModelsMsg(list.length ? `✓ 获取到 ${list.length} 个模型(点击建议可直接填入)` : '✓ 已连接,但未返回模型列表')
+    } catch (e) {
+      setModelsMsg(`✗ 获取失败:${e instanceof Error ? e.message : String(e)}`)
+    }
   }
 
   function save() {
@@ -51,6 +68,8 @@ function ApiSettingsModal({ onClose }: { onClose: () => void }) {
     try {
       const r = await chatCompletion([{ role: 'user', content: '只回复两个字:正常' }], [], { maxTokens: 10 })
       setTestState({ busy: false, ok: true, msg: `✓ 连接成功,模型回复:${r.content?.slice(0, 30) ?? '(空)'}` })
+      // 连接成功 → 顺带拉取模型列表
+      void loadModels()
     } catch (e) {
       setTestState({ busy: false, ok: false, msg: `✗ 连接失败:${e instanceof Error ? e.message : String(e)}` })
     }
@@ -83,15 +102,48 @@ function ApiSettingsModal({ onClose }: { onClose: () => void }) {
             </select>
           </div>
 
-          {/* 模型 */}
+          {/* 模型:可手输,也可从 API 拉取列表点选 */}
           <div>
             <label className="mb-1 block text-xs text-slate-500">模型名</label>
-            <input
-              value={cfg.model}
-              onChange={(e) => setCfg({ ...cfg, model: e.target.value })}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
-              placeholder="如 deepseek-chat / gpt-4o-mini / claude-sonnet-5"
-            />
+            <div className="flex gap-2">
+              <input
+                list="model-suggestions"
+                value={cfg.model}
+                onChange={(e) => setCfg({ ...cfg, model: e.target.value })}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
+                placeholder="可手输,或点右侧按钮从 API 获取"
+              />
+              <button
+                onClick={() => void loadModels()}
+                className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs text-slate-300 transition hover:border-violet-500"
+                title="从当前 API 获取可用模型列表"
+              >
+                🔄 获取
+              </button>
+            </div>
+            {models.length > 0 && (
+              <datalist id="model-suggestions">
+                {models.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            )}
+            {models.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {models.map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setCfg({ ...cfg, model: m })}
+                    className={`rounded px-2 py-0.5 text-xs transition ${
+                      cfg.model === m ? 'bg-violet-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            )}
+            {modelsMsg && <div className={`mt-1 text-xs ${modelsMsg.startsWith('✗') ? 'text-red-400' : 'text-slate-500'}`}>{modelsMsg}</div>}
           </div>
 
           {/* Key */}

@@ -140,6 +140,22 @@ function parseAnthropicResponse(data: unknown): ChatResult {
 
 /* ---------------- 公共入口 ---------------- */
 
+/** 获取当前 API 的可用模型列表(OpenAI 兼容 GET /models;Anthropic GET /v1/models) */
+export async function fetchModels(): Promise<string[]> {
+  const cfg = getLlmConfig()
+  const isAnthropic = cfg.provider === 'anthropic'
+  const res = await fetch(isAnthropic ? '/api/anthropic/models' : '/api/models', {
+    method: 'GET',
+    headers: {
+      'X-Api-Key': cfg.apiKey,
+      'X-Api-Base': cfg.baseUrl,
+    },
+  })
+  if (!res.ok) throw new Error(`模型列表请求失败 (${res.status})`)
+  const data = (await res.json()) as { data?: Array<{ id?: string }> }
+  return (data?.data ?? []).map((m) => m.id ?? '').filter(Boolean)
+}
+
 /** 调用 LLM(自动分派:Node 直连 / 浏览器代理 / Anthropic 协议) */
 export async function chatCompletion(
   messages: LlmMessage[],
@@ -147,7 +163,7 @@ export async function chatCompletion(
   opts: ChatOptions = {},
 ): Promise<ChatResult> {
   const cfg = getLlmConfig()
-  const model = cfg.model || 'deepseek-chat'
+  const model = cfg.model || 'deepseek-v4-flash'
 
   // Node 直连模式(测试脚本):OpenAI 兼容协议直连
   if (g.process?.env?.LLM_ENDPOINT) {
