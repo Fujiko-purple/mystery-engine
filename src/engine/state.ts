@@ -41,8 +41,8 @@ export function createInitialState(): GameState {
 /** 数字钳制到 [min, max] */
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max)
 
-/** 通用构建选项工具 */
-function makeOptions(custom: Array<{ text: string; cost: number }>, accuseAvailable: boolean): GameOption[] {
+/** 通用构建选项工具(指控入口由「推理复盘区」常驻提供,不占选项位) */
+function makeOptions(custom: Array<{ text: string; cost: number }>): GameOption[] {
   const base: GameOption[] = custom.map((o, i) => ({
     id: String.fromCharCode(65 + i), // A, B, C...
     kind: 'action',
@@ -51,12 +51,9 @@ function makeOptions(custom: Array<{ text: string; cost: number }>, accuseAvaila
   }))
   base.push(
     { id: 'free', kind: 'free', text: '✍️ 自由行动(描述你想做的事)', cost: 1 },
-    { id: 'mind-palace', kind: 'mind-palace', text: '🧠 进入思维殿堂(整理思路,验证假说)', cost: 0 },
+    { id: 'mind-palace', kind: 'mind-palace', text: '🧠 提交推理(整理思路,验证假说,不耗 AP)', cost: 0 },
     { id: 'switch-scene', kind: 'switch-scene', text: '🔄 切换场景(重置游戏)', cost: 0 },
   )
-  if (accuseAvailable) {
-    base.push({ id: 'accuse', kind: 'accuse', text: '⚖️ 指认凶手(结束游戏)', cost: 1 })
-  }
   return base
 }
 
@@ -71,14 +68,13 @@ function enforceHardRules(state: GameState): GameState {
       stats: { turnCount: state.turnCount, cluesFound: state.clues.length, keyCluesFound: state.clues.filter((c) => c.isKey).length },
     })
   }
-  // 硬规则 2:AP 归零 → 强制进入最终指控(最后机会)
+  // 硬规则 2:AP 归零 → 开放指控(最后机会,不弹窗;UI 的推理复盘区自动高亮提示)
   if (state.ap <= 0 && state.phase === 'playing' && !state.mindPalace.accuseAvailable) {
     return {
       ...state,
       ap: 0,
       mindPalace: {
         ...state.mindPalace,
-        open: true,
         accuseAvailable: true,
         feedback:
           state.mindPalace.feedback ||
@@ -280,7 +276,7 @@ export const executors: Record<
     }))
     if (custom.some((o) => !o.text)) return { state, result: { ok: false, error: '选项文本不能为空' } }
     return {
-      state: { ...state, options: makeOptions(custom, state.mindPalace.accuseAvailable) },
+      state: { ...state, options: makeOptions(custom) },
       result: { ok: true },
     }
   },

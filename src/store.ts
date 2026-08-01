@@ -10,10 +10,8 @@ import {
   requestSceneOptions,
   enterDifficultySelect,
   backToSceneSelect,
-  closeMindPalace,
   startGame,
   playerAction,
-  mindPalaceOpen,
   mindPalaceSubmit,
   accuse,
   switchScene,
@@ -36,8 +34,6 @@ interface GameStore {
   archive: ArchiveEntry[]
   /** AI 思维链实时流(等待回复期间增量显示) */
   thinkingStream: string
-  /** 进入思维殿堂前的正文(关闭殿堂时恢复,避免主界面残留殿堂内容) */
-  palacePrevText: string
   /** 本回合 AI 调用的工具名(用于游玩记录) */
   turnTools: string[]
 
@@ -48,12 +44,9 @@ interface GameStore {
   backToSceneSelect(): void
   chooseDifficulty(d: Difficulty): Promise<void>
   act(text: string): Promise<void>
-  openMindPalace(): Promise<void>
   submitHypothesis(hypothesis: string): Promise<void>
   doAccuse(text: string): Promise<void>
   doSwitchScene(): Promise<void>
-  /** 关闭思维殿堂弹窗(重置引擎 open 状态,恢复进入前的正文) */
-  closePalace(): void
   clearError(): void
 }
 
@@ -138,7 +131,6 @@ export const useGameStore = create<GameStore>((set) => {
     history: [],
     archive: getArchive(),
     thinkingStream: '',
-    palacePrevText: '',
     turnTools: [],
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
@@ -192,17 +184,7 @@ export const useGameStore = create<GameStore>((set) => {
       })
     },
 
-    /** 进入思维殿堂(保存进入前正文,供关闭时恢复) */
-    openMindPalace() {
-      if (useGameStore.getState().busy) return Promise.resolve()
-      return wrap(set, async (s) => {
-        set(() => ({ palacePrevText: s.session.state.lastText }))
-        await mindPalaceOpen(s.session, streamCallbacks())
-        return s.session.state
-      })
-    },
-
-    /** 思维殿堂提交推理 */
+    /** 提交推理(AI 验证反馈,0 AP) */
     submitHypothesis(hypothesis: string) {
       if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
@@ -227,16 +209,6 @@ export const useGameStore = create<GameStore>((set) => {
         await switchScene(s.session, streamCallbacks())
         return s.session.state
       })
-    },
-
-    /** 关闭思维殿堂:重置引擎状态 + 恢复进入前的正文(殿堂内容只留在弹窗里) */
-    closePalace() {
-      const s = useGameStore.getState()
-      closeMindPalace(s.session)
-      if (s.palacePrevText) {
-        s.session.state = { ...s.session.state, lastText: s.palacePrevText }
-      }
-      set(() => ({ palacePrevText: '' }))
     },
 
     clearError() {

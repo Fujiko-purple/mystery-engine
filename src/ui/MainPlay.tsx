@@ -7,32 +7,28 @@ import { useGameStore, selectState } from '../store'
 import { renderAiText } from './renderText'
 import { StatusPanel } from './StatusPanel'
 import { ClueGraph } from './ClueGraph'
-import { MindPalace } from './MindPalace'
+import { ReasoningPanel } from './ReasoningPanel'
 import { HistoryModal } from './HistoryModal'
 
 export function MainPlay() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
   const act = useGameStore((s) => s.act)
-  const openMindPalace = useGameStore((s) => s.openMindPalace)
   const doSwitchScene = useGameStore((s) => s.doSwitchScene)
   const [freeInput, setFreeInput] = useState('')
-  const [palaceOpen, setPalaceOpen] = useState(false)
   const [graphOpen, setGraphOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   /** 当前选中的行动(点选高亮,点发送才提交,防连点) */
   const [selected, setSelected] = useState<string | null>(null)
 
-  // AP=0 时硬规则强制指控 → 自动打开思维殿堂
-  const showPalace = palaceOpen || state.mindPalace.open
-
   /** 选项点击:行动选项先选中高亮;功能选项直接执行 */
   function handleOption(o: (typeof state.options)[number]) {
     if (busy) return
     if (o.kind === 'mind-palace') {
+      // 聚焦推理复盘区(常驻在主界面,无需弹窗)
       setSelected(null)
-      setPalaceOpen(true)
-      void openMindPalace()
+      document.getElementById('reasoning-input')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      document.getElementById('reasoning-input')?.focus()
     } else if (o.kind === 'switch-scene') {
       setSelected(null)
       void doSwitchScene()
@@ -105,6 +101,9 @@ export function MainPlay() {
           <ClueGraph />
         </div>
       )}
+
+      {/* 推理复盘区(内嵌,替代原弹窗) */}
+      <ReasoningPanel />
 
       {/* 选项:点选高亮 → 点发送提交 */}
       <div className="space-y-2">
@@ -181,9 +180,6 @@ export function MainPlay() {
           </div>
         )}
       </div>
-
-      {/* 思维殿堂弹窗 */}
-      {showPalace && <MindPalace onClose={() => setPalaceOpen(false)} />}
 
       {/* 剧情回放弹窗 */}
       {historyOpen && <HistoryModal onClose={() => setHistoryOpen(false)} />}

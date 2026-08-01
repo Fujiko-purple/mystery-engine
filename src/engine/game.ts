@@ -311,15 +311,6 @@ export function backToSceneSelect(session: GameSession): GameState {
   return session.state
 }
 
-/** 关闭思维殿堂(纯 UI 流程:重置 open 状态,否则弹窗关不掉) */
-export function closeMindPalace(session: GameSession): GameState {
-  session.state = {
-    ...session.state,
-    mindPalace: { ...session.state.mindPalace, open: false },
-  }
-  return session.state
-}
-
 /** 玩家选定难度后一次性开局(场景+难度一起给 AI,只生成一次) */
 export async function startGame(
   session: GameSession,
@@ -363,22 +354,11 @@ export function playerAction(session: GameSession, actionText: string, callbacks
   return runTurn(session, `【行动】玩家:${actionText}`, true, ACTION_PROTOCOL, callbacks)
 }
 
-/** 进入思维殿堂(AI 列出矛盾并询问假说) */
-export function mindPalaceOpen(session: GameSession, callbacks: StreamCallbacks = {}): Promise<GameState> {
-  return runTurn(
-    session,
-    '【思维殿堂】玩家进入思维殿堂整理思路。请列出当前 2-3 个核心矛盾或断裂的逻辑链,并询问玩家的核心假说。本回合无需提供选项。',
-    false,
-    '',
-    callbacks,
-  )
-}
-
-/** 思维殿堂:玩家提交推理 */
+/** 推理复盘:玩家提交推理,AI 验证反馈(0 AP,不消耗回合选项) */
 export function mindPalaceSubmit(session: GameSession, hypothesis: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
   return runTurn(
     session,
-    `【思维殿堂】玩家的推理:${hypothesis}。请评估并调用 feedback_mind_palace 反馈。本回合无需提供选项。`,
+    `【推理复盘】玩家的推理:${hypothesis}。请评估并调用 feedback_mind_palace 反馈(guide/correct/complete)。本回合无需提供选项。`,
     true,
     '',
     callbacks,
