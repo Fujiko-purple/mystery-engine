@@ -253,8 +253,8 @@ async function runTurn(
 
     // 3. 无工具调用 → 这是最终回复
     finalText = content ?? finalText
-    // 正文为空/占位/夹带选项列表/被截断:回弹一轮「只输出正文」(保证玩家永远看到实际内容)
-    if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText)) {
+    // 正文为空/占位/夹带选项列表/被截断/与上回合重复:回弹一轮「只输出正文」
+    if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText) || hasRepeatPrefix(finalText, session.state.lastText)) {
       const rewrite = await forceRewrite(session, callbacks)
       finalText = rewrite.text
       if (rewrite.reasoning) finalReasoning = rewrite.reasoning
@@ -265,8 +265,8 @@ async function runTurn(
     return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
   }
 
-  // 4. 超限保护:正文为空/占位/夹带选项列表/被截断时,回弹一轮「只准输出正文」的请求(不提供工具)
-  if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText)) {
+  // 4. 超限保护:正文为空/占位/夹带选项列表/被截断/与上回合重复时,回弹一轮「只准输出正文」的请求(不提供工具)
+  if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText) || hasRepeatPrefix(finalText, session.state.lastText)) {
     const rewrite = await forceRewrite(session, callbacks)
     finalText = rewrite.text
     if (rewrite.reasoning) finalReasoning = rewrite.reasoning
@@ -284,7 +284,7 @@ async function forceRewrite(
   session.messages.push({
     role: 'user',
     content:
-      '【引擎强制】你的正文为空、只是占位话、夹带了选项列表、或被截断了!请立即输出有效的正文:第一段直接描写玩家刚才行动的直接结果——被问的 NPC 如何回应(原话)、看到了什么细节、现场发生了什么。严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形");严禁用"已登记…""正文已在上一段呈现""接下来…由你决定""请继续调查"等总结-指导式文本代替叙事——必须让玩家经历调查过程(翻开了什么、看到了什么、环境如何)。禁止输出"已生成回应完毕""等待玩家下一步行动"等占位文本;严禁在正文中列出选项(禁止「选项:」和 "1. 2. 3." 这类序号,选项由引擎生成)。本轮不允许调用任何工具,只输出正文。',
+      '【引擎强制】你的正文为空、只是占位话、夹带了选项列表、被截断、过短、或与上一回合重复开头!请立即输出有效的正文:第一段直接描写玩家刚才行动的直接结果——被问的 NPC 如何回应(原话)、看到了什么细节、现场发生了什么。严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形");严禁用"已登记…""正文已在上一段呈现""接下来…由你决定""请继续调查"等总结-指导式文本代替叙事——必须让玩家经历调查过程(翻开了什么、看到了什么、环境如何);严禁复制上一回合的句子开头。禁止输出"已生成回应完毕""等待玩家下一步行动"等占位文本;严禁在正文中列出选项(禁止「选项:」和 "1. 2. 3." 这类序号,选项由引擎生成)。本轮不允许调用任何工具,只输出正文。',
   })
   const retry = await chatCompletion(await buildMessages(session), [], {}, callbacks)
   const text = retry.content?.trim() ?? ''
@@ -364,8 +364,25 @@ function isPlaceholderText(text: string): boolean {
   // 总结-指导型空泛(「正文已在上一段呈现」「已登记你找到…」「接下来…由你决定」
   // 「请继续调查」——AI 写机制层面的回合总结,而不是叙事)
   if (/正文已在|已登记你|请继续调查|由你决定|行动方向已经为你准备好|本回合已/.test(t)) return true
-  // 过短(少于 8 字)——推理游戏正文不可能只有一句话不到
-  return t.length < 8
+  // 过短(少于 60 字)——正常正文至少一段(200 字上下);氛围糊弄/敷衍回应都偏短
+  return t.length < 60
+}
+
+/**
+ * 检测正文是否与上一回合正文重复开头(AI 复制旧文本糊弄,
+ * 实测《停摆的钟表行》两回合都以「夜风从门缝里灌进来」开头)
+ */
+function hasRepeatPrefix(text: string, lastText: string): boolean {
+  if (!lastText) return false
+  const a = text.trim()
+  const b = lastText.trim()
+  let common = 0
+  const max = Math.min(a.length, b.length, 40)
+  for (let i = 0; i < max; i++) {
+    if (a[i] === b[i]) common++
+    else break
+  }
+  return common >= 12
 }
 
 /** 从回合消息中提取玩家动作(去掉协议与前缀) */
