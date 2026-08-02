@@ -524,12 +524,16 @@ export function playerAction(session: GameSession, actionText: string, callbacks
   return runTurn(session, `【行动】玩家:${actionText}`, true, ACTION_PROTOCOL, callbacks)
 }
 
-/** 推理复盘:玩家提交推理,AI 验证反馈(0 AP,不消耗回合选项) */
+/**
+ * 推理复盘:玩家提交推理,AI 验证反馈(0 AP,不消耗回合、不计回合数)
+ * countTurn=false:不扣 AP(实测 countTurn=true 时引擎兜底补扣 1 点)、
+ * 不触发 ensureOptions(推理反馈不需要新选项)、回合数不 +1
+ */
 export function mindPalaceSubmit(session: GameSession, hypothesis: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
   return runTurn(
     session,
     `【推理复盘】玩家的推理:${hypothesis}。请评估并调用 feedback_mind_palace 反馈(guide/correct/complete)。本回合无需提供选项。`,
-    true,
+    false,
     '',
     callbacks,
   )

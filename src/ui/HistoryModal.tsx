@@ -10,6 +10,7 @@ import { renderAiText } from './renderText'
 
 export function HistoryModal({ onClose }: { onClose: () => void }) {
   const history = useGameStore((s) => s.history)
+  const sceneName = useGameStore((s) => s.session.state.sceneName)
   const bottomRef = useRef<HTMLDivElement>(null)
 
   // 打开时滚动到底部(最新)
@@ -42,7 +43,7 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
                 <span className={h.turn > 0 ? 'text-slate-500' : 'text-violet-400'}>
                   {h.turn > 0
                     ? `🎮 第 ${h.turn} 回合${h.action ? ` · ${h.action.slice(0, 40)}${h.action.length > 40 ? '…' : ''}` : '(动作未记录)'}`
-                    : '🌅 开场'}
+                    : `🌅 开场${sceneName ? `:《${sceneName}》` : ''}`}
                 </span>
                 <span className="text-slate-600">#{i + 1}</span>
               </div>

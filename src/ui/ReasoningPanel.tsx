@@ -109,10 +109,15 @@ export function ReasoningPanel() {
           />
           <button
             disabled={busy || ended || !hypothesis.trim()}
-            onClick={() => {
+            onClick={async () => {
               const text = hypothesis.trim()
               setHypothesis('')
-              void submitHypothesis(text)
+              await submitHypothesis(text)
+              // 逻辑完备(complete):自动把推理内容预填进指控输入框,
+              // 玩家只需确认即可发起终局判定,免重复输入同一份真相
+              if (useGameStore.getState().session.state.mindPalace.mode === 'complete') {
+                setAccuseText(text)
+              }
             }}
             className="w-full rounded-lg bg-violet-600 p-3 font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
           >

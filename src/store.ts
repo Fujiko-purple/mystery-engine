@@ -75,6 +75,9 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
   set(() => ({ busy: true, error: null, thinkingStream: '', turnTools: [] }))
   try {
     const s = useGameStore.getState()
+    // 上回合的奖励/警告通知已写入回放历史,新回合开始前清除(不再重复显示)
+    s.session.state.lastReward = null
+    s.session.state.lastWarning = null
     await fn(s)
     // 记录剧情回放(仅游戏内回合 playing/ended;场景选择/切换场景的 AI 文案不进回放)
     const { session, history } = useGameStore.getState()
@@ -224,8 +227,12 @@ export const useGameStore = create<GameStore>((set) => {
       return wrap(set, async (s) => {
         // 1. 真相预生成(带历史案件套路提示防同质化)
         // 真相只入内存(导演备忘录来源),落盘推迟到结局归档——中途退出不留文件
+        // 真相生成属导演环节:思维链正常流式显示,但不计入回合工具记录
         const list = useGameStore.getState().archive
-        await generateTruth(s.session, d, buildHistoryTopics(list), streamCallbacks())
+        const truthCallbacks: StreamCallbacks = {
+          onReasoning: (d) => set((s2) => ({ thinkingStream: s2.thinkingStream + d })),
+        }
+        await generateTruth(s.session, d, buildHistoryTopics(list), truthCallbacks)
         // 2. 正式开局(真相已入 session.state,导演备忘录自动注入)
         await startGame(s.session, d, streamCallbacks())
         return s.session.state

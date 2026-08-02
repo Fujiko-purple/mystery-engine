@@ -413,13 +413,13 @@ export function applyTool(state: GameState, call: ToolCall): { state: GameState;
 
 /**
  * 回合结束收尾:清除本轮临时标记(🔔 新增、🎯 奖励、⚠️ 警告)
+ * 注意:lastReward/lastWarning 保留到下一回合开始才清(由 store 的 wrap 清),
+ * 否则回放/归档的历史条目永远拿不到当轮的奖励与警告(实测 reward 恒为 null)
  */
 export function clearTurnFlags(state: GameState): GameState {
   return {
     ...state,
     clues: state.clues.map((c) => ({ ...c, isNew: false })),
     suspicions: state.suspicions.map((s) => ({ ...s, isNew: false })),
-    lastReward: null,
-    lastWarning: null,
   }
 }
