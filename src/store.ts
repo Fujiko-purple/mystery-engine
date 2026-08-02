@@ -73,10 +73,14 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
   try {
     const s = useGameStore.getState()
     await fn(s)
-    // 记录剧情回放(有正文且与上一条不同,避免开局重复记录)
+    // 记录剧情回放(仅游戏内回合 playing/ended;场景选择/切换场景的 AI 文案不进回放)
     const { session, history } = useGameStore.getState()
     const st = session.state
-    if (st.lastText && history[history.length - 1]?.text !== st.lastText) {
+    if (
+      st.lastText &&
+      (st.phase === 'playing' || st.phase === 'ended') &&
+      history[history.length - 1]?.text !== st.lastText
+    ) {
       set((s2) => ({
         history: [
           ...s2.history,
