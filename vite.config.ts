@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, existsSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
@@ -10,6 +10,8 @@ const USER_RULES_FILE = fileURLToPath(new URL('./config/system-prompt.md', impor
 /** 游玩记录文件(每回合自动追加,便于排查问题) */
 const LOG_DIR = fileURLToPath(new URL('./logs', import.meta.url))
 const GAME_LOG_FILE = join(LOG_DIR, 'latest-game.jsonl')
+/** 结局档案目录:每个完结案件一个 JSON 文件(单一数据源,可直接读文件分析) */
+const ARCHIVE_DIR = fileURLToPath(new URL('./saves/archive', import.meta.url))
 /** 写入长度上限,防止异常数据撑爆文件 */
 const MAX_RULES_SIZE = 50_000
 
@@ -38,7 +40,8 @@ function llmProxyPlugin(defaultKey: string): Plugin {
     configureServer(server) {
       server.middlewares.use('/api', async (req, res) => {
         // 本地配置读写端点:GET/POST /api/config/system-prompt(前端编辑器使用)
-        const rawPath = req.url ?? ''
+        // 去掉 query 串:DELETE /api/archive?id=xxx 才能匹配到端点(而非掉进 LLM 转发)
+        const rawPath = (req.url ?? '').split('?')[0]
         if (rawPath === '/config/system-prompt') {
           const method = (req.method ?? 'GET').toUpperCase()
           if (method === 'GET') {
@@ -103,6 +106,75 @@ function llmProxyPlugin(defaultKey: string): Plugin {
           }
           res.statusCode = 405
           res.end('仅支持 GET/POST')
+          return
+        }
+
+        // 档案库端点:GET 读取全部 / POST 保存一条 / DELETE ?id=xxx 删除
+        // 单一数据源 = 本地文件 saves/archive/*.json,前端不再依赖 localStorage
+        if (rawPath === '/archive') {
+          const method = (req.method ?? 'GET').toUpperCase()
+          if (method === 'GET') {
+            try {
+              const files = readdirSync(ARCHIVE_DIR).filter((f) => f.endsWith('.json'))
+              const list = files
+                .map((f) => {
+                  try {
+                    return JSON.parse(readFileSync(join(ARCHIVE_DIR, f), 'utf-8'))
+                  } catch {
+                    return null // 单个文件损坏不影响其他档案
+                  }
+                })
+                .filter(Boolean)
+                .sort((a, b) => (a.date < b.date ? 1 : -1)) // 新的在前
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end(JSON.stringify(list))
+            } catch {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end('[]')
+            }
+            return
+          }
+          if (method === 'POST') {
+            try {
+              const entry = JSON.parse(await readBody(req))
+              const id = String(entry?.id ?? '')
+              // id 白名单:防路径穿越(文件名由 id 生成)
+              if (!/^[a-z0-9-]+$/i.test(id)) {
+                res.statusCode = 400
+                res.end('档案 id 非法')
+                return
+              }
+              mkdirSync(ARCHIVE_DIR, { recursive: true })
+              writeFileSync(join(ARCHIVE_DIR, `${id}.json`), JSON.stringify(entry, null, 2), 'utf-8')
+              console.log(`[archive] 已保存档案: ${String(entry?.sceneName ?? '?')} (${id})`)
+              res.end('OK')
+            } catch (e) {
+              res.statusCode = 500
+              res.end(`保存失败: ${e instanceof Error ? e.message : String(e)}`)
+            }
+            return
+          }
+          if (method === 'DELETE') {
+            try {
+              const q = new URL(req.url ?? '', 'http://localhost').searchParams
+              const id = q.get('id') ?? ''
+              if (!/^[a-z0-9-]+$/i.test(id)) {
+                res.statusCode = 400
+                res.end('档案 id 非法')
+                return
+              }
+              const file = join(ARCHIVE_DIR, `${id}.json`)
+              if (existsSync(file)) rmSync(file)
+              console.log(`[archive] 已删除档案: ${id}`)
+              res.end('OK')
+            } catch (e) {
+              res.statusCode = 500
+              res.end(`删除失败: ${e instanceof Error ? e.message : String(e)}`)
+            }
+            return
+          }
+          res.statusCode = 405
+          res.end('仅支持 GET/POST/DELETE')
           return
         }
 

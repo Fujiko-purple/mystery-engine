@@ -5,6 +5,7 @@
  * 启动停留在 lobby,不触发任何 AI 调用;点「开始游戏」后才进入游戏。
  */
 
+import { useEffect } from 'react'
 import { useGameStore, selectState } from './store'
 import { GameBackground, Hud, ErrorBanner, ThinkingIndicator } from './ui/layout'
 import { Lobby } from './ui/Lobby'
@@ -15,6 +16,12 @@ import { Ending } from './ui/Ending'
 
 export default function App() {
   const state = useGameStore(selectState)
+  const loadArchive = useGameStore((s) => s.loadArchive)
+
+  // 挂载即加载本地档案库(含旧 localStorage 数据迁移),档案库按钮随时可点
+  useEffect(() => {
+    void loadArchive()
+  }, [loadArchive])
 
   return (
     <GameBackground>

@@ -19,7 +19,15 @@ import {
 } from './engine/game'
 import type { Difficulty, GameState } from './engine/types'
 import type { StreamCallbacks } from './engine/llm'
-import { getArchive, saveArchiveEntry, buildHistoryTopics, type TurnEntry, type ArchiveEntry } from './archive'
+import {
+  getArchive,
+  saveArchiveEntry,
+  deleteArchiveEntry,
+  migrateLegacyArchive,
+  buildHistoryTopics,
+  type TurnEntry,
+  type ArchiveEntry,
+} from './archive'
 import { logAppend, logClear } from './log'
 
 interface GameStore {
@@ -32,12 +40,18 @@ interface GameStore {
   history: TurnEntry[]
   /** 结局档案(已归档的案件) */
   archive: ArchiveEntry[]
+  /** 本局是否已归档(防止同一局结局被重复归档) */
+  archived: boolean
   /** AI 思维链实时流(等待回复期间增量显示) */
   thinkingStream: string
   /** 本回合 AI 调用的工具名(用于游玩记录) */
   turnTools: string[]
 
   init(): Promise<void>
+  /** 加载本地档案库(含旧 localStorage 数据一次性迁移) */
+  loadArchive(): Promise<void>
+  /** 删除一条档案(本地文件删除成功后才更新 UI) */
+  removeArchiveEntry(id: string): void
   /** 选择场景:直接进入难度选择(不调 AI,选完难度才一次性开局) */
   chooseScene(index: number): void
   /** 从难度选择返回重选剧情(纯流程,无 AI 调用) */
@@ -90,10 +104,10 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         text: st.lastText.slice(0, 2000),
       })
     }
-    // 走到结局 → 自动归档(仅一次)
+    // 走到结局 → 自动归档(仅一次:写入本地文件成功后更新 UI 状态)
     if (st.phase === 'ended' && st.ending) {
       const cur = useGameStore.getState()
-      if (!cur.archive.some((a) => a.id === `game-${st.turnCount}`)) {
+      if (!cur.archived) {
         const entry: ArchiveEntry = {
           id: `game-${Date.now()}`,
           date: new Date().toLocaleString('zh-CN'),
@@ -107,8 +121,8 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           keyClues: st.ending.stats.keyCluesFound,
           history: [...cur.history],
         }
-        saveArchiveEntry(entry)
-        set(() => ({ archive: [entry, ...cur.archive] }))
+        await saveArchiveEntry(entry)
+        set((s2) => ({ archive: [entry, ...s2.archive], archived: true }))
       }
     }
     set(() => ({ busy: false }))
@@ -129,17 +143,35 @@ export const useGameStore = create<GameStore>((set) => {
     busy: false,
     error: null,
     history: [],
-    archive: getArchive(),
+    archive: [], // 异步从本地文件加载(见 loadArchive)
+    archived: false,
     thinkingStream: '',
     turnTools: [],
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
     init() {
-      set(() => ({ history: [] }))
+      set(() => ({ history: [], archived: false }))
       void logClear()
       return wrap(set, async (s) => {
-        await requestSceneOptions(s.session, buildHistoryTopics(), streamCallbacks())
+        // 先迁移旧 localStorage 档案并加载本地档案(失败不阻塞开局)
+        await migrateLegacyArchive()
+        const list = await getArchive()
+        set(() => ({ archive: list }))
+        await requestSceneOptions(s.session, buildHistoryTopics(list), streamCallbacks())
         return s.session.state
+      })
+    },
+
+    /** 加载本地档案库(App 挂载时调用,幂等) */
+    async loadArchive() {
+      const list = await getArchive()
+      set(() => ({ archive: list }))
+    },
+
+    /** 删除一条档案:先删本地文件,成功后才更新 UI(失败保持原状) */
+    removeArchiveEntry(id: string) {
+      void deleteArchiveEntry(id).then((ok) => {
+        if (ok) set((s2) => ({ archive: s2.archive.filter((a) => a.id !== id) }))
       })
     },
 

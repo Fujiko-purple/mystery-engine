@@ -1,7 +1,9 @@
 /**
- * 结局归档:已完结案件的本地档案(localStorage)
- * 只归档「走到结局」的故事;存档内容含完整剧情回放,可随时回看。
- * 开局时读取历史案件主题,注入 AI 避免同质化。
+ * 结局归档:已完结案件的本地档案
+ * 单一数据源 = 本地文件 saves/archive/<id>.json(经 vite 代理 /api/archive 读写)
+ * 优点:换浏览器/清缓存不丢;文件可直接打开交给 AI/脚本分析。
+ * localStorage 仅用于一次性迁移旧版本数据(见 migrateLegacyArchive)。
+ * 只归档「走到结局」的故事;存档内容含完整剧情回放。
  */
 
 /** 剧情回放条目(引擎快照不含,仅 UI 层记录) */
@@ -34,41 +36,61 @@ export interface ArchiveEntry {
   history: TurnEntry[]
 }
 
+/** 旧版本 localStorage 存储键(仅迁移用) */
 const STORAGE_KEY = 'mystery-archive'
 
-function readLocal(): string | null {
+/** 读取全部档案(新的在前)。读取失败返回 [] */
+export async function getArchive(): Promise<ArchiveEntry[]> {
   try {
-    return typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null
-  } catch {
-    return null
-  }
-}
-
-/** 读取全部档案(新的在前) */
-export function getArchive(): ArchiveEntry[] {
-  const raw = readLocal()
-  if (!raw) return []
-  try {
-    const list = JSON.parse(raw) as ArchiveEntry[]
+    const res = await fetch('/api/archive')
+    if (!res.ok) return []
+    const list = (await res.json()) as ArchiveEntry[]
     return Array.isArray(list) ? list : []
   } catch {
     return []
   }
 }
 
-/** 新增一条档案(存到最前,上限 50 条防止撑爆 localStorage) */
-export function saveArchiveEntry(entry: ArchiveEntry): void {
+/** 新增一条档案(写入本地文件,失败静默不影响游戏) */
+export async function saveArchiveEntry(entry: ArchiveEntry): Promise<void> {
   try {
-    const list = [entry, ...getArchive()].slice(0, 50)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
+    await fetch('/api/archive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(entry),
+    })
   } catch {
-    /* 存储不可用(如隐私模式)时静默失败 */
+    /* 写入失败不影响游戏 */
   }
 }
 
-/** 生成防同质化提示:已玩过的案件主题列表 */
-export function buildHistoryTopics(): string {
-  const list = getArchive()
+/** 删除一条档案(返回是否成功,供 UI 决定是否刷新列表) */
+export async function deleteArchiveEntry(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/archive?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+/** 一次性迁移:旧版本存于 localStorage 的档案写入本地文件后清空 */
+export async function migrateLegacyArchive(): Promise<void> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return
+    const list = JSON.parse(raw) as ArchiveEntry[]
+    if (Array.isArray(list) && list.length > 0) {
+      for (const e of list) await saveArchiveEntry(e)
+    }
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    /* 迁移失败不阻塞(旧数据仍在 localStorage,不会丢) */
+  }
+}
+
+/** 生成防同质化提示:已玩过的案件主题列表(注入 AI 避免剧情雷同) */
+export function buildHistoryTopics(list: ArchiveEntry[]): string {
   if (list.length === 0) return ''
   return list
     .slice(0, 10)

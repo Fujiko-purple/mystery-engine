@@ -26,3 +26,7 @@ dist-ssr
 *.sln
 *.sw?
 logs/
+
+# 运行时数据:游玩记录 / 结局档案(用户本地数据,不入库)
+logs
+saves

@@ -1,6 +1,7 @@
 /**
  * 档案库弹窗:查看所有已归档结局(只含走到结局的故事)
  * 列表 → 点击展开详情(真相 + 完整剧情回放)
+ * 每条可:导出全文(Markdown,可直接交给 AI/编辑器分析)、删除(本地文件同步删)
  */
 
 import { useState } from 'react'
@@ -16,9 +17,65 @@ const RESULT_STYLE: Record<string, { icon: string; color: string }> = {
   'social-fail': { icon: '🚪', color: 'text-slate-300' },
 }
 
+/** 档案 → Markdown 全文(含完整剧情回放,可直接交给 AI 分析) */
+function entryToMarkdown(a: ArchiveEntry): string {
+  const lines = [
+    `# 《${a.sceneName}》 — ${a.title}`,
+    '',
+    `- 日期:${a.date}`,
+    `- 难度:${a.difficulty}`,
+    `- 回合数:${a.turns}`,
+    `- 线索:${a.clues}(关键 ${a.keyClues})`,
+    '',
+    '## 结局摘要',
+    '',
+    a.summary,
+    '',
+    '## 剧情回放',
+    '',
+  ]
+  for (const h of a.history) {
+    lines.push(`### ${h.action ? `第 ${h.turn} 回合 · ${h.action}` : '开场'}`, '')
+    lines.push(h.text, '')
+    if (h.reward) lines.push(`> ${h.reward}`, '')
+    if (h.warning) lines.push(`> ${h.warning}`, '')
+    lines.push('')
+  }
+  return lines.join('\n')
+}
+
+/** 触发浏览器下载 */
+function download(filename: string, content: string, type: string): void {
+  const blob = new Blob([content], { type })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+/** 导出文件名:去除 Windows 非法字符 */
+function safeFilename(name: string): string {
+  return name.replace(/[\\/:*?"<>|]/g, '_')
+}
+
 export function ArchiveModal({ onClose }: { onClose: () => void }) {
   const archive = useGameStore((s) => s.archive)
+  const removeArchiveEntry = useGameStore((s) => s.removeArchiveEntry)
   const [selected, setSelected] = useState<ArchiveEntry | null>(null)
+
+  /** 导出 Markdown 全文 */
+  function exportEntry(a: ArchiveEntry): void {
+    download(`${safeFilename(a.sceneName)}-${a.date.replace(/[/:]/g, '-')}.md`, entryToMarkdown(a), 'text/markdown;charset=utf-8')
+  }
+
+  /** 删除(需确认;本地文件删除成功后列表才刷新) */
+  function deleteEntry(a: ArchiveEntry): void {
+    if (!window.confirm(`确定删除《${a.sceneName}》的档案吗?删除后无法恢复。`)) return
+    removeArchiveEntry(a.id)
+    if (selected?.id === a.id) setSelected(null)
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
@@ -34,9 +91,25 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
         {selected ? (
           /* 详情视图 */
           <div className="flex-1 overflow-y-auto px-5 py-4">
-            <button onClick={() => setSelected(null)} className="mb-3 text-xs text-violet-400 hover:underline">
-              ← 返回列表
-            </button>
+            <div className="mb-3 flex items-center justify-between">
+              <button onClick={() => setSelected(null)} className="text-xs text-violet-400 hover:underline">
+                ← 返回列表
+              </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => exportEntry(selected)}
+                  className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 transition hover:border-violet-500/60 hover:text-violet-300"
+                >
+                  ⬇️ 导出全文
+                </button>
+                <button
+                  onClick={() => deleteEntry(selected)}
+                  className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-400 transition hover:border-red-500/60 hover:text-red-400"
+                >
+                  🗑 删除
+                </button>
+              </div>
+            </div>
             <div className="mb-2 flex items-center gap-3">
               <span className="text-3xl">{RESULT_STYLE[selected.result]?.icon ?? '📜'}</span>
               <div>
@@ -69,31 +142,48 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
         ) : (
           /* 列表视图 */
           <div className="flex-1 space-y-2 overflow-y-auto px-5 py-4">
+            <p className="pb-1 text-xs text-slate-600">档案存于本地文件 <code className="rounded bg-slate-800 px-1">saves/archive/</code>,可直接打开交给 AI 分析;也可在下方导出全文。</p>
             {archive.length === 0 && (
               <p className="py-10 text-center text-sm text-slate-600">
                 还没有完结的案件。去玩一局,走到结局后故事会自动归档到这里。
               </p>
             )}
             {archive.map((a) => (
-              <button
-                key={a.id}
-                onClick={() => setSelected(a)}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-left transition hover:border-violet-500/50"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="font-semibold text-slate-100">
-                    {RESULT_STYLE[a.result]?.icon} 《{a.sceneName}》
+              <div key={a.id} className="rounded-xl border border-slate-800 bg-slate-950/50 p-4 transition hover:border-violet-500/50">
+                <div className="flex items-stretch gap-2">
+                  <button onClick={() => setSelected(a)} className="min-w-0 flex-1 text-left">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="truncate font-semibold text-slate-100">
+                        {RESULT_STYLE[a.result]?.icon} 《{a.sceneName}》
+                      </div>
+                      <span className="shrink-0 text-xs text-slate-500">{a.date}</span>
+                    </div>
+                    <div className="mt-1 flex gap-4 text-xs text-slate-500">
+                      <span>{a.difficulty}</span>
+                      <span className={RESULT_STYLE[a.result]?.color}>{a.title}</span>
+                      <span>{a.turns} 回合</span>
+                      <span>线索 {a.clues}</span>
+                    </div>
+                    <div className="mt-2 line-clamp-2 text-xs text-slate-500">{a.summary}</div>
+                  </button>
+                  <div className="flex shrink-0 flex-col justify-center gap-1.5">
+                    <button
+                      onClick={() => exportEntry(a)}
+                      title="导出全文(Markdown)"
+                      className="rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-300 transition hover:border-violet-500/60 hover:text-violet-300"
+                    >
+                      ⬇️ 导出
+                    </button>
+                    <button
+                      onClick={() => deleteEntry(a)}
+                      title="删除此档案"
+                      className="rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-400 transition hover:border-red-500/60 hover:text-red-400"
+                    >
+                      🗑 删除
+                    </button>
                   </div>
-                  <span className="text-xs text-slate-500">{a.date}</span>
                 </div>
-                <div className="mt-1 flex gap-4 text-xs text-slate-500">
-                  <span>{a.difficulty}</span>
-                  <span className={RESULT_STYLE[a.result]?.color}>{a.title}</span>
-                  <span>{a.turns} 回合</span>
-                  <span>线索 {a.clues}</span>
-                </div>
-                <div className="mt-2 line-clamp-2 text-xs text-slate-500">{a.summary}</div>
-              </button>
+              </div>
             ))}
           </div>
         )}
