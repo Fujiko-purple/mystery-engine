@@ -30,7 +30,7 @@ export function formatTruthMemo(truth: CaseTruth): string {
       lines.push(`  · ${t.phase}:${t.goal}(节点:${t.keyBeats.join('; ')})${t.missPenalty ? `;错过惩罚:${t.missPenalty}` : ''}`)
     }
   }
-  lines.push('纪律:玩家未发现的真相严禁在正文/线索/选项中泄露;玩家的发现必须与决定性证据对应;剧情推进遵循剧情节点,不得跳过。')
+  lines.push('纪律:玩家未发现的真相严禁在正文/线索/选项中泄露;玩家的发现必须与决定性证据对应;剧情推进遵循剧情节点,不得跳过。正文必须完整描写调查过程(翻开/看到/听到/环境变化),严禁写成「结果总结+下一步指导」——即使结果已定,也要让玩家经历发现它的过程。')
   return lines.join('\n')
 }
 

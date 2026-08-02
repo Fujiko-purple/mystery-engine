@@ -127,6 +127,17 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           history: [...cur.history],
         }
         await saveArchiveEntry(entry)
+        // 玩到结局才落盘真相(与档案同时):中途退出/切换场景不保留文件
+        if (cur.session.state.caseTruth) {
+          void saveTruth({
+            id: `truth-${Date.now()}`,
+            createdAt: new Date().toISOString(),
+            sceneName: cur.session.state.caseTruth.caseName,
+            difficulty: cur.session.state.difficulty ?? '标准',
+            reviewed: true,
+            truth: cur.session.state.caseTruth,
+          })
+        }
         // 后台生成案件套路总结(不阻塞结局界面;失败静默,档案仍保留)
         // 生成成功后同 id 覆盖本地文件 + 更新 UI,供防同质化注入
         void generateCaseReview(entry.summary, cur.history).then((review) => {
@@ -221,18 +232,10 @@ export const useGameStore = create<GameStore>((set) => {
       set(() => ({ pendingDifficulty: d }))
       return wrap(set, async (s) => {
         // 1. 真相预生成(带历史案件套路提示防同质化)
+        // 真相只入内存(导演备忘录来源),落盘推迟到结局归档——中途退出不留文件
         const list = useGameStore.getState().archive
-        const truth = await generateTruth(s.session, d, buildHistoryTopics(list), streamCallbacks())
-        // 2. 真相落盘到本地文件(失败不阻塞,真相已在内存)
-        void saveTruth({
-          id: `truth-${Date.now()}`,
-          createdAt: new Date().toISOString(),
-          sceneName: truth.caseName,
-          difficulty: d,
-          reviewed: true,
-          truth,
-        })
-        // 3. 正式开局(真相已入 session.state,导演备忘录自动注入)
+        await generateTruth(s.session, d, buildHistoryTopics(list), streamCallbacks())
+        // 2. 正式开局(真相已入 session.state,导演备忘录自动注入)
         await startGame(s.session, d, streamCallbacks())
         return s.session.state
       }).finally(() => {
