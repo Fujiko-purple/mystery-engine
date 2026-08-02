@@ -153,8 +153,7 @@ export const useGameStore = create<GameStore>((set) => {
       set(() => ({ history: [], archived: false }))
       void logClear()
       return wrap(set, async (s) => {
-        // 先迁移旧 localStorage 档案并加载本地档案(失败不阻塞开局)
-        await migrateLegacyArchive()
+        // 刷新本地档案(迁移已由 loadArchive 完成),供防同质化注入最新列表
         const list = await getArchive()
         set(() => ({ archive: list }))
         await requestSceneOptions(s.session, buildHistoryTopics(list), streamCallbacks())
@@ -162,8 +161,9 @@ export const useGameStore = create<GameStore>((set) => {
       })
     },
 
-    /** 加载本地档案库(App 挂载时调用,幂等) */
+    /** 加载本地档案库(App 挂载时调用):先迁移旧 localStorage 数据,再读文件 */
     async loadArchive() {
+      await migrateLegacyArchive()
       const list = await getArchive()
       set(() => ({ archive: list }))
     },
