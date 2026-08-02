@@ -29,3 +29,19 @@ export async function logAppend(entry: Record<string, unknown>): Promise<void> {
     /* 记录失败不影响游戏 */
   }
 }
+
+/**
+ * 记录一次完整 LLM 请求上下文(调试用):发送给 AI 的全部 messages + 工具 + 模型
+ * 写到 logs/prompts/latest.jsonl,新开局自动清空;排查「AI 为什么这么写」用
+ */
+export async function logPrompt(entry: Record<string, unknown>): Promise<void> {
+  try {
+    await fetch('/api/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'append-prompt', entry }),
+    })
+  } catch {
+    /* 记录失败不影响游戏 */
+  }
+}

@@ -305,6 +305,32 @@ export async function fetchModels(): Promise<string[]> {
   return (data?.data ?? []).map((m) => m.id ?? '').filter(Boolean)
 }
 
+/**
+ * 记录一次完整 LLM 请求上下文(调试用):发送给 AI 的全部 messages + 工具 + 模型
+ * 浏览器:经 /api/log 写入 logs/prompts/latest.jsonl(新开局清空);
+ * Node 测试:DEBUG_PROMPTS=1 时写 logs/prompts/playtest.jsonl
+ */
+async function recordPrompt(messages: LlmMessage[], tools: LlmTool[], model: string): Promise<void> {
+  try {
+    const entry = { ts: new Date().toISOString(), model, tools: tools.map((t) => t.function.name), messages }
+    if (g.process?.env?.LLM_ENDPOINT) {
+      if (!g.process.env.DEBUG_PROMPTS) return
+      const fs = await import('node:fs')
+      const dir = new URL('../../logs/prompts/', import.meta.url)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.appendFileSync(new URL('playtest.jsonl', dir), JSON.stringify(entry) + '\n', 'utf-8')
+      return
+    }
+    await fetch('/api/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'append-prompt', entry }),
+    })
+  } catch {
+    /* 记录失败不影响游戏 */
+  }
+}
+
 /** 调用 LLM(自动分派;OpenAI 兼容系走流式,Anthropic/Node 测试走非流式) */
 export async function chatCompletion(
   messages: LlmMessage[],
@@ -326,7 +352,9 @@ export async function chatCompletion(
       },
       body: JSON.stringify(body),
     })
-    return await handleResponse(res, false)
+    const result = await handleResponse(res, false)
+    void recordPrompt(messages, tools, model)
+    return result
   }
 
   // 浏览器:Anthropic 协议走专用路径(非流式)
@@ -342,12 +370,14 @@ export async function chatCompletion(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT),
     })
-    return await handleResponse(res, true)
+    const result = await handleResponse(res, true)
+    void recordPrompt(messages, tools, model)
+    return result
   }
 
   // 浏览器:OpenAI 兼容协议 → 流式(Key/Base 经请求头传给本地代理)
   const body = { ...buildOpenAiBody(messages, tools, opts), model }
-  return await chatStreamOpenAi(
+  const result = await chatStreamOpenAi(
     '/api/chat/completions',
     {
       'Content-Type': 'application/json',
@@ -357,6 +387,8 @@ export async function chatCompletion(
     body,
     callbacks,
   )
+  void recordPrompt(messages, tools, model)
+  return result
 }
 
 /** 解析 JSON 参数(容错:解析失败给空对象,让引擎报错回传 AI 修正) */
