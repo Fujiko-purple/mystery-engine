@@ -189,6 +189,8 @@ async function runTurn(
   let truncated = false
   /** 本回合 set_options 已执行过(重复调用不再执行,防 AI 空转) */
   let setOptionsDone = false
+  /** 本回合 spend_ap 已执行过(重复扣费会坑玩家 AP,实测 AI 会在一回合内扣两次) */
+  let spendApDone = false
   /** 连续「无正文 + 纯 set_options」轮数(≥2 视为空转,提前结束循环) */
   let emptyRounds = 0
 
@@ -218,7 +220,15 @@ async function runTurn(
         console.log('[工具调用]', toolCalls.map((t) => `${t.name}(${JSON.stringify(t.args)})`).join(' | '))
       }
       for (const call of toolCalls) {
-        if (call.name === 'spend_ap') apCharged = true
+        if (call.name === 'spend_ap') {
+          apCharged = true
+          // 同回合去重:一回合只扣 1 点 AP,重复扣费会坑玩家(实测 AI 追问类动作扣两次)
+          if (spendApDone) {
+            session.messages.push({ role: 'tool', tool_call_id: call.id, content: '本回合已扣过行动点,无需重复扣除。请直接输出正文结束本回合。' })
+            continue
+          }
+          spendApDone = true
+        }
         if (call.name === 'set_options') {
           hasSetOptions = true
           // 同回合去重:选项已在上一轮设置,重复执行只会无意义覆盖

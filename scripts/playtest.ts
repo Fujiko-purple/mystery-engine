@@ -24,37 +24,42 @@ function logTurn(session: ReturnType<typeof newSession>, label: string) {
   console.log(`AI 文本: ${s.lastText.slice(0, 150).replace(/\n/g, ' ')}`)
 }
 
+/** 工具调用实时打印(排查 AI 工具行为,如重复扣费/重复选项) */
+const callbacks = {
+  onTools: (tools: Array<{ name: string }>) => console.log(`  [工具] ${tools.map((t) => t.name).join(' | ')}`),
+}
+
 async function main() {
   const session = newSession()
 
   console.log('========== 自动试玩:推理游戏 ==========\n')
-  await requestSceneOptions(session)
+  await requestSceneOptions(session, '', callbacks)
   console.log(`开局场景: ${session.state.sceneOptions.map((s) => `${s.name}(${s.category})`).join(' | ')}`)
 
   enterDifficultySelect(session)
   // 真相预生成(导演本,防中途改设定)
-  const truth = await generateTruth(session, '标准', '')
+  const truth = await generateTruth(session, '标准', '', callbacks)
   console.log(`真相: ${truth.caseType} | 谜题: ${truth.premise.slice(0, 60)} | 证据 ${truth.keyEvidence.length} 条 | 角色 ${truth.npcs.length} 个`)
-  await startGame(session, '标准')
+  await startGame(session, '标准', callbacks)
   logTurn(session, '开局')
 
   // 4 个常规回合:轮流选选项 / 自由行动
   const moves = [
     (s: ReturnType<typeof newSession>) =>
-      playerAction(s, s.state.options.find((o) => o.kind === 'action')?.text ?? '观察周围'),
-    (s: ReturnType<typeof newSession>) => playerAction(s, '自由行动:仔细追问面前这位知情者,问他昨晚案发时的具体细节'),
+      playerAction(s, s.state.options.find((o) => o.kind === 'action')?.text ?? '观察周围', callbacks),
+    (s: ReturnType<typeof newSession>) => playerAction(s, '自由行动:仔细追问面前这位知情者,问他昨晚案发时的具体细节', callbacks),
     (s: ReturnType<typeof newSession>) =>
-      playerAction(s, s.state.options.find((o) => o.kind === 'action')?.text ?? '四处搜查'),
-    (s: ReturnType<typeof newSession>) => playerAction(s, '自由行动:检查我身上携带的物品和刚才获得的线索,寻找联系'),
+      playerAction(s, s.state.options.find((o) => o.kind === 'action')?.text ?? '四处搜查', callbacks),
+    (s: ReturnType<typeof newSession>) => playerAction(s, '自由行动:检查我身上携带的物品和刚才获得的线索,寻找联系', callbacks),
   ]
   for (const move of moves) {
     await move(session)
     logTurn(session, '行动')
   }
 
-  // 思维殿堂
+  // 思维殿堂(假说用通用表述,AI 会结合当前案件的实际线索回答)
   session.state.mindPalace = { ...session.state.mindPalace, open: true }
-  await mindPalaceSubmit(session, '我认为凶手利用了时间差制造不在场证明,灯塔记录被人动过手脚')
+  await mindPalaceSubmit(session, '根据已发现的线索,我怀疑密室是个假象:钥匙的摆放和门锁状态说明有人事后布置,请验证我的推理方向', callbacks)
   logTurn(session, '思维殿堂')
   console.log(`殿堂反馈模式: ${session.state.mindPalace.mode} | 可指认: ${session.state.mindPalace.accuseAvailable}`)
 
