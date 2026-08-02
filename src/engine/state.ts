@@ -11,6 +11,33 @@ import { CLUE_ICONS, type ClueCategory, type Difficulty, type LinkRelation } fro
 let seq = 0
 const nextId = (prefix: string) => `${prefix}${++seq}${Date.now().toString(36)}`
 
+/**
+ * 真相结构校验(确定性代码,AI 无自评空间)
+ * 最小完整集:形态无关字段必填;murder/mystery 额外要求凶手+手法;
+ * 数量零强制——轻推理一条关键证据、一个角色也成立
+ */
+function validateTruth(t: import('./types').CaseTruth): string | null {
+  if (!t || typeof t !== 'object') return '参数必须是对象'
+  if (!t.caseType || !['murder', 'mystery', 'daily'].includes(t.caseType)) return 'caseType 必须是 murder/mystery/daily'
+  if (!t.caseName?.trim()) return 'caseName 不能为空'
+  if (!t.premise?.trim() || t.premise.trim().length < 5) return 'premise(核心谜题)不能为空或过短'
+  if (!t.truth?.trim() || t.truth.trim().length < 10) return 'truth(真相解释)不能为空或过短'
+  if (!Array.isArray(t.keyEvidence) || t.keyEvidence.length < 1) return 'keyEvidence 至少 1 条'
+  for (const e of t.keyEvidence) {
+    if (!e?.evidence?.trim() || !e?.pointsTo?.trim()) return 'keyEvidence 每条必须包含 evidence 与 pointsTo'
+  }
+  if (!Array.isArray(t.npcs) || t.npcs.length < 1) return 'npcs 至少 1 个'
+  for (const n of t.npcs) {
+    if (!n?.name?.trim() || !n?.identity?.trim()) return 'npcs 每个必须包含 name 与 identity'
+  }
+  // 形态相关:非日常形态必须能解释「是谁干的+怎么干的」
+  if (t.caseType !== 'daily') {
+    if (!t.murderer?.identity?.trim() || !t.murderer?.motive?.trim()) return 'murder/mystery 形态必须提供 murderer(身份+动机)'
+    if (!t.method?.trick?.trim()) return 'murder/mystery 形态必须提供 method.trick(手法机制)'
+  }
+  return null
+}
+
 /** 初始状态:主菜单(玩家点开始后才进入场景选择) */
 export function createInitialState(): GameState {
   return {
@@ -28,6 +55,7 @@ export function createInitialState(): GameState {
     clueLinks: [],
     options: [],
     mindPalace: { open: false, mode: null, feedback: '', accuseAvailable: false },
+    caseTruth: null,
     lastText: '',
     lastReasoning: null,
     lastAction: '',
@@ -279,6 +307,18 @@ export const executors: Record<
       state: { ...state, options: makeOptions(custom) },
       result: { ok: true },
     }
+  },
+
+  /**
+   * 真相预生成:提交本局案件真相(权威设定)
+   * 校验 = 最小完整集:形态无关字段必填,数量零强制;
+   * 形态相关字段按 caseType 要求(murder/mystery 需凶手+手法,daily 可无)
+   */
+  save_case_outline(state, args) {
+    const t = args as unknown as import('./types').CaseTruth
+    const err = validateTruth(t)
+    if (err) return { state, result: { ok: false, error: `真相结构不完整: ${err}` } }
+    return { state: { ...state, caseTruth: t }, result: { ok: true, feedback: '真相已接收并锁定,本局所有回合按此演绎。' } }
   },
 
   /**

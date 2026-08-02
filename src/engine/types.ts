@@ -96,6 +96,39 @@ export interface MindPalaceState {
   accuseAvailable: boolean
 }
 
+/**
+ * 案件形态:凶案 / 悬疑谜案 / 日常轻推理
+ * AI 按故事结构自选,引擎不预设——推理不一定要有谋杀(《二钱铜币》式日常也是推理)
+ */
+export type CaseType = 'murder' | 'mystery' | 'daily'
+
+/**
+ * 案件真相(真相预生成的结构化产出,GM 的导演本)
+ * 结构校验是「最小完整集」:形态无关字段必填,数量零强制(轻推理一条关键证据也成立)
+ */
+export interface CaseTruth {
+  /** 案件形态 */
+  caseType: CaseType
+  /** 案件名(与场景名一致) */
+  caseName: string
+  /** 核心谜题:什么怪事/秘密/异常(一句话) */
+  premise: string
+  /** 真相解释:完整自洽,能解释 premise 的一切异常 */
+  truth: string
+  /** 关键证据:≥1 条,每条 = 线索 + 它如何揭示真相 */
+  keyEvidence: Array<{ evidence: string; pointsTo: string }>
+  /** 关键角色:≥1 个(一人分饰多角时 1 个也成立) */
+  npcs: Array<{ name: string; identity: string; secret?: string }>
+  /** 凶手与动机(仅 murder/mystery 形态) */
+  murderer?: { identity: string; motive: string }
+  /** 手法机制(仅 murder/mystery 形态,物理/化学/机械原理,必须可验证) */
+  method?: { trick: string; preparation?: string; sceneEvidence?: string[] }
+  /** 误导线索(基于事实,0-N 条,按难度) */
+  redHerrings?: string[]
+  /** 剧情推进节点(轻推理 1-2 个,大案 3 阶段) */
+  timeline?: Array<{ phase: string; goal: string; keyBeats: string[]; missPenalty?: string }>
+}
+
 /** 游戏结束结算信息 */
 export interface EndingInfo {
   result: 'win' | 'lose' | 'ap-exhausted' | 'social-fail'
@@ -132,6 +165,9 @@ export interface GameState {
 
   /** 思维殿堂 */
   mindPalace: MindPalaceState
+
+  /** 本局案件真相(真相预生成产出;null = 未生成/生成失败) */
+  caseTruth: CaseTruth | null
 
   /** 最近一次 AI 文本 */
   lastText: string
