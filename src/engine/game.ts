@@ -8,7 +8,7 @@ import { applyTool, clearTurnFlags, createInitialState } from './state'
 import { buildSystemPrompt } from './prompt'
 import { TOOLS } from './tools'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
-import type { GameState, Difficulty, ToolCall } from './types'
+import type { GameState, Difficulty, ToolCall, CaseTruth } from './types'
 import { CLUE_ICONS } from './types'
 
 /** 单回合内工具调用循环上限(防死循环;也限制 AI 一回合连续推进多个剧情) */
@@ -116,6 +116,43 @@ const ACTION_PROTOCOL = `
 3. 选项:必须调用 set_options 提供 1-4 个下一步行动选项。严禁在正文中输出任何选项列表(「选项:」字样、数字/字母序号如 "1. 2. 3." 或 "A. B. C." 都不允许)——正文出现选项列表即视为严重违规。
 4. 效率:所有工具调用尽量在同一轮内一次性并行完成,不要拆成多轮反复调用;不要重复调用已执行成功的工具。
 5. 节奏(重要):一次玩家行动只推进一个剧情步骤——最多登记 2 条线索、最多解决 1 个疑点、最多推进 1 个事件。禁止在一回合内连续完成多个调查目标(如同时救人+取证+破案);未完成的部分留给玩家后续回合。`
+
+/** 真相预生成协议:单独一次「导演环节」,禁止正文,只准提交真相 */
+const TRUTH_PROTOCOL = `
+
+【真相预生成协议】(引擎强制,必须遵守)
+1. 本回合唯一目标:构思完整案件真相,通过 save_case_outline 一次性提交。禁止输出正文,禁止调用其他工具。
+2. 真相必须自洽:truth 能解释 premise 的一切异常;keyEvidence 每条都指向真相,线索→结论唯一闭环。
+3. 按故事形态自选 caseType:murder=凶案 / mystery=悬疑谜案 / daily=日常轻推理。日常轻推理不需要凶手和手法——一个角色、一条关键证据也成立;不要为了凑结构硬编多余角色或证据。
+4. 套路规避:结合【历史案件套路】提示,新案件的诡计/核心人物/设定不得与已玩案件雷同;允许变体,但手法机制与核心人物必须变化。若剧情只容纳一个角色,该角色就是核心,不必强行加人。
+5. 严格遵守难度:简单→证据明显、误导≤1;困难→线索隐蔽、误导可多。
+6. 先想清楚再提交,不要重复调用 save_case_outline 提交多份真相。`
+
+/** 真相生成专用工具列表:只暴露 save_case_outline,杜绝 AI 调用其他工具 */
+function truthTools() {
+  return TOOLS.filter((t) => t.function.name === 'save_case_outline')
+}
+
+/** 真相生成失败分类:network(网络)/ api(API 错误)/ content(内容多次不过) */
+export class TruthError extends Error {
+  kind: 'network' | 'api' | 'content'
+  constructor(kind: 'network' | 'api' | 'content', message: string) {
+    super(message)
+    this.kind = kind
+  }
+}
+
+/** 把底层异常分类成用户可理解的错误类型 */
+function classifyError(e: unknown): TruthError {
+  const msg = e instanceof Error ? e.message : String(e)
+  if (/fetch failed|abort|timeout|超时|ECONN|ETIMEDOUT/i.test(msg)) {
+    return new TruthError('network', `网络连接失败,请检查网络后重试。(${msg})`)
+  }
+  if (/LLM 请求失败/.test(msg)) {
+    return new TruthError('api', `API 错误: ${msg}`)
+  }
+  return new TruthError('content', msg)
+}
 
 /** 场景选择回合协议 */
 const SCENE_PROTOCOL = `
@@ -437,6 +474,140 @@ export function accuse(session: GameSession, accusation: string, callbacks: Stre
     '',
     callbacks,
   )
+}
+
+/**
+ * 真相预生成:选完难度后单独调用(导演环节,不进回合循环)
+ * 流程:生成 → 结构校验回弹(最多3次)→ 独立审查官 → 修正轮(最多2次,修正后直接接受)
+ * 失败:抛 TruthError(分类 network/api/content),绝不静默降级开局
+ */
+export async function generateTruth(
+  session: GameSession,
+  difficulty: Difficulty,
+  historyTopics: string,
+  callbacks: StreamCallbacks = {},
+): Promise<CaseTruth> {
+  const sceneName = session.state.sceneName || '未命名案件'
+  const historyNote = historyTopics ? `\n${historyTopics}` : ''
+  session.messages.push({
+    role: 'user',
+    content: `【真相预生成】玩家选择了场景《${sceneName}》,难度:${difficulty}。请构思本局完整真相,调用 save_case_outline 提交。${historyNote}` + TRUTH_PROTOCOL,
+  })
+
+  // 阶段一:生成 + 结构校验(失败带缺失清单回弹,最多 3 次)
+  let truth: CaseTruth | null = null
+  let lastError = ''
+  for (let attempt = 0; attempt < 3 && !truth; attempt++) {
+    try {
+      const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), {}, callbacks)
+      const call = toolCalls.find((t) => t.name === 'save_case_outline')
+      if (!call) {
+        // 没调/调错工具:补齐消息链后回弹
+        pushRawTools(session, toolCalls, '本回合只能调用 save_case_outline 提交真相')
+        session.messages.push({
+          role: 'user',
+          content: '【引擎】你还没有通过 save_case_outline 提交真相!请立即构思并提交,本轮不需要输出正文。',
+        })
+        continue
+      }
+      session.messages.push({ role: 'assistant', content: null, tool_calls: [call.raw] })
+      const { state, result } = applyTool(session.state, call)
+      session.state = state
+      session.messages.push({
+        role: 'tool',
+        tool_call_id: call.id,
+        content: result.ok ? '真相已接收。' : `执行失败: ${result.error}`,
+      })
+      if (result.ok && state.caseTruth) {
+        truth = state.caseTruth
+      } else {
+        lastError = result.ok ? '真相未写入状态' : result.error
+      }
+    } catch (e) {
+      throw classifyError(e)
+    }
+  }
+  if (!truth) throw new TruthError('content', `真相结构校验多次未通过: ${lastError || 'AI 未提交真相'}`)
+
+  // 阶段二:独立审查官(第二视角,非自评;格式解析失败视为 FAIL 保守处理)
+  let review: { pass: boolean; advice: string }
+  try {
+    review = await reviewTruth(session, truth, callbacks)
+  } catch (e) {
+    throw classifyError(e)
+  }
+
+  // 阶段三:修正轮(审查意见回传重新提交,最多 2 次;修正后结构校验通过即接受)
+  for (let attempt = 0; attempt < 2 && !review.pass; attempt++) {
+    session.messages.push({
+      role: 'user',
+      content: `【审查未通过】审查意见:\n${review.advice}\n请根据意见修正真相,重新调用 save_case_outline 提交修正后的完整真相。`,
+    })
+    try {
+      const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), {}, callbacks)
+      const call = toolCalls.find((t) => t.name === 'save_case_outline')
+      if (!call) {
+        pushRawTools(session, toolCalls, '本回合只能调用 save_case_outline 提交修正后的真相')
+        session.messages.push({
+          role: 'user',
+          content: '【引擎】请根据审查意见调用 save_case_outline 提交修正后的完整真相。',
+        })
+        continue
+      }
+      session.messages.push({ role: 'assistant', content: null, tool_calls: [call.raw] })
+      const { state, result } = applyTool(session.state, call)
+      session.state = state
+      session.messages.push({
+        role: 'tool',
+        tool_call_id: call.id,
+        content: result.ok ? '修正后的真相已接收。' : `执行失败: ${result.error}`,
+      })
+      if (result.ok && state.caseTruth) {
+        truth = state.caseTruth
+        review = { pass: true, advice: '' } // 修正后仅结构校验,直接接受
+      }
+    } catch (e) {
+      throw classifyError(e)
+    }
+  }
+  if (!truth || !review.pass) throw new TruthError('content', `真相审查未通过且修正失败: ${review.advice.slice(0, 200)}`)
+
+  return truth
+}
+
+/** 把 AI 的异常工具调用(非 save_case_outline)补齐消息链并回传拒绝反馈 */
+function pushRawTools(session: GameSession, toolCalls: Array<{ raw: NonNullable<LlmMessage['tool_calls']>[number] }>, feedback: string): void {
+  if (toolCalls.length > 0) {
+    session.messages.push({ role: 'assistant', content: null, tool_calls: toolCalls.map((t) => t.raw) })
+    for (const c of toolCalls) {
+      session.messages.push({ role: 'tool', tool_call_id: c.raw.id, content: feedback })
+    }
+  }
+}
+
+/** 独立审查官:按形态清单检查真相,输出固定格式,引擎解析 PASS/FAIL */
+async function reviewTruth(
+  session: GameSession,
+  truth: CaseTruth,
+  callbacks: StreamCallbacks,
+): Promise<{ pass: boolean; advice: string }> {
+  session.messages.push({
+    role: 'user',
+    content:
+      '【真相审查】请扮演独立的逻辑审查官(不是生成者本人),按清单严格审查以下案件真相 JSON:\n' +
+      JSON.stringify(truth, null, 1) +
+      '\n审查清单:\n1. 按 caseType 检查形态结构:murder/mystery 查凶手动机与手法是否成立;daily 查谜题机制是否自洽、玩家能否通过关键证据自然推理出来。\n' +
+      '2. truth 能否解释 premise 的一切异常?有无无法解释的遗漏?\n' +
+      '3. keyEvidence 每条是否「线索→结论」闭环,且结论唯一指向真相?有无牵强联想?\n' +
+      '4. 误导(若有)是否基于事实、有解除方法?\n' +
+      '5. 整体有无逻辑矛盾?玩家按 keyEvidence 调查,能否以当前难度合理地解出真相?\n' +
+      '输出固定格式,禁止输出其他内容:\n审查结论:PASS 或 FAIL\n修改意见:(FAIL 时给出具体问题清单供修正;PASS 时留空)',
+  })
+  const retry = await chatCompletion(await buildMessages(session), [], {}, callbacks)
+  const text = retry.content ?? ''
+  const pass = /审查结论\s*[:：]\s*PASS/i.test(text)
+  const m = text.match(/修改意见\s*[:：]\s*([\s\S]*)/)
+  return { pass, advice: m?.[1]?.trim().slice(0, 500) || (pass ? '' : '审查未通过,请重新审视真相设定(未给出具体意见)') }
 }
 
 /** 切换场景 */
