@@ -55,10 +55,12 @@ mystery-engine/
 ├── logs/
 │   └── latest-game.jsonl   # 游玩记录(每回合自动追加,新开局清空,排查剧情问题)
 ├── saves/
-│   └── archive/            # 结局档案(每个完结案件一个 JSON;单一数据源,可直接读文件分析)
+│   ├── archive/            # 结局档案(每个完结案件一个 JSON;单一数据源,可直接读文件分析)
+│   └── truths/             # 案件真相(真相预生成的导演本,每局一个 JSON)
 ├── scripts/
 │   ├── smoke.ts            # 冒烟测试:引擎全链路(直连 API)
-│   └── playtest.ts         # 自动试玩:模拟玩家多回合,观察 AI 行为
+│   ├── playtest.ts         # 自动试玩:真相预生成 + 模拟玩家多回合,观察 AI 行为
+│   └── truth-test.ts       # 真相预生成单测:结构校验/审查/导演备忘录/套路提示
 └── src/
     ├── main.tsx            # 入口
     ├── App.tsx             # 阶段路由(lobby / scene-select / difficulty-select / playing / ended)
@@ -142,7 +144,29 @@ mystery-engine/
 4. **引擎兜底**:AI 忘调 `spend_ap` 自动补扣;忘调 `set_options` 回弹强制补调;漏调 `start_game` 回弹补调(否则界面停留在难度选择)。
 5. **max_tokens 64K**:thinking 与正文共享输出预算,8192 会被长思考占满截断(实测复现);64K 是上限不是目标,按实际生成计费,设高不增加成本。请求超时 10 分钟与之匹配。
 
-### 4.5 历史管理
+### 4.5 真相预生成(防中途改设定)
+
+选完难度后、开局前,引擎先单独调用 AI 生成「案件真相」作为本局权威设定:
+
+```
+真相生成(save_case_outline 工具,强制结构)→ 引擎最小完整集校验
+  → 独立审查官(第二视角,固定格式 PASS/FAIL)→ 修正轮 → 落盘 saves/truths/
+  → 每回合完整注入 system 尾部(导演备忘录,不压缩,不受历史裁剪影响)
+```
+
+- **形态适配**:`caseType` 由 AI 自选(murder=凶案 / mystery=悬疑 / daily=日常轻推理)。
+  校验是「最小完整集」:谜题+真相+证据(≥1)+角色(≥1)必填,数量零强制——
+  日常轻推理一条关键证据、一个角色也成立;凶手/手法仅凶案形态必填
+- **审查官**:独立第二次调用(非自评),按形态清单查动机/手法/证据链/误导,输出固定格式
+  由引擎解析;FAIL 时意见回传修正轮(最多 2 次),修正后仅结构校验即接受
+- **失败处理**:自动重试有上限;全部失败抛分类错误(网络/API/内容),
+  错误栏显示原因 + 「🔄 重试」按钮重新走流程,**绝不静默降级开局**
+- **防同质化**:真相生成请求注入「历史案件套路」(结局后 AI 提炼的 review 优先,
+  否则 summary,每条 ~80 字)——AI 知道玩过的诡计/人物/手法,生成时规避或变异
+- **导演备忘录**:真相完整 JSON 格式化注入 system 尾部(每请求重建),纪律明确:
+  未揭示真相严禁泄露、玩家发现须对应证据链、剧情推进遵循节点
+
+### 4.6 历史管理
 
 - 滑动窗口(最近 12 条),裁剪时**保证 tool 消息与其前导 assistant(tool_calls) 成对**,否则 API 报 400(已修复的坑)。
 - 玩家动作在 runTurn 开始前提前提取(长工具回合裁剪历史后不会丢失回放动作)。
@@ -176,9 +200,12 @@ $env:LLM_ENDPOINT="https://api.deepseek.com/chat/completions"
 $env:DEEPSEEK_API_KEY="sk-xxx"
 npx tsx scripts/smoke.ts
 
-# 自动试玩(观察 AI 行为)
+# 自动试玩(真相预生成 + 观察 AI 行为)
 $env:DEBUG_TOOLS="1"   # 可选:打印每轮工具调用
 npx tsx scripts/playtest.ts
+
+# 真相预生成单测(结构校验/审查/导演备忘录/套路提示)
+npx tsx scripts/truth-test.ts
 ```
 
 API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注入,前端代码零密钥、无 CORS 问题。前端「⚙️ API」面板可实时切换提供商(Key 存 localStorage,可为空时回退 .env 默认)。
@@ -206,6 +233,9 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 | 选择难度后不进游戏(AI 漏调 start_game) | startGame 兜底:回弹一轮强制补调 start_game |
 | 规则文件内容被误删 | git 单独提交 config/system-prompt.md,恢复用 `git show <旧提交>:config/system-prompt.md` |
 | 档案库从 localStorage 迁移到文件的时机不对(点开始游戏才迁,档案库显示空) | App 挂载时即迁移(幂等:迁移成功才清空 localStorage,失败不删) |
+| 真相硬性要求「证据链≥3/NPC≥2/三阶段」会逼 AI 编造冗余内容 | 形态适配:caseType 自选,校验=最小完整集(数量零强制),日常轻推理一条证据也成立 |
+| 防同质化只注入案件名,AI 不知道玩过的套路 | 注入「历史案件套路」(结局后提炼 review,诡计/核心人物/手法,优先于 summary) |
+| 真相生成失败时玩家卡在选难度后 | 失败分类提示(网络/API/内容)+ 重试按钮重新走流程,绝不静默降级 |
 | 思维链/正文「生成一点停一会」假流式 | 代理逐块转发 `reader.read()`/`res.write()`,禁止 `await text()` 缓冲 |
 | 代理转发异常崩溃(ERR_HTTP_HEADERS_SENT) | `headersSent` 时只 `res.end()` 不再 setHeader |
 
@@ -228,13 +258,15 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 - ✅ 游玩记录自动落盘:logs/latest-game.jsonl 每回合追加
 - ✅ 硬规则:负面 3 次社交失败、AP=0 开放指控,引擎保证
 - ✅ 正文质量保障:占位/选项列表/截断检测 + 强制重写
+- ✅ 真相预生成:选难度后生成权威设定(形态适配/独立审查/失败重试按钮),
+  每回合导演备忘录注入防漂移;真相落盘 saves/truths/
+- ✅ 结局套路总结:结局后 AI 提炼「案件套路」入档案,防同质化注入(优先 review)
 - ✅ 桌面快捷启动:start-dev.bat(项目目录内,相对路径)
 
 ## 九、后续路线(按优先级)
 
-1. **案件真相预生成**(最重要,已暂停待做):当前 AI 边玩边编案情,中途可能漂移。方案:开局后先由一个 AI 调用把完整真相(凶手/手法/动机/证据清单/时间轴)写成结构化 JSON 存盘(如 `saves/`),GM 按真相演绎,防中途改设定。
-2. **工具插件化**:工具定义模块化,新增「场景构建/人物性格/逻辑检查」等能力无需改核心循环。
-3. **UI 打磨**:打字机效果、音效、移动端适配、更丰富的场景视觉。
+1. **工具插件化**:工具定义模块化,新增「场景构建/人物性格/逻辑检查」等能力无需改核心循环。
+2. **UI 打磨**:打字机效果、音效、移动端适配、更丰富的场景视觉。
 
 ## 十、接手指南(给下一个 AI/开发者)
 
