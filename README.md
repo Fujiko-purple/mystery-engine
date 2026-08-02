@@ -73,7 +73,7 @@ mystery-engine/
     ├── engine/             # ★ 引擎核心(纯逻辑,零 React 依赖,可独立测试)
     │   ├── types.ts        # 所有类型定义(Clue/Suspicion/GameState/ToolCall...)
     │   ├── state.ts        # 状态机:工具执行器 + 硬规则(胜负边界)
-    │   ├── tools.ts        # 工具协议:13 个工具的 JSON Schema 定义
+    │   ├── tools.ts        # 工具协议:13 个工具的 JSON Schema 定义(扣费已引擎化,无 spend_ap)
     │   ├── llm.ts          # LLM 封装:OpenAI 兼容流式 + Anthropic 转换 + 截断检测
     │   ├── prompt.ts       # 系统提示词(引擎骨架,不可改)+ 动态加载 config/system-prompt.md
     │   └── game.ts         # 回合控制器:消息组装/工具循环/历史裁剪/正文质量保障
@@ -102,13 +102,15 @@ mystery-engine/
 
 ### 4.2 工具协议(13 个工具)
 
+> AP 扣费已引擎化:玩家点击行动即自动扣除(选项按标注 cost、自由行动 1 点),
+> AI 无需也不能调用扣费工具——「忘扣/多扣/乱扣」整类 bug 从架构上消除。
+
 | 工具 | 作用 | 触发时机 |
 |---|---|---|
 | `set_scene_options` | 提供 3 个场景选项(自动重置游戏) | 开局/切换场景 |
 | `start_game` | 确认难度进入游戏(幂等) | 开局 |
 | `set_scene` | 更新场景名/简述 | 移动 |
-| `spend_ap` | 扣行动点 | 普通行动 |
-| `award_ap` | 奖励行动点(🎯 关键发现) | 关键突破 |
+| `award_ap` | 奖励行动点(🎯 关键发现,自动登记线索) | 关键突破 |
 | `add_clue` | 登记线索(分类+是否关键) | 新发现 |
 | `add_suspicion` | 登记疑点 | 新疑问 |
 | `resolve_suspicion` | 解决疑点(按编号) | 疑点查明 |
@@ -144,8 +146,8 @@ mystery-engine/
    - **重复开头**:与上一回合正文公共前缀 ≥12 字(AI 复制旧文本糊弄)
    - **夹带选项列表**:正文含「选项:」或连续序号行(A./1./-)——选项只能由 set_options 生成
    - **生成截断**:`finish_reason=length`(推理思考挤占输出预算导致正文被硬截断)
-   - **工具空转**:连续 2 轮「无正文+纯 set_options」提前结束;同回合重复 set_options / spend_ap 不再执行(实测 AI 一回合扣两次 AP)
-4. **引擎兜底**:AI 忘调 `spend_ap` 自动补扣;忘调 `set_options` 回弹强制补调;漏调 `start_game` 回弹补调(否则界面停留在难度选择)。
+   - **工具空转**:连续 2 轮「无正文+纯 set_options」提前结束;同回合重复 set_options 不再执行
+4. **引擎兜底**:AP 由引擎自动扣除(确定性,无 spend_ap 工具);忘调 `set_options` 回弹强制补调;漏调 `start_game` 回弹补调(否则界面停留在难度选择)。
 5. **max_tokens 64K**:thinking 与正文共享输出预算,8192 会被长思考占满截断(实测复现);64K 是上限不是目标,按实际生成计费,设高不增加成本。请求超时 10 分钟与之匹配。
 
 ### 4.5 真相预生成(防中途改设定)
@@ -229,8 +231,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 | AI 正文敷衍(只回「请做出你的选择」) | 回合协议第 1 条「正文是玩家唯一看到的叙事」+ 占位文本检测回弹 |
 | AI 正文写「(已生成回应完毕,等待玩家下一步行动)」 | `isPlaceholderText` 检测占位模式 + 强制重写(要求 NPC 原话/细节) |
 | AI 正文写成「结果总结+下一步指导」(「正文已在上一段呈现/请继续调查/由你决定」)——真相注入后 AI 知道结果,信息收集类回合只交付结果不写叙事 | 占位检测扩总结-指导型模式;协议+导演备忘录纪律:必须描写调查过程(翻开/看到/听到/环境),即使结果已定也要让玩家经历发现过程 |
-| AI 同回合重复调 spend_ap(追问类自由行动被扣两次 AP,实测 AP 4→2) | 同回合 spend_ap 去重(与 set_options 同模式,一回合最多扣 1 点) |
-| 回弹轮(ensureOptions/start_game 兜底)AI 又调 spend_ap 多扣 1 点(回合 AP 5→3) | 回弹块同样拦截 spend_ap(扣费已由 ensureApCharged 完成) |
+| AI 调 spend_ap 导致忘扣/多扣/乱扣(追问被扣两次、回弹轮多扣、开局误扣) | **根治:移除 spend_ap 工具,扣费引擎化**(点击即扣,选项按标注 cost、自由行动 1;防御代码三套全删,剩 8 行 autoChargeAp) |
 | AP 耗尽中途误触发:回合内先扣到 0 又因 award_ap 恢复(1→0→2),弹窗已触发且不撤销 | AP 耗尽检查移到回合收尾(checkApExhausted,基于最终 AP) |
 | AP 规则模糊:「自由行动 0 还是 1」由 AI 判定,追问类行为标准自相矛盾、判定不稳定 | 规则定死:自由行动一律 1 AP(引擎强制),仅提交推理 0 AP |
 | AI 在开局重复调 save_case_outline(导演环节工具仍暴露在工具列表) | GAME_TOOLS 过滤:游戏回合不暴露导演工具 |
