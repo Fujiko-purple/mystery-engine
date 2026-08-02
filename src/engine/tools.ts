@@ -80,7 +80,7 @@ export const TOOLS: LlmTool[] = [
     function: {
       name: 'spend_ap',
       description:
-        '【扣行动点】玩家的行动消耗 AP 时调用。注意:选择 AI 生成的选项(A/B/C/D)和普通自由行动默认消耗 1 AP;若玩家只是追问/检视已获物品/重复调查,不调用本工具(0 AP)。',
+        '【扣行动点】玩家的行动消耗 AP 时调用。选择 AI 生成的选项(A/B/C/D)按选项标注的 cost 扣(0 或 1);自由行动(玩家输入框)一律消耗 1 AP;仅推理复盘区提交推理为 0 AP(不调用本工具)。',
       parameters: {
         type: 'object',
         properties: {

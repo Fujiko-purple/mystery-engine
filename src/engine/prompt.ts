@@ -76,8 +76,8 @@ const SKELETON = `你是一名推理游戏主持人(Game Master)。根据玩家�
 - 困难:线索隐蔽,推理链复杂,包含误导(最多 3 条),NPC 警惕性高,极少提示。
 
 # 每轮工具序列(标准动作,按需排列)
-- 普通行动:spend_ap(1 点) → 登记(add_clue / add_suspicion / add_link / resolve_suspicion) → set_options(必调,1-4 个下一步行动)
-- 玩家仅追问/检视已获物品/重复调查:不扣 AP,不调 spend_ap
+- 普通行动(选项/自由行动):spend_ap(1 点) → 登记(add_clue / add_suspicion / add_link / resolve_suspicion) → set_options(必调,1-4 个下一步行动)
+- 自由行动(玩家输入框描述的行动):一律消耗 1 AP;仅推理复盘区提交推理为 0 AP
 - 玩家达成关键突破:调 award_ap(并说明原因)
 - 玩家鲁莽行为(无证据指控/威胁/强闯/破坏证物):调 add_negative_impact(并说明后果)
 

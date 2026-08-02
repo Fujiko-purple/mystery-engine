@@ -321,11 +321,12 @@ async function forceRewrite(
 }
 
 /**
- * 引擎兜底:选项行动(A-D,非自由行动)若 AI 忘了调 spend_ap,自动补扣 1 AP。
- * 追问/自由行动(AI 可判定 0 AP)不受影响——玩家体验上 AP 永远准确。
+ * 引擎兜底:玩家行动回合若 AI 忘了调 spend_ap,自动补扣 1 AP。
+ * 规则(方案 B):选项按 AI 标注 cost(0/1);自由行动一律 1 AP;
+ * 仅提交推理(复盘区,countTurn=false)不扣——玩家体验上 AP 永远准确。
  */
 function ensureApCharged(session: GameSession, userContent: string, countTurn: boolean, apCharged: boolean): void {
-  if (!countTurn || apCharged || userContent.includes('自由行动:')) return
+  if (!countTurn || apCharged) return
   const { state } = applyTool(session.state, { name: 'spend_ap', args: { amount: 1 } })
   session.state = state
 }
