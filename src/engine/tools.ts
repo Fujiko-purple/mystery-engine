@@ -334,7 +334,11 @@ export const TOOLS: LlmTool[] = [
           conclusion: { type: 'string', description: '结论/真相(凶案:手法与动机;日常:谜题的机制与来龙去脉)' },
           evidence: { type: 'string', description: '决定性依据(引用玩家已发现的线索)' },
           result: { type: 'string', enum: ['success', 'fail'] },
-          summary: { type: 'string', description: '真相揭示或失败原因的描述' },
+          summary: {
+            type: 'string',
+            description:
+              '结局摘要(玩家回看 + 未来防同质化共用):总结 剧情核心/手法诡计/核心人物/结构特点,完整陈述不限定字数(上限约500字)',
+          },
         },
         required: ['target', 'conclusion', 'evidence', 'result', 'summary'],
       },

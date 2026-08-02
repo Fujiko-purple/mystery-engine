@@ -16,7 +16,6 @@ import {
   mindPalaceSubmit,
   accuse,
   switchScene,
-  generateCaseReview,
   type GameSession,
 } from './engine/game'
 import type { Difficulty, GameState } from './engine/types'
@@ -27,7 +26,6 @@ import {
   deleteArchiveEntry,
   migrateLegacyArchive,
   buildHistoryTopics,
-  saveTruth,
   type TurnEntry,
   type ArchiveEntry,
 } from './archive'
@@ -126,26 +124,11 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           keyClues: st.ending.stats.keyCluesFound,
           history: [...cur.history],
         }
-        await saveArchiveEntry(entry)
-        // 玩到结局才落盘真相(与档案同时):中途退出/切换场景不保留文件
+        // 真相随档案一起落盘(结局时才写文件;中途退出/切换场景不留文件)
         if (cur.session.state.caseTruth) {
-          void saveTruth({
-            id: `truth-${Date.now()}`,
-            createdAt: new Date().toISOString(),
-            sceneName: cur.session.state.caseTruth.caseName,
-            difficulty: cur.session.state.difficulty ?? '标准',
-            reviewed: true,
-            truth: cur.session.state.caseTruth,
-          })
+          entry.truth = cur.session.state.caseTruth
         }
-        // 后台生成案件套路总结(不阻塞结局界面;失败静默,档案仍保留)
-        // 生成成功后同 id 覆盖本地文件 + 更新 UI,供防同质化注入
-        void generateCaseReview(entry.summary, cur.history).then((review) => {
-          if (!review) return
-          const updated: ArchiveEntry = { ...entry, review }
-          void saveArchiveEntry(updated)
-          set((s2) => ({ archive: s2.archive.map((a) => (a.id === entry.id ? updated : a)) }))
-        })
+        await saveArchiveEntry(entry)
         set((s2) => ({ archive: [entry, ...s2.archive], archived: true }))
       }
     }

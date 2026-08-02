@@ -1,9 +1,9 @@
 /**
- * 结局归档:已完结案件的本地档案
- * 单一数据源 = 本地文件 saves/archive/<id>.json(经 vite 代理 /api/archive 读写)
+ * 案件归档:已完结案件的本地档案
+ * 单一数据源 = 本地文件 saves/cases/<id>.json(经 vite 代理 /api/cases 读写)
+ * 一局 = 一个文件:结局摘要 + 完整剧情回放 + 案件真相大纲(有真相预生成的局)。
  * 优点:换浏览器/清缓存不丢;文件可直接打开交给 AI/脚本分析。
  * localStorage 仅用于一次性迁移旧版本数据(见 migrateLegacyArchive)。
- * 只归档「走到结局」的故事;存档内容含完整剧情回放。
  */
 
 /** 剧情回放条目(引擎快照不含,仅 UI 层记录) */
@@ -27,15 +27,15 @@ export interface ArchiveEntry {
   result: string
   /** 结局标题(如:真相大白) */
   title: string
-  /** 真相/结局摘要 */
+  /** 结局摘要(AI 结局判定时写:剧情核心/手法诡计/核心人物/结构特点,防同质化注入用) */
   summary: string
-  /** 案件套路总结(结局后 AI 单独提炼,防同质化注入用;生成中可为空) */
-  review?: string
   turns: number
   clues: number
   keyClues: number
   /** 完整剧情回放 */
   history: TurnEntry[]
+  /** 案件真相大纲(真相预生成的局才有;结局时才落盘,中途退出不留文件) */
+  truth?: import('./engine/types').CaseTruth
 }
 
 /** 旧版本 localStorage 存储键(仅迁移用) */
@@ -44,7 +44,7 @@ const STORAGE_KEY = 'mystery-archive'
 /** 读取全部档案(新的在前)。读取失败返回 [] */
 export async function getArchive(): Promise<ArchiveEntry[]> {
   try {
-    const res = await fetch('/api/archive')
+    const res = await fetch('/api/cases')
     if (!res.ok) return []
     const list = (await res.json()) as ArchiveEntry[]
     return Array.isArray(list) ? list : []
@@ -53,10 +53,10 @@ export async function getArchive(): Promise<ArchiveEntry[]> {
   }
 }
 
-/** 新增一条档案(写入本地文件,失败静默不影响游戏) */
+/** 新增一条档案(写入本地文件,同 id 覆盖;失败静默不影响游戏) */
 export async function saveArchiveEntry(entry: ArchiveEntry): Promise<void> {
   try {
-    await fetch('/api/archive', {
+    await fetch('/api/cases', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(entry),
@@ -69,36 +69,10 @@ export async function saveArchiveEntry(entry: ArchiveEntry): Promise<void> {
 /** 删除一条档案(返回是否成功,供 UI 决定是否刷新列表) */
 export async function deleteArchiveEntry(id: string): Promise<boolean> {
   try {
-    const res = await fetch(`/api/archive?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+    const res = await fetch(`/api/cases?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
     return res.ok
   } catch {
     return false
-  }
-}
-
-/** 案件真相(落盘用:真相 + 案件信息) */
-export interface TruthRecord {
-  id: string
-  /** 生成时间 */
-  createdAt: string
-  sceneName: string
-  difficulty: string
-  /** 审查是否通过(失败重试后最终通过的为 true) */
-  reviewed: boolean
-  /** 案件真相本体 */
-  truth: import('./engine/types').CaseTruth
-}
-
-/** 保存案件真相到本地文件 saves/truths/(失败静默,不阻塞游戏) */
-export async function saveTruth(record: TruthRecord): Promise<void> {
-  try {
-    await fetch('/api/truths', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(record),
-    })
-  } catch {
-    /* 落盘失败不影响游戏(真相已在内存) */
   }
 }
 
@@ -118,14 +92,14 @@ export async function migrateLegacyArchive(): Promise<void> {
 }
 
 /**
- * 生成防同质化提示:已玩过的案件套路列表(注入 AI 避免剧情雷同)
- * 优先用结局后提炼的 review(套路级:诡计/核心人物/手法),没有则退用 summary
+ * 生成防同质化提示:已玩过的案件摘要列表(注入 AI 避免剧情雷同)
+ * 摘要完整注入不截断(仅防异常数据截到 500 字);最多 10 条
  */
 export function buildHistoryTopics(list: ArchiveEntry[]): string {
   if (list.length === 0) return ''
   const items = list
     .slice(0, 10)
-    .map((a) => `《${a.sceneName}》(${a.difficulty}·${a.title}):${(a.review || a.summary).slice(0, 80)}`)
+    .map((a) => `《${a.sceneName}》(${a.difficulty}·${a.title}):${(a.summary ?? '').slice(0, 500)}`)
     .join('\n')
-  return `【历史案件套路】(你已主持过以下案件,新案件的诡计/核心人物/设定不得与其雷同,务必创新;允许变体,但手法机制与核心人物必须变化):\n${items}`
+  return `【历史案件摘要】(以下剧情你都已主持过,新案件的诡计/核心人物/设定不得与其雷同,务必创新;允许变体,但手法机制与核心人物必须变化):\n${items}`
 }

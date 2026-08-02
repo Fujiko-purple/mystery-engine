@@ -125,11 +125,26 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
               </div>
               {renderAiText(selected.summary)}
             </div>
-            {/* AI 提炼的案件套路总结(防同质化用,可见它的总结方式) */}
-            {selected.review && (
-              <div className="mb-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-400">
-                <div className="mb-1 font-semibold text-slate-500">🧬 AI 套路总结(防同质化)</div>
-                {selected.review}
+            {/* 案件真相大纲(玩完后对照复盘:真相 vs 你发现的) */}
+            {selected.truth && (
+              <div className="mb-4 rounded-xl border border-violet-500/20 bg-violet-500/5 p-4 text-sm text-slate-300">
+                <div className="mb-1 font-semibold text-violet-300">🔎 案件真相(本局权威设定)</div>
+                <div className="space-y-1 text-xs leading-relaxed text-slate-400">
+                  <div>
+                    形态:{selected.truth.caseType === 'murder' ? '凶案' : selected.truth.caseType === 'mystery' ? '悬疑谜案' : '日常轻推理'}
+                  </div>
+                  <div>核心谜题:{selected.truth.premise}</div>
+                  <div>真相:{selected.truth.truth}</div>
+                  {selected.truth.murderer && (
+                    <div>
+                      凶手:{selected.truth.murderer.identity}(动机:{selected.truth.murderer.motive})
+                    </div>
+                  )}
+                  {selected.truth.method?.trick && <div>手法:{selected.truth.method.trick}</div>}
+                  <div>
+                    关键证据:{selected.truth.keyEvidence.map((e) => `${e.evidence} → ${e.pointsTo}`).join('; ')}
+                  </div>
+                </div>
               </div>
             )}
             <div className="mb-2 text-sm font-semibold text-slate-400">📜 剧情回放</div>
@@ -149,7 +164,7 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
         ) : (
           /* 列表视图 */
           <div className="flex-1 space-y-2 overflow-y-auto px-5 py-4">
-            <p className="pb-1 text-xs text-slate-600">档案存于本地文件 <code className="rounded bg-slate-800 px-1">saves/archive/</code>,可直接打开交给 AI 分析;也可在下方导出全文。</p>
+            <p className="pb-1 text-xs text-slate-600">档案存于本地文件 <code className="rounded bg-slate-800 px-1">saves/cases/</code>(一局一个文件:摘要+完整回放+真相),可直接打开交给 AI 分析;也可在下方导出全文。</p>
             {archive.length === 0 && (
               <p className="py-10 text-center text-sm text-slate-600">
                 还没有完结的案件。去玩一局,走到结局后故事会自动归档到这里。
