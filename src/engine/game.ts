@@ -559,6 +559,10 @@ export async function generateTruth(
 ): Promise<CaseTruth> {
   const sceneName = session.state.sceneName || '未命名案件'
   const historyNote = historyTopics ? `\n${historyTopics}` : ''
+  // 记录起始位置:真相生成阶段的消息(生成/审查/修正)属于「导演环节」,
+  // 结束后整体清除——否则审查文本(「审查结论:PASS」)会残留进开局上下文,
+  // AI 可能把它复制进正文(实测开局正文以「审查结论:PASS」开头)
+  const truthStart = session.messages.length
   session.messages.push({
     role: 'user',
     content: `【真相预生成】玩家选择了场景《${sceneName}》,难度:${difficulty}。请构思本局完整真相,调用 save_case_outline 提交。${historyNote}` + TRUTH_PROTOCOL,
@@ -642,6 +646,8 @@ export async function generateTruth(
   }
   if (!truth || !review.pass) throw new TruthError('content', `真相审查未通过且修正失败: ${review.advice.slice(0, 200)}`)
 
+  // 清除导演环节消息(真相已存 state.caseTruth,导演备忘录由 system 注入,不依赖历史)
+  session.messages = session.messages.slice(0, truthStart)
   return truth
 }
 

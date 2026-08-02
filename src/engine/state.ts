@@ -283,6 +283,10 @@ export const executors: Record<
       relation,
       note: args.note ? String(args.note) : undefined,
     }
+    // 同 from/to/relation 去重:AI 会重复调 add_link(实测同一对出现两次)
+    if (state.clueLinks.some((l) => l.fromId === link.fromId && l.toId === link.toId && l.relation === link.relation)) {
+      return { state, result: { ok: true, feedback: '该线索关系已存在,无需重复添加' } }
+    }
     return { state: { ...state, clueLinks: [...state.clueLinks, link] }, result: { ok: true } }
   },
 
