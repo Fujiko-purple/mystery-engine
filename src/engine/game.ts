@@ -5,7 +5,7 @@
  */
 
 import { applyTool, clearTurnFlags, createInitialState } from './state'
-import { buildSystemPrompt } from './prompt'
+import { buildSystemPrompt, formatTruthMemo } from './prompt'
 import { TOOLS } from './tools'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
 import type { GameState, Difficulty, ToolCall, CaseTruth } from './types'
@@ -97,11 +97,14 @@ function trimHistory(session: GameSession): void {
   session.messages = msgs.slice(cut)
 }
 
-/** 组装发送给 AI 的消息:规则 + 快照 + 滑动窗口历史 */
+/** 组装发送给 AI 的消息:规则 + 导演备忘录 + 快照 + 滑动窗口历史 */
 async function buildMessages(session: GameSession): Promise<LlmMessage[]> {
   trimHistory(session)
+  const system = await buildSystemPrompt()
+  // 真相存在时附加导演备忘录(完整注入,不压缩;每请求重建,不受历史裁剪影响)
+  const memo = session.state.caseTruth ? `\n\n${formatTruthMemo(session.state.caseTruth)}` : ''
   return [
-    { role: 'system', content: await buildSystemPrompt() },
+    { role: 'system', content: `${system}${memo}` },
     { role: 'user', content: buildSnapshot(session.state) },
     ...session.messages,
   ]

@@ -1,9 +1,38 @@
 /**
- * 系统提示词组装 —— 两部分:
+ * 系统提示词组装 —— 三部分:
  * 1. 引擎骨架(本文件,固定):角色定义、铁律、工具协议、殿堂/指控流程——改坏会破坏游戏
  * 2. 游戏风味规则(config/system-prompt.md,用户可编辑):内容规则、难度差异、文风偏好
  *    用户在 config/system-prompt.md 里改,保存后刷新浏览器即生效(动态 ?raw 导入 + HMR)
+ * 3. 导演备忘录(formatTruthMemo,动态):本局案件真相,每回合注入 system 尾部
+ *    ——权威设定,防止 AI 中途改设定;完整 JSON 不压缩(1-2KB 对上下文无压力,
+ *    压缩反而引入信息丢失风险)
  */
+
+import type { CaseTruth } from './types'
+
+/** 案件真相 → 导演备忘录(system 尾部注入,每回合全量重发,不受历史裁剪影响) */
+export function formatTruthMemo(truth: CaseTruth): string {
+  const lines: string[] = []
+  lines.push('【案件真相·导演备忘录】(本局权威设定,GM 必须严格按此演绎,禁止改变既定真相)')
+  lines.push(`- 形态:${truth.caseType === 'murder' ? '凶案' : truth.caseType === 'mystery' ? '悬疑谜案' : '日常轻推理'}`)
+  lines.push(`- 核心谜题:${truth.premise}`)
+  lines.push(`- 真相:${truth.truth}`)
+  if (truth.murderer) lines.push(`- 凶手:${truth.murderer.identity},动机:${truth.murderer.motive}`)
+  if (truth.method?.trick) lines.push(`- 手法:${truth.method.trick}${truth.method.preparation ? `(准备:${truth.method.preparation})` : ''}`)
+  lines.push('- 决定性证据:')
+  for (const e of truth.keyEvidence) lines.push(`  · ${e.evidence} → ${e.pointsTo}`)
+  if (truth.redHerrings?.length) lines.push(`- 误导线索:${truth.redHerrings.join('; ')}`)
+  lines.push('- 关键角色:')
+  for (const n of truth.npcs) lines.push(`  · ${n.name}(${n.identity})${n.secret ? `——秘密:${n.secret}` : ''}`)
+  if (truth.timeline?.length) {
+    lines.push('- 剧情推进:')
+    for (const t of truth.timeline) {
+      lines.push(`  · ${t.phase}:${t.goal}(节点:${t.keyBeats.join('; ')})${t.missPenalty ? `;错过惩罚:${t.missPenalty}` : ''}`)
+    }
+  }
+  lines.push('纪律:玩家未发现的真相严禁在正文/线索/选项中泄露;玩家的发现必须与决定性证据对应;剧情推进遵循剧情节点,不得跳过。')
+  return lines.join('\n')
+}
 
 /** 用户规则缓存(仅 Node 测试环境用;浏览器每次动态导入取最新,前端保存后下一回合即生效) */
 let cachedUserRules: string | null = null
