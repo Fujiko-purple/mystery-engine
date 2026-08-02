@@ -2,13 +2,32 @@
  * 推理复盘区(内嵌,替代原思维殿堂弹窗)
  * 常驻主界面,玩家始终清楚自己在哪:
  * - 提交推理(0 AP)→ AI 验证反馈(guide/correct/complete)
- * - 逻辑完备或 AP 耗尽 → 开放「指认凶手」
+ * - 逻辑完备或 AP 耗尽 → 开放终局判定(有凶手:指认凶手;无凶手:揭示真相)
  * - AP 耗尽时区域高亮,强制最终推理
  */
 
 import { useState } from 'react'
 import { useGameStore, selectState } from '../store'
 import { renderAiText } from './renderText'
+import type { CaseTruth } from '../engine/types'
+
+/** 终局判定文案:按案件形态适配(凶案=指认凶手;日常/谜案无凶手=揭示真相) */
+function verdictText(t: CaseTruth | null) {
+  const hasMurderer = !!t?.murderer
+  return hasMurderer
+    ? {
+        hint: '💡 逻辑完备!真相已在掌握,可以指认凶手。',
+        placeholder: '指认凶手 + 作案手法 + 决定性证据...',
+        button: (apExhausted: boolean, busy: boolean) =>
+          busy ? '判定中...' : apExhausted ? '⚖️ 指认凶手(最后机会,胜负在此一举)' : '⚖️ 指认凶手(消耗 1 AP,结束游戏)',
+      }
+    : {
+        hint: '💡 逻辑完备!谜底已揭开,可以给出最终结论。',
+        placeholder: '你的结论(真相 / 关键依据)...',
+        button: (apExhausted: boolean, busy: boolean) =>
+          busy ? '判定中...' : apExhausted ? '🎯 揭示真相(最后机会,胜负在此一举)' : '🎯 揭示真相(消耗 1 AP,结束游戏)',
+      }
+}
 
 export function ReasoningPanel() {
   const state = useGameStore(selectState)
@@ -20,12 +39,13 @@ export function ReasoningPanel() {
 
   const apExhausted = state.ap <= 0
   const canAccuse = state.mindPalace.accuseAvailable || apExhausted
+  const v = verdictText(state.caseTruth)
 
   /** 反馈模式提示 */
   const modeHint: Record<string, string> = {
     guide: '💡 方向正确,但缺关键证据。按指引继续调查。',
     correct: '💡 推理有漏洞,AI 指出了矛盾点。重新审视。',
-    complete: '💡 逻辑完备!真相已在掌握,可以指认凶手。',
+    complete: v.hint,
   }
 
   return (
@@ -59,7 +79,7 @@ export function ReasoningPanel() {
           <textarea
             value={accuseText}
             onChange={(e) => setAccuseText(e.target.value)}
-            placeholder="指认凶手 + 作案手法 + 决定性证据..."
+            placeholder={v.placeholder}
             rows={2}
             className="w-full rounded-lg border border-red-500/30 bg-slate-950 p-3 text-sm outline-none transition focus:border-red-400"
           />
@@ -72,7 +92,7 @@ export function ReasoningPanel() {
             }}
             className="w-full rounded-lg bg-red-600 p-3 font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
           >
-            {busy ? '判定中...' : apExhausted ? '⚖️ 指认凶手(最后机会,胜负在此一举)' : '⚖️ 指认凶手(消耗 1 AP,结束游戏)'}
+            {v.button(apExhausted, busy)}
           </button>
         </div>
       ) : (
@@ -82,7 +102,7 @@ export function ReasoningPanel() {
             id="reasoning-input"
             value={hypothesis}
             onChange={(e) => setHypothesis(e.target.value)}
-            placeholder="你的核心假说是?(凶手 / 手法 / 动机)"
+            placeholder={state.caseTruth?.murderer ? '你的核心假说是?(凶手 / 手法 / 动机)' : '你的核心假说是?(真相 / 机制 / 依据)'}
             rows={2}
             className="w-full rounded-lg border border-violet-500/30 bg-slate-950 p-3 text-sm outline-none transition focus:border-violet-400"
           />

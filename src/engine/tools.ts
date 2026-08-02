@@ -223,7 +223,7 @@ export const TOOLS: LlmTool[] = [
     function: {
       name: 'feedback_mind_palace',
       description:
-        '【思维殿堂反馈】玩家在思维殿堂提交推理后,AI 判定并反馈。guide=方向正确但缺证据(生成新的调查目标);correct=逻辑有漏洞(引用已发现线索反驳);complete=逻辑完备(给出指认凶手入口)。',
+        '【推理反馈】玩家提交推理后,AI 判定并反馈。guide=方向正确但缺证据(生成新的调查目标);correct=逻辑有漏洞(引用已发现线索反驳);complete=逻辑完备(开放终局判定入口:凶案=指认凶手,谜案/日常=揭示真相)。',
       parameters: {
         type: 'object',
         properties: {

@@ -96,7 +96,7 @@ function enforceHardRules(state: GameState): GameState {
       stats: { turnCount: state.turnCount, cluesFound: state.clues.length, keyCluesFound: state.clues.filter((c) => c.isKey).length },
     })
   }
-  // 硬规则 2:AP 归零 → 开放指控(最后机会,不弹窗;UI 的推理复盘区自动高亮提示)
+  // 硬规则 2:AP 归零 → 开放终局判定(最后机会,不弹窗;UI 的推理复盘区自动高亮提示)
   if (state.ap <= 0 && state.phase === 'playing' && !state.mindPalace.accuseAvailable) {
     return {
       ...state,
@@ -104,9 +104,12 @@ function enforceHardRules(state: GameState): GameState {
       mindPalace: {
         ...state.mindPalace,
         accuseAvailable: true,
+        // 文案按案件形态适配(凶案=指认凶手;无凶手=揭示真相)
         feedback:
           state.mindPalace.feedback ||
-          '行动点已耗尽。这是你的最后机会:请给出完整的推理(凶手 / 手法 / 决定性证据)。正确则胜利,错误则案件就此终结。',
+          (state.caseTruth?.murderer
+            ? '行动点已耗尽。这是你的最后机会:请给出完整的推理(凶手 / 手法 / 决定性证据)。正确则胜利,错误则案件就此终结。'
+            : '行动点已耗尽。这是你的最后机会:请给出完整的结论(真相 / 关键依据)。正确则胜利,错误则案件就此终结。'),
       },
     }
   }
