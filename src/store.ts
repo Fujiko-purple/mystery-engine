@@ -16,6 +16,7 @@ import {
   mindPalaceSubmit,
   accuse,
   switchScene,
+  generateCaseReview,
   type GameSession,
 } from './engine/game'
 import type { Difficulty, GameState } from './engine/types'
@@ -126,6 +127,14 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           history: [...cur.history],
         }
         await saveArchiveEntry(entry)
+        // 后台生成案件套路总结(不阻塞结局界面;失败静默,档案仍保留)
+        // 生成成功后同 id 覆盖本地文件 + 更新 UI,供防同质化注入
+        void generateCaseReview(entry.summary, cur.history).then((review) => {
+          if (!review) return
+          const updated: ArchiveEntry = { ...entry, review }
+          void saveArchiveEntry(updated)
+          set((s2) => ({ archive: s2.archive.map((a) => (a.id === entry.id ? updated : a)) }))
+        })
         set((s2) => ({ archive: [entry, ...s2.archive], archived: true }))
       }
     }

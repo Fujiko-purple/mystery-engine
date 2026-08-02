@@ -29,6 +29,8 @@ export interface ArchiveEntry {
   title: string
   /** 真相/结局摘要 */
   summary: string
+  /** 案件套路总结(结局后 AI 单独提炼,防同质化注入用;生成中可为空) */
+  review?: string
   turns: number
   clues: number
   keyClues: number
@@ -115,11 +117,15 @@ export async function migrateLegacyArchive(): Promise<void> {
   }
 }
 
-/** 生成防同质化提示:已玩过的案件主题列表(注入 AI 避免剧情雷同) */
+/**
+ * 生成防同质化提示:已玩过的案件套路列表(注入 AI 避免剧情雷同)
+ * 优先用结局后提炼的 review(套路级:诡计/核心人物/手法),没有则退用 summary
+ */
 export function buildHistoryTopics(list: ArchiveEntry[]): string {
   if (list.length === 0) return ''
-  return list
+  const items = list
     .slice(0, 10)
-    .map((a) => `《${a.sceneName}》(${a.difficulty}·${a.title})`)
-    .join('、')
+    .map((a) => `《${a.sceneName}》(${a.difficulty}·${a.title}):${(a.review || a.summary).slice(0, 80)}`)
+    .join('\n')
+  return `【历史案件套路】(你已主持过以下案件,新案件的诡计/核心人物/设定不得与其雷同,务必创新;允许变体,但手法机制与核心人物必须变化):\n${items}`
 }

@@ -588,6 +588,27 @@ function pushRawTools(session: GameSession, toolCalls: Array<{ raw: NonNullable<
   }
 }
 
+/**
+ * 案件套路总结(结局归档时后台调用,非回合流程)
+ * 提炼「这局玩的是什么套路」:诡计/核心人物/手法机制,供防同质化注入
+ */
+export async function generateCaseReview(summary: string, history: Array<{ action: string; text: string }>): Promise<string> {
+  const tail = history
+    .slice(-6)
+    .map((h) => `${h.action ? `行动:${h.action.slice(0, 50)} → ` : ''}${h.text.slice(0, 120)}`)
+    .join('\n')
+  const messages: LlmMessage[] = [
+    { role: 'system', content: await buildSystemPrompt() },
+    {
+      role: 'user',
+      content:
+        `【案件套路总结】以下是一局已完结的推理游戏记录。请提炼「案件套路总结」:核心诡计一句话 + 核心人物类型 + 手法/谜题机制 + 结构特点,60 字以内,客观陈述,只写「这局玩的是什么套路」,不评价好坏。\n\n结局摘要:${summary}\n\n关键剧情节选:\n${tail}`,
+    },
+  ]
+  const retry = await chatCompletion(messages, [], {}, {})
+  return (retry.content ?? '').trim().slice(0, 200)
+}
+
 /** 独立审查官:按形态清单检查真相,输出固定格式,引擎解析 PASS/FAIL */
 async function reviewTruth(
   session: GameSession,

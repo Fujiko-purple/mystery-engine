@@ -125,6 +125,13 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
               </div>
               {renderAiText(selected.summary)}
             </div>
+            {/* AI 提炼的案件套路总结(防同质化用,可见它的总结方式) */}
+            {selected.review && (
+              <div className="mb-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-400">
+                <div className="mb-1 font-semibold text-slate-500">🧬 AI 套路总结(防同质化)</div>
+                {selected.review}
+              </div>
+            )}
             <div className="mb-2 text-sm font-semibold text-slate-400">📜 剧情回放</div>
             <div className="space-y-3">
               {selected.history.map((h, i) => (
