@@ -203,15 +203,25 @@ export const executors: Record<
 
   /**
    * 奖励行动点(触发 🎯 关键发现)
+   * 同时自动登记一条「关键发现」线索(🔑)——防止 🎯 只出现在正文里回合结束就消失,
+   * 玩家在状态栏也能看到这次关键突破
    */
   award_ap(state, args) {
     const amount = clamp(Number(args.amount ?? 1), 1, state.maxAp - state.ap)
     const reason = String(args.reason ?? '关键发现')
+    const clue: Clue = {
+      id: nextId('c'),
+      category: '关键发现',
+      text: reason,
+      isKey: true,
+      isNew: true,
+    }
     return {
       state: {
         ...state,
         ap: state.ap + amount,
         lastReward: `🎯 关键发现!${reason} +${amount} 行动点`,
+        clues: [...state.clues, clue],
       },
       result: { ok: true },
     }

@@ -215,7 +215,16 @@ async function runTurn(
     if (toolCalls.length > 0) {
       // 记录正文(如有),AI 可能边写正文边调工具
       if (content?.trim()) {
-        finalText = content
+        // 多轮正文拼接而非覆盖:AI 常先写主体正文再写收尾段,
+        // 覆盖会丢主体(实测 663 字证词被 136 字收尾替换);
+        // 若本轮以已有正文开头(重写而非补充),则用本轮替换
+        const prev = finalText
+        const cur = content.trim()
+        if (prev && !cur.startsWith(prev.slice(0, 20))) {
+          finalText = `${prev}\n\n${cur}`
+        } else {
+          finalText = cur
+        }
         emptyRounds = 0
       }
       // 空转检测:无正文且本轮只有重复的 set_options → 提前结束(AI 在浪费请求)
@@ -234,6 +243,11 @@ async function runTurn(
       for (const call of toolCalls) {
         if (call.name === 'spend_ap') {
           apCharged = true
+          // 非玩家行动回合(开局/切换场景等):拒绝扣费(实测 AI 开局就扣 1 AP)
+          if (!countTurn) {
+            session.messages.push({ role: 'tool', tool_call_id: call.id, content: '当前阶段游戏尚未正式开始,无需消耗行动点,请直接开始。' })
+            continue
+          }
           // 同回合去重:一回合只扣 1 点 AP,重复扣费会坑玩家(实测 AI 追问类动作扣两次)
           if (spendApDone) {
             session.messages.push({ role: 'tool', tool_call_id: call.id, content: '本回合已扣过行动点,无需重复扣除。请直接输出正文结束本回合。' })
@@ -264,7 +278,15 @@ async function runTurn(
     }
 
     // 3. 无工具调用 → 这是最终回复
-    finalText = content ?? finalText
+    // 与工具轮相同的拼接逻辑:若前面工具轮已输出主体,无工具轮的收尾/补充拼接上去
+    if (content?.trim()) {
+      const cur = content.trim()
+      if (finalText && !cur.startsWith(finalText.slice(0, 20))) {
+        finalText = `${finalText}\n\n${cur}`
+      } else {
+        finalText = cur
+      }
+    }
     // 正文为空/占位/夹带选项列表/被截断/与上回合重复:回弹一轮「只输出正文」
     if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText) || hasRepeatPrefix(finalText, session.state.lastText)) {
       const rewrite = await forceRewrite(session, callbacks)
