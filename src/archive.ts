@@ -74,6 +74,32 @@ export async function deleteArchiveEntry(id: string): Promise<boolean> {
   }
 }
 
+/** 案件真相(落盘用:真相 + 案件信息) */
+export interface TruthRecord {
+  id: string
+  /** 生成时间 */
+  createdAt: string
+  sceneName: string
+  difficulty: string
+  /** 审查是否通过(失败重试后最终通过的为 true) */
+  reviewed: boolean
+  /** 案件真相本体 */
+  truth: import('./engine/types').CaseTruth
+}
+
+/** 保存案件真相到本地文件 saves/truths/(失败静默,不阻塞游戏) */
+export async function saveTruth(record: TruthRecord): Promise<void> {
+  try {
+    await fetch('/api/truths', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(record),
+    })
+  } catch {
+    /* 落盘失败不影响游戏(真相已在内存) */
+  }
+}
+
 /** 一次性迁移:旧版本存于 localStorage 的档案写入本地文件后清空 */
 export async function migrateLegacyArchive(): Promise<void> {
   try {

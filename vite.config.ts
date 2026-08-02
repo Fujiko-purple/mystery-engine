@@ -12,6 +12,8 @@ const LOG_DIR = fileURLToPath(new URL('./logs', import.meta.url))
 const GAME_LOG_FILE = join(LOG_DIR, 'latest-game.jsonl')
 /** 结局档案目录:每个完结案件一个 JSON 文件(单一数据源,可直接读文件分析) */
 const ARCHIVE_DIR = fileURLToPath(new URL('./saves/archive', import.meta.url))
+/** 案件真相目录:真相预生成的导演本(每局一个 JSON) */
+const TRUTH_DIR = fileURLToPath(new URL('./saves/truths', import.meta.url))
 /** 写入长度上限,防止异常数据撑爆文件 */
 const MAX_RULES_SIZE = 50_000
 
@@ -166,6 +168,74 @@ function llmProxyPlugin(defaultKey: string): Plugin {
               const file = join(ARCHIVE_DIR, `${id}.json`)
               if (existsSync(file)) rmSync(file)
               console.log(`[archive] 已删除档案: ${id}`)
+              res.end('OK')
+            } catch (e) {
+              res.statusCode = 500
+              res.end(`删除失败: ${e instanceof Error ? e.message : String(e)}`)
+            }
+            return
+          }
+          res.statusCode = 405
+          res.end('仅支持 GET/POST/DELETE')
+          return
+        }
+
+        // 案件真相端点:GET 读取全部 / POST 保存一条 / DELETE ?id=xxx 删除
+        // 结构同 /archive(本地文件库,单一数据源)
+        if (rawPath === '/truths') {
+          const method = (req.method ?? 'GET').toUpperCase()
+          if (method === 'GET') {
+            try {
+              const files = readdirSync(TRUTH_DIR).filter((f) => f.endsWith('.json'))
+              const list = files
+                .map((f) => {
+                  try {
+                    return JSON.parse(readFileSync(join(TRUTH_DIR, f), 'utf-8'))
+                  } catch {
+                    return null
+                  }
+                })
+                .filter(Boolean)
+                .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end(JSON.stringify(list))
+            } catch {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end('[]')
+            }
+            return
+          }
+          if (method === 'POST') {
+            try {
+              const entry = JSON.parse(await readBody(req))
+              const id = String(entry?.id ?? '')
+              if (!/^[a-z0-9-]+$/i.test(id)) {
+                res.statusCode = 400
+                res.end('真相 id 非法')
+                return
+              }
+              mkdirSync(TRUTH_DIR, { recursive: true })
+              writeFileSync(join(TRUTH_DIR, `${id}.json`), JSON.stringify(entry, null, 2), 'utf-8')
+              console.log(`[truths] 已保存案件真相: ${String(entry?.caseName ?? '?')} (${id})`)
+              res.end('OK')
+            } catch (e) {
+              res.statusCode = 500
+              res.end(`保存失败: ${e instanceof Error ? e.message : String(e)}`)
+            }
+            return
+          }
+          if (method === 'DELETE') {
+            try {
+              const q = new URL(req.url ?? '', 'http://localhost').searchParams
+              const id = q.get('id') ?? ''
+              if (!/^[a-z0-9-]+$/i.test(id)) {
+                res.statusCode = 400
+                res.end('真相 id 非法')
+                return
+              }
+              const file = join(TRUTH_DIR, `${id}.json`)
+              if (existsSync(file)) rmSync(file)
+              console.log(`[truths] 已删除真相: ${id}`)
               res.end('OK')
             } catch (e) {
               res.statusCode = 500

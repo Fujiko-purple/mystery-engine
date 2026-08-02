@@ -109,13 +109,27 @@ export function Hud() {
 export function ErrorBanner() {
   const error = useGameStore((s) => s.error)
   const clearError = useGameStore((s) => s.clearError)
+  const phase = useGameStore((s) => s.session.state.phase)
+  const pendingDifficulty = useGameStore((s) => s.pendingDifficulty)
+  const chooseDifficulty = useGameStore((s) => s.chooseDifficulty)
   if (!error) return null
   return (
-    <div className="mb-4 flex items-center justify-between rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+    <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
       <span>⚠️ {error}</span>
-      <button onClick={clearError} className="text-xs text-red-400 underline">
-        关闭
-      </button>
+      <div className="flex shrink-0 items-center gap-3">
+        {/* 真相生成失败时提供重试(重新走真相预生成 + 开局) */}
+        {phase === 'difficulty-select' && pendingDifficulty && (
+          <button
+            onClick={() => void chooseDifficulty(pendingDifficulty)}
+            className="rounded border border-red-400/50 px-2 py-0.5 text-xs text-red-200 transition hover:bg-red-500/20"
+          >
+            🔄 重试
+          </button>
+        )}
+        <button onClick={clearError} className="text-xs text-red-400 underline">
+          关闭
+        </button>
+      </div>
     </div>
   )
 }

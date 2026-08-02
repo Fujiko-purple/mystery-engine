@@ -11,6 +11,7 @@ import {
   enterDifficultySelect,
   backToSceneSelect,
   startGame,
+  generateTruth,
   playerAction,
   mindPalaceSubmit,
   accuse,
@@ -25,6 +26,7 @@ import {
   deleteArchiveEntry,
   migrateLegacyArchive,
   buildHistoryTopics,
+  saveTruth,
   type TurnEntry,
   type ArchiveEntry,
 } from './archive'
@@ -42,6 +44,8 @@ interface GameStore {
   archive: ArchiveEntry[]
   /** 本局是否已归档(防止同一局结局被重复归档) */
   archived: boolean
+  /** 玩家上次选择的难度(真相生成失败时供「重试」按钮复用) */
+  pendingDifficulty: Difficulty | null
   /** AI 思维链实时流(等待回复期间增量显示) */
   thinkingStream: string
   /** 本回合 AI 调用的工具名(用于游玩记录) */
@@ -145,6 +149,7 @@ export const useGameStore = create<GameStore>((set) => {
     history: [],
     archive: [], // 异步从本地文件加载(见 loadArchive)
     archived: false,
+    pendingDifficulty: null,
     thinkingStream: '',
     turnTools: [],
 
@@ -198,12 +203,34 @@ export const useGameStore = create<GameStore>((set) => {
       set(() => ({}))
     },
 
-    /** 玩家选择难度后正式开局(AI 一次性生成,含场景+难度信息) */
+    /**
+     * 玩家选择难度后:先真相预生成(导演本,防中途改设定),再一次性开局
+     * 真相生成失败:抛 TruthError(文案已分类:网络/API/内容),UI 显示 + 重试按钮
+     */
     chooseDifficulty(d: Difficulty) {
       if (useGameStore.getState().busy) return Promise.resolve()
+      set(() => ({ pendingDifficulty: d }))
       return wrap(set, async (s) => {
+        // 1. 真相预生成(带历史案件套路提示防同质化)
+        const list = useGameStore.getState().archive
+        const truth = await generateTruth(s.session, d, buildHistoryTopics(list), streamCallbacks())
+        // 2. 真相落盘到本地文件(失败不阻塞,真相已在内存)
+        void saveTruth({
+          id: `truth-${Date.now()}`,
+          createdAt: new Date().toISOString(),
+          sceneName: truth.caseName,
+          difficulty: d,
+          reviewed: true,
+          truth,
+        })
+        // 3. 正式开局(真相已入 session.state,导演备忘录自动注入)
         await startGame(s.session, d, streamCallbacks())
         return s.session.state
+      }).finally(() => {
+        // 开局成功(playing)后清除待重试难度;失败保留,供错误栏「重试」按钮复用
+        if (useGameStore.getState().session.state.phase === 'playing') {
+          set(() => ({ pendingDifficulty: null }))
+        }
       })
     },
 
