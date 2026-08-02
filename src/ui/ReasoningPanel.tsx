@@ -38,6 +38,7 @@ export function ReasoningPanel() {
   const [accuseText, setAccuseText] = useState('')
 
   const apExhausted = state.ap <= 0
+  const ended = state.phase === 'ended'
   const canAccuse = state.mindPalace.accuseAvailable || apExhausted
   const v = verdictText(state.caseTruth)
 
@@ -84,7 +85,7 @@ export function ReasoningPanel() {
             className="w-full rounded-lg border border-red-500/30 bg-slate-950 p-3 text-sm outline-none transition focus:border-red-400"
           />
           <button
-            disabled={busy || !accuseText.trim()}
+            disabled={busy || ended || !accuseText.trim()}
             onClick={() => {
               const text = accuseText.trim()
               setAccuseText('')
@@ -107,7 +108,7 @@ export function ReasoningPanel() {
             className="w-full rounded-lg border border-violet-500/30 bg-slate-950 p-3 text-sm outline-none transition focus:border-violet-400"
           />
           <button
-            disabled={busy || !hypothesis.trim()}
+            disabled={busy || ended || !hypothesis.trim()}
             onClick={() => {
               const text = hypothesis.trim()
               setHypothesis('')

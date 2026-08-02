@@ -15,11 +15,16 @@ export function MainPlay() {
   const busy = useGameStore((s) => s.busy)
   const act = useGameStore((s) => s.act)
   const doSwitchScene = useGameStore((s) => s.doSwitchScene)
+  const endingOpen = useGameStore((s) => s.endingOpen)
+  const setEndingOpen = useGameStore((s) => s.setEndingOpen)
   const [freeInput, setFreeInput] = useState('')
   const [graphOpen, setGraphOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   /** 当前选中的行动(点选高亮,点发送才提交,防连点) */
   const [selected, setSelected] = useState<string | null>(null)
+
+  /** 游戏已结束:仅「切换场景」可用,其余行动/推理/自由输入全部禁用 */
+  const ended = state.phase === 'ended'
 
   /** 选项点击:行动选项先选中高亮;功能选项直接执行 */
   function handleOption(o: (typeof state.options)[number]) {
@@ -61,6 +66,15 @@ export function MainPlay() {
 
   return (
     <div className="space-y-4">
+      {/* 结局已结算且卡片已关闭:提供重新打开入口 */}
+      {ended && !endingOpen && (
+        <button
+          onClick={() => setEndingOpen(true)}
+          className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-300 transition hover:bg-amber-500/20"
+        >
+          📜 查看结局(本局已完结,仅可重开新局)
+        </button>
+      )}
       {/* 描述区 */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur">
         {state.lastAction && <div className="mb-3 text-sm text-slate-500">✓ 您选择了:{state.lastAction}</div>}
@@ -105,10 +119,10 @@ export function MainPlay() {
       {/* 推理复盘区(内嵌,替代原弹窗) */}
       <ReasoningPanel />
 
-      {/* 选项:点选高亮 → 点发送提交 */}
+      {/* 选项:点选高亮 → 点发送提交(结束后除切换场景外全部禁用) */}
       <div className="space-y-2">
         {state.options.map((o) => {
-          const disabled = busy || o.cost > state.ap
+          const disabled = busy || o.cost > state.ap || (ended && o.kind !== 'switch-scene')
           const isSelected = selected === o.text
           return (
             <button
@@ -151,7 +165,7 @@ export function MainPlay() {
             </span>
             <button
               onClick={sendSelected}
-              disabled={busy}
+              disabled={busy || ended}
               className="shrink-0 rounded-lg bg-violet-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
             >
               {busy ? '等待 AI...' : '➤ 发送'}
@@ -166,13 +180,13 @@ export function MainPlay() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter') sendFree()
               }}
-              disabled={busy}
+              disabled={busy || ended}
               placeholder="✍️ 自由行动:描述你想做的事(如:仔细检查柜台下的污渍)"
               className="flex-1 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 text-sm text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-500 disabled:opacity-50"
             />
             <button
               onClick={sendFree}
-              disabled={busy || !freeInput.trim()}
+              disabled={busy || ended || !freeInput.trim()}
               className="shrink-0 rounded-lg bg-violet-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
             >
               {busy ? '等待 AI...' : '➤ 发送'}

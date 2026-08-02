@@ -1,12 +1,12 @@
 /**
- * 结局结算界面
+ * 结局卡片(弹窗式):结算后停留在原剧情界面,点开看结局、可关闭复盘
  * 根据结局类型展示:胜利(真相大白)/ 指认失败 / AP 耗尽 / 社交失败
  */
 
 import { useGameStore, selectState } from '../store'
 import { renderAiText } from './renderText'
 
-export function Ending() {
+export function Ending({ onClose }: { onClose: () => void }) {
   const state = useGameStore(selectState)
   const init = useGameStore((s) => s.init)
   const e = state.ending
@@ -20,33 +20,48 @@ export function Ending() {
   }[e.result]
 
   return (
-    <div className="mx-auto max-w-2xl rounded-2xl border border-slate-700 bg-slate-900/70 p-8 text-center backdrop-blur">
-      <div className="mb-3 text-6xl">{config.icon}</div>
-      <h2 className={`mb-1 text-2xl font-bold ${config.color}`}>{e.title}</h2>
-      <p className="mb-1 text-sm text-slate-500">{config.desc}</p>
-      <p className="mb-6 leading-relaxed text-slate-300">{renderAiText(e.summary)}</p>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-2xl rounded-2xl border border-slate-700 bg-slate-900 p-8 text-center shadow-2xl">
+        <div className="mb-2 flex justify-end">
+          <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
+            ✕ 关闭
+          </button>
+        </div>
+        <div className="mb-3 text-6xl">{config.icon}</div>
+        <h2 className={`mb-1 text-2xl font-bold ${config.color}`}>{e.title}</h2>
+        <p className="mb-1 text-sm text-slate-500">{config.desc}</p>
+        <p className="mb-6 leading-relaxed text-slate-300">{renderAiText(e.summary)}</p>
 
-      <div className="mb-8 flex justify-center gap-8 text-sm text-slate-400">
-        <div>
-          <div className="text-2xl font-bold text-slate-200">{e.stats.turnCount}</div>
-          <div className="text-xs">回合数</div>
+        <div className="mb-8 flex justify-center gap-8 text-sm text-slate-400">
+          <div>
+            <div className="text-2xl font-bold text-slate-200">{e.stats.turnCount}</div>
+            <div className="text-xs">回合数</div>
+          </div>
+          <div>
+            <div className="text-2xl font-bold text-slate-200">{e.stats.cluesFound}</div>
+            <div className="text-xs">线索</div>
+          </div>
+          <div>
+            <div className="text-2xl font-bold text-amber-300">{e.stats.keyCluesFound}</div>
+            <div className="text-xs">关键线索</div>
+          </div>
         </div>
-        <div>
-          <div className="text-2xl font-bold text-slate-200">{e.stats.cluesFound}</div>
-          <div className="text-xs">线索</div>
-        </div>
-        <div>
-          <div className="text-2xl font-bold text-amber-300">{e.stats.keyCluesFound}</div>
-          <div className="text-xs">关键线索</div>
+
+        <div className="flex justify-center gap-3">
+          <button
+            onClick={() => void init()}
+            className="rounded-lg bg-violet-600 px-8 py-3 font-semibold text-white transition hover:bg-violet-500"
+          >
+            🔄 再来一局
+          </button>
+          <button
+            onClick={onClose}
+            className="rounded-lg border border-slate-700 px-6 py-3 font-semibold text-slate-300 transition hover:border-slate-500 hover:text-slate-100"
+          >
+            📖 回到正文
+          </button>
         </div>
       </div>
-
-      <button
-        onClick={() => void init()}
-        className="rounded-lg bg-violet-600 px-8 py-3 font-semibold text-white transition hover:bg-violet-500"
-      >
-        🔄 再来一局
-      </button>
     </div>
   )
 }

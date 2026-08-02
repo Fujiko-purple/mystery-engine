@@ -17,6 +17,8 @@ import { Ending } from './ui/Ending'
 export default function App() {
   const state = useGameStore(selectState)
   const loadArchive = useGameStore((s) => s.loadArchive)
+  const endingOpen = useGameStore((s) => s.endingOpen)
+  const setEndingOpen = useGameStore((s) => s.setEndingOpen)
 
   // 挂载即加载本地档案库(含旧 localStorage 数据迁移),档案库按钮随时可点
   useEffect(() => {
@@ -32,8 +34,9 @@ export default function App() {
       {state.phase === 'lobby' && <Lobby />}
       {state.phase === 'scene-select' && <SceneSelect />}
       {state.phase === 'difficulty-select' && <DifficultySelect />}
-      {state.phase === 'playing' && <MainPlay />}
-      {state.phase === 'ended' && <Ending />}
+      {/* ended 不切换界面:停留在主战场看最后正文,结局以可关闭卡片呈现 */}
+      {(state.phase === 'playing' || state.phase === 'ended') && <MainPlay />}
+      {state.phase === 'ended' && endingOpen && <Ending onClose={() => setEndingOpen(false)} />}
     </GameBackground>
   )
 }

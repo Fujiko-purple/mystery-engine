@@ -43,6 +43,8 @@ interface GameStore {
   archive: ArchiveEntry[]
   /** 本局是否已归档(防止同一局结局被重复归档) */
   archived: boolean
+  /** 结局卡片是否打开(ended 后默认打开;可关闭回到正文界面,再从主界面重新打开) */
+  endingOpen: boolean
   /** 玩家上次选择的难度(真相生成失败时供「重试」按钮复用) */
   pendingDifficulty: Difficulty | null
   /** AI 思维链实时流(等待回复期间增量显示) */
@@ -65,6 +67,7 @@ interface GameStore {
   doAccuse(text: string): Promise<void>
   doSwitchScene(): Promise<void>
   clearError(): void
+  setEndingOpen(open: boolean): void
 }
 
 /** 包装引擎调用:统一 busy/error 处理,成功回合后记录回放与游玩日志;结局时自动归档 */
@@ -133,7 +136,7 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           entry.truth = cur.session.state.caseTruth
         }
         await saveArchiveEntry(entry)
-        set((s2) => ({ archive: [entry, ...s2.archive], archived: true }))
+        set((s2) => ({ archive: [entry, ...s2.archive], archived: true, endingOpen: true }))
       }
     }
     set(() => ({ busy: false }))
@@ -156,13 +159,14 @@ export const useGameStore = create<GameStore>((set) => {
     history: [],
     archive: [], // 异步从本地文件加载(见 loadArchive)
     archived: false,
+    endingOpen: false,
     pendingDifficulty: null,
     thinkingStream: '',
     turnTools: [],
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
     init() {
-      set(() => ({ history: [], archived: false }))
+      set(() => ({ history: [], archived: false, endingOpen: false }))
       void logClear()
       return wrap(set, async (s) => {
         // 刷新本地档案(迁移已由 loadArchive 完成),供防同质化注入最新列表
@@ -271,6 +275,10 @@ export const useGameStore = create<GameStore>((set) => {
 
     clearError() {
       set(() => ({ error: null }))
+    },
+
+    setEndingOpen(open: boolean) {
+      set(() => ({ endingOpen: open }))
     },
   }
 })
