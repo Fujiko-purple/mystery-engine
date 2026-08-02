@@ -178,7 +178,7 @@ mystery-engine/
 
 | 部分 | 位置 | 能否编辑 |
 |---|---|---|
-| 引擎骨架(铁律/工具协议/推理与指控流程) | `src/engine/prompt.ts` | ❌ 改坏会破坏游戏 |
+| 引擎骨架(铁律/难度差异/工具协议/推理与指控流程) | `src/engine/prompt.ts` | ❌ 改坏会破坏游戏(难度档位与 UI/enum 绑定,加新难度需改代码) |
 | 游戏风味规则(内容规则/难度差异/NPC 行为/文风/玩家偏好) | **`config/system-prompt.md`** | ✅ **前端「📝 规则」按钮直接编辑,保存后下一回合即生效** |
 
 想调整玩法(案件类型偏好、氛围、禁项等),用前端「📝 规则」按钮编辑,或直接改 `config/system-prompt.md` 的玩家偏好区。测试脚本(Node 环境)会自动读取同一文件。
@@ -210,8 +210,8 @@ npx tsx scripts/truth-test.ts
 
 API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注入,前端代码零密钥、无 CORS 问题。前端「⚙️ API」面板可实时切换提供商(Key 存 localStorage,可为空时回退 .env 默认)。
 
-游玩排查看 `logs/latest-game.jsonl`:每回合一行,含时间/阶段/回合/动作/工具调用/AP/线索数/正文前 2000 字。
-完结案件档案在 `saves/archive/*.json`(前端档案库可导出 Markdown 全文或删除)。
+游玩排查看 `logs/latest-game.jsonl`:每回合一行,含时间/阶段/回合/动作/工具调用名/AP/线索数/正文前 2000 字(回合级摘要;系统报错在 dev server 控制台)。
+完结案件档案在 `saves/cases/*.json`(一局一个文件:摘要+回放+真相;前端档案库可导出 Markdown 全文或删除)。
 
 ## 七、校准历程(重要经验,后续接手者必读)
 
@@ -222,6 +222,8 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 | AI 不登记线索/疑点(全写正文里) | 系统提示词 + 回合协议强调「正文写了必须 add_clue 登记」 |
 | AI 正文敷衍(只回「请做出你的选择」) | 回合协议第 1 条「正文是玩家唯一看到的叙事」+ 占位文本检测回弹 |
 | AI 正文写「(已生成回应完毕,等待玩家下一步行动)」 | `isPlaceholderText` 检测占位模式 + 强制重写(要求 NPC 原话/细节) |
+| AI 正文写成「结果总结+下一步指导」(「正文已在上一段呈现/请继续调查/由你决定」)——真相注入后 AI 知道结果,信息收集类回合只交付结果不写叙事 | 占位检测扩总结-指导型模式;协议+导演备忘录纪律:必须描写调查过程(翻开/看到/听到/环境),即使结果已定也要让玩家经历发现过程 |
+| AI 同回合重复调 spend_ap(追问类自由行动被扣两次 AP,实测 AP 4→2) | 同回合 spend_ap 去重(与 set_options 同模式,一回合最多扣 1 点) |
 | 正文夹带选项列表(AI 把 set_options 又抄进正文) | `hasOptionList` 检测(「选项:」/连续序号行)+ 强制重写 |
 | 正文被截断(停在引号中间) | `finish_reason=length` 检测 + max_tokens 8192→64K(thinking 共享预算) |
 | AI 反复调 set_options 空转(一回合 4 次) | 同回合去重 + 连续 2 轮纯 set_options 提前结束循环 |
