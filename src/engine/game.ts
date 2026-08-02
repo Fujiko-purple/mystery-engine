@@ -345,6 +345,11 @@ async function ensureOptions(
   if (retry.toolCalls.length > 0) {
     session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
     for (const call of retry.toolCalls) {
+      // 回弹轮拦截 spend_ap:扣费已由 ensureApCharged 完成,再扣会多扣(实测回弹轮 AI 调 spend_ap 多扣 1 点)
+      if (call.name === 'spend_ap') {
+        session.messages.push({ role: 'tool', tool_call_id: call.id, content: '本回合已扣过行动点,无需重复扣除。请直接调用 set_options。' })
+        continue
+      }
       const { state, result } = applyTool(session.state, call)
       session.state = state
       session.messages.push({ role: 'tool', tool_call_id: call.id, content: result.ok ? '已执行' : `错误: ${result.error}` })
@@ -508,6 +513,11 @@ export async function startGame(
     if (retry.toolCalls.length > 0) {
       session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
       for (const call of retry.toolCalls) {
+        // 开局兜底回弹同样拦截 spend_ap(开局阶段不扣费)
+        if (call.name === 'spend_ap') {
+          session.messages.push({ role: 'tool', tool_call_id: call.id, content: '当前阶段游戏尚未正式开始,无需消耗行动点,请直接调用 start_game。' })
+          continue
+        }
         const { state, result } = applyTool(session.state, call)
         session.state = state
         session.messages.push({ role: 'tool', tool_call_id: call.id, content: result.ok ? '已执行' : `错误: ${result.error}` })

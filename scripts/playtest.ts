@@ -37,8 +37,9 @@ async function main() {
   console.log(`开局场景: ${session.state.sceneOptions.map((s) => `${s.name}(${s.category})`).join(' | ')}`)
 
   enterDifficultySelect(session)
-  // 真相预生成(导演本,防中途改设定)
-  const truth = await generateTruth(session, '标准', '', callbacks)
+  // 真相预生成(导演本,防中途改设定;工具不入回合日志,思维链照常流式)
+  const truthCallbacks = { onReasoning: (d: string) => console.log(d.slice(0, 0)) }
+  const truth = await generateTruth(session, '标准', '', truthCallbacks)
   console.log(`真相: ${truth.caseType} | 谜题: ${truth.premise.slice(0, 60)} | 证据 ${truth.keyEvidence.length} 条 | 角色 ${truth.npcs.length} 个`)
   await startGame(session, '标准', callbacks)
   logTurn(session, '开局')
