@@ -61,10 +61,11 @@ async function main() {
   console.log(`[4] AP ${session.state.ap} 正文 ${session.state.lastText.length}字`)
   check('选项扣 1(或被奖励抵消)', session.state.ap <= apBefore4, true)
 
-  // 行动 5:自由行动(检视已获物品)→ 也扣 1(方案 B)
+  // 行动 5:自由行动(检视已获物品)→ 也扣 1(方案 B;被 award 抵消则 AP 不变)
+  const apBefore5 = session.state.ap
   await playerAction(session, '自由行动:仔细检视我身上携带的物品和刚才获得的线索,寻找联系', callbacks)
   console.log(`[5] AP ${session.state.ap} 正文 ${session.state.lastText.length}字`)
-  check('检视物品也扣 1', session.state.ap === Math.max(0, apBefore4 - 1) || session.state.ap < apBefore4, true)
+  check('检视物品扣 1(或被奖励抵消)', session.state.ap <= apBefore5, true)
   console.log(`  AP 耗尽开放指控:${session.state.mindPalace.accuseAvailable ? '✅ 触发' : '(未耗尽则不触发,正常)'}`)
 
   // 行动 6:提交推理 → 0 AP
