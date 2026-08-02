@@ -62,6 +62,8 @@ mystery-engine/
 ├── scripts/
 │   ├── smoke.ts            # 冒烟测试:引擎全链路(直连 API)
 │   ├── playtest.ts         # 自动试玩:真相预生成 + 模拟玩家多回合,观察 AI 行为
+│   ├── stress-test.ts      # 压力测试:边界行为(自由行动扣费/负面/推理0AP/错误指控→lose)
+│   ├── win-test.ts         # win 路径验证:深入调查后正确指控 → 真相大白
 │   └── truth-test.ts       # 真相预生成单测:结构校验/审查/导演备忘录/套路提示
 └── src/
     ├── main.tsx            # 入口
