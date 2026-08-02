@@ -94,14 +94,20 @@ function llmProxyPlugin(defaultKey: string): Plugin {
               mkdirSync(LOG_DIR, { recursive: true })
               // 完整上下文记录文件(调试用:每次 LLM 请求的完整 messages+tools+model)
               const PROMPT_LOG_FILE = join(LOG_DIR, 'prompts', 'latest.jsonl')
+              // 增量对话流文件(像聊天记录:每条消息只记一次,含思维链,无冗余)
+              const CHAT_LOG_FILE = join(LOG_DIR, 'prompts', 'chat.jsonl')
               if (body.action === 'clear') {
                 writeFileSync(GAME_LOG_FILE, '', 'utf-8')
                 writeFileSync(PROMPT_LOG_FILE, '', 'utf-8') // 开局同时清空上下文记录
+                writeFileSync(CHAT_LOG_FILE, '', 'utf-8')
               } else if (body.action === 'append' && body.entry) {
                 appendFileSync(GAME_LOG_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
               } else if (body.action === 'append-prompt' && body.entry) {
                 mkdirSync(join(LOG_DIR, 'prompts'), { recursive: true })
                 appendFileSync(PROMPT_LOG_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
+              } else if (body.action === 'append-chat' && body.entry) {
+                mkdirSync(join(LOG_DIR, 'prompts'), { recursive: true })
+                appendFileSync(CHAT_LOG_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
               }
               res.end('OK')
             } catch (e) {

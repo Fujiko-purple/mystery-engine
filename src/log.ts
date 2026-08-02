@@ -45,3 +45,19 @@ export async function logPrompt(entry: Record<string, unknown>): Promise<void> {
     /* 记录失败不影响游戏 */
   }
 }
+
+/**
+ * 记录增量对话流(像聊天记录):每条消息只记一次,含思维链,无冗余
+ * 写到 logs/prompts/chat.jsonl,新开局自动清空
+ */
+export async function logChat(entry: Record<string, unknown>): Promise<void> {
+  try {
+    await fetch('/api/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'append-chat', entry }),
+    })
+  } catch {
+    /* 记录失败不影响游戏 */
+  }
+}

@@ -7,6 +7,7 @@
 
 import type { LlmTool } from './tools'
 import { getLlmConfig } from '../config'
+import { logChat } from '../log'
 
 /** OpenAI 兼容消息(引擎内部通用格式,Anthropic 转换以此为基准) */
 export interface LlmMessage {
@@ -317,6 +318,8 @@ async function recordPrompt(
   model: string,
   reasoning: string | null = null,
 ): Promise<void> {
+  // 思维链同步写入增量对话流(chat.jsonl)——与 buildMessages 的消息流记录互补
+  if (reasoning) void logChat({ ts: new Date().toISOString(), kind: 'reasoning', reasoning })
   try {
     const entry = { ts: new Date().toISOString(), model, tools: tools.map((t) => t.function.name), messages, reasoning }
     if (g.process?.env?.LLM_ENDPOINT) {

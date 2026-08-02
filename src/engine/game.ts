@@ -8,6 +8,7 @@ import { applyTool, clearTurnFlags, createInitialState } from './state'
 import { buildSystemPrompt, formatTruthMemo } from './prompt'
 import { TOOLS } from './tools'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
+import { logChat } from '../log'
 import type { GameState, Difficulty, ToolCall, CaseTruth } from './types'
 import { CLUE_ICONS } from './types'
 
@@ -26,11 +27,13 @@ if (g.process?.env?.DEBUG_TOOLS) {
 export interface GameSession {
   state: GameState
   messages: LlmMessage[]
+  /** 增量对话流:已记录的消息数(用于聊天式日志去重;裁剪后自动校正) */
+  msgLogged?: number
 }
 
 /** 新建会话 */
 export function newSession(): GameSession {
-  return { state: createInitialState(), messages: [] }
+  return { state: createInitialState(), messages: [], msgLogged: 0 }
 }
 
 /**
@@ -100,6 +103,14 @@ function trimHistory(session: GameSession): void {
 /** 组装发送给 AI 的消息:规则 + 导演备忘录 + 快照 + 滑动窗口历史 */
 async function buildMessages(session: GameSession): Promise<LlmMessage[]> {
   trimHistory(session)
+  // 增量对话流(chat.jsonl):记录上次记录之后新增的消息(像聊天记录,无冗余;
+  // 裁剪删掉旧消息后校正计数,已记录的不重复)
+  const from = Math.min(session.msgLogged ?? 0, session.messages.length)
+  if (session.messages.length > from) {
+    const added = session.messages.slice(from)
+    session.msgLogged = session.messages.length
+    void logChat({ ts: new Date().toISOString(), kind: 'req', added })
+  }
   const system = await buildSystemPrompt()
   // 真相存在时附加导演备忘录(完整注入,不压缩;每请求重建,不受历史裁剪影响)
   const memo = session.state.caseTruth ? `\n\n${formatTruthMemo(session.state.caseTruth)}` : ''
