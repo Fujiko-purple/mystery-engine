@@ -47,13 +47,15 @@
 ```
 mystery-engine/
 ├── index.html              # 入口 HTML
-├── vite.config.ts          # Vite 配置 + /api 代理(动态转发/注入 Key/规则读写/游玩记录)
+├── vite.config.ts          # Vite 配置 + /api 代理(动态转发/注入 Key/规则读写/游玩记录/档案库)
 ├── tsconfig.json           # TS 严格模式配置
 ├── .env                    # DEEPSEEK_API_KEY(已被 .gitignore 排除,绝不入库)
 ├── config/
 │   └── system-prompt.md    # ★ 游戏风味规则(用户可编辑,前端编辑器读写)
 ├── logs/
 │   └── latest-game.jsonl   # 游玩记录(每回合自动追加,新开局清空,排查剧情问题)
+├── saves/
+│   └── archive/            # 结局档案(每个完结案件一个 JSON;单一数据源,可直接读文件分析)
 ├── scripts/
 │   ├── smoke.ts            # 冒烟测试:引擎全链路(直连 API)
 │   └── playtest.ts         # 自动试玩:模拟玩家多回合,观察 AI 行为
@@ -62,7 +64,7 @@ mystery-engine/
     ├── App.tsx             # 阶段路由(lobby / scene-select / difficulty-select / playing / ended)
     ├── store.ts            # Zustand store:持有 GameSession,包装引擎调用(busy/error/回放/归档/游玩日志)
     ├── config.ts           # LLM 提供商配置(前端实时切换,localStorage)
-    ├── archive.ts          # 结局归档(localStorage)+ 历史案件主题(防同质化)
+    ├── archive.ts          # 结局归档(saves/archive/ 本地文件,经 /api/archive 读写)+ 防同质化
     ├── log.ts              # 游玩记录写入(调用 /api/log)
     ├── engine/             # ★ 引擎核心(纯逻辑,零 React 依赖,可独立测试)
     │   ├── types.ts        # 所有类型定义(Clue/Suspicion/GameState/ToolCall...)
@@ -182,6 +184,7 @@ npx tsx scripts/playtest.ts
 API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注入,前端代码零密钥、无 CORS 问题。前端「⚙️ API」面板可实时切换提供商(Key 存 localStorage,可为空时回退 .env 默认)。
 
 游玩排查看 `logs/latest-game.jsonl`:每回合一行,含时间/阶段/回合/动作/工具调用/AP/线索数/正文前 2000 字。
+完结案件档案在 `saves/archive/*.json`(前端档案库可导出 Markdown 全文或删除)。
 
 ## 七、校准历程(重要经验,后续接手者必读)
 
@@ -202,6 +205,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 | 开局正文重复两次(连续点击剧情) | 流程重构:点剧情直接进难度选择,选完难度 AI 一次性开局 + store busy 防连点 |
 | 选择难度后不进游戏(AI 漏调 start_game) | startGame 兜底:回弹一轮强制补调 start_game |
 | 规则文件内容被误删 | git 单独提交 config/system-prompt.md,恢复用 `git show <旧提交>:config/system-prompt.md` |
+| 档案库从 localStorage 迁移到文件的时机不对(点开始游戏才迁,档案库显示空) | App 挂载时即迁移(幂等:迁移成功才清空 localStorage,失败不删) |
 | 思维链/正文「生成一点停一会」假流式 | 代理逐块转发 `reader.read()`/`res.write()`,禁止 `await text()` 缓冲 |
 | 代理转发异常崩溃(ERR_HTTP_HEADERS_SENT) | `headersSent` 时只 `res.end()` 不再 setHeader |
 
@@ -215,7 +219,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 - ✅ 线索/疑点系统:分类图标、关键线索、🔔 新增标记、疑点解决、线索关系图
 - ✅ 推理复盘区(内嵌,替代思维殿堂弹窗):提交假说(0 AP)→ AI 反馈;AP=0 红色高亮开放指控
 - ✅ 结局系统:真相大白/指认失败/AP 耗尽/社交失败 + 自动归档
-- ✅ 结局档案库:localStorage 存档(含完整剧情回放),开局注入历史案件防同质化
+- ✅ 结局档案库:本地文件 `saves/archive/` 单一数据源(含完整剧情回放),可导出 Markdown 全文、删除;开局注入历史案件防同质化;旧 localStorage 数据自动一次性迁移
 - ✅ 剧情回放:全部历史正文,新内容在最下
 - ✅ 正文渲染:💬 对话 / 💭 内心 / 🔍 观察 / ⚠️ 警告 / 🎯 关键发现 / **加粗** / 引号对话蓝色斜体
 - ✅ 深度思考流式显示:所有阶段 AI 思考时全局 ThinkingIndicator + 增量输出
