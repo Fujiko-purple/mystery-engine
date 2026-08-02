@@ -215,16 +215,7 @@ async function runTurn(
     if (toolCalls.length > 0) {
       // 记录正文(如有),AI 可能边写正文边调工具
       if (content?.trim()) {
-        // 多轮正文拼接而非覆盖:AI 常先写主体正文再写收尾段,
-        // 覆盖会丢主体(实测 663 字证词被 136 字收尾替换);
-        // 若本轮以已有正文开头(重写而非补充),则用本轮替换
-        const prev = finalText
-        const cur = content.trim()
-        if (prev && !cur.startsWith(prev.slice(0, 20))) {
-          finalText = `${prev}\n\n${cur}`
-        } else {
-          finalText = cur
-        }
+        finalText = mergeBodyText(finalText, content.trim())
         emptyRounds = 0
       }
       // 空转检测:无正文且本轮只有重复的 set_options → 提前结束(AI 在浪费请求)
@@ -278,14 +269,8 @@ async function runTurn(
     }
 
     // 3. 无工具调用 → 这是最终回复
-    // 与工具轮相同的拼接逻辑:若前面工具轮已输出主体,无工具轮的收尾/补充拼接上去
     if (content?.trim()) {
-      const cur = content.trim()
-      if (finalText && !cur.startsWith(finalText.slice(0, 20))) {
-        finalText = `${finalText}\n\n${cur}`
-      } else {
-        finalText = cur
-      }
+      finalText = mergeBodyText(finalText, content.trim())
     }
     // 正文为空/占位/夹带选项列表/被截断/与上回合重复:回弹一轮「只输出正文」
     if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText) || hasRepeatPrefix(finalText, session.state.lastText)) {
@@ -398,13 +383,30 @@ function isPlaceholderText(text: string): boolean {
   // 总结-指导型空泛(「正文已在上一段呈现」「已登记你找到…」「接下来…由你决定」
   // 「请继续调查」——AI 写机制层面的回合总结,而不是叙事)
   if (/正文已在|已登记你|请继续调查|由你决定|行动方向已经为你准备好|本回合已/.test(t)) return true
+  // 引擎通知格式混入正文(「🎯 关键发现!…行动点 +1」——AI 复述线索时模仿引擎格式,
+  // 关键发现内容已自动登记进状态栏,正文只允许写发现过程)
+  if (/行动点|AP\s*[+\-−]|🎯\s*关键发现!/.test(t)) return true
   // 过短(少于 60 字)——只拦「一句话糊弄」极端情况;
   // 有效但精炼的正文(80-100 字)按风格放行(字数不是质量标准)
   return t.length < 60
 }
 
 /**
- * 检测正文是否与上一回合正文重复开头(AI 复制旧文本糊弄,
+ * 多轮正文合并策略:
+ * - 无正文:原样
+ * - 短收尾(≤已有 40% 且非重写):拼接(主体+收尾,列车局 663+136 受益)
+ * - 长内容(续写/重写,>40%):取最长(晨曦琴行局 598+949 换场景续写,
+ *   拼接会膨胀成 2000+ 字且重复——取最长防膨胀)
+ */
+function mergeBodyText(prev: string, cur: string): string {
+  if (!prev) return cur
+  if (cur.length <= prev.length * 0.4 && !cur.startsWith(prev.slice(0, 20))) {
+    return `${prev}\n\n${cur}`
+  }
+  return cur.length > prev.length ? cur : prev
+}
+
+/** 检测正文是否与上一回合正文重复开头(AI 复制旧文本糊弄,
  * 实测《停摆的钟表行》两回合都以「夜风从门缝里灌进来」开头)
  */
 function hasRepeatPrefix(text: string, lastText: string): boolean {
