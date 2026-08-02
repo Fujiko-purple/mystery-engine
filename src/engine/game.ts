@@ -148,6 +148,10 @@ function truthTools() {
   return TOOLS.filter((t) => t.function.name === 'save_case_outline')
 }
 
+/** 游戏回合可用工具:排除导演环节工具(真相生成专用,开局/回合中不暴露——
+ * 实测 AI 在开局会重复调 save_case_outline,虽无害但污染回合工具日志) */
+const GAME_TOOLS = TOOLS.filter((t) => t.function.name !== 'save_case_outline')
+
 /** 真相生成失败分类:network(网络)/ api(API 错误)/ content(内容多次不过) */
 export class TruthError extends Error {
   kind: 'network' | 'api' | 'content'
@@ -207,7 +211,7 @@ async function runTurn(
   let emptyRounds = 0
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), TOOLS, {}, callbacks)
+    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), GAME_TOOLS, {}, callbacks)
     truncated = truncated || !!isTruncated
     // 记录思维链(取最后一次回复的,供前端诊断查看)
     if (reasoning) finalReasoning = reasoning
@@ -341,7 +345,7 @@ async function ensureOptions(
     role: 'user',
     content: '【引擎】你还没有调用 set_options 提供下一轮的行动选项!请立即调用 set_options 提供 1-4 个选项,不需要输出正文。',
   })
-  const retry = await chatCompletion(await buildMessages(session), TOOLS, {}, callbacks)
+  const retry = await chatCompletion(await buildMessages(session), GAME_TOOLS, {}, callbacks)
   if (retry.toolCalls.length > 0) {
     session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
     for (const call of retry.toolCalls) {
@@ -509,7 +513,7 @@ export async function startGame(
       content:
         '【引擎】你还没有调用 start_game 工具!请立即调用 start_game(难度已确定),本回合无需重复输出正文,直接开始游戏。',
     })
-    const retry = await chatCompletion(await buildMessages(session), TOOLS, {}, callbacks)
+    const retry = await chatCompletion(await buildMessages(session), GAME_TOOLS, {}, callbacks)
     if (retry.toolCalls.length > 0) {
       session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
       for (const call of retry.toolCalls) {
