@@ -40,7 +40,7 @@ function llmProxyPlugin(defaultKey: string): Plugin {
     configureServer(server) {
       server.middlewares.use('/api', async (req, res) => {
         // 本地配置读写端点:GET/POST /api/config/system-prompt(前端编辑器使用)
-        // 去掉 query 串:DELETE /api/archive?id=xxx 才能匹配到端点(而非掉进 LLM 转发)
+        // 去掉 query 串:DELETE /api/cases?id=xxx 才能匹配到端点(而非掉进 LLM 转发)
         const rawPath = (req.url ?? '').split('?')[0]
         if (rawPath === '/config/system-prompt') {
           const method = (req.method ?? 'GET').toUpperCase()

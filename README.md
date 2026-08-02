@@ -70,7 +70,7 @@ mystery-engine/
     ├── App.tsx             # 阶段路由(lobby / scene-select / difficulty-select / playing / ended)
     ├── store.ts            # Zustand store:持有 GameSession,包装引擎调用(busy/error/回放/归档/游玩日志)
     ├── config.ts           # LLM 提供商配置(前端实时切换,localStorage)
-    ├── archive.ts          # 结局归档(saves/archive/ 本地文件,经 /api/archive 读写)+ 防同质化
+    ├── archive.ts          # 结局归档(saves/cases/ 本地文件,经 /api/cases 读写)+ 防同质化
     ├── log.ts              # 游玩记录写入(调用 /api/log)
     ├── engine/             # ★ 引擎核心(纯逻辑,零 React 依赖,可独立测试)
     │   ├── types.ts        # 所有类型定义(Clue/Suspicion/GameState/ToolCall...)
@@ -271,7 +271,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 - ✅ 线索/疑点系统:分类图标、关键线索、🔔 新增标记、疑点解决、线索关系图
 - ✅ 推理复盘区(内嵌,替代思维殿堂弹窗):提交假说(0 AP)→ AI 反馈;AP=0 红色高亮开放指控
 - ✅ 结局系统:真相大白/指认失败/AP 耗尽/社交失败 + 自动归档
-- ✅ 结局档案库:本地文件 `saves/archive/` 单一数据源(含完整剧情回放),可导出 Markdown 全文、删除;开局注入历史案件防同质化;旧 localStorage 数据自动一次性迁移
+- ✅ 结局档案库:本地文件 `saves/cases/` 单一数据源(含完整剧情回放),可导出 Markdown 全文、删除;开局注入历史案件防同质化;旧 localStorage 数据自动一次性迁移
 - ✅ 剧情回放:全部历史正文,新内容在最下
 - ✅ 正文渲染:💬 对话 / 💭 内心 / 🔍 观察 / ⚠️ 警告 / 🎯 关键发现 / **加粗** / 引号对话蓝色斜体
 - ✅ 深度思考流式显示:所有阶段 AI 思考时全局 ThinkingIndicator + 增量输出
