@@ -282,7 +282,7 @@ async function runTurn(
       finalText = rewrite.text
       if (rewrite.reasoning) finalReasoning = rewrite.reasoning
     }
-    ensureApCharged(session, userContent, countTurn, apCharged)
+    ensureApCharged(session, countTurn, apCharged)
     await ensureOptions(session, countTurn, hasSetOptions, callbacks)
     // 回合收尾:最终 AP 归零才开放终局判定(中途扣费又被奖励恢复不误触发)
     session.state = checkApExhausted(session.state)
@@ -296,7 +296,7 @@ async function runTurn(
     finalText = rewrite.text
     if (rewrite.reasoning) finalReasoning = rewrite.reasoning
   }
-  ensureApCharged(session, userContent, countTurn, apCharged)
+  ensureApCharged(session, countTurn, apCharged)
   await ensureOptions(session, countTurn, hasSetOptions, callbacks)
   session.state = checkApExhausted(session.state)
   return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
@@ -325,7 +325,7 @@ async function forceRewrite(
  * 规则(方案 B):选项按 AI 标注 cost(0/1);自由行动一律 1 AP;
  * 仅提交推理(复盘区,countTurn=false)不扣——玩家体验上 AP 永远准确。
  */
-function ensureApCharged(session: GameSession, userContent: string, countTurn: boolean, apCharged: boolean): void {
+function ensureApCharged(session: GameSession, countTurn: boolean, apCharged: boolean): void {
   if (!countTurn || apCharged) return
   const { state } = applyTool(session.state, { name: 'spend_ap', args: { amount: 1 } })
   session.state = state
