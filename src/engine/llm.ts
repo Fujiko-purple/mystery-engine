@@ -306,13 +306,19 @@ export async function fetchModels(): Promise<string[]> {
 }
 
 /**
- * 记录一次完整 LLM 请求上下文(调试用):发送给 AI 的全部 messages + 工具 + 模型
+ * 记录一次完整 LLM 请求上下文(调试用):发送给 AI 的全部 messages + 工具 + 模型 + 该次回复的思维链
+ * 思维链(reasoning)能暴露 AI 的误解点,配合上下文精确定位问题
  * 浏览器:经 /api/log 写入 logs/prompts/latest.jsonl(新开局清空);
  * Node 测试:DEBUG_PROMPTS=1 时写 logs/prompts/playtest.jsonl
  */
-async function recordPrompt(messages: LlmMessage[], tools: LlmTool[], model: string): Promise<void> {
+async function recordPrompt(
+  messages: LlmMessage[],
+  tools: LlmTool[],
+  model: string,
+  reasoning: string | null = null,
+): Promise<void> {
   try {
-    const entry = { ts: new Date().toISOString(), model, tools: tools.map((t) => t.function.name), messages }
+    const entry = { ts: new Date().toISOString(), model, tools: tools.map((t) => t.function.name), messages, reasoning }
     if (g.process?.env?.LLM_ENDPOINT) {
       if (!g.process.env.DEBUG_PROMPTS) return
       const fs = await import('node:fs')
@@ -353,7 +359,7 @@ export async function chatCompletion(
       body: JSON.stringify(body),
     })
     const result = await handleResponse(res, false)
-    void recordPrompt(messages, tools, model)
+    void recordPrompt(messages, tools, model, result.reasoning)
     return result
   }
 
@@ -371,7 +377,7 @@ export async function chatCompletion(
       signal: AbortSignal.timeout(REQUEST_TIMEOUT),
     })
     const result = await handleResponse(res, true)
-    void recordPrompt(messages, tools, model)
+    void recordPrompt(messages, tools, model, result.reasoning)
     return result
   }
 
@@ -387,7 +393,7 @@ export async function chatCompletion(
     body,
     callbacks,
   )
-  void recordPrompt(messages, tools, model)
+  void recordPrompt(messages, tools, model, result.reasoning)
   return result
 }
 
