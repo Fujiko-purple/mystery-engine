@@ -11,6 +11,7 @@ import { renderAiText } from './renderText'
 export function HistoryModal({ onClose }: { onClose: () => void }) {
   const history = useGameStore((s) => s.history)
   const sceneName = useGameStore((s) => s.session.state.sceneName)
+  const sceneDesc = useGameStore((s) => s.session.state.sceneDesc)
   const bottomRef = useRef<HTMLDivElement>(null)
 
   // 打开时滚动到底部(最新)
@@ -47,6 +48,12 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
                 </span>
                 <span className="text-slate-600">#{i + 1}</span>
               </div>
+              {/* 开场条目附带你选择的剧情描述(AI 生成的剧情简介) */}
+              {h.turn === 0 && sceneDesc && (
+                <div className="mb-2 rounded-lg border border-violet-500/20 bg-violet-500/5 px-3 py-2 text-xs leading-relaxed text-slate-400">
+                  📖 {sceneDesc}
+                </div>
+              )}
               <div className="text-sm leading-relaxed text-slate-300">{renderAiText(h.text)}</div>
               {h.reward && <div className="mt-2 text-xs text-amber-400">{h.reward}</div>}
               {h.warning && <div className="mt-1 text-xs text-red-400">{h.warning}</div>}

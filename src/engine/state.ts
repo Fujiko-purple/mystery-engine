@@ -87,7 +87,7 @@ function makeOptions(custom: Array<{ text: string; cost: number }>): GameOption[
 
 /** 每个工具执行后的「硬规则」检查:胜负边界由引擎保证,AI 无法绕过 */
 function enforceHardRules(state: GameState): GameState {
-  // 硬规则 1:负面影响达到上限 → 社交失败
+  // 硬规则 1:负面影响达到上限 → 社交失败(即时结算)
   if (state.negativeImpacts >= state.maxNegativeImpacts && state.phase === 'playing') {
     return finishGame(state, {
       result: 'social-fail',
@@ -96,7 +96,15 @@ function enforceHardRules(state: GameState): GameState {
       stats: { turnCount: state.turnCount, cluesFound: state.clues.length, keyCluesFound: state.clues.filter((c) => c.isKey).length },
     })
   }
-  // 硬规则 2:AP 归零 → 开放终局判定(最后机会,不弹窗;UI 的推理复盘区自动高亮提示)
+  return state
+}
+
+/**
+ * 回合收尾的 AP 耗尽检查(由 runTurn 在回合结束时调用)
+ * 注意:必须在「最终 AP」上判定——若在工具中途检查,回合内先 spend_ap 扣到 0、
+ * 随后 award_ap 加回来(1→0→2)会误触发「行动点已耗尽」弹窗且不撤销(实测 bug)
+ */
+export function checkApExhausted(state: GameState): GameState {
   if (state.ap <= 0 && state.phase === 'playing' && !state.mindPalace.accuseAvailable) {
     return {
       ...state,

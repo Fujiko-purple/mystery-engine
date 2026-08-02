@@ -4,7 +4,7 @@
  * 每个玩家动作 = 一次 runTurn:请求 → 执行工具 → 再请求 → ... → 直到 AI 给出最终文本。
  */
 
-import { applyTool, clearTurnFlags, createInitialState } from './state'
+import { applyTool, clearTurnFlags, createInitialState, checkApExhausted } from './state'
 import { buildSystemPrompt, formatTruthMemo } from './prompt'
 import { TOOLS } from './tools'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
@@ -280,6 +280,8 @@ async function runTurn(
     }
     ensureApCharged(session, userContent, countTurn, apCharged)
     await ensureOptions(session, countTurn, hasSetOptions, callbacks)
+    // 回合收尾:最终 AP 归零才开放终局判定(中途扣费又被奖励恢复不误触发)
+    session.state = checkApExhausted(session.state)
     session.messages.push({ role: 'assistant', content: finalText })
     return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
   }
@@ -292,6 +294,7 @@ async function runTurn(
   }
   ensureApCharged(session, userContent, countTurn, apCharged)
   await ensureOptions(session, countTurn, hasSetOptions, callbacks)
+  session.state = checkApExhausted(session.state)
   return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
 }
 

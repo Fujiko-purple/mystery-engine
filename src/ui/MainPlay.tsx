@@ -79,11 +79,7 @@ export function MainPlay() {
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur">
         {state.lastAction && <div className="mb-3 text-sm text-slate-500">✓ 您选择了:{state.lastAction}</div>}
         <div className="min-h-24">{renderAiText(state.lastText)}</div>
-        {state.lastReward && (
-          <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
-            {state.lastReward}
-          </div>
-        )}
+        {/* 关键发现不再显示在正文区:内容已自动登记进状态栏线索(🔑 关键发现) */}
         {state.lastWarning && (
           <div className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
             {state.lastWarning}
