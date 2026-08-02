@@ -325,14 +325,18 @@ export const TOOLS: LlmTool[] = [
     type: 'function',
     function: {
       name: 'accuse',
-      description: '【最终指控】玩家指认凶手后的终局判定。正确指认凶手/手法/决定性证据 → success(胜利);指认错误或核心逻辑错误 → fail(失败)。',
+      description:
+        '【终局判定】玩家发起终局判定(凶案=指认凶手;谜案=揭穿真相;日常=揭穿谜底)后的终局判定。按 指认对象+结论+决定性依据 三要素判定:正确 → success(胜利);错误或核心逻辑错误 → fail(失败)。',
       parameters: {
         type: 'object',
         properties: {
+          target: { type: 'string', description: '指认对象(凶案:凶手身份;谜案/日常:真相涉及的核心对象)' },
+          conclusion: { type: 'string', description: '结论/真相(凶案:手法与动机;日常:谜题的机制与来龙去脉)' },
+          evidence: { type: 'string', description: '决定性依据(引用玩家已发现的线索)' },
           result: { type: 'string', enum: ['success', 'fail'] },
           summary: { type: 'string', description: '真相揭示或失败原因的描述' },
         },
-        required: ['result', 'summary'],
+        required: ['target', 'conclusion', 'evidence', 'result', 'summary'],
       },
     },
   },
