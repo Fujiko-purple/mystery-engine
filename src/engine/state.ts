@@ -202,14 +202,6 @@ export const executors: Record<
   },
 
   /**
-   * 消耗行动点
-   */
-  spend_ap(state, args) {
-    const amount = clamp(Number(args.amount ?? 1), 0, state.ap)
-    return { state: { ...state, ap: state.ap - amount }, result: { ok: true } }
-  },
-
-  /**
    * 奖励行动点(触发 🎯 关键发现)
    * 同时自动登记一条「关键发现」线索(🔑)——防止 🎯 只出现在正文里回合结束就消失,
    * 玩家在状态栏也能看到这次关键突破

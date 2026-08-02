@@ -8,7 +8,7 @@
  *  4. 提交推理 0 AP
  *  5. 错误指控 → lose 路径
  *  6. 每回合正文质量检测(占位/重复/过短,引擎应兜底)
- *  7. 工具去重(重复 set_options/spend_ap 被拦)
+ * *  7. 工具去重(重复 set_options 被拦;AP 已由引擎自动扣除)
  */
 
 import { newSession, requestSceneOptions, enterDifficultySelect, generateTruth, startGame, playerAction, mindPalaceSubmit, accuse } from '../src/engine/game'

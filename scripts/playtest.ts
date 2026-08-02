@@ -1,7 +1,7 @@
 /**
  * 自动试玩脚本:模拟玩家完成多个回合,观察 AI 行为是否符合规则
  * 运行:LLM_ENDPOINT=... DEEPSEEK_API_KEY=... npx tsx scripts/playtest.ts
- * 观察点:每轮是否调用 set_options / spend_ap 是否正确 / 线索疑点登记 / 描述质量
+ * 观察点:每轮是否调用 set_options / AP 自动扣费是否正确 / 线索疑点登记 / 描述质量
  */
 
 import {

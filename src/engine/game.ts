@@ -195,18 +195,16 @@ async function runTurn(
   session.messages.push({ role: 'user', content: userContent + protocol })
   // 玩家动作提前提取(不依赖消息历史——长工具回合裁剪历史后会导致 action 丢失)
   const playerAction = extractAction(userContent)
+  // 自动扣费(确定性,不再依赖 AI 调 spend_ap):玩家行动回合在请求前扣除
+  if (countTurn) autoChargeAp(session, userContent)
   let finalText = ''
   let finalReasoning: string | null = null
-  /** AI 本轮是否扣过 AP(未扣且是选项行动时,引擎兜底补扣) */
-  let apCharged = false
   /** AI 本轮是否提供过选项(未提供时引擎回弹强制补调 set_options) */
   let hasSetOptions = false
   /** 正文是否被 max_tokens 截断(推理思考过长挤掉正文预算)——截断正文必须重写 */
   let truncated = false
   /** 本回合 set_options 已执行过(重复调用不再执行,防 AI 空转) */
   let setOptionsDone = false
-  /** 本回合 spend_ap 已执行过(重复扣费会坑玩家 AP,实测 AI 会在一回合内扣两次) */
-  let spendApDone = false
   /** 连续「无正文 + 纯 set_options」轮数(≥2 视为空转,提前结束循环) */
   let emptyRounds = 0
 
@@ -236,20 +234,6 @@ async function runTurn(
         console.log('[工具调用]', toolCalls.map((t) => `${t.name}(${JSON.stringify(t.args)})`).join(' | '))
       }
       for (const call of toolCalls) {
-        if (call.name === 'spend_ap') {
-          apCharged = true
-          // 非玩家行动回合(开局/切换场景等):拒绝扣费(实测 AI 开局就扣 1 AP)
-          if (!countTurn) {
-            session.messages.push({ role: 'tool', tool_call_id: call.id, content: '当前阶段游戏尚未正式开始,无需消耗行动点,请直接开始。' })
-            continue
-          }
-          // 同回合去重:一回合只扣 1 点 AP,重复扣费会坑玩家(实测 AI 追问类动作扣两次)
-          if (spendApDone) {
-            session.messages.push({ role: 'tool', tool_call_id: call.id, content: '本回合已扣过行动点,无需重复扣除。请直接输出正文结束本回合。' })
-            continue
-          }
-          spendApDone = true
-        }
         if (call.name === 'set_options') {
           hasSetOptions = true
           // 同回合去重:选项已在上一轮设置,重复执行只会无意义覆盖
@@ -282,7 +266,6 @@ async function runTurn(
       finalText = rewrite.text
       if (rewrite.reasoning) finalReasoning = rewrite.reasoning
     }
-    ensureApCharged(session, countTurn, apCharged)
     await ensureOptions(session, countTurn, hasSetOptions, callbacks)
     // 回合收尾:最终 AP 归零才开放终局判定(中途扣费又被奖励恢复不误触发)
     session.state = checkApExhausted(session.state)
@@ -296,7 +279,6 @@ async function runTurn(
     finalText = rewrite.text
     if (rewrite.reasoning) finalReasoning = rewrite.reasoning
   }
-  ensureApCharged(session, countTurn, apCharged)
   await ensureOptions(session, countTurn, hasSetOptions, callbacks)
   session.state = checkApExhausted(session.state)
   return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
@@ -321,14 +303,22 @@ async function forceRewrite(
 }
 
 /**
- * 引擎兜底:玩家行动回合若 AI 忘了调 spend_ap,自动补扣 1 AP。
- * 规则(方案 B):选项按 AI 标注 cost(0/1);自由行动一律 1 AP;
- * 仅提交推理(复盘区,countTurn=false)不扣——玩家体验上 AP 永远准确。
+ * 自动扣费(确定性,spend_ap 工具已移除——扣费不再依赖 AI):
+ * - 自由行动:一律 1 AP
+ * - 选项:按 AI 在 set_options 标注的 cost(0=免费追问,1=扣 1)
+ * - 推理/指控/开局/切换:0(不匹配选项文本且非自由行动)
  */
-function ensureApCharged(session: GameSession, countTurn: boolean, apCharged: boolean): void {
-  if (!countTurn || apCharged) return
-  const { state } = applyTool(session.state, { name: 'spend_ap', args: { amount: 1 } })
-  session.state = state
+function autoChargeAp(session: GameSession, userContent: string): void {
+  const action = extractAction(userContent)
+  let cost = 0
+  if (action.startsWith('自由行动:')) {
+    cost = 1
+  } else {
+    cost = session.state.options.find((o) => o.text === action)?.cost ?? 0
+  }
+  if (cost > 0) {
+    session.state = { ...session.state, ap: Math.max(0, session.state.ap - cost) }
+  }
 }
 
 /**
@@ -350,11 +340,6 @@ async function ensureOptions(
   if (retry.toolCalls.length > 0) {
     session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
     for (const call of retry.toolCalls) {
-      // 回弹轮拦截 spend_ap:扣费已由 ensureApCharged 完成,再扣会多扣(实测回弹轮 AI 调 spend_ap 多扣 1 点)
-      if (call.name === 'spend_ap') {
-        session.messages.push({ role: 'tool', tool_call_id: call.id, content: '本回合已扣过行动点,无需重复扣除。请直接调用 set_options。' })
-        continue
-      }
       const { state, result } = applyTool(session.state, call)
       session.state = state
       session.messages.push({ role: 'tool', tool_call_id: call.id, content: result.ok ? '已执行' : `错误: ${result.error}` })
@@ -518,11 +503,6 @@ export async function startGame(
     if (retry.toolCalls.length > 0) {
       session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
       for (const call of retry.toolCalls) {
-        // 开局兜底回弹同样拦截 spend_ap(开局阶段不扣费)
-        if (call.name === 'spend_ap') {
-          session.messages.push({ role: 'tool', tool_call_id: call.id, content: '当前阶段游戏尚未正式开始,无需消耗行动点,请直接调用 start_game。' })
-          continue
-        }
         const { state, result } = applyTool(session.state, call)
         session.state = state
         session.messages.push({ role: 'tool', tool_call_id: call.id, content: result.ok ? '已执行' : `错误: ${result.error}` })

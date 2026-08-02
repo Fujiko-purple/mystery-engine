@@ -78,20 +78,6 @@ export const TOOLS: LlmTool[] = [
   {
     type: 'function',
     function: {
-      name: 'spend_ap',
-      description:
-        '【扣行动点】玩家的行动消耗 AP 时调用。选择 AI 生成的选项(A/B/C/D)按选项标注的 cost 扣(0 或 1);自由行动(玩家输入框)一律消耗 1 AP;仅推理复盘区提交推理为 0 AP(不调用本工具)。',
-      parameters: {
-        type: 'object',
-        properties: {
-          amount: { type: 'number', default: 1, description: '消耗数量,通常 1' },
-        },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
       name: 'award_ap',
       description:
         '【奖励行动点】仅在玩家触发预设的关键剧情突破点 / 发现定案级关键证据 / 看破核心手法时调用。辅助线索、常规调查不奖励。奖励通知由引擎以 🎯 关键发现! 呈现并自动登记关键线索——严禁在正文中提及「行动点」「奖励」「🎯 关键发现!」等字眼,正文只写发现过程。',
