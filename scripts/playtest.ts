@@ -4,7 +4,15 @@
  * 观察点:每轮是否调用 set_options / spend_ap 是否正确 / 线索疑点登记 / 描述质量
  */
 
-import { newSession, requestSceneOptions, enterDifficultySelect, startGame, playerAction, mindPalaceSubmit } from '../src/engine/game'
+import {
+  newSession,
+  requestSceneOptions,
+  enterDifficultySelect,
+  generateTruth,
+  startGame,
+  playerAction,
+  mindPalaceSubmit,
+} from '../src/engine/game'
 
 /** 打印一回合的紧凑摘要 */
 function logTurn(session: ReturnType<typeof newSession>, label: string) {
@@ -24,6 +32,9 @@ async function main() {
   console.log(`开局场景: ${session.state.sceneOptions.map((s) => `${s.name}(${s.category})`).join(' | ')}`)
 
   enterDifficultySelect(session)
+  // 真相预生成(导演本,防中途改设定)
+  const truth = await generateTruth(session, '标准', '')
+  console.log(`真相: ${truth.caseType} | 谜题: ${truth.premise.slice(0, 60)} | 证据 ${truth.keyEvidence.length} 条 | 角色 ${truth.npcs.length} 个`)
   await startGame(session, '标准')
   logTurn(session, '开局')
 
