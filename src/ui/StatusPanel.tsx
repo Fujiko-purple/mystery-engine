@@ -5,6 +5,7 @@
 
 import { useGameStore, selectState } from '../store'
 import { CLUE_ICONS } from '../engine/types'
+import { Icon } from './Icon'
 
 export function StatusPanel() {
   const state = useGameStore(selectState)
@@ -14,7 +15,8 @@ export function StatusPanel() {
       {/* 线索 */}
       <div>
         <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-300">
-          🔑 已发现线索 <span className="text-xs text-slate-500">({state.clues.length})</span>
+          <Icon name="key" size={14} className="text-slate-400" />
+          已发现线索 <span className="text-xs text-slate-500">({state.clues.length})</span>
         </div>
         {state.clues.length === 0 ? (
           <p className="text-sm text-slate-600">尚未发现任何线索</p>
@@ -33,11 +35,16 @@ export function StatusPanel() {
               >
                 {CLUE_ICONS[c.category]} {c.text}
                 {c.isKey && (
-                  <span className="ml-1 text-[10px] text-amber-500">
-                    {c.category === '关键发现' ? '🎯 关键突破' : '关键'}
+                  <span className="ml-1 inline-flex items-center gap-0.5 text-[10px] text-amber-500">
+                    <Icon name="target" size={10} />
+                    {c.category === '关键发现' ? '关键突破' : '关键'}
                   </span>
                 )}
-                {c.isNew && <span className="ml-1 text-amber-400">🔔</span>}
+                {c.isNew && (
+                  <span className="ml-1 inline-flex text-amber-400">
+                    <Icon name="bell" size={11} />
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -47,7 +54,8 @@ export function StatusPanel() {
       {/* 疑点 */}
       <div>
         <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-300">
-          ❓ 待解疑点 <span className="text-xs text-slate-500">({state.suspicions.filter((s) => !s.resolved).length})</span>
+          <Icon name="help" size={14} className="text-slate-400" />
+          待解疑点 <span className="text-xs text-slate-500">({state.suspicions.filter((s) => !s.resolved).length})</span>
         </div>
         {state.suspicions.length === 0 ? (
           <p className="text-sm text-slate-600">暂无明确疑点</p>
@@ -61,8 +69,16 @@ export function StatusPanel() {
                 }`}
               >
                 {s.text}
-                {s.resolved && <span className="ml-1 text-green-400">✔️</span>}
-                {s.isNew && !s.resolved && <span className="ml-1 text-amber-400">🔔</span>}
+                {s.resolved && (
+                  <span className="ml-1 inline-flex text-green-400">
+                    <Icon name="check" size={11} />
+                  </span>
+                )}
+                {s.isNew && !s.resolved && (
+                  <span className="ml-1 inline-flex text-amber-400">
+                    <Icon name="bell" size={11} />
+                  </span>
+                )}
               </li>
             ))}
           </ul>

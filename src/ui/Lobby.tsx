@@ -5,6 +5,7 @@
  */
 
 import { useGameStore } from '../store'
+import { Icon } from './Icon'
 
 export function Lobby() {
   const busy = useGameStore((s) => s.busy)
@@ -13,7 +14,9 @@ export function Lobby() {
   return (
     <div className="flex min-h-[70vh] flex-col items-center justify-center text-center">
       {/* 标题区 */}
-      <div className="mb-3 text-6xl">🔍</div>
+      <div className="mb-3 text-amber-400/80">
+        <Icon name="search" size={64} strokeWidth={1.3} />
+      </div>
       <h1 className="mb-2 text-4xl font-bold tracking-widest text-slate-100">推理游戏引擎</h1>
       <p className="mb-10 text-sm text-slate-500">AI 驱动的沉浸式文字推理 · 每个案件都是全新的</p>
 
@@ -28,9 +31,9 @@ export function Lobby() {
 
       {/* 提示 */}
       <div className="mt-10 space-y-1 text-xs text-slate-600">
-        <p>⚙️ 右上角可切换 AI 提供商(DeepSeek / GPT / Kimi / Claude...)</p>
-        <p>📚 右上角可浏览已归档的完结案件</p>
-        <p>🎭 每个案件:选择场景 → 选择难度 → 调查取证 → 思维殿堂推理 → 指认凶手</p>
+        <p>右上角可切换 AI 提供商(DeepSeek / GPT / Kimi / Claude...)</p>
+        <p>右上角可浏览已归档的完结案件</p>
+        <p>每个案件:选择场景 → 选择难度 → 调查取证 → 推理复盘 → 指认凶手</p>
       </div>
     </div>
   )

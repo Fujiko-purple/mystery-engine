@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from 'react'
 import { loadPromptFile, savePromptFile } from '../config'
+import { Icon } from './Icon'
 
 export function PromptEditor() {
   const [open, setOpen] = useState(false)
@@ -16,7 +17,8 @@ export function PromptEditor() {
         className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
         title="编辑游戏规则(角色卡式,保存到本地文件)"
       >
-        📝 规则
+        <Icon name="note" size={13} className="mr-1.5 inline-block" />
+        规则
       </button>
       {open && <PromptEditorModal onClose={() => setOpen(false)} />}
     </>
@@ -58,13 +60,16 @@ function PromptEditorModal({ onClose }: { onClose: () => void }) {
         {/* 头部 */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
           <div>
-            <h3 className="font-semibold text-slate-200">📝 游戏规则编辑(角色卡)</h3>
+            <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+              <Icon name="note" size={15} />
+              游戏规则编辑(角色卡)
+            </h3>
             <p className="text-xs text-slate-500">
               修改会保存到项目内 <code className="text-violet-400">config/system-prompt.md</code>,下一回合 AI 即按新规则行动
             </p>
           </div>
           <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
-            ✕
+            <Icon name="x" size={14} />
           </button>
         </div>
 
@@ -92,7 +97,8 @@ function PromptEditorModal({ onClose }: { onClose: () => void }) {
             disabled={loading}
             className="rounded-lg bg-violet-600 px-6 py-2 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
           >
-            💾 保存到本地
+            <Icon name="save" size={14} className="mr-1.5 inline-block" />
+            保存到本地
           </button>
         </div>
       </div>

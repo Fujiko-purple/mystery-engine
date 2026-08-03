@@ -7,6 +7,7 @@
 import { useState } from 'react'
 import { getLlmConfig, saveLlmConfig, PROVIDERS, type LlmConfig } from '../config'
 import { chatCompletion, fetchModels } from '../engine/llm'
+import { Icon } from './Icon'
 
 export function ApiSettings() {
   const [open, setOpen] = useState(false)
@@ -17,7 +18,8 @@ export function ApiSettings() {
         className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
         title="切换 AI 提供商"
       >
-        ⚙️ API
+        <Icon name="cog" size={13} className="mr-1.5 inline-block" />
+        API
       </button>
       {open && <ApiSettingsModal onClose={() => setOpen(false)} />}
     </>
@@ -79,9 +81,12 @@ function ApiSettingsModal({ onClose }: { onClose: () => void }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
       <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6">
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="font-semibold text-slate-200">⚙️ AI 接入设置</h3>
+          <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+            <Icon name="cog" size={15} />
+            AI 接入设置
+          </h3>
           <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
-            ✕
+            <Icon name="x" size={14} />
           </button>
         </div>
 
@@ -118,7 +123,8 @@ function ApiSettingsModal({ onClose }: { onClose: () => void }) {
                 className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs text-slate-300 transition hover:border-violet-500"
                 title="从当前 API 获取可用模型列表"
               >
-                🔄 获取
+                <Icon name="refresh" size={12} className="mr-1 inline-block" />
+                获取
               </button>
             </div>
             {models.length > 0 && (
@@ -182,13 +188,21 @@ function ApiSettingsModal({ onClose }: { onClose: () => void }) {
               disabled={testState.busy}
               className="flex-1 rounded-lg border border-violet-500/40 bg-violet-500/10 p-2.5 font-semibold text-violet-300 transition hover:bg-violet-500/20 disabled:opacity-50"
             >
-              {testState.busy ? '测试中...' : '🔌 测试连接'}
+              {testState.busy ? (
+                '测试中...'
+              ) : (
+                <span className="inline-flex items-center justify-center gap-1.5">
+                  <Icon name="plug" size={14} />
+                  测试连接
+                </span>
+              )}
             </button>
             <button
               onClick={save}
               className="flex-1 rounded-lg bg-violet-600 p-2.5 font-semibold text-white transition hover:bg-violet-500"
             >
-              💾 保存
+              <Icon name="save" size={14} className="mr-1.5 inline-block" />
+              保存
             </button>
           </div>
           <p className="text-xs leading-relaxed text-slate-600">

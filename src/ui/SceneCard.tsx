@@ -6,6 +6,7 @@
  */
 
 import { useGameStore, selectState } from '../store'
+import { Icon } from './Icon'
 import { DifficultyBadge } from './layout'
 
 export function SceneCard() {
@@ -22,7 +23,7 @@ export function SceneCard() {
         <span className="absolute right-3 top-2 h-1.5 w-1.5 rotate-45 bg-amber-400/50" />
 
         <div className="mb-3 flex flex-wrap items-center gap-3">
-          <span className="text-2xl text-amber-400/80">🔍</span>
+          <Icon name="search" size={26} className="text-amber-400/80" />
           <h2 className="text-xl font-bold tracking-wide text-slate-100">
             《{state.sceneName || '未命名场景'}》
           </h2>
@@ -30,7 +31,7 @@ export function SceneCard() {
         </div>
         {state.sceneDesc && (
           <p className="max-w-2xl text-sm leading-relaxed text-slate-400">
-            <span className="text-slate-600">📖 </span>
+            <Icon name="book-open" size={13} className="mr-1 inline-block text-slate-600" />
             {state.sceneDesc}
           </p>
         )}
@@ -41,7 +42,7 @@ export function SceneCard() {
   // 回合进行中:窄条
   return (
     <div className="paper-frame flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-900/60 px-4 py-2.5">
-      <span className="text-amber-400/70">🔍</span>
+      <Icon name="search" size={15} className="text-amber-400/70" />
       <span className="text-sm font-semibold text-slate-200">{state.sceneName || '未命名场景'}</span>
       {state.difficulty && <DifficultyBadge difficulty={state.difficulty} />}
       <span className="ml-auto text-xs tabular-nums text-slate-500">第 {state.turnCount} 回合</span>

@@ -6,6 +6,7 @@
 
 import { useEffect, useRef } from 'react'
 import { useGameStore } from '../store'
+import { Icon } from './Icon'
 import { renderAiText } from './renderText'
 
 export function HistoryModal({ onClose }: { onClose: () => void }) {
@@ -24,9 +25,13 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
       <div className="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
         {/* 头部 */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
-          <h3 className="font-semibold text-slate-200">📜 剧情回放({history.length} 轮)</h3>
+          <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+            <Icon name="scroll" size={16} />
+            剧情回放({history.length} 轮)
+          </h3>
           <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
-            ✕ 关闭
+            <Icon name="x" size={14} className="mr-1 inline-block" />
+            关闭
           </button>
         </div>
 
@@ -41,17 +46,27 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
               }`}
             >
               <div className="mb-2 flex items-center justify-between text-xs">
-                <span className={h.turn > 0 ? 'text-slate-500' : 'text-violet-400'}>
-                  {h.turn > 0
-                    ? `🎮 第 ${h.turn} 回合${h.action ? ` · ${h.action.slice(0, 40)}${h.action.length > 40 ? '…' : ''}` : '(动作未记录)'}`
-                    : `🌅 开场${sceneName ? `:《${sceneName}》` : ''}`}
+                <span className={`inline-flex items-center gap-1 ${h.turn > 0 ? 'text-slate-500' : 'text-violet-400'}`}>
+                  {h.turn > 0 ? (
+                    <>
+                      <Icon name="gamepad" size={12} />
+                      第 {h.turn} 回合
+                      {h.action ? ` · ${h.action.slice(0, 40)}${h.action.length > 40 ? '…' : ''}` : '(动作未记录)'}
+                    </>
+                  ) : (
+                    <>
+                      <Icon name="sunrise" size={12} />
+                      开场{sceneName ? `:《${sceneName}》` : ''}
+                    </>
+                  )}
                 </span>
                 <span className="text-slate-600">#{i + 1}</span>
               </div>
               {/* 开场条目附带你选择的剧情描述(AI 生成的剧情简介) */}
               {h.turn === 0 && sceneDesc && (
-                <div className="mb-2 rounded-lg border border-violet-500/20 bg-violet-500/5 px-3 py-2 text-xs leading-relaxed text-slate-400">
-                  📖 {sceneDesc}
+                <div className="mb-2 flex gap-1.5 rounded-lg border border-violet-500/20 bg-violet-500/5 px-3 py-2 text-xs leading-relaxed text-slate-400">
+                  <Icon name="book-open" size={12} className="mt-0.5 shrink-0 text-violet-400" />
+                  <span>{sceneDesc}</span>
                 </div>
               )}
               <div className="prose-indent text-sm leading-relaxed text-slate-300">{renderAiText(h.text)}</div>

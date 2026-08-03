@@ -6,6 +6,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { useGameStore, selectState } from '../store'
+import { Icon } from './Icon'
 import { ApiSettings } from './ApiSettings'
 import { PromptEditor } from './PromptEditor'
 import { ArchiveModal } from './ArchiveModal'
@@ -30,7 +31,12 @@ export function DifficultyBadge({ difficulty }: { difficulty: string }) {
       : difficulty === '标准'
         ? 'bg-yellow-500/15 text-yellow-300'
         : 'bg-red-500/15 text-red-300'
-  return <span className={`rounded-full px-2 py-0.5 text-xs ${color}`}>⚙️ {difficulty}</span>
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${color}`}>
+      <Icon name="cog" size={11} />
+      {difficulty}
+    </span>
+  )
 }
 
 /** HUD 顶栏:场景/难度/回合 + AP 条 + 负面影响 + 档案库/API 入口 */
@@ -42,7 +48,7 @@ export function Hud() {
   return (
     <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-3 text-sm text-slate-300">
-        <span className="text-lg">🔍</span>
+        <Icon name="search" size={18} className="text-amber-400/70" />
         <span className="font-semibold">{state.sceneName || '推理游戏引擎'}</span>
         {state.difficulty && <DifficultyBadge difficulty={state.difficulty} />}
         {state.turnCount > 0 && <span className="text-xs text-slate-500">回合 {state.turnCount}</span>}
@@ -72,7 +78,7 @@ export function Hud() {
               </span>
             </div>
             <div className="flex items-center gap-1.5" title="负面影响">
-              <span className="text-xs text-slate-500">⚠️</span>
+              <Icon name="alert" size={14} className="text-slate-500" />
               {Array.from({ length: state.maxNegativeImpacts }, (_, i) => (
                 <div
                   key={i}
@@ -90,7 +96,8 @@ export function Hud() {
           className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
           title="查看已归档的完结案件"
         >
-          📚 档案库
+          <Icon name="book" size={14} className="mr-1.5 inline-block" />
+          档案库
         </button>
         {/* 游戏规则编辑入口 */}
         <PromptEditor />
@@ -114,7 +121,10 @@ export function ErrorBanner() {
   if (!error) return null
   return (
     <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-      <span>⚠️ {error}</span>
+      <span className="inline-flex items-center gap-1.5">
+        <Icon name="alert" size={15} className="shrink-0" />
+        {error}
+      </span>
       <div className="flex shrink-0 items-center gap-3">
         {/* 真相生成失败时提供重试(重新走真相预生成 + 开局) */}
         {phase === 'difficulty-select' && pendingDifficulty && (
@@ -122,7 +132,8 @@ export function ErrorBanner() {
             onClick={() => void chooseDifficulty(pendingDifficulty)}
             className="rounded border border-red-400/50 px-2 py-0.5 text-xs text-red-200 transition hover:bg-red-500/20"
           >
-            🔄 重试
+            <Icon name="refresh" size={12} className="mr-1 inline-block" />
+            重试
           </button>
         )}
         <button onClick={clearError} className="text-xs text-red-400 underline">
@@ -154,7 +165,8 @@ export function ThinkingIndicator() {
         onClick={() => setOpen(!open)}
         className="text-xs text-violet-300 transition hover:text-violet-200"
       >
-        🧠 深度思考中...{open ? ' ▴ 收起' : ' ▾ 查看'}
+        <Icon name="brain" size={14} className="mr-1.5 inline-block" />
+        深度思考中...{open ? ' ▴ 收起' : ' ▾ 查看'}
       </button>
       {open && (
         <div className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-slate-500">

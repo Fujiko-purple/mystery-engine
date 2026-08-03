@@ -9,6 +9,7 @@
 import { useState } from 'react'
 import { useGameStore, selectState } from '../store'
 import { renderAiText } from './renderText'
+import { Icon } from './Icon'
 import type { CaseTruth } from '../engine/types'
 
 /** 终局判定文案:按案件形态适配(凶案=指认凶手;日常/谜案无凶手=揭示真相) */
@@ -16,16 +17,18 @@ function verdictText(t: CaseTruth | null) {
   const hasMurderer = !!t?.murderer
   return hasMurderer
     ? {
-        hint: '💡 逻辑完备!真相已在掌握,可以指认凶手。',
+        hint: '逻辑完备!真相已在掌握,可以指认凶手。',
         placeholder: '指认凶手 + 作案手法 + 决定性证据...',
         button: (apExhausted: boolean, busy: boolean) =>
-          busy ? '判定中...' : apExhausted ? '⚖️ 指认凶手(最后机会,胜负在此一举)' : '⚖️ 指认凶手(消耗 1 AP,结束游戏)',
+          busy ? '判定中...' : apExhausted ? '指认凶手(最后机会,胜负在此一举)' : '指认凶手(消耗 1 AP,结束游戏)',
+        icon: 'scale' as const,
       }
     : {
-        hint: '💡 逻辑完备!谜底已揭开,可以给出最终结论。',
+        hint: '逻辑完备!谜底已揭开,可以给出最终结论。',
         placeholder: '你的结论(真相 / 关键依据)...',
         button: (apExhausted: boolean, busy: boolean) =>
-          busy ? '判定中...' : apExhausted ? '🎯 揭示真相(最后机会,胜负在此一举)' : '🎯 揭示真相(消耗 1 AP,结束游戏)',
+          busy ? '判定中...' : apExhausted ? '揭示真相(最后机会,胜负在此一举)' : '揭示真相(消耗 1 AP,结束游戏)',
+        icon: 'target' as const,
       }
 }
 
@@ -44,8 +47,8 @@ export function ReasoningPanel() {
 
   /** 反馈模式提示 */
   const modeHint: Record<string, string> = {
-    guide: '💡 方向正确,但缺关键证据。按指引继续调查。',
-    correct: '💡 推理有漏洞,AI 指出了矛盾点。重新审视。',
+    guide: '方向正确,但缺关键证据。按指引继续调查。',
+    correct: '推理有漏洞,AI 指出了矛盾点。重新审视。',
     complete: v.hint,
   }
 
@@ -57,9 +60,15 @@ export function ReasoningPanel() {
     >
       {/* 标题行 */}
       <div className="mb-2 flex items-center justify-between">
-        <span className="text-sm font-semibold text-violet-200">🧠 推理复盘区</span>
+        <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-violet-200">
+          <Icon name="brain" size={15} />
+          推理复盘区
+        </span>
         {apExhausted && (
-          <span className="animate-pulse text-xs font-bold text-red-400">⚠️ 行动点耗尽:必须给出最终推理!</span>
+          <span className="inline-flex animate-pulse items-center gap-1 text-xs font-bold text-red-400">
+            <Icon name="alert" size={12} />
+            行动点耗尽:必须给出最终推理!
+          </span>
         )}
       </div>
       <p className="mb-2 text-xs text-slate-500">提交你的推理,AI 会验证并指引方向(不耗 AP)</p>
@@ -69,7 +78,10 @@ export function ReasoningPanel() {
         <div className="mb-3 rounded-lg border border-violet-500/30 bg-slate-950/60 p-3 text-sm text-slate-300">
           {renderAiText(state.mindPalace.feedback)}
           {state.mindPalace.mode && modeHint[state.mindPalace.mode] && (
-            <div className="mt-1 text-xs text-violet-400/80">{modeHint[state.mindPalace.mode]}</div>
+            <div className="mt-1 inline-flex items-center gap-1 text-xs text-violet-400/80">
+              <Icon name="lightbulb" size={12} />
+              {modeHint[state.mindPalace.mode]}
+            </div>
           )}
         </div>
       )}
@@ -93,7 +105,10 @@ export function ReasoningPanel() {
             }}
             className="w-full rounded-lg bg-red-600 p-3 font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
           >
-            {v.button(apExhausted, busy)}
+            <span className="inline-flex items-center justify-center gap-1.5">
+              <Icon name={v.icon} size={15} />
+              {v.button(apExhausted, busy)}
+            </span>
           </button>
         </div>
       ) : (
@@ -121,7 +136,14 @@ export function ReasoningPanel() {
             }}
             className="w-full rounded-lg bg-violet-600 p-3 font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
           >
-            {busy ? '评估中...' : '🧠 提交推理(0 AP)'}
+            {busy ? (
+              '评估中...'
+            ) : (
+              <span className="inline-flex items-center justify-center gap-1.5">
+                <Icon name="brain" size={15} />
+                提交推理(0 AP)
+              </span>
+            )}
           </button>
         </div>
       )}

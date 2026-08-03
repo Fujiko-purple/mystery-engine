@@ -4,6 +4,7 @@
 
 import { useState } from 'react'
 import { useGameStore, selectState } from '../store'
+import { Icon } from './Icon'
 import { TypewriterText } from './TypewriterText'
 import { SceneCard } from './SceneCard'
 import { StatusPanel } from './StatusPanel'
@@ -73,7 +74,8 @@ export function MainPlay() {
           onClick={() => setEndingOpen(true)}
           className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-300 transition hover:bg-amber-500/20"
         >
-          📜 查看结局(本局已完结,仅可重开新局)
+          <Icon name="scroll" size={18} className="mr-2 inline-block" />
+          查看结局(本局已完结,仅可重开新局)
         </button>
       )}
       {/* 场景氛围卡(开局大卡,回合中窄条) */}
@@ -106,13 +108,15 @@ export function MainPlay() {
           onClick={() => setHistoryOpen(true)}
           className="rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:text-slate-200"
         >
-          📜 剧情回放
+          <Icon name="scroll" className="mr-1.5 inline-block" />
+          剧情回放
         </button>
         <button
           onClick={() => setGraphOpen(!graphOpen)}
           className="rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:text-slate-200"
         >
-          🕸️ 线索关系图 {graphOpen ? '▾ 收起' : '▸ 展开'}
+          <Icon name="network" className="mr-1.5 inline-block" />
+          线索关系图 {graphOpen ? '▾ 收起' : '▸ 展开'}
         </button>
       </div>
       {graphOpen && (
@@ -146,13 +150,24 @@ export function MainPlay() {
                         : 'border-slate-800 bg-slate-900/40 text-slate-400 hover:text-slate-200'
               }`}
             >
-              <span className={`mr-2 font-bold ${disabled ? 'text-slate-700' : 'text-violet-400'}`}>
-                {o.id === 'free' ? '✍️' : o.id === 'mind-palace' ? '🧠' : o.id === 'switch-scene' ? '🔄' : o.id}
+              <span
+                className={`mr-2 inline-flex items-center gap-1 ${disabled ? 'text-slate-700' : 'text-violet-400'}`}
+              >
+                {o.id === 'free' ? (
+                  <Icon name="pencil" />
+                ) : o.id === 'mind-palace' ? (
+                  <Icon name="brain" />
+                ) : o.id === 'switch-scene' ? (
+                  <Icon name="refresh" />
+                ) : (
+                  <span className="text-xs font-bold tabular-nums">{o.id}</span>
+                )}
               </span>
               {o.text}
               {o.cost > 0 && (
-                <span className={`ml-2 text-xs ${disabled ? 'text-slate-700' : 'text-slate-500'}`}>
-                  ⏱️ {o.cost}点
+                <span className={`ml-2 inline-flex items-center gap-0.5 text-xs ${disabled ? 'text-slate-700' : 'text-slate-500'}`}>
+                  <Icon name="clock" size={12} />
+                  {o.cost}点
                 </span>
               )}
               {isSelected && <span className="ml-2 text-violet-300">✓ 已选</span>}
@@ -166,14 +181,20 @@ export function MainPlay() {
         {selected ? (
           <div className="flex items-center gap-2">
             <span className="flex-1 truncate text-sm text-violet-200">
-              ✓ 已选择:{selected}
+              <Icon name="check" size={14} className="mr-1.5 inline-block" />
+              已选择:{selected}
             </span>
             <button
               onClick={sendSelected}
               disabled={busy || ended}
               className="shrink-0 rounded-lg bg-violet-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
             >
-              {busy ? '等待 AI...' : '➤ 发送'}
+              {busy ? '等待 AI...' : (
+                <>
+                  <Icon name="send" size={14} className="mr-1 inline-block" />
+                  发送
+                </>
+              )}
             </button>
           </div>
         ) : (
@@ -186,7 +207,7 @@ export function MainPlay() {
                 if (e.key === 'Enter') sendFree()
               }}
               disabled={busy || ended}
-              placeholder="✍️ 自由行动:描述你想做的事(如:仔细检查柜台下的污渍)"
+              placeholder="自由行动:描述你想做的事(如:仔细检查柜台下的污渍)"
               className="flex-1 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 text-sm text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-500 disabled:opacity-50"
             />
             <button
@@ -194,7 +215,12 @@ export function MainPlay() {
               disabled={busy || ended || !freeInput.trim()}
               className="shrink-0 rounded-lg bg-violet-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
             >
-              {busy ? '等待 AI...' : '➤ 发送'}
+              {busy ? '等待 AI...' : (
+                <>
+                  <Icon name="send" size={14} className="mr-1 inline-block" />
+                  发送
+                </>
+              )}
             </button>
           </div>
         )}

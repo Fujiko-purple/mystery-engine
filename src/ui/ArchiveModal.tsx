@@ -6,15 +6,16 @@
 
 import { useState } from 'react'
 import { useGameStore } from '../store'
+import { Icon, type IconName } from './Icon'
 import { renderAiText } from './renderText'
 import type { ArchiveEntry } from '../archive'
 
 /** 结局类型配色 */
-const RESULT_STYLE: Record<string, { icon: string; color: string }> = {
-  win: { icon: '🏆', color: 'text-amber-300' },
-  lose: { icon: '🌑', color: 'text-red-300' },
-  'ap-exhausted': { icon: '⏳', color: 'text-slate-300' },
-  'social-fail': { icon: '🚪', color: 'text-slate-300' },
+const RESULT_STYLE: Record<string, { icon: IconName; color: string }> = {
+  win: { icon: 'trophy', color: 'text-amber-300' },
+  lose: { icon: 'moon', color: 'text-red-300' },
+  'ap-exhausted': { icon: 'clock', color: 'text-slate-300' },
+  'social-fail': { icon: 'door', color: 'text-slate-300' },
 }
 
 /** 档案 → Markdown 全文(含完整剧情回放,可直接交给 AI 分析) */
@@ -82,9 +83,13 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
       <div className="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
         {/* 头部 */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
-          <h3 className="font-semibold text-slate-200">📚 档案库({archive.length} 个完结案件)</h3>
+          <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+            <Icon name="book" size={16} />
+            档案库({archive.length} 个完结案件)
+          </h3>
           <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
-            ✕ 关闭
+            <Icon name="x" size={14} className="mr-1 inline-block" />
+            关闭
           </button>
         </div>
 
@@ -100,18 +105,22 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
                   onClick={() => exportEntry(selected)}
                   className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 transition hover:border-violet-500/60 hover:text-violet-300"
                 >
-                  ⬇️ 导出全文
+                  <Icon name="download" size={12} className="mr-1 inline-block" />
+                  导出全文
                 </button>
                 <button
                   onClick={() => deleteEntry(selected)}
                   className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-400 transition hover:border-red-500/60 hover:text-red-400"
                 >
-                  🗑 删除
+                  <Icon name="trash" size={12} className="mr-1 inline-block" />
+                  删除
                 </button>
               </div>
             </div>
             <div className="mb-2 flex items-center gap-3">
-              <span className="text-3xl">{RESULT_STYLE[selected.result]?.icon ?? '📜'}</span>
+              <span className={RESULT_STYLE[selected.result]?.color ?? 'text-slate-400'}>
+                <Icon name={RESULT_STYLE[selected.result]?.icon ?? 'scroll'} size={30} />
+              </span>
               <div>
                 <div className="text-lg font-bold text-slate-100">《{selected.sceneName}》</div>
                 <div className="text-xs text-slate-500">
@@ -120,15 +129,19 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
               </div>
             </div>
             <div className="mb-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-300">
-              <div className={`mb-2 font-semibold ${RESULT_STYLE[selected.result]?.color ?? ''}`}>
-                {RESULT_STYLE[selected.result]?.icon} {selected.title}
+              <div className={`mb-2 inline-flex items-center gap-1.5 font-semibold ${RESULT_STYLE[selected.result]?.color ?? ''}`}>
+                <Icon name={RESULT_STYLE[selected.result]?.icon ?? 'scroll'} size={14} />
+                {selected.title}
               </div>
               {renderAiText(selected.summary)}
             </div>
             {/* 案件真相大纲(玩完后对照复盘:真相 vs 你发现的) */}
             {selected.truth && (
               <div className="mb-4 rounded-xl border border-violet-500/20 bg-violet-500/5 p-4 text-sm text-slate-300">
-                <div className="mb-1 font-semibold text-violet-300">🔎 案件真相(本局权威设定)</div>
+                <div className="mb-1 inline-flex items-center gap-1.5 font-semibold text-violet-300">
+                  <Icon name="search" size={13} />
+                  案件真相(本局权威设定)
+                </div>
                 <div className="space-y-1 text-xs leading-relaxed text-slate-400">
                   <div>
                     形态:{selected.truth.caseType === 'murder' ? '凶案' : selected.truth.caseType === 'mystery' ? '悬疑谜案' : '日常轻推理'}
@@ -147,7 +160,10 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
             )}
-            <div className="mb-2 text-sm font-semibold text-slate-400">📜 剧情回放</div>
+            <div className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-400">
+              <Icon name="scroll" size={14} />
+              剧情回放
+            </div>
             <div className="space-y-3">
               {selected.history.map((h, i) => (
                 <div key={i} className={`rounded-lg border p-3 ${h.action ? 'border-slate-800 bg-slate-950/40' : 'border-violet-500/20 bg-violet-500/5'}`}>
@@ -175,8 +191,11 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
                 <div className="flex items-stretch gap-2">
                   <button onClick={() => setSelected(a)} className="min-w-0 flex-1 text-left">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="truncate font-semibold text-slate-100">
-                        {RESULT_STYLE[a.result]?.icon} 《{a.sceneName}》
+                      <div className="flex items-center gap-1.5 font-semibold text-slate-100">
+                        <span className={RESULT_STYLE[a.result]?.color}>
+                          <Icon name={RESULT_STYLE[a.result]?.icon ?? 'scroll'} size={13} />
+                        </span>
+                        <span className="truncate">《{a.sceneName}》</span>
                       </div>
                       <span className="shrink-0 text-xs text-slate-500">{a.date}</span>
                     </div>
@@ -194,14 +213,16 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
                       title="导出全文(Markdown)"
                       className="rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-300 transition hover:border-violet-500/60 hover:text-violet-300"
                     >
-                      ⬇️ 导出
+                      <Icon name="download" size={12} className="mr-1 inline-block" />
+                      导出
                     </button>
                     <button
                       onClick={() => deleteEntry(a)}
                       title="删除此档案"
                       className="rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-400 transition hover:border-red-500/60 hover:text-red-400"
                     >
-                      🗑 删除
+                      <Icon name="trash" size={12} className="mr-1 inline-block" />
+                      删除
                     </button>
                   </div>
                 </div>
