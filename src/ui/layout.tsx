@@ -71,39 +71,24 @@ export function DifficultyBadge({ difficulty }: { difficulty: string }) {
   )
 }
 
-/** HUD 变体选择(对比用):?hud=c 极简克制 / 默认 A+B 印刷分层 */
-const HUD_VARIANT =
-  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('hud') === 'c' ? 'c' : 'a'
-
-/** 方案 A+B:印刷分层——第一行标题区(宋体+字距+难度徽章+回合),双线分隔,
- * 第二行工具区(思考指示+按钮组) */
-function HudA() {
+/** HUD 顶栏:场景/难度/回合 + 档案库/API 入口(原版,双方案对比后保留) */
+export function Hud() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [wallpaperOpen, setWallpaperOpen] = useState(false)
 
   return (
-    <div className="sticky top-0 z-40 -mx-4 mb-6 bg-slate-950/85 px-4 py-2 backdrop-blur">
-      {/* 第一行:标题区(印刷分层) */}
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="flex min-w-0 items-baseline gap-3">
-          <Icon name="search" size={16} className="translate-y-0.5 shrink-0 text-amber-400/70" />
-          <span className="truncate font-['SimSun'] text-lg font-bold tracking-[0.15em] text-slate-100">
-            《{state.sceneName || '推理游戏引擎'}》
-          </span>
-          {state.difficulty && <DifficultyBadge difficulty={state.difficulty} />}
-        </div>
-        <span className="shrink-0 text-xs tabular-nums text-slate-500">
-          {state.turnCount > 0 ? `第 ${state.turnCount} 回合` : ''}
-        </span>
+    <div className="sticky top-0 z-40 -mx-4 mb-6 flex flex-wrap items-center justify-between gap-3 bg-slate-950/85 px-4 py-2 backdrop-blur">
+      <div className="flex items-center gap-3 text-sm text-slate-300">
+        <Icon name="search" size={18} className="text-amber-400/70" />
+        <span className="font-semibold">{state.sceneName || '推理游戏引擎'}</span>
+        {state.difficulty && <DifficultyBadge difficulty={state.difficulty} />}
+        {state.turnCount > 0 && <span className="text-xs text-slate-500">回合 {state.turnCount}</span>}
       </div>
-      {/* 双线分隔(印刷装帧感) */}
-      <div className="mt-2 h-px bg-slate-700/60" />
-      <div className="mt-[2px] h-px bg-slate-800/60" />
-      {/* 第二行:工具区 */}
-      <div className="mt-2 flex items-center justify-end gap-3">
-        {busy && <span className="mr-auto animate-pulse text-xs text-violet-300">AI 思考中...</span>}
+
+      <div className="flex items-center gap-4">
+        {busy && <span className="animate-pulse text-xs text-violet-300">AI 思考中...</span>}
         {/* 外观设置入口(壁纸库 + 卡片透明度) */}
         <button
           onClick={() => setWallpaperOpen(true)}
@@ -134,65 +119,6 @@ function HudA() {
       {wallpaperOpen && <AppearanceModal onClose={() => setWallpaperOpen(false)} />}
     </div>
   )
-}
-
-/** 方案 C:极简克制——单行,弱化视觉,悬停才显现按钮(疑案追声式) */
-function HudC() {
-  const state = useGameStore(selectState)
-  const busy = useGameStore((s) => s.busy)
-  const [archiveOpen, setArchiveOpen] = useState(false)
-  const [wallpaperOpen, setWallpaperOpen] = useState(false)
-
-  const diffColor =
-    state.difficulty === '简单'
-      ? 'text-green-400'
-      : state.difficulty === '标准'
-        ? 'text-yellow-400'
-        : 'text-red-400'
-
-  return (
-    <div className="sticky top-0 z-40 -mx-4 mb-6 bg-slate-950/85 px-4 py-2 backdrop-blur">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2 text-sm text-slate-300">
-          <Icon name="search" size={15} className="shrink-0 text-amber-400/70" />
-          <span className="truncate font-semibold">{state.sceneName || '推理游戏引擎'}</span>
-          {state.difficulty && <span className={`shrink-0 text-xs ${diffColor}`}>· {state.difficulty}</span>}
-          {state.turnCount > 0 && (
-            <span className="shrink-0 text-xs tabular-nums text-slate-600">回合 {state.turnCount}</span>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {/* 思考指示:小圆点动画,不占字位 */}
-          {busy && <span className="mr-2 h-1.5 w-1.5 animate-ping rounded-full bg-violet-400" />}
-          {/* 低对比按钮:悬停才明显 */}
-          {[
-            { label: '外观', icon: 'picture' as const, fn: () => setWallpaperOpen(true) },
-            { label: '档案库', icon: 'book' as const, fn: () => setArchiveOpen(true) },
-          ].map((b) => (
-            <button
-              key={b.label}
-              onClick={b.fn}
-              className="rounded-md px-2 py-1 text-xs text-slate-600 transition hover:bg-slate-800/80 hover:text-slate-200"
-              title={b.label}
-            >
-              <Icon name={b.icon} size={13} className="mr-1 inline-block" />
-              {b.label}
-            </button>
-          ))}
-          <PromptEditor />
-          <ApiSettings />
-        </div>
-      </div>
-
-      {archiveOpen && <ArchiveModal onClose={() => setArchiveOpen(false)} />}
-      {wallpaperOpen && <AppearanceModal onClose={() => setWallpaperOpen(false)} />}
-    </div>
-  )
-}
-
-/** HUD 顶栏:按变体输出(?hud=c 极简 / 默认 A+B 印刷分层) */
-export function Hud() {
-  return HUD_VARIANT === 'c' ? <HudC /> : <HudA />
 }
 
 /** 错误横幅 */
