@@ -44,7 +44,7 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
             <div
               key={i}
               className={`rounded-lg border p-3 ${
-                h.action ? 'border-slate-800 bg-slate-950/60' : 'border-violet-500/20 bg-violet-500/5'
+                h.action ? 'border-slate-800' : 'border-violet-500/20 bg-violet-500/5'
               }`}
             >
               <div className="mb-1.5 flex items-center justify-between text-[11px]">

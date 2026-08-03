@@ -53,7 +53,7 @@ export function ClueGraph() {
       {/* 按关系类型分组的关系清单 */}
       {RELATION_GROUPS.map((g) => {
         // 收集该组关系(成对去重后)
-        const rows: Array<{ from: string; rel: LinkRelation; to: string; note?: string }> = []
+        const rows: Array<{ from: string; rel: LinkRelation; to: string; note?: string; isNew?: boolean }> = []
         const seen = new Set<string>()
         for (const l of links) {
           if (!g.rels.includes(l.relation)) continue
@@ -63,7 +63,7 @@ export function ClueGraph() {
           const key = [l.fromId, l.toId].sort().join('|')
           if (seen.has(key)) continue
           seen.add(key)
-          rows.push({ from: a.text, rel: l.relation, to: b.text, note: l.note })
+          rows.push({ from: a.text, rel: l.relation, to: b.text, note: l.note, isNew: l.isNew })
         }
         if (rows.length === 0) return null
         return (
@@ -73,10 +73,22 @@ export function ClueGraph() {
             </div>
             <ul className="space-y-1">
               {rows.map((r, i) => (
-                <li key={i} className="rounded border border-slate-800/70 bg-slate-950/40 px-2 py-1.5 text-[11px] leading-relaxed text-slate-300">
-                  <span className="text-slate-400">{r.from}</span>
+                <li
+                  key={i}
+                  className={`rounded border px-2 py-1.5 text-[11px] leading-relaxed ${
+                    r.isNew
+                      ? 'border-amber-500/60 bg-amber-500/10 text-amber-100'
+                      : 'border-slate-800/70 bg-slate-950/40 text-slate-300'
+                  }`}
+                >
+                  {r.isNew && (
+                    <span className="mr-1 rounded-sm bg-amber-500 px-1 text-[9px] font-bold leading-4 text-slate-900">
+                      新
+                    </span>
+                  )}
+                  <span className={r.isNew ? 'text-amber-100/80' : 'text-slate-400'}>{r.from}</span>
                   <span className={`mx-1.5 ${g.color}`}>{r.rel}</span>
-                  <span className="text-slate-200">{r.to}</span>
+                  <span className={r.isNew ? 'text-amber-50' : 'text-slate-200'}>{r.to}</span>
                   {r.note && <span className="block pl-1 text-[10px] italic text-slate-600">({r.note})</span>}
                 </li>
               ))}

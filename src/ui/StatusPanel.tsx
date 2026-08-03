@@ -44,7 +44,11 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
               <li
                 key={c.id}
                 className={`rise-in flex items-start gap-2 border-b border-slate-800/70 py-1.5 text-xs leading-relaxed ${
-                  c.isKey ? 'text-amber-200' : 'text-slate-400'
+                  c.isNew
+                    ? 'rounded bg-amber-500/15 font-medium text-amber-100'
+                    : c.isKey
+                      ? 'text-amber-200'
+                      : 'text-slate-400'
                 }`}
               >
                 <span
@@ -59,15 +63,15 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
                   {/* 线索完整显示,不截断——核心信息宁可滚动也不能丢 */}
                   <span>{c.text}</span>
                   <span className="mt-0.5 flex items-center gap-1.5">
+                    {c.isNew && (
+                      <span className="rounded-sm bg-amber-500 px-1 text-[9px] font-bold leading-4 text-slate-900">
+                        新
+                      </span>
+                    )}
                     {c.isKey && (
                       <span className="inline-flex items-center gap-0.5 text-[9px] text-amber-500">
                         <Icon name="target" size={9} />
                         {c.category === '关键发现' ? '关键突破' : '关键'}
-                      </span>
-                    )}
-                    {c.isNew && (
-                      <span className="inline-flex text-amber-400">
-                        <Icon name="bell" size={9} />
                       </span>
                     )}
                   </span>
@@ -93,7 +97,11 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
               <li
                 key={s.id}
                 className={`rise-in flex items-start gap-2 border-b border-slate-800/70 py-1.5 text-xs leading-relaxed ${
-                  s.resolved ? 'text-slate-600 line-through' : 'text-slate-400'
+                  s.isNew && !s.resolved
+                    ? 'rounded bg-amber-500/15 font-medium text-amber-100'
+                    : s.resolved
+                      ? 'text-slate-600 line-through'
+                      : 'text-slate-400'
                 }`}
               >
                 <span className="mt-0.5 shrink-0 text-[10px] font-bold tabular-nums text-slate-600">
@@ -103,14 +111,14 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
                   {/* 疑点完整显示,不截断 */}
                   <span>{s.text}</span>
                   <span className="mt-0.5 flex items-center gap-1.5">
+                    {s.isNew && !s.resolved && (
+                      <span className="rounded-sm bg-amber-500 px-1 text-[9px] font-bold leading-4 text-slate-900">
+                        新
+                      </span>
+                    )}
                     {s.resolved && (
                       <span className="inline-flex text-green-400">
                         <Icon name="check" size={9} />
-                      </span>
-                    )}
-                    {s.isNew && !s.resolved && (
-                      <span className="inline-flex text-amber-400">
-                        <Icon name="bell" size={9} />
                       </span>
                     )}
                   </span>

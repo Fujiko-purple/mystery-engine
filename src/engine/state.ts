@@ -282,6 +282,7 @@ export const executors: Record<
       toId: state.clues[to].id,
       relation,
       note: args.note ? String(args.note) : undefined,
+      isNew: true,
     }
     // 同 from/to/relation 去重:AI 会重复调 add_link(实测同一对出现两次)
     if (state.clueLinks.some((l) => l.fromId === link.fromId && l.toId === link.toId && l.relation === link.relation)) {
@@ -437,5 +438,6 @@ export function clearTurnFlags(state: GameState): GameState {
     ...state,
     clues: state.clues.map((c) => ({ ...c, isNew: false })),
     suspicions: state.suspicions.map((s) => ({ ...s, isNew: false })),
+    clueLinks: state.clueLinks.map((l) => ({ ...l, isNew: false })),
   }
 }

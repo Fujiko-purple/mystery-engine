@@ -56,6 +56,8 @@ export interface ClueLink {
   toId: string
   relation: LinkRelation
   note?: string
+  /** 本轮新增(回合结束清除,用于关系图高亮) */
+  isNew?: boolean
 }
 
 /** 选项类型 */

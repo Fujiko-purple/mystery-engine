@@ -177,7 +177,7 @@ export function MainPlay() {
                         : o.kind === 'action'
                           ? 'border-slate-700 surface hover:translate-x-0.5 hover:border-violet-500 hover:bg-slate-900'
                           : o.kind === 'mind-palace'
-                            ? 'border-violet-500/40 bg-violet-500/5 hover:translate-x-0.5 hover:bg-violet-500/10'
+                            ? 'border-violet-500/40 surface hover:translate-x-0.5 hover:bg-violet-500/10'
                             : 'border-slate-800 surface text-slate-400 hover:translate-x-0.5 hover:text-slate-200'
                   }`}
                 >
