@@ -44,16 +44,17 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
                 </span>
                 <span className="min-w-0">
                   <span className={c.isKey ? '' : 'text-slate-600'}>{CLUE_ICONS[c.category]}</span>{' '}
-                  <span className="line-clamp-2">{c.text}</span>
-                  <span className="inline-flex items-center gap-1.5">
+                  {/* 线索完整显示,不截断——核心信息宁可滚动也不能丢 */}
+                  <span>{c.text}</span>
+                  <span className="mt-0.5 flex items-center gap-1.5">
                     {c.isKey && (
-                      <span className="ml-1 inline-flex items-center gap-0.5 text-[9px] text-amber-500">
+                      <span className="inline-flex items-center gap-0.5 text-[9px] text-amber-500">
                         <Icon name="target" size={9} />
                         {c.category === '关键发现' ? '关键突破' : '关键'}
                       </span>
                     )}
                     {c.isNew && (
-                      <span className="ml-1 inline-flex text-amber-400">
+                      <span className="inline-flex text-amber-400">
                         <Icon name="bell" size={9} />
                       </span>
                     )}
@@ -87,15 +88,16 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
                   {i + 1}.
                 </span>
                 <span className="min-w-0">
-                  <span className="line-clamp-2">{s.text}</span>
-                  <span className="inline-flex items-center gap-1.5">
+                  {/* 疑点完整显示,不截断 */}
+                  <span>{s.text}</span>
+                  <span className="mt-0.5 flex items-center gap-1.5">
                     {s.resolved && (
-                      <span className="ml-1 inline-flex text-green-400">
+                      <span className="inline-flex text-green-400">
                         <Icon name="check" size={9} />
                       </span>
                     )}
                     {s.isNew && !s.resolved && (
-                      <span className="ml-1 inline-flex text-amber-400">
+                      <span className="inline-flex text-amber-400">
                         <Icon name="bell" size={9} />
                       </span>
                     )}
