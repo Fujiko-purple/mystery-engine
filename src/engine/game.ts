@@ -152,6 +152,21 @@ function truthTools() {
  * 实测 AI 在开局会重复调 save_case_outline,虽无害但污染回合工具日志) */
 const GAME_TOOLS = TOOLS.filter((t) => t.function.name !== 'save_case_outline')
 
+/**
+ * 回合节奏硬限制(每回合每类工具调用次数上限)
+ * 实测:AI 在工具循环内反复纠结流程,单回合出现 14 次 add_clue/resolve/add_link
+ * 叠加(协议约束未拦住)。引擎直接拒绝超限调用,把节奏交还给确定性代码。
+ * 上限留有余量(比协议节奏宽),正常回合不会误伤,只挡极端超标。
+ */
+const ROUND_LIMITS: Record<string, number> = {
+  add_clue: 3,
+  add_suspicion: 2,
+  resolve_suspicion: 2,
+  add_link: 4,
+  award_ap: 1,
+  add_negative_impact: 1,
+}
+
 /** 真相生成失败分类:network(网络)/ api(API 错误)/ content(内容多次不过) */
 export class TruthError extends Error {
   kind: 'network' | 'api' | 'content'
@@ -208,6 +223,8 @@ async function runTurn(
   let setOptionsDone = false
   /** 连续「无正文 + 纯 set_options」轮数(≥2 视为空转,提前结束循环) */
   let emptyRounds = 0
+  /** 回合节奏硬限制:防 AI 单回合工具调用超标(实测《深夜电台》回合 4 出现 14 次调用) */
+  const used = new Map<string, number>()
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), GAME_TOOLS, {}, callbacks)
@@ -237,12 +254,27 @@ async function runTurn(
       for (const call of toolCalls) {
         if (call.name === 'set_options') {
           hasSetOptions = true
-          // 同回合去重:选项已在上一轮设置,重复执行只会无意义覆盖
+          // 同回合去重:选项已设置过,重复调用只会无意义覆盖
           if (setOptionsDone) {
-            session.messages.push({ role: 'tool', tool_call_id: call.id, content: '选项已在上一轮设置,无需重复调用。请直接输出正文结束本回合。' })
+            // 提示明确「本回合尚未结束」——实测 AI 会误解为「以后都不用调工具」导致空转
+            session.messages.push({ role: 'tool', tool_call_id: call.id, content: 'set_options 本回合已调用过,无需重复。本回合尚未结束——可继续调用其他工具,或直接输出正文结束本回合。' })
             continue
           }
           setOptionsDone = true
+        }
+        // 节奏硬限制:add_clue/resolve 等超限直接拒绝执行(机制优于堆指令)
+        const limit = ROUND_LIMITS[call.name]
+        if (limit !== undefined) {
+          const n = (used.get(call.name) ?? 0) + 1
+          if (n > limit) {
+            session.messages.push({
+              role: 'tool',
+              tool_call_id: call.id,
+              content: `引擎已拒绝:本回合 ${call.name} 调用已达上限(${limit} 次)。节奏控制——一次行动只推进一个剧情步骤,剩余内容留给玩家后续回合推进。`,
+            })
+            continue
+          }
+          used.set(call.name, n)
         }
         const { state, result } = applyTool(session.state, call)
         session.state = state
