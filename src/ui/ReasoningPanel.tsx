@@ -54,8 +54,8 @@ export function ReasoningPanel() {
 
   return (
     <div
-      className={`rounded-xl border p-4 transition ${
-        apExhausted ? 'border-red-500/60 bg-red-500/5 shadow-[0_0_20px_rgba(239,68,68,0.15)]' : 'border-violet-500/30 bg-violet-500/5'
+      className={`surface rounded-xl border p-4 transition ${
+        apExhausted ? 'border-red-500/60 shadow-[0_0_20px_rgba(239,68,68,0.15)]' : 'border-violet-500/30'
       }`}
     >
       {/* 标题行 */}

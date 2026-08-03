@@ -24,7 +24,7 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
 
   return createPortal(
     <div className="fixed bottom-24 left-4 top-20 z-30 w-80 max-w-[calc(100vw-2rem)]">
-      <div className="paper-frame flex h-full flex-col rounded-xl border border-slate-700 bg-slate-900/95 shadow-2xl backdrop-blur">
+      <div className="paper-frame surface-strong flex h-full flex-col rounded-xl border border-slate-700 shadow-2xl backdrop-blur">
         {/* 头部 */}
         <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2.5">
           <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
