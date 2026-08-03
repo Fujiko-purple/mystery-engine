@@ -46,6 +46,8 @@ export function DifficultyBadge({ difficulty }: { difficulty: string }) {
 export function Hud() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
+  const lightOn = useGameStore((s) => s.lightOn)
+  const setLightOn = useGameStore((s) => s.setLightOn)
   const [archiveOpen, setArchiveOpen] = useState(false)
 
   return (
@@ -93,6 +95,19 @@ export function Hud() {
             </div>
           </>
         )}
+        {/* 灯开关(全局,所有界面可见) */}
+        <button
+          onClick={() => setLightOn(!lightOn)}
+          className={`rounded-lg border px-3 py-1.5 text-xs transition ${
+            lightOn
+              ? 'border-amber-700/50 bg-slate-900/70 text-amber-600 hover:border-amber-600 hover:text-amber-500'
+              : 'border-amber-700/60 bg-amber-700/15 text-amber-400 hover:bg-amber-700/25'
+          }`}
+          title={lightOn ? '关灯:场景沉入黑暗,只剩案卷在灯下' : '开灯:点亮场景'}
+        >
+          <Icon name="lightbulb" size={13} className="mr-1 inline-block" />
+          {lightOn ? '关灯' : '开灯'}
+        </button>
         {/* 档案库入口 */}
         <button
           onClick={() => setArchiveOpen(true)}

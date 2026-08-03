@@ -1,35 +1,28 @@
 /**
  * 游戏大厅(主菜单)——「灯下案卷」
- * 设计隐喻:一束灯光落在案卷上(祛魅与神秘的平衡)。
- * - 环境:实体木桌(非抽象黑)——关灯时沉入黑暗只剩案卷在光下,
- *   开灯时满屋暖光、木桌纹理显现
- * - 纸页:米色纸底 + 墨字(宋体标题)+ 卷宗编号刊头 + 印章红点缀
- * - 按钮:墨色细框印章式(楷体),悬停墨底反色、按压下沉
- * - 灯开关:案卷下方暗处(开灯/关灯,700ms 过渡)
+ * 场景一体化:背景就是一张延伸到页面底部的木桌(暗墙面+桌沿光线),
+ * 案卷「躺」在桌上(轻旋转+方向性投影),不再是悬浮卡片。
+ * 灯开关在 HUD 顶栏(全局可见):关灯=场景沉入黑暗只剩案卷在光下;
+ * 开灯=满屋暖光、木纹显现。
  * 启动后停留在此,不触发任何 AI 调用;点「开始游戏」后才进入场景选择。
  */
 
-import { useState } from 'react'
 import { useGameStore } from '../store'
-import { Icon } from './Icon'
 
 export function Lobby() {
   const busy = useGameStore((s) => s.busy)
   const init = useGameStore((s) => s.init)
-  /** 环境灯光:默认开灯(实体环境不抽象);关灯=黑暗中的案卷(沉浸氛围) */
-  const [lightOn, setLightOn] = useState(true)
+  const lightOn = useGameStore((s) => s.lightOn)
 
   return (
     <div className="relative flex min-h-[70vh] flex-col items-center justify-center px-4">
-      {/* 环境层 1:木桌纹理(开灯时显现) */}
+      {/* 背景:一体化桌面场景(墙面 + 桌沿光线 + 木纹桌面) */}
+      <div className="table-scene pointer-events-none absolute inset-0" />
+      <div className="table-edge pointer-events-none absolute inset-x-0 top-[14%] h-1" />
+
+      {/* 关灯暗罩(保留环境微光轮廓) */}
       <div
-        className={`wood-table pointer-events-none absolute inset-0 transition-opacity duration-700 ${
-          lightOn ? 'opacity-100' : 'opacity-0'
-        }`}
-      />
-      {/* 环境层 2:暗色罩(关灯时覆盖房间,保留环境微光轮廓不清零) */}
-      <div
-        className={`pointer-events-none absolute inset-0 bg-[#0b0908]/90 transition-opacity duration-700 ${
+        className={`pointer-events-none absolute inset-0 bg-[#0b0908]/85 transition-opacity duration-700 ${
           lightOn ? 'opacity-0' : 'opacity-100'
         }`}
       />
@@ -42,13 +35,13 @@ export function Lobby() {
         }`}
       />
 
-      {/* 案卷纸页(物件):米色纸 + 墨字;关灯时被暖光微晕包裹 */}
-      <div className="relative w-full max-w-lg">
+      {/* 案卷纸页(躺在桌上的物件):轻旋转 + 方向性投影(光源左上→阴影右下) */}
+      <div className="relative w-full max-w-lg rotate-[0.6deg]">
         <div
-          className={`relative bg-[#f2ead9] transition-shadow duration-700 ${
+          className={`relative bg-[linear-gradient(160deg,rgba(255,252,240,0.55),transparent_35%),#f2ead9] transition-shadow duration-700 ${
             lightOn
-              ? 'shadow-[0_30px_60px_-15px_rgba(0,0,0,0.7)]'
-              : 'shadow-[0_0_45px_rgba(245,229,194,0.08),0_30px_60px_-15px_rgba(0,0,0,0.85)]'
+              ? 'shadow-[10px_18px_35px_rgba(0,0,0,0.55),-4px_-4px_18px_rgba(0,0,0,0.15)]'
+              : 'shadow-[0_0_45px_rgba(245,229,194,0.07),10px_18px_35px_rgba(0,0,0,0.7)]'
           }`}
         >
           {/* 纸页顶部:卷宗编号刊头 */}
@@ -72,7 +65,7 @@ export function Lobby() {
             </p>
           </div>
 
-          {/* 按钮区(纸页页脚):墨色实底印章,存在感强 */}
+          {/* 按钮区(纸页页脚):墨色实底印章 */}
           <div className="border-t border-stone-400/60 px-8 py-6 text-center">
             <button
               disabled={busy}
@@ -83,28 +76,14 @@ export function Lobby() {
             </button>
           </div>
         </div>
-        {/* 纸页暗影(物体感) */}
-        <div className="absolute inset-x-6 -bottom-3 h-5 rounded-full bg-black/50 blur-lg" />
+        {/* 桌面上的投影(案卷下方) */}
+        <div className="absolute inset-x-10 -bottom-4 h-6 rounded-full bg-black/55 blur-lg" />
       </div>
 
-      {/* 灯开关(实底,两种状态都可见) */}
-      <button
-        onClick={() => setLightOn((v) => !v)}
-        className={`mt-7 flex items-center gap-2 rounded-none border px-5 py-2.5 text-xs tracking-widest transition-colors duration-300 ${
-          lightOn
-            ? 'border-amber-700/60 bg-stone-900/80 text-amber-600 hover:bg-stone-800 hover:text-amber-500'
-            : 'border-amber-700/60 bg-amber-700/15 text-amber-500 hover:bg-amber-700/25 hover:text-amber-400'
-        }`}
-        title={lightOn ? '关灯:让房间回到黑暗,只剩案卷在灯下' : '开灯:点亮房间'}
-      >
-        <Icon name="lightbulb" size={14} className={lightOn ? 'text-amber-600' : 'text-amber-400'} />
-        {lightOn ? '关 灯' : '开 灯'}
-      </button>
-
       {/* 暗处提示 */}
-      <div className="mt-8 space-y-1 text-center text-xs text-stone-500">
+      <div className="mt-10 space-y-1 text-center text-xs text-stone-500">
         <p>右上角可切换 AI 提供商(DeepSeek / GPT / Kimi / Claude...)</p>
-        <p>右上角可浏览已归档的完结案件</p>
+        <p>右上角可浏览已归档的完结案件 · 灯开关在右上角</p>
         <p>每个案件:选择场景 → 选择难度 → 调查取证 → 推理复盘 → 指认凶手</p>
       </div>
     </div>
