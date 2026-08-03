@@ -28,8 +28,9 @@ export function GameBackground({ children }: { children: ReactNode }) {
         } as React.CSSProperties
       }
     >
-      {/* 用户壁纸层(所有场景生效)+ 明暗遮罩(0=原图无损,1=全黑) */}
-      {wallpaperUrl && (
+      {wallpaperUrl ? (
+        /* 有壁纸:壁纸 + 用户明暗遮罩(纯净,无暗角/氛围层干扰——暗角会把
+           透出的壁纸压暗 75%,导致卡片透明度变化肉眼不可见) */
         <>
           <div
             className="pointer-events-none fixed inset-0 bg-cover bg-center"
@@ -40,13 +41,15 @@ export function GameBackground({ children }: { children: ReactNode }) {
             style={{ backgroundColor: `rgba(2, 6, 23, ${wallpaperDarkness})` }}
           />
         </>
+      ) : (
+        /* 无壁纸:默认深色氛围(渐变 + 光斑 + 暗角) */
+        <>
+          <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(139,92,246,0.12),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(245,158,11,0.06),transparent_50%)]" />
+          <div className="atmo-drift-a pointer-events-none fixed -left-32 -top-32 h-96 w-96 animate-[drift-a_26s_ease-in-out_infinite] rounded-full bg-stone-400/4 blur-3xl" />
+          <div className="atmo-drift-b pointer-events-none fixed -bottom-40 -right-32 h-[28rem] w-[28rem] animate-[drift-b_32s_ease-in-out_infinite] rounded-full bg-amber-900/6 blur-3xl" />
+          <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(2,6,23,0.75))]" />
+        </>
       )}
-      {/* 氛围渐变层 */}
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(139,92,246,0.12),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(245,158,11,0.06),transparent_50%)]" />
-      {/* 漂浮光斑(缓慢位移,营造雾气浮动感;低饱和去霓虹,减弱动效时静止) */}
-      <div className="atmo-drift-a pointer-events-none fixed -left-32 -top-32 h-96 w-96 animate-[drift-a_26s_ease-in-out_infinite] rounded-full bg-stone-400/4 blur-3xl" />
-      <div className="atmo-drift-b pointer-events-none fixed -bottom-40 -right-32 h-[28rem] w-[28rem] animate-[drift-b_32s_ease-in-out_infinite] rounded-full bg-amber-900/6 blur-3xl" />
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(2,6,23,0.75))]" />
       <div className="relative z-10 mx-auto max-w-6xl px-4 py-6">{children}</div>
     </div>
   )
