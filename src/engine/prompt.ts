@@ -27,7 +27,8 @@ export function formatTruthMemo(truth: CaseTruth): string {
   if (truth.timeline?.length) {
     lines.push('- 剧情推进:')
     for (const t of truth.timeline) {
-      // 防御:keyBeats 缺失/非数组时不崩溃(正常路径已由 save_case_outline 修补)
+      // 防御:keyBeats 缺失/非数组时不崩溃。正常路径已由 save_case_outline 落盘前
+      // 修补(sanitize),此处兜底未来可能绕过 sanitize 的新数据入口(读档/预生成/导入)
       const beats = Array.isArray(t?.keyBeats) ? t.keyBeats.join('; ') : ''
       lines.push(`  · ${String(t?.phase ?? '推进')}:${String(t?.goal ?? '')}${beats ? `(节点:${beats})` : ''}${t?.missPenalty ? `;错过惩罚:${t.missPenalty}` : ''}`)
     }

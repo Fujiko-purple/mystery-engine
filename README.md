@@ -85,9 +85,9 @@ mystery-engine/
         ├── SceneSelect.tsx # 场景选择(三卡片)
         ├── DifficultySelect.tsx  # 难度选择(可返回重选剧情)
         ├── MainPlay.tsx    # 主战场(描述区/状态栏/推理复盘区/关系图/回放/选中即发送)
-        ├── StatusPanel.tsx # 线索/疑点列表
+        ├── StatusPanel.tsx # 档案侧栏(线索/疑点,紧凑列表+滚动收纳,完整显示不截断)
         ├── ReasoningPanel.tsx    # 内嵌推理复盘区(替代思维殿堂弹窗,0 AP,AP=0 高亮)
-        ├── ClueGraph.tsx   # 线索关系图(环形 SVG,由数据渲染)
+        ├── ClueGraph.tsx   # 线索关系索引(按关系分组的中文文本清单+未关联断链提示)
         ├── HistoryModal.tsx      # 剧情回放(全部历史正文,新内容在最下)
         ├── ArchiveModal.tsx      # 结局档案库(已完结案件,含完整回放)
         ├── ApiSettings.tsx       # API 切换面板(提供商/模型/Key/地址,实时生效)
@@ -264,6 +264,11 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 | 真相生成失败时玩家卡在选难度后 | 失败分类提示(网络/API/内容)+ 重试按钮重新走流程,绝不静默降级 |
 | 思维链/正文「生成一点停一会」假流式 | 代理逐块转发 `reader.read()`/`res.write()`,禁止 `await text()` 缓冲 |
 | 代理转发异常崩溃(ERR_HTTP_HEADERS_SENT) | `headersSent` 时只 `res.end()` 不再 setHeader |
+| 弹窗被 sticky HUD 裁剪(只剩下半身,无法关闭) | HUD 加 sticky 后成为 positioned 祖先,fixed 弹窗相对 HUD 而非视口定位 | 弹窗组件(档案库/API/规则/回放/结局)createPortal 到 document.body |
+| 真相生成后崩溃「undefined.join」 | AI 生成的 timeline 条目可能缺 keyBeats,最小完整集校验不管可选字段结构,导演备忘录构建时崩溃 | 双保险:save_case_outline 落盘前结构修补(sanitize)+ formatTruthMemo 容错 |
+| AI 单回合 14 次工具调用(节奏超标) | 工具循环内反复纠结流程位置,协议约束未拦住 | 引擎 ROUND_LIMITS 硬限制:add_clue≤3/疑点≤2/解决≤2/关系≤4/奖励≤1,超限直接拒绝 |
+| set_options 去重提示被 AI 误解 | 「请直接输出正文结束本回合」被理解成「以后都不用调工具」→ 空转 | 提示改为「本回合尚未结束,可继续调用其他工具或输出正文」 |
+| 线索被 line-clamp 截断(核心信息丢失) | 侧栏窄,截断后玩家看不到完整线索文本 | 取消截断完整显示,固定高度侧栏滚动收纳 |
 | 正文整块出现、打字机组件「从未生效」 | llm.ts 的 onText 回调从未被 store 接入(只接了思维链),正文本无流式 | 直接接入 onText 真流式(streamText 字段),删除打字机组件——流式输入与打字机动画冲突 |
 | 开局导语写成完整剧情开场(781 字,与选项卡片不相干) | SCENE_PROTOCOL 只约束工具调用,未约束正文写法,AI 自由发挥 | 协议补:导语仅 50-100 字氛围渲染,严禁展开剧情/人物/案件细节;口吻由 config「GM 风格」控制 |
 | 场景卡(开局大卡/回合窄条)与 HUD 顶栏信息重复 | 新组件复述了 HUD 已有信息 | 删除场景卡组件,场景名/难度/回合由 HUD 统一承担(用户习惯界面) |
@@ -286,6 +291,14 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 - ✅ GM 风格配置:config「# GM 风格」区块自由切换主持人口吻,影响导语与全部正文
 - ✅ 界面打磨:档案纸质感正文区(纸纹/双线框/金线/首行缩进)、细线 SVG 图标库、
   选项/线索渐入动画、对话式选项按钮、思考指示器呼吸灯
+- ✅ 三栏对话式布局:左档案侧栏(线索/疑点,滚动收纳)/中正文流(正文衔接选项→推理复盘)/
+  右关系图抽屉(fixed 浮层不挤正文);HUD、侧栏 sticky 固定,滑动不消失
+- ✅ 底部 Minecraft 式状态条:AP 格+负面影响裸条(无卡片包裹),与自由行动输入栏
+  一起 sticky 贴底,像 DS 对话一样始终可见
+- ✅ 线索关系索引:环形图(SVG 符号迷宫)替换为按关系类型分组的中文文本清单
+  「线索A 关系 线索B」+「未关联线索」断链提示(调查方向)——Obra Dinn/逆转裁判式
+  的索引而非答案地图
+- ✅ 剧情回放左抽屉:与现有剧情/线索同屏对照,不再全屏遮挡;抽屉 toggle 开关
 - ✅ 前端 API 切换:多提供商预设 + 自定义模型/Key/地址,实时生效
 - ✅ 前端规则编辑器:读写 config/system-prompt.md(角色卡式体验)
 - ✅ 游玩记录自动落盘:logs/latest-game.jsonl 每回合追加
@@ -306,7 +319,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 1. **多 API 切换实测**:Anthropic(Claude)转换路径已写入 llm.ts,切换 UI 已就绪,尚未实测。
 2. **工具插件化**:工具定义模块化,新增「场景构建/人物性格/逻辑检查」等能力无需改核心循环。
 3. **案件批量预生成**:离线生成案件库,开局秒进、断网可玩、同一案件可重玩。
-4. **UI 剩余打磨**:音效、移动端适配(档案纸质感/细线图标/渐入动画/流式正文已交付)。
+4. **UI 剩余打磨**:音效、移动端适配(三栏布局/抽屉/流式正文/档案质感已交付)。
 
 ## 十、接手指南(给下一个 AI/开发者)
 
