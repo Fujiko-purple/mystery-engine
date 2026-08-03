@@ -16,8 +16,8 @@ import { Icon } from './Icon'
 export function Lobby() {
   const busy = useGameStore((s) => s.busy)
   const init = useGameStore((s) => s.init)
-  /** 环境灯光:关灯=黑暗中的案卷(沉浸);开灯=满屋暖光 */
-  const [lightOn, setLightOn] = useState(false)
+  /** 环境灯光:默认开灯(实体环境不抽象);关灯=黑暗中的案卷(沉浸氛围) */
+  const [lightOn, setLightOn] = useState(true)
 
   return (
     <div className="relative flex min-h-[70vh] flex-col items-center justify-center px-4">
@@ -27,9 +27,9 @@ export function Lobby() {
           lightOn ? 'opacity-100' : 'opacity-0'
         }`}
       />
-      {/* 环境层 2:暗色罩(关灯时覆盖房间) */}
+      {/* 环境层 2:暗色罩(关灯时覆盖房间,保留环境微光轮廓不清零) */}
       <div
-        className={`pointer-events-none absolute inset-0 bg-[#0b0908] transition-opacity duration-700 ${
+        className={`pointer-events-none absolute inset-0 bg-[#0b0908]/90 transition-opacity duration-700 ${
           lightOn ? 'opacity-0' : 'opacity-100'
         }`}
       />
@@ -72,12 +72,12 @@ export function Lobby() {
             </p>
           </div>
 
-          {/* 按钮区(纸页页脚) */}
+          {/* 按钮区(纸页页脚):墨色实底印章,存在感强 */}
           <div className="border-t border-stone-400/60 px-8 py-6 text-center">
             <button
               disabled={busy}
               onClick={() => void init()}
-              className="rounded-none border border-stone-800 px-12 py-3.5 font-['KaiTi'] text-lg tracking-[0.3em] text-stone-800 transition-colors duration-200 hover:bg-stone-800 hover:text-[#f2ead9] active:translate-y-px disabled:opacity-50"
+              className="rounded-none bg-stone-800 px-14 py-3.5 font-['KaiTi'] text-lg tracking-[0.3em] text-[#f2ead9] shadow-[0_2px_8px_rgba(28,25,23,0.35)] transition-colors duration-200 hover:bg-red-900 active:translate-y-px disabled:opacity-50"
             >
               {busy ? '正在生成案件...' : '开 始 游 戏'}
             </button>
@@ -87,18 +87,22 @@ export function Lobby() {
         <div className="absolute inset-x-6 -bottom-3 h-5 rounded-full bg-black/50 blur-lg" />
       </div>
 
-      {/* 灯开关(暗处,悬停显现) */}
+      {/* 灯开关(实底,两种状态都可见) */}
       <button
         onClick={() => setLightOn((v) => !v)}
-        className="group mt-7 flex items-center gap-2 rounded-none border border-stone-700/60 px-4 py-2 text-xs tracking-widest text-stone-500 transition-colors duration-300 hover:border-amber-700/70 hover:text-amber-600"
+        className={`mt-7 flex items-center gap-2 rounded-none border px-5 py-2.5 text-xs tracking-widest transition-colors duration-300 ${
+          lightOn
+            ? 'border-amber-700/60 bg-stone-900/80 text-amber-600 hover:bg-stone-800 hover:text-amber-500'
+            : 'border-amber-700/60 bg-amber-700/15 text-amber-500 hover:bg-amber-700/25 hover:text-amber-400'
+        }`}
         title={lightOn ? '关灯:让房间回到黑暗,只剩案卷在灯下' : '开灯:点亮房间'}
       >
-        <Icon name="lightbulb" size={13} className={lightOn ? 'text-amber-500' : ''} />
+        <Icon name="lightbulb" size={14} className={lightOn ? 'text-amber-600' : 'text-amber-400'} />
         {lightOn ? '关 灯' : '开 灯'}
       </button>
 
       {/* 暗处提示 */}
-      <div className="mt-8 space-y-1 text-center text-xs text-stone-600">
+      <div className="mt-8 space-y-1 text-center text-xs text-stone-500">
         <p>右上角可切换 AI 提供商(DeepSeek / GPT / Kimi / Claude...)</p>
         <p>右上角可浏览已归档的完结案件</p>
         <p>每个案件:选择场景 → 选择难度 → 调查取证 → 推理复盘 → 指认凶手</p>
