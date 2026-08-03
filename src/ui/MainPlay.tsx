@@ -79,10 +79,15 @@ export function MainPlay() {
       {/* 场景氛围卡(开局大卡,回合中窄条) */}
       <SceneCard />
 
-      {/* 描述区 */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur">
-        {state.lastAction && <div className="mb-3 text-sm text-slate-500">✓ 您选择了:{state.lastAction}</div>}
-        <div className="min-h-24">{renderAiText(state.lastText)}</div>
+      {/* 描述区:档案纸质感(纸纹+双线框+顶部金线+叙事首行缩进) */}
+      <div className="paper-frame paper-texture relative overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900/70 p-6 backdrop-blur">
+        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
+        {state.lastAction && (
+          <div className="mb-3 border-l-2 border-slate-600 pl-3 text-xs text-slate-500">
+            <span className="text-slate-600">行动:</span> {state.lastAction}
+          </div>
+        )}
+        <div className="prose-indent min-h-24">{renderAiText(state.lastText)}</div>
         {/* 关键发现不再显示在正文区:内容已自动登记进状态栏线索(🔑 关键发现) */}
         {state.lastWarning && (
           <div className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">

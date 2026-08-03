@@ -39,7 +39,8 @@ body {
 }
 
 /* ===== 首行缩进:中文叙事正文的阅读习惯 ===== */
-.prose-indent > p {
+/* 对话/内心/观察等带标记样式的行(no-indent)不缩进 */
+.prose-indent > p:not(.no-indent) {
   text-indent: 2em;
 }
 /* 首段(开头)不缩进,作为叙事起点 */

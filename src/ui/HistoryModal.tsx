@@ -54,7 +54,7 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
                   📖 {sceneDesc}
                 </div>
               )}
-              <div className="text-sm leading-relaxed text-slate-300">{renderAiText(h.text)}</div>
+              <div className="prose-indent text-sm leading-relaxed text-slate-300">{renderAiText(h.text)}</div>
               {h.reward && <div className="mt-2 text-xs text-amber-400">{h.reward}</div>}
               {h.warning && <div className="mt-1 text-xs text-red-400">{h.warning}</div>}
             </div>

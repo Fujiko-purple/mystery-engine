@@ -61,34 +61,25 @@ function inlineParse(line: string): ReactNode[] {
   })
 }
 
+/**
+ * 行级前缀 → 专用样式(行内仍解析粗体)
+ * no-indent:带标记的行不做首行缩进;对话/内心用左竖线分隔,观察/警告/关键发现用底色块
+ */
+function lineClass(trimmed: string): string {
+  if (trimmed.startsWith('🎯')) return 'no-indent my-1 rounded-md bg-amber-500/10 px-2 py-1 font-bold text-amber-300'
+  if (trimmed.startsWith('⚠️')) return 'no-indent my-1 rounded-md bg-red-500/10 px-2 py-1 text-red-300'
+  if (trimmed.startsWith('🔍')) return 'no-indent my-1 border-l-2 border-yellow-500/60 pl-3 font-semibold text-yellow-200'
+  if (trimmed.startsWith('💬')) return 'no-indent my-1 border-l-2 border-sky-500/50 pl-3 italic text-sky-300'
+  if (trimmed.startsWith('💭')) return 'no-indent my-1 pl-3 italic text-slate-400'
+  return 'leading-relaxed'
+}
+
 /** 渲染整段 AI 文本(按行 + 行内标记) */
 export function renderAiText(text: string): ReactNode[] {
   return text.split('\n').map((line, i) => {
     const trimmed = line.trimStart()
-    // 整行前缀 → 专用样式(行内仍解析粗体)
-    if (trimmed.startsWith('🎯')) {
-      return (
-        <p key={i} className="text-amber-400 font-bold">
-          {inlineParse(line)}
-        </p>
-      )
-    }
-    if (trimmed.startsWith('⚠️')) {
-      return (
-        <p key={i} className="text-red-400">
-          {inlineParse(line)}
-        </p>
-      )
-    }
-    if (trimmed.startsWith('🔍')) {
-      return (
-        <p key={i} className="text-yellow-200 font-semibold">
-          {inlineParse(line)}
-        </p>
-      )
-    }
     return (
-      <p key={i} className="leading-relaxed">
+      <p key={i} className={lineClass(trimmed)}>
         {inlineParse(line)}
       </p>
     )
