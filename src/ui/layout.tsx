@@ -79,7 +79,7 @@ export function Hud() {
   const [wallpaperOpen, setWallpaperOpen] = useState(false)
 
   return (
-    <div className="sticky top-0 z-40 -mx-4 mb-6 flex flex-wrap items-center justify-between gap-3 bg-slate-950/85 px-4 py-2 backdrop-blur">
+    <div className="sticky top-2 z-40 mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/60 bg-slate-950/85 px-4 py-2.5 shadow-lg backdrop-blur">
       <div className="flex items-center gap-3 text-sm text-slate-300">
         <Icon name="search" size={18} className="text-amber-400/70" />
         <span className="font-semibold">{state.sceneName || '推理游戏引擎'}</span>
