@@ -4,7 +4,7 @@
 
 import { useState } from 'react'
 import { useGameStore, selectState } from '../store'
-import { renderAiText } from './renderText'
+import { TypewriterText } from './TypewriterText'
 import { SceneCard } from './SceneCard'
 import { StatusPanel } from './StatusPanel'
 import { ClueGraph } from './ClueGraph'
@@ -87,7 +87,7 @@ export function MainPlay() {
             <span className="text-slate-600">行动:</span> {state.lastAction}
           </div>
         )}
-        <div className="prose-indent min-h-24">{renderAiText(state.lastText)}</div>
+        <TypewriterText text={state.lastText} className="prose-indent min-h-24" />
         {/* 关键发现不再显示在正文区:内容已自动登记进状态栏线索(🔑 关键发现) */}
         {state.lastWarning && (
           <div className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
