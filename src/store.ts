@@ -267,7 +267,7 @@ export const useGameStore = create<GameStore>((set) => {
       const img = (await (await fetch(`/api/wallpapers?action=image&id=${id}`)).json()) as { exists: boolean; data?: string }
       if (!img.exists || !img.data) throw new Error('壁纸不存在')
       localStorage.setItem('mystery-wallpaper-active', id)
-      set((s) => ({ wallpaper: { ...s.wallpaper, active: id, activeUrl: img.data } }))
+      set((s) => ({ wallpaper: { ...s.wallpaper, active: id, activeUrl: img.data ?? null } }))
     },
 
     /** 删除壁纸(若删的是当前壁纸则恢复默认) */
