@@ -27,7 +27,9 @@ export function formatTruthMemo(truth: CaseTruth): string {
   if (truth.timeline?.length) {
     lines.push('- 剧情推进:')
     for (const t of truth.timeline) {
-      lines.push(`  · ${t.phase}:${t.goal}(节点:${t.keyBeats.join('; ')})${t.missPenalty ? `;错过惩罚:${t.missPenalty}` : ''}`)
+      // 防御:keyBeats 缺失/非数组时不崩溃(正常路径已由 save_case_outline 修补)
+      const beats = Array.isArray(t?.keyBeats) ? t.keyBeats.join('; ') : ''
+      lines.push(`  · ${String(t?.phase ?? '推进')}:${String(t?.goal ?? '')}${beats ? `(节点:${beats})` : ''}${t?.missPenalty ? `;错过惩罚:${t.missPenalty}` : ''}`)
     }
   }
   lines.push('纪律:玩家未发现的真相严禁在正文/线索/选项中泄露;玩家的发现必须与决定性证据对应;剧情推进遵循剧情节点,不得跳过。正文必须完整描写调查过程(翻开/看到/听到/环境变化),严禁写成「结果总结+下一步指导」——即使结果已定,也要让玩家经历发现它的过程。')

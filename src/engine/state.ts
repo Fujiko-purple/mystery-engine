@@ -335,7 +335,21 @@ export const executors: Record<
     const t = args as unknown as import('./types').CaseTruth
     const err = validateTruth(t)
     if (err) return { state, result: { ok: false, error: `真相结构不完整: ${err}` } }
-    return { state: { ...state, caseTruth: t }, result: { ok: true, feedback: '真相已接收并锁定,本局所有回合按此演绎。' } }
+    // 结构修补:AI 输出的 timeline 条目可能缺 keyBeats(实测触发「Cannot read
+    // properties of undefined (reading 'join')」崩溃)——最小完整集校验不管
+    // 可选字段结构,落盘前规范化,导演备忘录构建永远安全
+    const safeTruth = {
+      ...t,
+      timeline: Array.isArray(t.timeline)
+        ? t.timeline.map((s) => ({
+            ...s,
+            phase: String(s?.phase ?? '推进'),
+            goal: String(s?.goal ?? ''),
+            keyBeats: Array.isArray(s?.keyBeats) ? s.keyBeats.map(String) : [],
+          }))
+        : t.timeline,
+    }
+    return { state: { ...state, caseTruth: safeTruth }, result: { ok: true, feedback: '真相已接收并锁定,本局所有回合按此演绎。' } }
   },
 
   /**
