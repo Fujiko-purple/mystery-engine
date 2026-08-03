@@ -38,21 +38,6 @@ body {
     0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
-/* ===== 桌面场景(大厅环境):暗墙面 + 木纹桌面,一体化延伸到页面底部 ===== */
-.table-scene {
-  background:
-    /* 近处木纹(下方,密) */
-    repeating-linear-gradient(180deg, rgba(0, 0, 0, 0.24) 0 2px, transparent 2px 6px) 0 52% / 100% 48% no-repeat,
-    /* 远处木纹(上方,疏)——透视感 */
-    repeating-linear-gradient(180deg, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 8px) 0 20% / 100% 32% no-repeat,
-    /* 木质底色:中上部受光,四缘渐暗(近处暗角) */
-    linear-gradient(to bottom, #0c0906 0%, #171008 14%, #3a2a18 40%, #5c452c 58%, #40301d 76%, #1c1209 94%, #0a0704 100%);
-}
-/* 桌沿光线:墙面与桌面交界处一条极淡暖光(营造空间层次) */
-.table-edge {
-  background: linear-gradient(to bottom, transparent, rgba(245, 229, 194, 0.07) 2px, transparent 4px);
-}
-
 /* ===== 背景氛围动效:漂浮光斑(只动 transform,合成器友好) ===== */
 @keyframes drift-a {
   0%,
