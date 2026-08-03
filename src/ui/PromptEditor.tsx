@@ -83,7 +83,7 @@ function PromptEditorModal({ onClose }: { onClose: () => void }) {
               value={content}
               onChange={(e) => setContent(e.target.value)}
               spellCheck={false}
-              className="h-full w-full resize-none rounded-lg border border-slate-800 bg-slate-950/80 p-4 font-mono text-xs leading-relaxed text-slate-300 outline-none focus:border-violet-500"
+              className="h-full w-full resize-none rounded-lg border border-slate-800 bg-slate-950/80 p-4 text-sm leading-relaxed text-slate-300 outline-none focus:border-violet-500"
             />
           )}
         </div>

@@ -2,6 +2,10 @@
  * AI 描述文本渲染器
  * 把 AI 正文中的标记转换成 UI 样式:
  * 💬 "..." → 引用(NPC 对话) | 💭 [...] → 内心/直觉 | 🔍 观察 | ⚠️ 警告 | 🎯 关键发现
+ * **粗体** → 加粗 | *斜体* → 弱化/内心语气
+ * 解析顺序:先切粗体(粗体块内继续解析引号),再切对话/内心/引号,最后斜体。
+ * ——保证 `**「xxx」**` 星号不泄漏、引号仍变色(实测 bug:先切引号会把
+ * ** 拆成孤立星号暴露出来)。
  */
 import type { ReactNode } from 'react'
 
@@ -20,43 +24,26 @@ function renderItalic(text: string, keyBase: number): ReactNode[] {
   })
 }
 
-/** 行内粗体解析 **xxx** → <strong>;非粗体部分继续解析单星号斜体 */
-function renderBold(text: string): ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g)
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return (
-        <strong key={i} className="font-bold text-slate-100">
-          {part.slice(2, -2)}
-        </strong>
-      )
-    }
-    return renderItalic(part, i)
-  })
-}
-
 /**
- * 行内解析:
+ * 对话/内心/引号解析(粗体已切走,本层不再处理 **):
  * 💬 "..."  → 对话(蓝)
  * "..." / "..." /「...」 → 对话(蓝)——即使 AI 没写 💬 前缀也识别
  * 💭 [...]  → 内心(灰)
- * **粗体**  → 加粗
  */
-function inlineParse(line: string): ReactNode[] {
-  // 先按对话/内心/普通引号切分,保留分隔符
-  const parts = line.split(/(💬\s*"[^"]*"|💭\s*\[[^\]]*\]|[""][^""]*[""]|「[^」]*」)/g)
+function quoteParse(text: string): ReactNode[] {
+  const parts = text.split(/(💬\s*"[^"]*"|💭\s*\[[^\]]*\]|[""][^""]*[""]|「[^」]*」)/g)
   return parts.map((part, i) => {
     if (part.startsWith('💬')) {
       return (
         <span key={i} className="text-sky-300 italic">
-          {renderBold(part)}
+          {renderItalic(part, i)}
         </span>
       )
     }
     if (part.startsWith('💭')) {
       return (
         <span key={i} className="text-slate-400 italic">
-          {renderBold(part)}
+          {renderItalic(part, i)}
         </span>
       )
     }
@@ -68,16 +55,31 @@ function inlineParse(line: string): ReactNode[] {
     ) {
       return (
         <span key={i} className="text-sky-300 italic">
-          {renderBold(part)}
+          {renderItalic(part, i)}
         </span>
       )
     }
-    return <span key={i}>{renderBold(part)}</span>
+    return <span key={i}>{renderItalic(part, i)}</span>
+  })
+}
+
+/** 行内解析:先切粗体块,粗体块内部继续解析引号/内心(星号不泄漏) */
+function inlineParse(line: string): ReactNode[] {
+  const parts = line.split(/(\*\*[^*\n]+\*\*)/g)
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={i} className="font-bold text-slate-100">
+          {quoteParse(part.slice(2, -2))}
+        </strong>
+      )
+    }
+    return quoteParse(part)
   })
 }
 
 /**
- * 行级前缀 → 专用样式(行内仍解析粗体)
+ * 行级前缀 → 专用样式(行内仍解析标记)
  * no-indent:带标记的行不做首行缩进;对话/内心用左竖线分隔,观察/警告/关键发现用底色块
  */
 function lineClass(trimmed: string): string {

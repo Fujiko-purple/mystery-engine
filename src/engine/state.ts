@@ -221,7 +221,7 @@ export const executors: Record<
         ...state,
         ap: state.ap + amount,
         lastReward: `🎯 关键发现!${reason} +${amount} 行动点`,
-        clues: [...state.clues, clue],
+        clues: [...markOldClues(state.clues), clue],
       },
       result: { ok: true },
     }
@@ -243,7 +243,7 @@ export const executors: Record<
       isNew: true,
     }
     if (!clue.text) return { state, result: { ok: false, error: '线索内容不能为空' } }
-    return { state: { ...state, clues: [...state.clues, clue] }, result: { ok: true } }
+    return { state: { ...state, clues: [...markOldClues(state.clues), clue] }, result: { ok: true } }
   },
 
   /**
@@ -253,7 +253,10 @@ export const executors: Record<
     const text = String(args.text ?? '')
     if (!text) return { state, result: { ok: false, error: '疑点内容不能为空' } }
     const suspicion: Suspicion = { id: nextId('s'), text, resolved: false, isNew: true }
-    return { state: { ...state, suspicions: [...state.suspicions, suspicion] }, result: { ok: true } }
+    return {
+      state: { ...state, suspicions: [...markOldSuspicions(state.suspicions), suspicion] },
+      result: { ok: true },
+    }
   },
 
   /**
@@ -426,14 +429,22 @@ export function applyTool(state: GameState, call: ToolCall): { state: GameState;
 }
 
 /**
- * 回合结束收尾:清除本轮临时标记(🔔 新增、🎯 奖励、⚠️ 警告)
- * 注意:lastReward/lastWarning 保留到下一回合开始才清(由 store 的 wrap 清),
- * 否则回放/归档的历史条目永远拿不到当轮的奖励与警告(实测 reward 恒为 null)
+ * 回合结束收尾(2026-08 起不再清 isNew——高亮语义调整):
+ * isNew 保持到「下一批新内容出现」时才降级(markOld*),而不是每回合清除。
+ * lastReward/lastWarning 保留到下一回合开始才清(由 store 的 wrap 清),
+ * 否则回放/归档的历史条目永远拿不到当轮的奖励与警告(实测 reward 恒为 null)。
+ * 保留此调用点(回放依赖),内容已空转。
  */
 export function clearTurnFlags(state: GameState): GameState {
-  return {
-    ...state,
-    clues: state.clues.map((c) => ({ ...c, isNew: false })),
-    suspicions: state.suspicions.map((s) => ({ ...s, isNew: false })),
-  }
+  return state
+}
+
+/** 已有线索的 isNew 全部降级(新线索出现时调用,旧高亮让位) */
+function markOldClues(clues: Clue[]): Clue[] {
+  return clues.map((c) => ({ ...c, isNew: false }))
+}
+
+/** 已有疑点的 isNew 全部降级(新疑点出现时调用) */
+function markOldSuspicions(suspicions: Suspicion[]): Suspicion[] {
+  return suspicions.map((s) => ({ ...s, isNew: false }))
 }

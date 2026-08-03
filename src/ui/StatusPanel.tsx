@@ -4,13 +4,25 @@
  * 线索再多也不挤占主界面;无方框包裹,消除「挖空感」。
  */
 
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useGameStore, selectState } from '../store'
 import { CLUE_ICONS } from '../engine/types'
 import { Icon } from './Icon'
 
 export function StatusPanel({ actions }: { actions?: ReactNode }) {
   const state = useGameStore(selectState)
+  /** 新线索出现时自动滚动到底部(直观看到更新) */
+  const clueListRef = useRef<HTMLUListElement>(null)
+  const suspicionListRef = useRef<HTMLUListElement>(null)
+
+  useEffect(() => {
+    const el = clueListRef.current
+    if (el && state.clues.some((c) => c.isNew)) el.scrollTop = el.scrollHeight
+  }, [state.clues])
+  useEffect(() => {
+    const el = suspicionListRef.current
+    if (el && state.suspicions.some((s) => s.isNew)) el.scrollTop = el.scrollHeight
+  }, [state.suspicions])
 
   return (
     <div className="space-y-4">
@@ -27,7 +39,7 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
         {state.clues.length === 0 ? (
           <p className="text-xs text-slate-600">尚未发现任何线索</p>
         ) : (
-          <ul className="max-h-72 overflow-y-auto pr-1">
+          <ul ref={clueListRef} className="max-h-72 overflow-y-auto pr-1">
             {state.clues.map((c, i) => (
               <li
                 key={c.id}
@@ -76,7 +88,7 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
         {state.suspicions.length === 0 ? (
           <p className="text-xs text-slate-600">暂无明确疑点</p>
         ) : (
-          <ul className="max-h-56 overflow-y-auto pr-1">
+          <ul ref={suspicionListRef} className="max-h-56 overflow-y-auto pr-1">
             {state.suspicions.map((s, i) => (
               <li
                 key={s.id}

@@ -6,7 +6,7 @@
  * 底部:Minecraft 式状态条(AP/负面,贴近操作区)+ 自由行动输入框
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useGameStore, selectState } from '../store'
 import { Icon } from './Icon'
 import { renderAiText } from './renderText'
@@ -28,6 +28,14 @@ export function MainPlay() {
   const [historyOpen, setHistoryOpen] = useState(false)
   /** 当前选中的行动(点选高亮,点发送才提交,防连点) */
   const [selected, setSelected] = useState<string | null>(null)
+  /** 关系图抽屉滚动容器:新关系出现时自动滚到底部 */
+  const graphScrollRef = useRef<HTMLDivElement>(null)
+  const linkCount = state.clueLinks.length
+
+  useEffect(() => {
+    const el = graphScrollRef.current
+    if (el && linkCount > 0) el.scrollTop = el.scrollHeight
+  }, [linkCount])
 
   /** 游戏已结束:仅「切换场景」可用,其余行动/推理/自由输入全部禁用 */
   const ended = state.phase === 'ended'
@@ -237,7 +245,7 @@ export function MainPlay() {
                 收起 ✕
               </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            <div ref={graphScrollRef} className="min-h-0 flex-1 overflow-y-auto pr-1">
               <ClueGraph />
             </div>
           </div>
