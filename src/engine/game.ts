@@ -4,7 +4,7 @@
  * 每个玩家动作 = 一次 runTurn:请求 → 执行工具 → 再请求 → ... → 直到 AI 给出最终文本。
  */
 
-import { applyTool, clearTurnFlags, createInitialState, checkApExhausted } from './state'
+import { applyTool, createInitialState, checkApExhausted } from './state'
 import { buildSystemPrompt, formatTruthMemo } from './prompt'
 import { TOOLS } from './tools'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
