@@ -91,21 +91,31 @@ export function MainPlay() {
             <StatusPanel
               actions={
                 <div className="flex items-center gap-1">
-                  {/* 剧情回放:与档案框一体,不再单独占正文上方 */}
+                  {/* 剧情回放:左抽屉,与档案框一体(再点一次关闭) */}
                   <button
-                    onClick={() => setHistoryOpen(true)}
+                    onClick={() => setHistoryOpen((v) => !v)}
                     title="剧情回放"
-                    className="rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
+                    className={`flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] transition ${
+                      historyOpen
+                        ? 'border-violet-500/60 bg-violet-500/15 text-violet-300'
+                        : 'border-slate-700 bg-slate-900/70 text-slate-400 hover:border-violet-500/50 hover:text-slate-200'
+                    }`}
                   >
-                    <Icon name="scroll" size={13} />
+                    <Icon name="scroll" size={11} />
+                    回放
                   </button>
-                  {/* 线索关系图:抽屉式展开(浮层,不挤压正文) */}
+                  {/* 线索关系图:右抽屉(再点一次关闭) */}
                   <button
-                    onClick={() => setGraphOpen(true)}
+                    onClick={() => setGraphOpen((v) => !v)}
                     title="线索关系图"
-                    className="rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
+                    className={`flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] transition ${
+                      graphOpen
+                        ? 'border-violet-500/60 bg-violet-500/15 text-violet-300'
+                        : 'border-slate-700 bg-slate-900/70 text-slate-400 hover:border-violet-500/50 hover:text-slate-200'
+                    }`}
                   >
-                    <Icon name="network" size={13} />
+                    <Icon name="network" size={11} />
+                    关系图
                   </button>
                 </div>
               }
