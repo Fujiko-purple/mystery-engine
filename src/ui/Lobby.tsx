@@ -38,11 +38,12 @@ export function Lobby() {
       {/* 案卷纸页(躺在桌上的物件):轻旋转 + 方向性投影(光源左上→阴影右下) */}
       <div className="relative w-full max-w-lg rotate-[0.6deg]">
         <div
-          className={`relative bg-[linear-gradient(160deg,rgba(255,252,240,0.55),transparent_35%),#f2ead9] transition-shadow duration-700 ${
+          className={`relative transition-shadow duration-700 ${
             lightOn
               ? 'shadow-[10px_18px_35px_rgba(0,0,0,0.55),-4px_-4px_18px_rgba(0,0,0,0.15)]'
               : 'shadow-[0_0_45px_rgba(245,229,194,0.07),10px_18px_35px_rgba(0,0,0,0.7)]'
           }`}
+          style={{ background: 'linear-gradient(160deg, rgba(255,252,240,0.55), transparent 35%), #f2ead9' }}
         >
           {/* 纸页顶部:卷宗编号刊头 */}
           <div className="flex items-baseline justify-between border-b border-stone-400/60 px-8 pb-3.5 pt-6">
