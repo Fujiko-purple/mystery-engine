@@ -232,7 +232,7 @@ export const TOOLS: LlmTool[] = [
           caseType: {
             type: 'string',
             enum: ['murder', 'mystery', 'daily'],
-            description: '案件形态,按故事结构自选(murder 需凶手与手法,daily 可无凶手)',
+            description: '案件形态,按故事结构自选(murder 需凶手与手法;mystery 谜案可有凶手也可无凶手;daily 日常轻推理无凶手)',
           },
           caseName: { type: 'string', description: '案件名(与场景名一致)' },
           premise: { type: 'string', description: '核心谜题:什么怪事/秘密/异常(一句话)' },
@@ -271,7 +271,7 @@ export const TOOLS: LlmTool[] = [
               motive: { type: 'string', description: '动机' },
             },
             required: ['identity', 'motive'],
-            description: '凶手与动机(仅 murder/mystery 形态)',
+            description: '凶手与动机(murder 必填;mystery 有凶手才填;daily 省略)',
           },
           method: {
             type: 'object',
@@ -281,7 +281,7 @@ export const TOOLS: LlmTool[] = [
               sceneEvidence: { type: 'array', items: { type: 'string' }, description: '现场留下的痕迹' },
             },
             required: ['trick'],
-            description: '手法机制(仅 murder/mystery 形态)',
+            description: '手法机制(murder 必填;mystery 有手法才填;daily 省略)',
           },
           redHerrings: {
             type: 'array',

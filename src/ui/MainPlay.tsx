@@ -79,8 +79,9 @@ export function MainPlay() {
   }
 
   return (
-    /* 视口内自适应:整页固定高度,三栏内部滚动,底部输入区贴底——页面永不滚动 */
-    <div className="flex h-[calc(100vh-8.5rem)] flex-col">
+    /* 视口内自适应:整页固定高度,三栏内部滚动,底部输入区贴底——页面永不滚动
+       (高度用内联 style,calc 带空格保证合法) */
+    <div className="flex flex-col" style={{ height: 'calc(100vh - 8.5rem)' }}>
       {/* 三栏内容区(内部滚动) */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {/* 结局已结算且卡片已关闭:提供重新打开入口 */}
@@ -256,8 +257,9 @@ export function MainPlay() {
         </div>
       )}
 
-      {/* 底部固定区:外层 flex 底部自然贴底(页面不滚,无需 sticky) */}
-      <div className="mt-4 space-y-2 surface-strong px-4 py-2.5 backdrop-blur">
+      {/* 底部固定区:flex 底部贴底 + sticky bottom-0 双保险(高度计算偏差时仍贴视口),
+          圆角浮动条与 HUD 风格统一 */}
+      <div className="sticky bottom-0 mt-4 space-y-2 rounded-xl border border-slate-700/60 surface-strong px-4 py-2.5 shadow-lg backdrop-blur">
         {/* 状态条(Minecraft 式):无卡片包裹,直接悬浮 */}
         <div className="flex items-center justify-center gap-10">
           <div className="flex items-center gap-1.5" title="行动点">

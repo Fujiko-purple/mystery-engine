@@ -30,10 +30,12 @@ function validateTruth(t: import('./types').CaseTruth): string | null {
   for (const n of t.npcs) {
     if (!n?.name?.trim() || !n?.identity?.trim()) return 'npcs 每个必须包含 name 与 identity'
   }
-  // 形态相关:非日常形态必须能解释「是谁干的+怎么干的」
-  if (t.caseType !== 'daily') {
-    if (!t.murderer?.identity?.trim() || !t.murderer?.motive?.trim()) return 'murder/mystery 形态必须提供 murderer(身份+动机)'
-    if (!t.method?.trick?.trim()) return 'murder/mystery 形态必须提供 method.trick(手法机制)'
+  // 形态相关:仅凶案必须能解释「是谁干的+怎么干的」;
+  // mystery(悬疑谜案)允许无凶手(纯谜案,如鬼话/机关)——AI 曾因
+  // mystery 被强制要求 murderer 而纠结(schema/校验与设计意图矛盾)
+  if (t.caseType === 'murder') {
+    if (!t.murderer?.identity?.trim() || !t.murderer?.motive?.trim()) return 'murder 形态必须提供 murderer(身份+动机)'
+    if (!t.method?.trick?.trim()) return 'murder 形态必须提供 method.trick(手法机制)'
   }
   return null
 }

@@ -54,12 +54,6 @@ export function Lobby() {
         <div className="absolute inset-x-10 -bottom-4 h-6 rounded-full bg-black/55 blur-lg" />
       </div>
 
-      {/* 提示 */}
-      <div className="mt-10 space-y-1 text-center text-xs text-stone-500">
-        <p>右上角可切换 AI 提供商(DeepSeek / GPT / Kimi / Claude...)</p>
-        <p>右上角可浏览已归档的完结案件</p>
-        <p>每个案件:选择场景 → 选择难度 → 调查取证 → 推理复盘 → 指认凶手</p>
-      </div>
     </div>
   )
 }
