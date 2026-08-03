@@ -43,20 +43,6 @@ export function ClueGraph() {
     )
   }
 
-  /** 某线索的成对关系(双向合并,消除重复) */
-  const pairsOf = (id: string) => {
-    const seen = new Set<string>()
-    const pairs: Array<{ other: string; rel: LinkRelation; note?: string }> = []
-    for (const l of links) {
-      if (l.fromId !== id && l.toId !== id) continue
-      const other = l.fromId === id ? l.toId : l.fromId
-      if (seen.has(other)) continue
-      seen.add(other)
-      pairs.push({ other, rel: l.relation, note: l.note })
-    }
-    return pairs
-  }
-
   /** 已建立关联的线索 id 集合 */
   const connectedIds = new Set(links.flatMap((l) => [l.fromId, l.toId]))
   /** 未关联线索(孤立断链 = 调查方向提示) */
