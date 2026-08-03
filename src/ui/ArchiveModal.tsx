@@ -5,6 +5,7 @@
  */
 
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useGameStore } from '../store'
 import { Icon, type IconName } from './Icon'
 import { renderAiText } from './renderText'
@@ -78,7 +79,7 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
     if (selected?.id === a.id) setSelected(null)
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
       <div className="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
         {/* 头部 */}
@@ -231,6 +232,7 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

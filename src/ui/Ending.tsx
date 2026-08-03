@@ -3,6 +3,7 @@
  * 根据结局类型展示:胜利(真相大白)/ 指认失败 / AP 耗尽 / 社交失败
  */
 
+import { createPortal } from 'react-dom'
 import { useGameStore, selectState } from '../store'
 import { Icon, type IconName } from './Icon'
 import { renderAiText } from './renderText'
@@ -20,7 +21,7 @@ export function Ending({ onClose }: { onClose: () => void }) {
     'social-fail': { icon: 'door' as IconName, color: 'text-slate-300', title: '社交失败', desc: '所有门都对你关上了' },
   }[e.result]
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
       <div className="w-full max-w-2xl rounded-2xl border border-slate-700 bg-slate-900 p-8 text-center shadow-2xl">
         <div className="mb-2 flex justify-end">
@@ -68,6 +69,7 @@ export function Ending({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

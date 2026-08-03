@@ -5,6 +5,7 @@
  */
 
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { getLlmConfig, saveLlmConfig, PROVIDERS, type LlmConfig } from '../config'
 import { chatCompletion, fetchModels } from '../engine/llm'
 import { Icon } from './Icon'
@@ -77,7 +78,7 @@ function ApiSettingsModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
       <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6">
         <div className="mb-4 flex items-center justify-between">
@@ -210,6 +211,7 @@ function ApiSettingsModal({ onClose }: { onClose: () => void }) {
           </p>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
