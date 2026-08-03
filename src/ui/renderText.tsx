@@ -5,7 +5,22 @@
  */
 import type { ReactNode } from 'react'
 
-/** 行内粗体解析 **xxx** → <strong> */
+/** 行内斜体解析 *xxx* → <em>(弱化/内心语气;单星号,与 ** 粗体区分) */
+function renderItalic(text: string, keyBase: number): ReactNode[] {
+  const parts = text.split(/(\*[^*\n]+\*)/g)
+  return parts.map((part, j) => {
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={`${keyBase}-${j}`} className="italic text-slate-400">
+          {part.slice(1, -1)}
+        </em>
+      )
+    }
+    return <span key={`${keyBase}-${j}`}>{part}</span>
+  })
+}
+
+/** 行内粗体解析 **xxx** → <strong>;非粗体部分继续解析单星号斜体 */
 function renderBold(text: string): ReactNode[] {
   const parts = text.split(/(\*\*[^*]+\*\*)/g)
   return parts.map((part, i) => {
@@ -16,7 +31,7 @@ function renderBold(text: string): ReactNode[] {
         </strong>
       )
     }
-    return <span key={i}>{part}</span>
+    return renderItalic(part, i)
   })
 }
 
