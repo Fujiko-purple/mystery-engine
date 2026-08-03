@@ -190,6 +190,64 @@ function llmProxyPlugin(defaultKey: string): Plugin {
           return
         }
 
+        // 壁纸端点:GET 读取(base64)/ POST 保存 / DELETE 删除
+        // 存 saves/wallpaper.jpg(与档案同级),图片本体落盘、明暗度由前端 localStorage 保存
+        if (rawPath === '/wallpaper') {
+          const WALLPAPER_FILE = join(ARCHIVE_DIR, '..', 'wallpaper.jpg')
+          const method = (req.method ?? 'GET').toUpperCase()
+          if (method === 'GET') {
+            try {
+              const buf = readFileSync(WALLPAPER_FILE)
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ exists: true, data: `data:image/jpeg;base64,${buf.toString('base64')}` }))
+            } catch {
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ exists: false, data: null }))
+            }
+            return
+          }
+          if (method === 'POST') {
+            try {
+              const body = JSON.parse(await readBody(req))
+              const data = String(body.data ?? '')
+              const m = data.match(/^data:image\/(png|jpe?g|webp);base64,(.+)$/i)
+              if (!m) {
+                res.statusCode = 400
+                res.end('图片格式不支持(仅 png/jpg/webp)')
+                return
+              }
+              const buf = Buffer.from(m[2], 'base64')
+              if (buf.length > 5 * 1024 * 1024) {
+                res.statusCode = 413
+                res.end('图片过大(上限 5MB)')
+                return
+              }
+              mkdirSync(ARCHIVE_DIR, { recursive: true })
+              writeFileSync(WALLPAPER_FILE, buf)
+              console.log(`[wallpaper] 壁纸已保存 (${buf.length} bytes)`)
+              res.end('OK')
+            } catch (e) {
+              res.statusCode = 500
+              res.end('保存失败')
+            }
+            return
+          }
+          if (method === 'DELETE') {
+            try {
+              if (existsSync(WALLPAPER_FILE)) rmSync(WALLPAPER_FILE)
+              console.log('[wallpaper] 壁纸已移除')
+              res.end('OK')
+            } catch {
+              res.statusCode = 500
+              res.end('删除失败')
+            }
+            return
+          }
+          res.statusCode = 405
+          res.end('仅支持 GET/POST/DELETE')
+          return
+        }
+
         try {
           // 1. 读取前端配置头
           const apiKey = String(req.headers['x-api-key'] ?? '').trim() || defaultKey

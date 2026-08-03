@@ -9,12 +9,29 @@ import { useGameStore, selectState } from '../store'
 import { Icon } from './Icon'
 import { ApiSettings } from './ApiSettings'
 import { PromptEditor } from './PromptEditor'
+import { WallpaperModal } from './WallpaperModal'
 import { ArchiveModal } from './ArchiveModal'
 
-/** 全局背景(渐变 + 暗角) */
+/** 全局背景(渐变 + 暗角;可换用户壁纸) */
 export function GameBackground({ children }: { children: ReactNode }) {
+  const wallpaperUrl = useGameStore((s) => s.wallpaper.url)
+  const wallpaperDarkness = useGameStore((s) => s.wallpaper.darkness)
+
   return (
     <div className="relative min-h-screen bg-slate-950 text-slate-100">
+      {/* 用户壁纸层(所有场景生效)+ 明暗遮罩(0=原图无损,1=全黑) */}
+      {wallpaperUrl && (
+        <>
+          <div
+            className="pointer-events-none fixed inset-0 bg-cover bg-center"
+            style={{ backgroundImage: `url(${wallpaperUrl})` }}
+          />
+          <div
+            className="pointer-events-none fixed inset-0 transition-colors duration-300"
+            style={{ backgroundColor: `rgba(2, 6, 23, ${wallpaperDarkness})` }}
+          />
+        </>
+      )}
       {/* 氛围渐变层 */}
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(139,92,246,0.12),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(245,158,11,0.06),transparent_50%)]" />
       {/* 漂浮光斑(缓慢位移,营造雾气浮动感;低饱和去霓虹,减弱动效时静止) */}
@@ -47,6 +64,7 @@ export function Hud() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
   const [archiveOpen, setArchiveOpen] = useState(false)
+  const [wallpaperOpen, setWallpaperOpen] = useState(false)
 
   return (
     <div className="sticky top-0 z-40 -mx-4 mb-6 flex flex-wrap items-center justify-between gap-3 bg-slate-950/85 px-4 py-2 backdrop-blur">
@@ -59,6 +77,15 @@ export function Hud() {
 
       <div className="flex items-center gap-4">
         {busy && <span className="animate-pulse text-xs text-violet-300">AI 思考中...</span>}
+        {/* 壁纸设置入口 */}
+        <button
+          onClick={() => setWallpaperOpen(true)}
+          className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+          title="更换整个界面的背景壁纸"
+        >
+          <Icon name="picture" size={14} className="mr-1.5 inline-block" />
+          壁纸
+        </button>
         {/* 档案库入口 */}
         <button
           onClick={() => setArchiveOpen(true)}
@@ -76,6 +103,8 @@ export function Hud() {
 
       {/* 档案库弹窗 */}
       {archiveOpen && <ArchiveModal onClose={() => setArchiveOpen(false)} />}
+      {/* 壁纸设置弹窗 */}
+      {wallpaperOpen && <WallpaperModal onClose={() => setWallpaperOpen(false)} />}
     </div>
   )
 }

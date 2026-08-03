@@ -53,6 +53,14 @@ interface GameStore {
   streamText: string
   /** 本回合 AI 调用的工具名(用于游玩记录) */
   turnTools: string[]
+  /** 壁纸:url(dataURL,空=未设置)+ 明暗度(0=原图无损,1=全黑;localStorage 持久化) */
+  wallpaper: { url: string | null; darkness: number }
+  loadWallpaper(): Promise<void>
+  /** 应用壁纸(上传压缩后的 dataURL,持久化到本地文件) */
+  applyWallpaper(data: string, darkness: number): Promise<void>
+  /** 实时调整明暗度(仅预览/保存数值,不重传图) */
+  setWallpaperDarkness(d: number): void
+  removeWallpaper(): Promise<void>
 
   init(): Promise<void>
   /** 加载本地档案库(含旧 localStorage 数据一次性迁移) */
@@ -170,6 +178,8 @@ export const useGameStore = create<GameStore>((set) => {
     thinkingStream: '',
     streamText: '',
     turnTools: [],
+    /** 明暗度默认 0(原图无损),用户可在壁纸设置里调 */
+    wallpaper: { url: null, darkness: Number(localStorage.getItem('mystery-wallpaper-darkness') ?? 0) },
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
     init() {
@@ -196,6 +206,44 @@ export const useGameStore = create<GameStore>((set) => {
       void deleteArchiveEntry(id).then((ok) => {
         if (ok) set((s2) => ({ archive: s2.archive.filter((a) => a.id !== id) }))
       })
+    },
+
+    /** 挂载时加载壁纸(本地文件 + localStorage 明暗度) */
+    async loadWallpaper() {
+      try {
+        const r = await fetch('/api/wallpaper')
+        const j = (await r.json()) as { exists: boolean; data: string | null }
+        if (j.exists && j.data) {
+          set(() => ({ wallpaper: { url: j.data, darkness: Number(localStorage.getItem('mystery-wallpaper-darkness') ?? 0) } }))
+        }
+      } catch {
+        /* 壁纸读取失败不影响游戏 */
+      }
+    },
+
+    /** 应用壁纸:POST 持久化到本地文件,成功后更新 UI */
+    async applyWallpaper(data: string, darkness: number) {
+      const r = await fetch('/api/wallpaper', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data }),
+      })
+      if (!r.ok) throw new Error('壁纸保存失败')
+      localStorage.setItem('mystery-wallpaper-darkness', String(darkness))
+      set(() => ({ wallpaper: { url: data, darkness } }))
+    },
+
+    /** 实时调明暗度(预览用;保存时一并写入 localStorage) */
+    setWallpaperDarkness(d: number) {
+      localStorage.setItem('mystery-wallpaper-darkness', String(d))
+      set((s) => ({ wallpaper: { ...s.wallpaper, darkness: d } }))
+    },
+
+    /** 移除壁纸:删本地文件,恢复默认背景 */
+    async removeWallpaper() {
+      await fetch('/api/wallpaper', { method: 'DELETE' })
+      localStorage.removeItem('mystery-wallpaper-darkness')
+      set(() => ({ wallpaper: { url: null, darkness: 0 } }))
     },
 
     /**
