@@ -225,6 +225,8 @@ async function runTurn(
   let emptyRounds = 0
   /** 回合节奏硬限制:防 AI 单回合工具调用超标(实测《深夜电台》回合 4 出现 14 次调用) */
   const used = new Map<string, number>()
+  /** 本回合是否切换了场景(set_scene 调用过→正文合并用替换而非拼接) */
+  let sceneSwitched = false
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), GAME_TOOLS, {}, callbacks)
@@ -235,7 +237,7 @@ async function runTurn(
     if (toolCalls.length > 0) {
       // 记录正文(如有),AI 可能边写正文边调工具
       if (content?.trim()) {
-        finalText = mergeBodyText(finalText, content.trim())
+        finalText = mergeBodyText(finalText, content.trim(), sceneSwitched)
         emptyRounds = 0
       }
       // 空转检测:无正文且本轮只有重复的 set_options → 提前结束(AI 在浪费请求)
@@ -252,6 +254,7 @@ async function runTurn(
         console.log('[工具调用]', toolCalls.map((t) => `${t.name}(${JSON.stringify(t.args)})`).join(' | '))
       }
       for (const call of toolCalls) {
+        if (call.name === 'set_scene') sceneSwitched = true
         if (call.name === 'set_options') {
           hasSetOptions = true
           // 同回合去重:选项已设置过,重复调用只会无意义覆盖
@@ -291,7 +294,7 @@ async function runTurn(
 
     // 3. 无工具调用 → 这是最终回复
     if (content?.trim()) {
-      finalText = mergeBodyText(finalText, content.trim())
+      finalText = mergeBodyText(finalText, content.trim(), sceneSwitched)
     }
     // 正文为空/占位/夹带选项列表/被截断/与上回合重复:回弹一轮「只输出正文」
     if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText) || hasRepeatPrefix(finalText, session.state.lastText)) {
@@ -429,12 +432,33 @@ function isPlaceholderText(text: string): boolean {
  * - 长内容(续写/重写,>40%):取最长(晨曦琴行局 598+949 换场景续写,
  *   拼接会膨胀成 2000+ 字且重复——取最长防膨胀)
  */
-function mergeBodyText(prev: string, cur: string): string {
+/**
+ * 多轮工具循环正文合并
+ * 策略:内容优先——新内容一律拼接(流式期间玩家看到 A+B,最终必须是 A+B,
+ * 否则「流式后段消失」);仅两类情况替换:
+ * 1. replace=true(本轮回合调用了 set_scene,场景切换,新场景替换旧场景)
+ * 2. 两段重复(公共前缀 ≥12 或互相包含——AI 重写同一段)
+ */
+function mergeBodyText(prev: string, cur: string, replace = false): string {
   if (!prev) return cur
-  if (cur.length <= prev.length * 0.4 && !cur.startsWith(prev.slice(0, 20))) {
-    return `${prev}\n\n${cur}`
+  if (replace) return cur.length > prev.length ? cur : prev
+  const a = prev.trim()
+  const b = cur.trim()
+  if (hasSamePrefix(a, b, 12) || a.includes(b) || b.includes(a)) {
+    return cur.length > prev.length ? cur : prev
   }
-  return cur.length > prev.length ? cur : prev
+  return `${prev}\n\n${cur}`
+}
+
+/** 两段文本公共前缀长度(重复检测) */
+function hasSamePrefix(a: string, b: string, min: number): boolean {
+  let common = 0
+  const max = Math.min(a.length, b.length, 40)
+  for (let i = 0; i < max; i++) {
+    if (a[i] === b[i]) common++
+    else break
+  }
+  return common >= min
 }
 
 /** 检测正文是否与上一回合正文重复开头(AI 复制旧文本糊弄,
@@ -463,7 +487,9 @@ function extractAction(content: string): string {
     .trim()
 }
 
-/** 回合收尾:更新正文/思维链/玩家动作/回合数 */
+/** 回合收尾:更新正文/思维链/玩家动作/回合数
+ * 注意:不在本回合清除 isNew(新内容标注)——玩家需要看完整轮状态栏;
+ * isNew 由 store wrap 在下一回合开始时清除(标注保持到玩家做出下个行动) */
 function finishTurn(
   session: GameSession,
   finalText: string,
@@ -471,13 +497,13 @@ function finishTurn(
   finalReasoning: string | null,
   playerAction: string,
 ): GameState {
-  session.state = clearTurnFlags({
+  session.state = {
     ...session.state,
     lastText: finalText,
     lastReasoning: finalReasoning,
     lastAction: playerAction,
     turnCount: countTurn ? session.state.turnCount + 1 : session.state.turnCount,
-  })
+  }
   return session.state
 }
 

@@ -20,6 +20,7 @@ import {
 } from './engine/game'
 import type { Difficulty, GameState } from './engine/types'
 import type { StreamCallbacks } from './engine/llm'
+import { clearTurnFlags } from './engine/state'
 import {
   getArchive,
   saveArchiveEntry,
@@ -100,6 +101,8 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     // 上回合的奖励/警告通知已写入回放历史,新回合开始前清除(不再重复显示)
     s.session.state.lastReward = null
     s.session.state.lastWarning = null
+    // isNew 标注在下一回合开始清除(保持到玩家看完整轮状态栏,而非回合结束即消失)
+    s.session.state = clearTurnFlags(s.session.state)
     await fn(s)
     // 记录剧情回放(仅游戏内回合 playing/ended;场景选择/切换场景的 AI 文案不进回放)
     const { session, history } = useGameStore.getState()
