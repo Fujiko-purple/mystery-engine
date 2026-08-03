@@ -79,22 +79,25 @@ export function MainPlay() {
   }
 
   return (
-    <div className="space-y-4">
-      {/* 结局已结算且卡片已关闭:提供重新打开入口 */}
-      {ended && !endingOpen && (
-        <button
-          onClick={() => setEndingOpen(true)}
-          className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-300 transition hover:bg-amber-500/20"
-        >
-          <Icon name="scroll" size={18} className="mr-2 inline-block" />
-          查看结局(本局已完结,仅可重开新局)
-        </button>
-      )}
+    /* 视口内自适应:整页固定高度,三栏内部滚动,底部输入区贴底——页面永不滚动 */
+    <div className="flex h-[calc(100vh-7.5rem)] flex-col">
+      {/* 三栏内容区(内部滚动) */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* 结局已结算且卡片已关闭:提供重新打开入口 */}
+        {ended && !endingOpen && (
+          <button
+            onClick={() => setEndingOpen(true)}
+            className="mb-4 w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-300 transition hover:bg-amber-500/20"
+          >
+            <Icon name="scroll" size={18} className="mr-2 inline-block" />
+            查看结局(本局已完结,仅可重开新局)
+          </button>
+        )}
 
       {/* 三栏布局:左档案 | 中正文流 | 右关系图(展开时) */}
       <div className="flex items-start gap-4">
-        {/* 左栏:档案侧栏(线索/疑点,滚动收纳;sticky 固定在页面左侧) */}
-        <aside className="sticky top-20 hidden w-60 shrink-0 md:block">
+        {/* 左栏:档案侧栏(线索/疑点,滚动收纳;sticky 固定在内容区左侧) */}
+        <aside className="sticky top-4 hidden w-60 shrink-0 md:block">
           <div className="paper-frame rounded-xl border border-slate-800 surface p-3 backdrop-blur">
             <StatusPanel
               actions={
@@ -227,6 +230,7 @@ export function MainPlay() {
         </div>
 
       </div>
+      </div>
 
       {/* 线索关系图抽屉:fixed 浮层覆盖页面右侧,不参与布局流(正文宽度不变) */}
       {graphOpen && (
@@ -252,8 +256,8 @@ export function MainPlay() {
         </div>
       )}
 
-      {/* 底部固定区(DS 对话式):无论滚动到哪里都贴底可见 */}
-      <div className="sticky bottom-0 -mx-4 space-y-2 surface-strong px-4 py-2.5 backdrop-blur">
+      {/* 底部固定区:外层 flex 底部自然贴底(页面不滚,无需 sticky) */}
+      <div className="mt-4 space-y-2 surface-strong px-4 py-2.5 backdrop-blur">
         {/* 状态条(Minecraft 式):无卡片包裹,直接悬浮 */}
         <div className="flex items-center justify-center gap-10">
           <div className="flex items-center gap-1.5" title="行动点">
