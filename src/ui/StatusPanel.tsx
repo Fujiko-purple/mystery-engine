@@ -4,21 +4,25 @@
  * 线索再多也不挤占主界面;无方框包裹,消除「挖空感」。
  */
 
+import type { ReactNode } from 'react'
 import { useGameStore, selectState } from '../store'
 import { CLUE_ICONS } from '../engine/types'
 import { Icon } from './Icon'
 
-export function StatusPanel() {
+export function StatusPanel({ actions }: { actions?: ReactNode }) {
   const state = useGameStore(selectState)
 
   return (
     <div className="space-y-4">
       {/* 线索 */}
       <section>
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-          <Icon name="key" size={13} className="text-slate-400" />
-          已发现线索
-          <span className="text-slate-500">({state.clues.length})</span>
+        <div className="mb-1.5 flex items-center justify-between text-xs">
+          <span className="flex items-center gap-1.5 font-semibold text-slate-300">
+            <Icon name="key" size={13} className="text-slate-400" />
+            已发现线索
+            <span className="text-slate-500">({state.clues.length})</span>
+          </span>
+          {actions}
         </div>
         {state.clues.length === 0 ? (
           <p className="text-xs text-slate-600">尚未发现任何线索</p>

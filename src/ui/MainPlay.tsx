@@ -88,25 +88,33 @@ export function MainPlay() {
         {/* 左栏:档案侧栏(线索/疑点,滚动收纳;sticky 固定在页面左侧) */}
         <aside className="sticky top-20 hidden w-60 shrink-0 md:block">
           <div className="paper-frame rounded-xl border border-slate-800 bg-slate-900/60 p-3 backdrop-blur">
-            <StatusPanel />
+            <StatusPanel
+              actions={
+                <div className="flex items-center gap-1">
+                  {/* 剧情回放:与档案框一体,不再单独占正文上方 */}
+                  <button
+                    onClick={() => setHistoryOpen(true)}
+                    title="剧情回放"
+                    className="rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
+                  >
+                    <Icon name="scroll" size={13} />
+                  </button>
+                  {/* 线索关系图:抽屉式展开(浮层,不挤压正文) */}
+                  <button
+                    onClick={() => setGraphOpen(true)}
+                    title="线索关系图"
+                    className="rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
+                  >
+                    <Icon name="network" size={13} />
+                  </button>
+                </div>
+              }
+            />
           </div>
         </aside>
 
         {/* 中栏:正文流(工具行 → 描述区 → 推理复盘 → 选项) */}
         <div className="min-w-0 flex-1 space-y-4">
-          {/* 工具行:剧情回放(关系图按钮在右栏) */}
-          <div>
-            <button
-              onClick={() => setHistoryOpen(true)}
-              className="flex items-center justify-center gap-2 rounded-lg border border-slate-800 bg-slate-900/50 p-2 text-xs text-slate-400 transition hover:border-slate-600 hover:text-slate-200"
-            >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-800/80 text-slate-400">
-                <Icon name="scroll" size={13} />
-              </span>
-              剧情回放
-            </button>
-          </div>
-
           {/* 描述区:档案纸质感(纸纹+双线框+顶部金线+叙事首行缩进) */}
           <div className="paper-frame paper-texture relative overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900/70 p-6 backdrop-blur">
             <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
@@ -200,35 +208,31 @@ export function MainPlay() {
           <ReasoningPanel />
         </div>
 
-        {/* 右栏:线索关系图(平时是展开按钮,展开后为图谱面板;sticky 固定在右侧) */}
-        <aside className="sticky top-20 hidden w-72 shrink-0 lg:block">
-          {graphOpen ? (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 backdrop-blur">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-                  <Icon name="network" size={13} />
-                  线索关系图
-                </span>
-                <button
-                  onClick={() => setGraphOpen(false)}
-                  className="rounded px-1.5 py-0.5 text-xs text-slate-500 transition hover:text-slate-300"
-                >
-                  收起 ▴
-                </button>
-              </div>
+      </div>
+
+      {/* 线索关系图抽屉:fixed 浮层覆盖页面右侧,不参与布局流(正文宽度不变) */}
+      {graphOpen && (
+        <div className="fixed bottom-24 right-4 top-20 z-30 w-80 max-w-[calc(100vw-2rem)]">
+          <div className="paper-frame flex h-full flex-col rounded-xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl backdrop-blur">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                <Icon name="network" size={13} />
+                线索关系图
+              </span>
+              <button
+                onClick={() => setGraphOpen(false)}
+                className="rounded px-1.5 py-0.5 text-xs text-slate-500 transition hover:text-slate-300"
+                title="收起"
+              >
+                收起 ✕
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
               <ClueGraph />
             </div>
-          ) : (
-            <button
-              onClick={() => setGraphOpen(true)}
-              className="w-full rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs text-slate-400 transition hover:border-violet-500/50 hover:text-slate-200"
-            >
-              <Icon name="network" size={13} className="mr-1.5 inline-block" />
-              线索关系图 ▸
-            </button>
-          )}
-        </aside>
-      </div>
+          </div>
+        </div>
+      )}
 
       {/* 底部固定区(DS 对话式):无论滚动到哪里都贴底可见 */}
       <div className="sticky bottom-0 -mx-4 space-y-2 bg-slate-950/85 px-4 py-2.5 backdrop-blur">
