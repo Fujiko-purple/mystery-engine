@@ -69,7 +69,8 @@ function lineClass(trimmed: string): string {
   if (trimmed.startsWith('🎯')) return 'no-indent my-1 rounded-md bg-amber-500/10 px-2 py-1 font-bold text-amber-300'
   if (trimmed.startsWith('⚠️')) return 'no-indent my-1 rounded-md bg-red-500/10 px-2 py-1 text-red-300'
   if (trimmed.startsWith('🔍')) return 'no-indent my-1 border-l-2 border-yellow-500/60 pl-3 font-semibold text-yellow-200'
-  if (trimmed.startsWith('💬')) return 'no-indent my-1 border-l-2 border-sky-500/50 pl-3 italic text-sky-300'
+  /* 对话台词卡:浅蓝底纹 + 左侧粗竖线 + 圆角(阅读层次) */
+  if (trimmed.startsWith('💬')) return 'no-indent my-1.5 rounded-r-lg border-l-[3px] border-sky-500/60 bg-sky-500/10 py-1.5 pl-3 pr-2 italic text-sky-300'
   if (trimmed.startsWith('💭')) return 'no-indent my-1 pl-3 italic text-slate-400'
   return 'leading-relaxed'
 }

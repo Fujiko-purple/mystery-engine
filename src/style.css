@@ -38,6 +38,33 @@ body {
     0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
+/* ===== 背景氛围动效:漂浮光斑(只动 transform,合成器友好) ===== */
+@keyframes drift-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(48px, -36px, 0) scale(1.12);
+  }
+}
+@keyframes drift-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.1);
+  }
+  50% {
+    transform: translate3d(-56px, 28px, 0) scale(1);
+  }
+}
+/* 系统开启「减弱动效」时停止氛围动画(规范要求) */
+@media (prefers-reduced-motion: reduce) {
+  .atmo-drift-a,
+  .atmo-drift-b {
+    animation: none;
+  }
+}
+
 /* ===== 渐入动画(选项/线索出现时的流式感;只动 opacity/transform,合成器友好) ===== */
 @keyframes rise-in {
   from {

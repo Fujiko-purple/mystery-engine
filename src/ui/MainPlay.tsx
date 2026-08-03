@@ -81,6 +81,13 @@ export function MainPlay() {
       {/* 描述区:档案纸质感(纸纹+双线框+顶部金线+叙事首行缩进) */}
       <div className="paper-frame paper-texture relative overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900/70 p-6 backdrop-blur">
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
+        {/* 开局引言条:仅第 0 回合显示场景描述(氛围引子,不重复 HUD 的场景名/难度) */}
+        {state.turnCount === 0 && state.sceneDesc && (
+          <div className="mb-3 border-b border-slate-800 pb-3 text-xs italic leading-relaxed text-slate-500">
+            <span className="mr-1.5 text-amber-400/60">◆</span>
+            {state.sceneDesc}
+          </div>
+        )}
         {state.lastAction && (
           <div className="mb-3 border-l-2 border-slate-600 pl-3 text-xs text-slate-500">
             <span className="text-slate-600">行动:</span> {state.lastAction}

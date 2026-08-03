@@ -17,6 +17,9 @@ export function GameBackground({ children }: { children: ReactNode }) {
     <div className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-100">
       {/* 氛围渐变层 */}
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(139,92,246,0.12),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(245,158,11,0.06),transparent_50%)]" />
+      {/* 漂浮光斑(缓慢位移,营造雾气浮动感;减弱动效时静止) */}
+      <div className="atmo-drift-a pointer-events-none fixed -left-32 -top-32 h-96 w-96 animate-[drift-a_26s_ease-in-out_infinite] rounded-full bg-violet-500/5 blur-3xl" />
+      <div className="atmo-drift-b pointer-events-none fixed -bottom-40 -right-32 h-[28rem] w-[28rem] animate-[drift-b_32s_ease-in-out_infinite] rounded-full bg-amber-500/5 blur-3xl" />
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(2,6,23,0.75))]" />
       <div className="relative z-10 mx-auto max-w-4xl px-4 py-6">{children}</div>
     </div>
