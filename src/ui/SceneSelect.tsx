@@ -13,20 +13,6 @@ const CATEGORY_STYLE: Record<string, string> = {
   悬疑: 'text-violet-300 border-violet-500/40 hover:border-violet-400',
   犯罪: 'text-red-300 border-red-500/40 hover:border-red-400',
 }
-/** 类别 → 顶部色条 */
-const CATEGORY_BAR: Record<string, string> = {
-  日常: 'from-green-500',
-  悬疑: 'from-violet-500',
-  犯罪: 'from-red-500',
-}
-/** 类别 → 中文数字印章样式(卷宗档案风) */
-const SEAL_STYLE: Record<string, string> = {
-  日常: 'border-green-500/50 bg-green-500/10 text-green-300',
-  悬疑: 'border-violet-500/50 bg-violet-500/10 text-violet-300',
-  犯罪: 'border-red-500/50 bg-red-500/10 text-red-300',
-}
-/** 中文数字编号(卷宗编号) */
-const CN_NUM = ['壹', '贰', '叁']
 
 export function SceneSelect() {
   const state = useGameStore(selectState)
@@ -57,18 +43,8 @@ export function SceneSelect() {
               key={s.index}
               disabled={busy}
               onClick={() => void chooseScene(s.index)}
-              className={`group paper-frame paper-texture relative overflow-hidden rounded-xl border bg-slate-900/70 p-5 text-left transition-all duration-200 hover:-translate-y-1.5 hover:bg-slate-900 disabled:opacity-50 ${CATEGORY_STYLE[s.category] ?? 'border-slate-600'}`}
+              className={`group paper-frame paper-texture rounded-xl border bg-slate-900/70 p-5 text-left transition-all duration-200 hover:-translate-y-1.5 hover:bg-slate-900 disabled:opacity-50 ${CATEGORY_STYLE[s.category] ?? 'border-slate-600'}`}
             >
-              {/* 顶部类别色条 */}
-              <div
-                className={`absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r ${CATEGORY_BAR[s.category] ?? 'from-slate-500'} to-transparent opacity-70 transition-opacity group-hover:opacity-100`}
-              />
-              {/* 中文数字印章(右上角) */}
-              <span
-                className={`absolute right-3 top-3 rounded border px-1.5 py-0.5 font-bold tracking-widest ${SEAL_STYLE[s.category] ?? 'border-slate-600 text-slate-500'}`}
-              >
-                {CN_NUM[s.index - 1] ?? s.index}
-              </span>
               <div className="mb-2 text-xs font-medium tracking-widest opacity-80">
                 {s.category} · 场景 {s.index}
               </div>

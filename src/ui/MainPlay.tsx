@@ -6,7 +6,6 @@ import { useState } from 'react'
 import { useGameStore, selectState } from '../store'
 import { Icon } from './Icon'
 import { renderAiText } from './renderText'
-import { SceneCard } from './SceneCard'
 import { StatusPanel } from './StatusPanel'
 import { ClueGraph } from './ClueGraph'
 import { ReasoningPanel } from './ReasoningPanel'
@@ -79,9 +78,6 @@ export function MainPlay() {
           查看结局(本局已完结,仅可重开新局)
         </button>
       )}
-      {/* 场景氛围卡(开局大卡,回合中窄条) */}
-      <SceneCard />
-
       {/* 描述区:档案纸质感(纸纹+双线框+顶部金线+叙事首行缩进) */}
       <div className="paper-frame paper-texture relative overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900/70 p-6 backdrop-blur">
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
@@ -136,7 +132,7 @@ export function MainPlay() {
 
       {/* 选项:点选高亮 → 点发送提交(结束后除切换场景外全部禁用) */}
       <div className="space-y-2">
-        {state.options.map((o) => {
+        {state.options.map((o, i) => {
           const disabled = busy || o.cost > state.ap || (ended && o.kind !== 'switch-scene')
           const isSelected = selected === o.text
           return (
@@ -144,7 +140,8 @@ export function MainPlay() {
               key={o.id}
               disabled={disabled}
               onClick={() => handleOption(o)}
-              className={`flex w-full items-center gap-3 rounded-lg border p-3.5 text-left text-sm transition-all duration-150 ${
+              style={{ animationDelay: `${i * 70}ms` }}
+              className={`rise-in flex w-full items-center gap-3 rounded-lg border p-3.5 text-left text-sm transition-all duration-150 ${
                 disabled
                   ? 'cursor-not-allowed border-slate-800 text-slate-600'
                   : isSelected

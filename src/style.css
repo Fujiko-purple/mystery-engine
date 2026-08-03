@@ -38,6 +38,21 @@ body {
     0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
+/* ===== 渐入动画(选项/线索出现时的流式感;只动 opacity/transform,合成器友好) ===== */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise-in {
+  animation: rise-in 0.35s ease-out both;
+}
+
 /* ===== 首行缩进:中文叙事正文的阅读习惯 ===== */
 /* 对话/内心/观察等带标记样式的行(no-indent)不缩进 */
 .prose-indent > p:not(.no-indent) {

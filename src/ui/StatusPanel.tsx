@@ -25,7 +25,7 @@ export function StatusPanel() {
             {state.clues.map((c) => (
               <li
                 key={c.id}
-                className={`rounded border-l-2 px-2 py-1 text-sm leading-relaxed ${
+                className={`rise-in rounded border-l-2 px-2 py-1 text-sm leading-relaxed ${
                   c.category === '关键发现'
                     ? 'border-amber-500/70 bg-amber-500/15 font-medium text-amber-200'
                     : c.isKey
@@ -64,7 +64,7 @@ export function StatusPanel() {
             {state.suspicions.map((s) => (
               <li
                 key={s.id}
-                className={`rounded border-l-2 px-2 py-1 text-sm leading-relaxed ${
+                className={`rise-in rounded border-l-2 px-2 py-1 text-sm leading-relaxed ${
                   s.resolved
                     ? 'border-green-500/40 text-slate-600 line-through'
                     : 'border-slate-700/60 text-slate-400'
