@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, existsSync, rmSync } from 'node:fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, existsSync, rmSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
@@ -190,19 +190,44 @@ function llmProxyPlugin(defaultKey: string): Plugin {
           return
         }
 
-        // 壁纸端点:GET 读取(base64)/ POST 保存 / DELETE 删除
-        // 存 saves/wallpaper.jpg(与档案同级),图片本体落盘、明暗度由前端 localStorage 保存
-        if (rawPath === '/wallpaper') {
-          const WALLPAPER_FILE = join(ARCHIVE_DIR, '..', 'wallpaper.jpg')
+        // 壁纸库端点:GET 列表(含缩略图)/ GET ?action=image&id= 原图 / POST 上传 / DELETE ?id= 删除
+        // 存 saves/wallpapers/<id>.jpg + <id>-thumb.jpg;当前壁纸 id/明暗度/卡片透明度由前端 localStorage 保存
+        if (rawPath === '/wallpapers') {
+          const WALLPAPERS_DIR = join(ARCHIVE_DIR, '..', 'wallpapers')
           const method = (req.method ?? 'GET').toUpperCase()
+          const q = (k: string) => new URL(req.url ?? '', 'http://localhost').searchParams.get(k) ?? ''
           if (method === 'GET') {
+            const id = q('id')
+            if (q('action') === 'image' && /^[a-z0-9-]+$/i.test(id)) {
+              try {
+                const buf = readFileSync(join(WALLPAPERS_DIR, `${id}.jpg`))
+                res.setHeader('Content-Type', 'application/json')
+                res.end(JSON.stringify({ exists: true, data: `data:image/jpeg;base64,${buf.toString('base64')}` }))
+              } catch {
+                res.setHeader('Content-Type', 'application/json')
+                res.end(JSON.stringify({ exists: false }))
+              }
+              return
+            }
+            // 列表:全部壁纸(元数据 + 缩略图 base64)
             try {
-              const buf = readFileSync(WALLPAPER_FILE)
+              const files = readdirSync(WALLPAPERS_DIR).filter((f) => f.endsWith('.jpg') && !f.includes('-thumb'))
+              const list = files.map((f) => {
+                const wid = f.replace('.jpg', '')
+                const thumb = readFileSync(join(WALLPAPERS_DIR, `${wid}-thumb.jpg`))
+                const st = statSync(join(WALLPAPERS_DIR, f))
+                return {
+                  id: wid,
+                  name: wid,
+                  date: st.mtime.toISOString(),
+                  thumb: `data:image/jpeg;base64,${thumb.toString('base64')}`,
+                }
+              })
               res.setHeader('Content-Type', 'application/json')
-              res.end(JSON.stringify({ exists: true, data: `data:image/jpeg;base64,${buf.toString('base64')}` }))
+              res.end(JSON.stringify(list))
             } catch {
               res.setHeader('Content-Type', 'application/json')
-              res.end(JSON.stringify({ exists: false, data: null }))
+              res.end('[]')
             }
             return
           }
@@ -210,6 +235,7 @@ function llmProxyPlugin(defaultKey: string): Plugin {
             try {
               const body = JSON.parse(await readBody(req))
               const data = String(body.data ?? '')
+              const thumb = String(body.thumb ?? data)
               const m = data.match(/^data:image\/(png|jpe?g|webp);base64,(.+)$/i)
               if (!m) {
                 res.statusCode = 400
@@ -222,11 +248,14 @@ function llmProxyPlugin(defaultKey: string): Plugin {
                 res.end('图片过大(上限 5MB)')
                 return
               }
-              mkdirSync(ARCHIVE_DIR, { recursive: true })
-              writeFileSync(WALLPAPER_FILE, buf)
-              console.log(`[wallpaper] 壁纸已保存 (${buf.length} bytes)`)
-              res.end('OK')
-            } catch (e) {
+              const wid = `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+              mkdirSync(WALLPAPERS_DIR, { recursive: true })
+              writeFileSync(join(WALLPAPERS_DIR, `${wid}.jpg`), buf)
+              const mt = thumb.match(/^data:image\/(png|jpe?g|webp);base64,(.+)$/i)
+              if (mt) writeFileSync(join(WALLPAPERS_DIR, `${wid}-thumb.jpg`), Buffer.from(mt[2], 'base64'))
+              console.log(`[wallpaper] 壁纸已保存: ${wid} (${buf.length} bytes)`)
+              res.end(JSON.stringify({ id: wid }))
+            } catch {
               res.statusCode = 500
               res.end('保存失败')
             }
@@ -234,8 +263,12 @@ function llmProxyPlugin(defaultKey: string): Plugin {
           }
           if (method === 'DELETE') {
             try {
-              if (existsSync(WALLPAPER_FILE)) rmSync(WALLPAPER_FILE)
-              console.log('[wallpaper] 壁纸已移除')
+              const id = q('id')
+              if (/^[a-z0-9-]+$/i.test(id)) {
+                if (existsSync(join(WALLPAPERS_DIR, `${id}.jpg`))) rmSync(join(WALLPAPERS_DIR, `${id}.jpg`))
+                if (existsSync(join(WALLPAPERS_DIR, `${id}-thumb.jpg`))) rmSync(join(WALLPAPERS_DIR, `${id}-thumb.jpg`))
+                console.log(`[wallpaper] 壁纸已删除: ${id}`)
+              }
               res.end('OK')
             } catch {
               res.statusCode = 500

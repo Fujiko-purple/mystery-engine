@@ -23,7 +23,7 @@ export function SceneSelect() {
   return (
     <div className="space-y-6">
       {state.lastText && (
-        <div className="paper-frame paper-texture rounded-xl border border-slate-800 bg-slate-900/60 p-5 backdrop-blur">
+        <div className="paper-frame paper-texture rounded-xl border border-slate-800 surface p-5 backdrop-blur">
           {renderAiText(state.lastText)}
         </div>
       )}
@@ -43,7 +43,7 @@ export function SceneSelect() {
               key={s.index}
               disabled={busy}
               onClick={() => void chooseScene(s.index)}
-              className={`group paper-frame paper-texture rounded-xl border bg-slate-900/70 p-5 text-left transition-all duration-200 hover:-translate-y-1.5 hover:bg-slate-900 disabled:opacity-50 ${CATEGORY_STYLE[s.category] ?? 'border-slate-600'}`}
+              className={`group paper-frame paper-texture rounded-xl border surface p-5 text-left transition-all duration-200 hover:-translate-y-1.5 hover:bg-slate-900 disabled:opacity-50 ${CATEGORY_STYLE[s.category] ?? 'border-slate-600'}`}
             >
               <div className="mb-2 text-xs font-medium tracking-widest opacity-80">
                 {s.category} · 场景 {s.index}

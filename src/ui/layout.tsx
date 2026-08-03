@@ -9,16 +9,25 @@ import { useGameStore, selectState } from '../store'
 import { Icon } from './Icon'
 import { ApiSettings } from './ApiSettings'
 import { PromptEditor } from './PromptEditor'
-import { WallpaperModal } from './WallpaperModal'
+import { AppearanceModal } from './AppearanceModal'
 import { ArchiveModal } from './ArchiveModal'
 
-/** 全局背景(渐变 + 暗角;可换用户壁纸) */
+/** 全局背景(渐变 + 暗角;可换用户壁纸,卡片透明度由外观设置控制) */
 export function GameBackground({ children }: { children: ReactNode }) {
-  const wallpaperUrl = useGameStore((s) => s.wallpaper.url)
+  const wallpaperUrl = useGameStore((s) => s.wallpaper.activeUrl)
   const wallpaperDarkness = useGameStore((s) => s.wallpaper.darkness)
+  const cardAlpha = useGameStore((s) => s.wallpaper.cardAlpha)
 
   return (
-    <div className="relative min-h-screen bg-slate-950 text-slate-100">
+    <div
+      className="relative min-h-screen bg-slate-950 text-slate-100"
+      style={
+        {
+          '--card-alpha': String(cardAlpha),
+          '--card-alpha-strong': String(Math.min(1, cardAlpha + 0.2)),
+        } as React.CSSProperties
+      }
+    >
       {/* 用户壁纸层(所有场景生效)+ 明暗遮罩(0=原图无损,1=全黑) */}
       {wallpaperUrl && (
         <>
@@ -77,19 +86,19 @@ export function Hud() {
 
       <div className="flex items-center gap-4">
         {busy && <span className="animate-pulse text-xs text-violet-300">AI 思考中...</span>}
-        {/* 壁纸设置入口 */}
+        {/* 外观设置入口(壁纸库 + 卡片透明度) */}
         <button
           onClick={() => setWallpaperOpen(true)}
-          className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
-          title="更换整个界面的背景壁纸"
+          className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+          title="壁纸库与界面外观(卡片透明度/背景明暗)"
         >
           <Icon name="picture" size={14} className="mr-1.5 inline-block" />
-          壁纸
+          外观
         </button>
         {/* 档案库入口 */}
         <button
           onClick={() => setArchiveOpen(true)}
-          className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+          className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
           title="查看已归档的完结案件"
         >
           <Icon name="book" size={14} className="mr-1.5 inline-block" />
@@ -103,8 +112,8 @@ export function Hud() {
 
       {/* 档案库弹窗 */}
       {archiveOpen && <ArchiveModal onClose={() => setArchiveOpen(false)} />}
-      {/* 壁纸设置弹窗 */}
-      {wallpaperOpen && <WallpaperModal onClose={() => setWallpaperOpen(false)} />}
+      {/* 外观设置弹窗 */}
+      {wallpaperOpen && <AppearanceModal onClose={() => setWallpaperOpen(false)} />}
     </div>
   )
 }

@@ -53,14 +53,26 @@ interface GameStore {
   streamText: string
   /** 本回合 AI 调用的工具名(用于游玩记录) */
   turnTools: string[]
-  /** 壁纸:url(dataURL,空=未设置)+ 明暗度(0=原图无损,1=全黑;localStorage 持久化) */
-  wallpaper: { url: string | null; darkness: number }
-  loadWallpaper(): Promise<void>
-  /** 应用壁纸(上传压缩后的 dataURL,持久化到本地文件) */
-  applyWallpaper(data: string, darkness: number): Promise<void>
-  /** 实时调整明暗度(仅预览/保存数值,不重传图) */
+  /** 外观:壁纸库(list+active+activeUrl)+ 明暗度 + 卡片透明度(localStorage 持久化) */
+  wallpaper: {
+    list: Array<{ id: string; name: string; date: string; thumb: string }>
+    active: string | null
+    activeUrl: string | null
+    /** 背景明暗 0=原图无损,1=全黑 */
+    darkness: number
+    /** 界面卡片透明度 0.5-1(1=实心) */
+    cardAlpha: number
+  }
+  loadWallpapers(): Promise<void>
+  /** 上传新壁纸(原图+缩略图),自动设为当前 */
+  uploadWallpaper(data: string, thumb: string): Promise<void>
+  /** 切换当前壁纸 */
+  setActiveWallpaper(id: string): Promise<void>
+  deleteWallpaper(id: string): Promise<void>
+  /** 实时调整背景明暗(预览/保存) */
   setWallpaperDarkness(d: number): void
-  removeWallpaper(): Promise<void>
+  /** 实时调整卡片透明度(预览/保存) */
+  setCardAlpha(a: number): void
 
   init(): Promise<void>
   /** 加载本地档案库(含旧 localStorage 数据一次性迁移) */
@@ -178,8 +190,14 @@ export const useGameStore = create<GameStore>((set) => {
     thinkingStream: '',
     streamText: '',
     turnTools: [],
-    /** 明暗度默认 0(原图无损),用户可在壁纸设置里调 */
-    wallpaper: { url: null, darkness: Number(localStorage.getItem('mystery-wallpaper-darkness') ?? 0) },
+    /** 外观默认:明暗 0(原图无损),卡片透明度 0.7 */
+    wallpaper: {
+      list: [],
+      active: null,
+      activeUrl: null,
+      darkness: Number(localStorage.getItem('mystery-wallpaper-darkness') ?? 0),
+      cardAlpha: Number(localStorage.getItem('mystery-card-alpha') ?? 0.7),
+    },
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
     init() {
@@ -208,42 +226,71 @@ export const useGameStore = create<GameStore>((set) => {
       })
     },
 
-    /** 挂载时加载壁纸(本地文件 + localStorage 明暗度) */
-    async loadWallpaper() {
+    /** 挂载时加载壁纸库(列表 + 当前壁纸原图 + localStorage 明暗/透明度) */
+    async loadWallpapers() {
       try {
-        const r = await fetch('/api/wallpaper')
-        const j = (await r.json()) as { exists: boolean; data: string | null }
-        if (j.exists && j.data) {
-          set(() => ({ wallpaper: { url: j.data, darkness: Number(localStorage.getItem('mystery-wallpaper-darkness') ?? 0) } }))
+        const list = (await (await fetch('/api/wallpapers')).json()) as Array<{ id: string; name: string; date: string; thumb: string }>
+        const active = localStorage.getItem('mystery-wallpaper-active')
+        let activeUrl: string | null = null
+        if (active && list.some((w) => w.id === active)) {
+          const img = (await (await fetch(`/api/wallpapers?action=image&id=${active}`)).json()) as { exists: boolean; data?: string }
+          if (img.exists && img.data) activeUrl = img.data
         }
+        set((s) => ({
+          wallpaper: {
+            ...s.wallpaper,
+            list,
+            active: activeUrl ? active : null,
+            activeUrl: activeUrl ?? null,
+          },
+        }))
       } catch {
         /* 壁纸读取失败不影响游戏 */
       }
     },
 
-    /** 应用壁纸:POST 持久化到本地文件,成功后更新 UI */
-    async applyWallpaper(data: string, darkness: number) {
-      const r = await fetch('/api/wallpaper', {
+    /** 上传新壁纸(原图+缩略图),自动设为当前并加载 */
+    async uploadWallpaper(data: string, thumb: string) {
+      const r = await fetch('/api/wallpapers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data }),
+        body: JSON.stringify({ data, thumb }),
       })
       if (!r.ok) throw new Error('壁纸保存失败')
-      localStorage.setItem('mystery-wallpaper-darkness', String(darkness))
-      set(() => ({ wallpaper: { url: data, darkness } }))
+      const { id } = (await r.json()) as { id: string }
+      localStorage.setItem('mystery-wallpaper-active', id)
+      await useGameStore.getState().loadWallpapers()
     },
 
-    /** 实时调明暗度(预览用;保存时一并写入 localStorage) */
+    /** 切换当前壁纸 */
+    async setActiveWallpaper(id: string) {
+      const img = (await (await fetch(`/api/wallpapers?action=image&id=${id}`)).json()) as { exists: boolean; data?: string }
+      if (!img.exists || !img.data) throw new Error('壁纸不存在')
+      localStorage.setItem('mystery-wallpaper-active', id)
+      set((s) => ({ wallpaper: { ...s.wallpaper, active: id, activeUrl: img.data } }))
+    },
+
+    /** 删除壁纸(若删的是当前壁纸则恢复默认) */
+    async deleteWallpaper(id: string) {
+      await fetch(`/api/wallpapers?id=${id}`, { method: 'DELETE' })
+      const cur = useGameStore.getState().wallpaper
+      if (cur.active === id) {
+        localStorage.removeItem('mystery-wallpaper-active')
+        set((s) => ({ wallpaper: { ...s.wallpaper, active: null, activeUrl: null } }))
+      }
+      await useGameStore.getState().loadWallpapers()
+    },
+
+    /** 实时调背景明暗(预览用;写入 localStorage) */
     setWallpaperDarkness(d: number) {
       localStorage.setItem('mystery-wallpaper-darkness', String(d))
       set((s) => ({ wallpaper: { ...s.wallpaper, darkness: d } }))
     },
 
-    /** 移除壁纸:删本地文件,恢复默认背景 */
-    async removeWallpaper() {
-      await fetch('/api/wallpaper', { method: 'DELETE' })
-      localStorage.removeItem('mystery-wallpaper-darkness')
-      set(() => ({ wallpaper: { url: null, darkness: 0 } }))
+    /** 实时调卡片透明度(预览用;写入 localStorage) */
+    setCardAlpha(a: number) {
+      localStorage.setItem('mystery-card-alpha', String(a))
+      set((s) => ({ wallpaper: { ...s.wallpaper, cardAlpha: a } }))
     },
 
     /**

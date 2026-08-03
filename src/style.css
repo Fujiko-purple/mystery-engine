@@ -65,6 +65,20 @@ body {
   }
 }
 
+/* ===== 卡片背景统一变量(外观设置滑块控制)——主界面卡片透明化,壁纸透出 ===== */
+:root {
+  --card-alpha: 0.7;
+  --card-alpha-strong: 0.9;
+}
+/* 主卡片(描述区/侧栏/选项/输入栏等):透明度跟随滑块 */
+.surface {
+  background-color: rgb(15 23 42 / var(--card-alpha));
+}
+/* 固定栏(底部输入区/sticky):透明度更高,滚动时内容不干扰阅读 */
+.surface-strong {
+  background-color: rgb(15 23 42 / var(--card-alpha-strong));
+}
+
 /* ===== 渐入动画(选项/线索出现时的流式感;只动 opacity/transform,合成器友好) ===== */
 @keyframes rise-in {
   from {

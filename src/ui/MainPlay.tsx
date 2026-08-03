@@ -95,7 +95,7 @@ export function MainPlay() {
       <div className="flex items-start gap-4">
         {/* 左栏:档案侧栏(线索/疑点,滚动收纳;sticky 固定在页面左侧) */}
         <aside className="sticky top-20 hidden w-60 shrink-0 md:block">
-          <div className="paper-frame rounded-xl border border-slate-800 bg-slate-900/60 p-3 backdrop-blur">
+          <div className="paper-frame rounded-xl border border-slate-800 surface p-3 backdrop-blur">
             <StatusPanel
               actions={
                 <div className="flex items-center gap-1">
@@ -134,7 +134,7 @@ export function MainPlay() {
         {/* 中栏:正文流(工具行 → 描述区 → 推理复盘 → 选项) */}
         <div className="min-w-0 flex-1 space-y-4">
           {/* 描述区:档案纸质感(纸纹+双线框+顶部金线+叙事首行缩进) */}
-          <div className="paper-frame paper-texture relative overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900/70 p-6 backdrop-blur">
+          <div className="paper-frame paper-texture relative overflow-hidden rounded-xl border border-slate-700/60 surface p-6 backdrop-blur">
             <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
             {/* 开局引言条:仅第 0 回合显示场景描述(氛围引子,不重复 HUD 的场景名/难度) */}
             {state.turnCount === 0 && state.sceneDesc && (
@@ -175,10 +175,10 @@ export function MainPlay() {
                       : isSelected
                         ? 'translate-x-0.5 border-violet-400 bg-violet-500/15 shadow-[0_0_16px_rgba(139,92,246,0.25)]'
                         : o.kind === 'action'
-                          ? 'border-slate-700 bg-slate-900/70 hover:translate-x-0.5 hover:border-violet-500 hover:bg-slate-900'
+                          ? 'border-slate-700 surface hover:translate-x-0.5 hover:border-violet-500 hover:bg-slate-900'
                           : o.kind === 'mind-palace'
                             ? 'border-violet-500/40 bg-violet-500/5 hover:translate-x-0.5 hover:bg-violet-500/10'
-                            : 'border-slate-800 bg-slate-900/40 text-slate-400 hover:translate-x-0.5 hover:text-slate-200'
+                            : 'border-slate-800 surface text-slate-400 hover:translate-x-0.5 hover:text-slate-200'
                   }`}
                 >
                   {/* 圆形徽标:图标/编号(选中变实心) */}
@@ -231,7 +231,7 @@ export function MainPlay() {
       {/* 线索关系图抽屉:fixed 浮层覆盖页面右侧,不参与布局流(正文宽度不变) */}
       {graphOpen && (
         <div className="fixed bottom-24 right-4 top-20 z-30 w-80 max-w-[calc(100vw-2rem)]">
-          <div className="paper-frame flex h-full flex-col rounded-xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl backdrop-blur">
+          <div className="paper-frame flex h-full flex-col rounded-xl border border-slate-700 surface-strong p-3 shadow-2xl backdrop-blur">
             <div className="mb-2 flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
                 <Icon name="network" size={13} />
@@ -253,7 +253,7 @@ export function MainPlay() {
       )}
 
       {/* 底部固定区(DS 对话式):无论滚动到哪里都贴底可见 */}
-      <div className="sticky bottom-0 -mx-4 space-y-2 bg-slate-950/85 px-4 py-2.5 backdrop-blur">
+      <div className="sticky bottom-0 -mx-4 space-y-2 surface-strong px-4 py-2.5 backdrop-blur">
         {/* 状态条(Minecraft 式):无卡片包裹,直接悬浮 */}
         <div className="flex items-center justify-center gap-10">
           <div className="flex items-center gap-1.5" title="行动点">
@@ -286,7 +286,7 @@ export function MainPlay() {
         </div>
 
         {/* 发送栏:已选行动 or 自由行动输入 */}
-        <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-2">
+        <div className="rounded-lg border border-slate-800 surface p-2">
         {selected ? (
           <div className="flex items-center gap-2">
             <span className="flex-1 truncate text-sm text-violet-200">

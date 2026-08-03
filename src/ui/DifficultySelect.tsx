@@ -50,7 +50,7 @@ export function DifficultySelect() {
             key={o.d}
             disabled={busy}
             onClick={() => void chooseDifficulty(o.d)}
-            className={`w-full rounded-xl border bg-slate-900/70 p-5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-900 disabled:opacity-50 ${o.style}`}
+            className={`w-full rounded-xl border surface p-5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-900 disabled:opacity-50 ${o.style}`}
           >
             <div className="mb-1 flex items-center gap-2 text-lg font-bold text-slate-100">
               <span className={`h-2.5 w-2.5 rounded-full ${o.dot}`} />

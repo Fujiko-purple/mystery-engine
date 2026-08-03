@@ -17,15 +17,15 @@ import { Ending } from './ui/Ending'
 export default function App() {
   const state = useGameStore(selectState)
   const loadArchive = useGameStore((s) => s.loadArchive)
-  const loadWallpaper = useGameStore((s) => s.loadWallpaper)
+  const loadWallpapers = useGameStore((s) => s.loadWallpapers)
   const endingOpen = useGameStore((s) => s.endingOpen)
   const setEndingOpen = useGameStore((s) => s.setEndingOpen)
 
-  // 挂载即加载本地档案库(含旧 localStorage 数据迁移)与壁纸,按钮随时可点
+  // 挂载即加载本地档案库(含旧 localStorage 数据迁移)与壁纸库,按钮随时可点
   useEffect(() => {
     void loadArchive()
-    void loadWallpaper()
-  }, [loadArchive, loadWallpaper])
+    void loadWallpapers()
+  }, [loadArchive, loadWallpapers])
 
   return (
     <GameBackground>
