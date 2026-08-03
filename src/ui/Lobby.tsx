@@ -15,7 +15,7 @@ export function Lobby() {
   const lightOn = useGameStore((s) => s.lightOn)
 
   return (
-    <div className="relative flex min-h-[70vh] flex-col items-center justify-center px-4">
+    <div className="relative flex min-h-[calc(100vh-5rem)] flex-col items-center justify-center px-4">
       {/* 背景:一体化桌面场景(墙面 + 桌沿光线 + 木纹桌面) */}
       <div className="table-scene pointer-events-none absolute inset-0" />
       <div className="table-edge pointer-events-none absolute inset-x-0 top-[14%] h-1" />
