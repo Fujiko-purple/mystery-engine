@@ -53,16 +53,12 @@ interface GameStore {
   streamText: string
   /** 本回合 AI 调用的工具名(用于游玩记录) */
   turnTools: string[]
-  /** 环境灯光(全局):开灯=场景明亮;关灯=场景沉入黑暗,只剩案卷在光下 */
-  lightOn: boolean
 
   init(): Promise<void>
   /** 加载本地档案库(含旧 localStorage 数据一次性迁移) */
   loadArchive(): Promise<void>
   /** 删除一条档案(本地文件删除成功后才更新 UI) */
   removeArchiveEntry(id: string): void
-  /** 切换环境灯光(开灯/关灯) */
-  setLightOn(v: boolean): void
   /** 选择场景:直接进入难度选择(不调 AI,选完难度才一次性开局) */
   chooseScene(index: number): void
   /** 从难度选择返回重选剧情(纯流程,无 AI 调用) */
@@ -174,7 +170,6 @@ export const useGameStore = create<GameStore>((set) => {
     thinkingStream: '',
     streamText: '',
     turnTools: [],
-    lightOn: true,
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
     init() {
@@ -201,11 +196,6 @@ export const useGameStore = create<GameStore>((set) => {
       void deleteArchiveEntry(id).then((ok) => {
         if (ok) set((s2) => ({ archive: s2.archive.filter((a) => a.id !== id) }))
       })
-    },
-
-    /** 环境灯光开关(全局状态,HUD 按钮控制) */
-    setLightOn(v: boolean) {
-      set(() => ({ lightOn: v }))
     },
 
     /**
