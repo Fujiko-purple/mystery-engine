@@ -49,6 +49,8 @@ interface GameStore {
   pendingDifficulty: Difficulty | null
   /** AI 思维链实时流(等待回复期间增量显示) */
   thinkingStream: string
+  /** AI 正文实时流:生成期间逐字增量显示(完成后切换为引擎处理后的最终正文 lastText) */
+  streamText: string
   /** 本回合 AI 调用的工具名(用于游玩记录) */
   turnTools: string[]
 
@@ -72,7 +74,7 @@ interface GameStore {
 
 /** 包装引擎调用:统一 busy/error 处理,成功回合后记录回放与游玩日志;结局时自动归档 */
 async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn: (s: GameStore) => Promise<GameState>) {
-  set(() => ({ busy: true, error: null, thinkingStream: '', turnTools: [] }))
+  set(() => ({ busy: true, error: null, thinkingStream: '', streamText: '', turnTools: [] }))
   try {
     const s = useGameStore.getState()
     // 上回合的奖励/警告通知已写入回放历史,新回合开始前清除(不再重复显示)
@@ -142,16 +144,17 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         set((s2) => ({ archive: [entry, ...s2.archive], archived: true, endingOpen: true }))
       }
     }
-    set(() => ({ busy: false }))
+    set(() => ({ busy: false, streamText: '' }))
   } catch (e) {
-    set(() => ({ busy: false, error: e instanceof Error ? e.message : String(e) }))
+    set(() => ({ busy: false, streamText: '', error: e instanceof Error ? e.message : String(e) }))
   }
 }
 
 export const useGameStore = create<GameStore>((set) => {
-  /** 流式回调:思维链增量写入 thinkingStream;工具调用记入 turnTools */
+  /** 流式回调:思维链/正文增量写入对应流;工具调用记入 turnTools */
   const streamCallbacks = (): StreamCallbacks => ({
     onReasoning: (d) => set((s) => ({ thinkingStream: s.thinkingStream + d })),
+    onText: (d) => set((s) => ({ streamText: s.streamText + d })),
     onTools: (tools) => set((s) => ({ turnTools: [...s.turnTools, ...tools.map((t) => t.name)] })),
   })
 
@@ -165,6 +168,7 @@ export const useGameStore = create<GameStore>((set) => {
     endingOpen: false,
     pendingDifficulty: null,
     thinkingStream: '',
+    streamText: '',
     turnTools: [],
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */

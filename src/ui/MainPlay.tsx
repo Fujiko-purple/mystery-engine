@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { useGameStore, selectState } from '../store'
 import { Icon } from './Icon'
-import { TypewriterText } from './TypewriterText'
+import { renderAiText } from './renderText'
 import { SceneCard } from './SceneCard'
 import { StatusPanel } from './StatusPanel'
 import { ClueGraph } from './ClueGraph'
@@ -15,6 +15,7 @@ import { HistoryModal } from './HistoryModal'
 export function MainPlay() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
+  const streamText = useGameStore((s) => s.streamText)
   const act = useGameStore((s) => s.act)
   const doSwitchScene = useGameStore((s) => s.doSwitchScene)
   const endingOpen = useGameStore((s) => s.endingOpen)
@@ -89,7 +90,8 @@ export function MainPlay() {
             <span className="text-slate-600">行动:</span> {state.lastAction}
           </div>
         )}
-        <TypewriterText text={state.lastText} className="prose-indent min-h-24" />
+        {/* 生成期间显示流式正文(streamText),完成后切换为引擎处理的最终正文 */}
+        <div className="prose-indent min-h-24">{renderAiText(streamText || state.lastText)}</div>
         {/* 关键发现不再显示在正文区:内容已自动登记进状态栏线索(🔑 关键发现) */}
         {state.lastWarning && (
           <div className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
