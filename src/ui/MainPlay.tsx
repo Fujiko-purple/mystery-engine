@@ -108,16 +108,20 @@ export function MainPlay() {
       <div className="grid grid-cols-2 gap-2">
         <button
           onClick={() => setHistoryOpen(true)}
-          className="rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:text-slate-200"
+          className="flex items-center justify-center gap-2 rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:border-slate-600 hover:text-slate-200"
         >
-          <Icon name="scroll" className="mr-1.5 inline-block" />
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-800/80 text-slate-400">
+            <Icon name="scroll" size={14} />
+          </span>
           剧情回放
         </button>
         <button
           onClick={() => setGraphOpen(!graphOpen)}
-          className="rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:text-slate-200"
+          className="flex items-center justify-center gap-2 rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:border-slate-600 hover:text-slate-200"
         >
-          <Icon name="network" className="mr-1.5 inline-block" />
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-800/80 text-slate-400">
+            <Icon name="network" size={14} />
+          </span>
           线索关系图 {graphOpen ? '▾ 收起' : '▸ 展开'}
         </button>
       </div>
@@ -140,39 +144,54 @@ export function MainPlay() {
               key={o.id}
               disabled={disabled}
               onClick={() => handleOption(o)}
-              className={`w-full rounded-lg border p-3.5 text-left text-sm transition-all duration-150 ${
+              className={`flex w-full items-center gap-3 rounded-lg border p-3.5 text-left text-sm transition-all duration-150 ${
                 disabled
                   ? 'cursor-not-allowed border-slate-800 text-slate-600'
                   : isSelected
-                    ? 'border-violet-400 bg-violet-500/15 shadow-[0_0_16px_rgba(139,92,246,0.25)]'
+                    ? 'translate-x-0.5 border-violet-400 bg-violet-500/15 shadow-[0_0_16px_rgba(139,92,246,0.25)]'
                     : o.kind === 'action'
-                      ? 'border-slate-700 bg-slate-900/70 hover:border-violet-500 hover:bg-slate-900'
+                      ? 'border-slate-700 bg-slate-900/70 hover:translate-x-0.5 hover:border-violet-500 hover:bg-slate-900'
                       : o.kind === 'mind-palace'
-                        ? 'border-violet-500/40 bg-violet-500/5 hover:bg-violet-500/10'
-                        : 'border-slate-800 bg-slate-900/40 text-slate-400 hover:text-slate-200'
+                        ? 'border-violet-500/40 bg-violet-500/5 hover:translate-x-0.5 hover:bg-violet-500/10'
+                        : 'border-slate-800 bg-slate-900/40 text-slate-400 hover:translate-x-0.5 hover:text-slate-200'
               }`}
             >
+              {/* 圆形徽标:图标/编号(选中变实心) */}
               <span
-                className={`mr-2 inline-flex items-center gap-1 ${disabled ? 'text-slate-700' : 'text-violet-400'}`}
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${
+                  disabled
+                    ? 'border-slate-800 text-slate-700'
+                    : isSelected
+                      ? 'border-violet-400 bg-violet-500/25 text-violet-100'
+                      : 'border-slate-700 text-violet-400'
+                }`}
               >
                 {o.id === 'free' ? (
-                  <Icon name="pencil" />
+                  <Icon name="pencil" size={13} />
                 ) : o.id === 'mind-palace' ? (
-                  <Icon name="brain" />
+                  <Icon name="brain" size={13} />
                 ) : o.id === 'switch-scene' ? (
-                  <Icon name="refresh" />
+                  <Icon name="refresh" size={13} />
                 ) : (
                   <span className="text-xs font-bold tabular-nums">{o.id}</span>
                 )}
               </span>
-              {o.text}
+              <span className="flex-1">{o.text}</span>
               {o.cost > 0 && (
-                <span className={`ml-2 inline-flex items-center gap-0.5 text-xs ${disabled ? 'text-slate-700' : 'text-slate-500'}`}>
-                  <Icon name="clock" size={12} />
-                  {o.cost}点
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${
+                    disabled ? 'bg-slate-800/60 text-slate-700' : 'bg-slate-800 text-slate-500'
+                  }`}
+                >
+                  <Icon name="clock" size={10} className="mr-0.5 inline-block" />
+                  {o.cost} AP
                 </span>
               )}
-              {isSelected && <span className="ml-2 text-violet-300">✓ 已选</span>}
+              {isSelected && (
+                <span className="shrink-0 text-violet-300">
+                  <Icon name="check" size={14} />
+                </span>
+              )}
             </button>
           )
         })}

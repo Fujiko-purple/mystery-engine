@@ -220,6 +220,12 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M19 12H5" />
     </>
   ),
+  'arrow-right': (
+    <>
+      <path d="M5 12h14" />
+      <path d="m12 5 7 7-7 7" />
+    </>
+  ),
 }
 
 export type IconName = keyof typeof ICONS

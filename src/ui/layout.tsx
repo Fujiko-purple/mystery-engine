@@ -160,19 +160,28 @@ export function ThinkingIndicator() {
 
   if (!busy || !thinkingStream) return null
   return (
-    <div className="mb-4 rounded-xl border border-violet-500/20 bg-violet-500/5 p-3">
-      <button
-        onClick={() => setOpen(!open)}
-        className="text-xs text-violet-300 transition hover:text-violet-200"
-      >
-        <Icon name="brain" size={14} className="mr-1.5 inline-block" />
-        深度思考中...{open ? ' ▴ 收起' : ' ▾ 查看'}
-      </button>
-      {open && (
-        <div className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-slate-500">
-          {thinkingStream}
-        </div>
-      )}
+    /* 渐变描边(紫→琥珀)+ 内层深底:思考状态的氛围框 */
+    <div className="mb-4 rounded-xl bg-gradient-to-r from-violet-500/40 via-slate-700/20 to-amber-500/20 p-px">
+      <div className="rounded-[11px] bg-slate-950/95 p-3">
+        <button
+          onClick={() => setOpen(!open)}
+          className="flex w-full items-center gap-2 text-left text-xs text-violet-300 transition hover:text-violet-200"
+        >
+          {/* 呼吸指示灯(只动 opacity/scale,合成器友好) */}
+          <span className="relative flex h-2 w-2 shrink-0">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-violet-400 opacity-60" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-violet-400" />
+          </span>
+          <Icon name="brain" size={14} className="shrink-0 text-violet-400" />
+          正在推演…
+          <span className="ml-auto shrink-0 text-violet-400/60">{open ? '▴ 收起' : '▾ 查看推理'}</span>
+        </button>
+        {open && (
+          <div className="paper-texture mt-2 max-h-44 overflow-y-auto whitespace-pre-wrap rounded-lg border border-violet-500/20 bg-slate-900/60 p-3 text-xs leading-relaxed text-slate-400">
+            {thinkingStream}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

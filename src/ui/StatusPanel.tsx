@@ -25,12 +25,12 @@ export function StatusPanel() {
             {state.clues.map((c) => (
               <li
                 key={c.id}
-                className={`rounded px-2 py-1 text-sm leading-relaxed ${
+                className={`rounded border-l-2 px-2 py-1 text-sm leading-relaxed ${
                   c.category === '关键发现'
-                    ? 'bg-amber-500/15 font-medium text-amber-200'
+                    ? 'border-amber-500/70 bg-amber-500/15 font-medium text-amber-200'
                     : c.isKey
-                      ? 'bg-amber-500/10 text-amber-200'
-                      : 'text-slate-400'
+                      ? 'border-amber-500/50 bg-amber-500/10 text-amber-200'
+                      : 'border-slate-700/60 text-slate-400'
                 }`}
               >
                 {CLUE_ICONS[c.category]} {c.text}
@@ -64,8 +64,10 @@ export function StatusPanel() {
             {state.suspicions.map((s) => (
               <li
                 key={s.id}
-                className={`rounded px-2 py-1 text-sm leading-relaxed ${
-                  s.resolved ? 'text-slate-600 line-through' : 'text-slate-400'
+                className={`rounded border-l-2 px-2 py-1 text-sm leading-relaxed ${
+                  s.resolved
+                    ? 'border-green-500/40 text-slate-600 line-through'
+                    : 'border-slate-700/60 text-slate-400'
                 }`}
               >
                 {s.text}
