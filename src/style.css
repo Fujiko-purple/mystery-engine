@@ -38,6 +38,14 @@ body {
     0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
+/* ===== 木桌纹理(大厅环境:开灯时可见的实体房间感) ===== */
+.wood-table {
+  background-image:
+    repeating-linear-gradient(90deg, rgba(139, 94, 50, 0.1) 0 2px, transparent 2px 70px),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 9px),
+    linear-gradient(to bottom, #46331f, #241a10);
+}
+
 /* ===== 背景氛围动效:漂浮光斑(只动 transform,合成器友好) ===== */
 @keyframes drift-a {
   0%,
