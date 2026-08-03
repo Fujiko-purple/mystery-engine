@@ -80,7 +80,7 @@ export function MainPlay() {
 
   return (
     /* 视口内自适应:整页固定高度,三栏内部滚动,底部输入区贴底——页面永不滚动 */
-    <div className="flex h-[calc(100vh-7.5rem)] flex-col">
+    <div className="flex h-[calc(100vh-8.5rem)] flex-col">
       {/* 三栏内容区(内部滚动) */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {/* 结局已结算且卡片已关闭:提供重新打开入口 */}

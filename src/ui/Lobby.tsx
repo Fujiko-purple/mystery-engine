@@ -11,7 +11,7 @@ export function Lobby() {
   const init = useGameStore((s) => s.init)
 
   return (
-    <div className="relative flex min-h-[calc(100vh-5rem)] flex-col items-center justify-center px-4">
+    <div className="relative flex min-h-[60vh] flex-col items-center justify-center px-4">
       {/* 案卷纸页:轻旋转 + 方向性投影 */}
       <div className="relative w-full max-w-lg rotate-[0.6deg]">
         <div
