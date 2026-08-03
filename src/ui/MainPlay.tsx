@@ -85,8 +85,8 @@ export function MainPlay() {
 
       {/* 三栏布局:左档案 | 中正文流 | 右关系图(展开时) */}
       <div className="flex items-start gap-4">
-        {/* 左栏:档案侧栏(线索/疑点,滚动收纳) */}
-        <aside className="hidden w-60 shrink-0 md:block">
+        {/* 左栏:档案侧栏(线索/疑点,滚动收纳;sticky 固定在页面左侧) */}
+        <aside className="sticky top-20 hidden w-60 shrink-0 md:block">
           <div className="paper-frame rounded-xl border border-slate-800 bg-slate-900/60 p-3 backdrop-blur">
             <StatusPanel />
           </div>
@@ -94,8 +94,8 @@ export function MainPlay() {
 
         {/* 中栏:正文流(工具行 → 描述区 → 推理复盘 → 选项) */}
         <div className="min-w-0 flex-1 space-y-4">
-          {/* 工具行:剧情回放 + 线索关系图 */}
-          <div className="grid grid-cols-2 gap-2">
+          {/* 工具行:剧情回放(关系图按钮在右栏) */}
+          <div>
             <button
               onClick={() => setHistoryOpen(true)}
               className="flex items-center justify-center gap-2 rounded-lg border border-slate-800 bg-slate-900/50 p-2 text-xs text-slate-400 transition hover:border-slate-600 hover:text-slate-200"
@@ -104,15 +104,6 @@ export function MainPlay() {
                 <Icon name="scroll" size={13} />
               </span>
               剧情回放
-            </button>
-            <button
-              onClick={() => setGraphOpen(!graphOpen)}
-              className="flex items-center justify-center gap-2 rounded-lg border border-slate-800 bg-slate-900/50 p-2 text-xs text-slate-400 transition hover:border-slate-600 hover:text-slate-200"
-            >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-800/80 text-slate-400">
-                <Icon name="network" size={13} />
-              </span>
-              线索关系图 {graphOpen ? '▾ 收起' : '▸ 展开'}
             </button>
           </div>
 
@@ -209,49 +200,71 @@ export function MainPlay() {
           <ReasoningPanel />
         </div>
 
-        {/* 右栏:线索关系图(展开时显示,收起时正文占满) */}
-        {graphOpen && (
-          <aside className="hidden w-72 shrink-0 lg:block">
+        {/* 右栏:线索关系图(平时是展开按钮,展开后为图谱面板;sticky 固定在右侧) */}
+        <aside className="sticky top-20 hidden w-72 shrink-0 lg:block">
+          {graphOpen ? (
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 backdrop-blur">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                  <Icon name="network" size={13} />
+                  线索关系图
+                </span>
+                <button
+                  onClick={() => setGraphOpen(false)}
+                  className="rounded px-1.5 py-0.5 text-xs text-slate-500 transition hover:text-slate-300"
+                >
+                  收起 ▴
+                </button>
+              </div>
               <ClueGraph />
             </div>
-          </aside>
-        )}
+          ) : (
+            <button
+              onClick={() => setGraphOpen(true)}
+              className="w-full rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs text-slate-400 transition hover:border-violet-500/50 hover:text-slate-200"
+            >
+              <Icon name="network" size={13} className="mr-1.5 inline-block" />
+              线索关系图 ▸
+            </button>
+          )}
+        </aside>
       </div>
 
-      {/* 底部状态条(Minecraft 式):贴近操作区,一眼可见 AP 余量 */}
-      <div className="flex items-center justify-center gap-10 rounded-lg border border-slate-800 bg-slate-900/50 px-4 py-2.5">
-        <div className="flex items-center gap-1.5" title="行动点">
-          <Icon name="clock" size={13} className="mr-1 text-slate-500" />
-          {Array.from({ length: state.maxAp }, (_, i) => (
-            <div
-              key={i}
-              className={`h-3 w-5 rounded-sm ${
-                i < state.ap
-                  ? state.ap <= 1
-                    ? 'bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.6)]'
-                    : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.4)]'
-                  : 'bg-slate-800'
-              }`}
-            />
-          ))}
-          <span className={`ml-1 text-xs tabular-nums ${state.ap <= 1 ? 'font-bold text-red-400' : 'text-slate-400'}`}>
-            {state.ap}/{state.maxAp}
-          </span>
+      {/* 底部固定区(DS 对话式):无论滚动到哪里都贴底可见 */}
+      <div className="sticky bottom-0 -mx-4 space-y-2 bg-slate-950/85 px-4 py-2.5 backdrop-blur">
+        {/* 状态条(Minecraft 式):无卡片包裹,直接悬浮 */}
+        <div className="flex items-center justify-center gap-10">
+          <div className="flex items-center gap-1.5" title="行动点">
+            <Icon name="clock" size={13} className="mr-1 text-slate-500" />
+            {Array.from({ length: state.maxAp }, (_, i) => (
+              <div
+                key={i}
+                className={`h-3 w-5 rounded-sm ${
+                  i < state.ap
+                    ? state.ap <= 1
+                      ? 'bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.6)]'
+                      : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.4)]'
+                    : 'bg-slate-800'
+                }`}
+              />
+            ))}
+            <span className={`ml-1 text-xs tabular-nums ${state.ap <= 1 ? 'font-bold text-red-400' : 'text-slate-400'}`}>
+              {state.ap}/{state.maxAp}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5" title="负面影响">
+            <Icon name="alert" size={13} className="mr-1 text-slate-500" />
+            {Array.from({ length: state.maxNegativeImpacts }, (_, i) => (
+              <div
+                key={i}
+                className={`h-3 w-3 rounded-full ${i < state.negativeImpacts ? 'bg-red-500' : 'bg-slate-800'}`}
+              />
+            ))}
+          </div>
         </div>
-        <div className="flex items-center gap-1.5" title="负面影响">
-          <Icon name="alert" size={13} className="mr-1 text-slate-500" />
-          {Array.from({ length: state.maxNegativeImpacts }, (_, i) => (
-            <div
-              key={i}
-              className={`h-3 w-3 rounded-full ${i < state.negativeImpacts ? 'bg-red-500' : 'bg-slate-800'}`}
-            />
-          ))}
-        </div>
-      </div>
 
-      {/* 发送栏:已选行动 or 自由行动输入 */}
-      <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-2">
+        {/* 发送栏:已选行动 or 自由行动输入 */}
+        <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-2">
         {selected ? (
           <div className="flex items-center gap-2">
             <span className="flex-1 truncate text-sm text-violet-200">
@@ -298,6 +311,7 @@ export function MainPlay() {
             </button>
           </div>
         )}
+      </div>
       </div>
 
       {/* 剧情回放弹窗 */}

@@ -14,7 +14,7 @@ import { ArchiveModal } from './ArchiveModal'
 /** 全局背景(渐变 + 暗角) */
 export function GameBackground({ children }: { children: ReactNode }) {
   return (
-    <div className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-100">
+    <div className="relative min-h-screen bg-slate-950 text-slate-100">
       {/* 氛围渐变层 */}
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(139,92,246,0.12),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(245,158,11,0.06),transparent_50%)]" />
       {/* 漂浮光斑(缓慢位移,营造雾气浮动感;低饱和去霓虹,减弱动效时静止) */}
@@ -49,7 +49,7 @@ export function Hud() {
   const [archiveOpen, setArchiveOpen] = useState(false)
 
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div className="sticky top-0 z-40 -mx-4 mb-6 flex flex-wrap items-center justify-between gap-3 bg-slate-950/85 px-4 py-2 backdrop-blur">
       <div className="flex items-center gap-3 text-sm text-slate-300">
         <Icon name="search" size={18} className="text-amber-400/70" />
         <span className="font-semibold">{state.sceneName || '推理游戏引擎'}</span>

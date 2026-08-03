@@ -1,7 +1,8 @@
 /**
  * 线索关系图 —— 由引擎的线索/关系结构化数据自动渲染
- * 布局:环形(节点=线索,边=关系),下方附关系列表与图例。
- * 彻底解决原纯文本方案的「线索关系不清晰混乱」问题:图形由代码生成,永不乱。
+ * 环形图:节点=线索(图标),边=关系(符号标注中点)。
+ * 交互:悬停高亮关联;点击节点聚焦——右侧详情只显示该线索的关系,
+ * 成对关系合并显示,消除「按线索分组列表」的重复冗余。
  */
 
 import { useMemo, useState } from 'react'
@@ -29,7 +30,8 @@ const NODE_R = 19
 
 export function ClueGraph() {
   const state = useGameStore(selectState)
-  const [highlight, setHighlight] = useState<string | null>(null)
+  /** 当前聚焦的线索 id(点击节点;再次点击取消) */
+  const [selected, setSelected] = useState<string | null>(null)
 
   const clues = state.clues
   const links = state.clueLinks
@@ -47,15 +49,31 @@ export function ClueGraph() {
     return { x: CX + R * Math.cos(a), y: CY + R * Math.sin(a) }
   }
 
-  /** 某线索参与的所有关系(用于高亮) */
+  /** 某线索参与的所有关系(悬停高亮用) */
   const relatedOf = (id: string) =>
-    links.filter((l) => l.fromId === id || l.toId === id).map((l) => l.fromId === id ? l.toId : l.fromId)
+    links.filter((l) => l.fromId === id || l.toId === id).map((l) => (l.fromId === id ? l.toId : l.fromId))
+
+  /** 某线索的成对关系(双向合并,消除重复) */
+  const pairsOf = (id: string) => {
+    const seen = new Set<string>()
+    const pairs: Array<{ other: string; rel: string; note?: string }> = []
+    for (const l of links) {
+      if (l.fromId !== id && l.toId !== id) continue
+      const other = l.fromId === id ? l.toId : l.fromId
+      if (seen.has(other)) continue
+      seen.add(other)
+      pairs.push({ other, rel: l.relation, note: l.note })
+    }
+    return pairs
+  }
 
   const connectedIds = new Set(links.flatMap((l) => [l.fromId, l.toId]))
+  const selectedClue = selected ? byId.get(selected) : null
+  const selectedPairs = selected ? pairsOf(selected) : []
 
   return (
-    <div className="space-y-4">
-      {/* SVG 关系图 */}
+    <div className="space-y-3">
+      {/* SVG 环形关系图 */}
       <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="mx-auto w-full max-w-sm">
         {/* 连线 */}
         {links.map((l, i) => {
@@ -66,9 +84,9 @@ export function ClueGraph() {
           const p2 = pos(b)
           const mx = (p1.x + p2.x) / 2
           const my = (p1.y + p2.y) / 2
-          const active = highlight === null || highlight === l.fromId || highlight === l.toId
+          const active = selected === null || selected === l.fromId || selected === l.toId
           return (
-            <g key={i} opacity={active ? 1 : 0.15} className="transition-opacity">
+            <g key={i} opacity={active ? 1 : 0.12} className="transition-opacity">
               <line
                 x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}
                 stroke={l.relation === '⊗' ? '#f87171' : '#64748b'}
@@ -88,21 +106,23 @@ export function ClueGraph() {
         {/* 节点 */}
         {clues.map((c, i) => {
           const p = pos(i)
-          const dimmed = highlight !== null && !relatedOf(c.id).includes(c.id) && highlight !== c.id
+          const isSelected = selected === c.id
+          const dimmed = selected !== null && !isSelected && !relatedOf(c.id).includes(c.id)
           return (
             <g
               key={c.id}
               transform={`translate(${p.x},${p.y})`}
               opacity={dimmed ? 0.2 : 1}
               className="cursor-pointer transition-opacity"
-              onMouseEnter={() => setHighlight(c.id)}
-              onMouseLeave={() => setHighlight(null)}
+              onMouseEnter={() => setSelected((cur) => cur ?? c.id)}
+              onMouseLeave={() => setSelected((cur) => cur)}
+              onClick={() => setSelected(isSelected ? null : c.id)}
             >
               <circle
-                r={NODE_R}
+                r={isSelected ? NODE_R + 3 : NODE_R}
                 className={c.isKey ? 'fill-amber-500/20' : 'fill-slate-800'}
-                stroke={c.isKey ? '#f59e0b' : connectedIds.has(c.id) ? '#8b5cf6' : '#475569'}
-                strokeWidth={1.5}
+                stroke={isSelected ? '#f59e0b' : c.isKey ? '#f59e0b' : connectedIds.has(c.id) ? '#8b5cf6' : '#475569'}
+                strokeWidth={isSelected ? 2 : 1.5}
               />
               <text textAnchor="middle" dy="5" fontSize={16}>
                 {CLUE_ICONS[c.category]}
@@ -116,32 +136,30 @@ export function ClueGraph() {
         })}
       </svg>
 
-      {/* 关系列表(按线索分组) */}
-      {links.length > 0 && (
-        <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-4 text-sm">
-          {clues.map((c) => {
-            const out = links.filter((l) => l.fromId === c.id)
-            if (out.length === 0) return null
-            return (
-              <div key={c.id}>
-                <div className="text-slate-300">
-                  {CLUE_ICONS[c.category]} {c.text}
-                </div>
-                <ul className="mt-0.5 space-y-0.5 pl-4">
-                  {out.map((l, i) => {
-                    const target = byId.get(l.toId)
-                    if (!target) return null
-                    return (
-                      <li key={i} className="text-slate-500">
-                        <span className="text-violet-400">{l.relation}</span> {target.text}
-                        {l.note && <span className="italic text-slate-600"> ({l.note})</span>}
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            )
-          })}
+      {/* 聚焦线索的关系详情(点击节点;成对合并,不重复) */}
+      {selectedClue && (
+        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
+          <div className={`font-semibold ${selectedClue.isKey ? 'text-amber-200' : 'text-slate-300'}`}>
+            {CLUE_ICONS[selectedClue.category]} {selectedClue.text}
+            {selectedClue.isKey && <span className="ml-1 text-[9px] text-amber-500">关键</span>}
+          </div>
+          {selectedPairs.length === 0 ? (
+            <p className="mt-1 text-slate-600">此线索暂无关联关系</p>
+          ) : (
+            <ul className="mt-1 space-y-0.5 pl-1">
+              {selectedPairs.map((p, i) => {
+                const other = byId.get(p.other)
+                if (!other) return null
+                return (
+                  <li key={i} className="text-slate-500">
+                    <span className="text-violet-400">{p.rel}</span>{' '}
+                    {CLUE_ICONS[other.category]} {other.text}
+                    {p.note && <span className="italic text-slate-600"> ({p.note})</span>}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
       )}
 
@@ -153,7 +171,7 @@ export function ClueGraph() {
             {r} {RELATION_MEANING[r]}
           </span>
         ))}
-        <span className="ml-2">(悬停节点可聚焦其关系)</span>
+        <span className="ml-2">(点击节点查看其关系)</span>
       </div>
     </div>
   )
