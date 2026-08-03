@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { useGameStore, selectState } from '../store'
 import { renderAiText } from './renderText'
+import { SceneCard } from './SceneCard'
 import { StatusPanel } from './StatusPanel'
 import { ClueGraph } from './ClueGraph'
 import { ReasoningPanel } from './ReasoningPanel'
@@ -75,6 +76,9 @@ export function MainPlay() {
           📜 查看结局(本局已完结,仅可重开新局)
         </button>
       )}
+      {/* 场景氛围卡(开局大卡,回合中窄条) */}
+      <SceneCard />
+
       {/* 描述区 */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 backdrop-blur">
         {state.lastAction && <div className="mb-3 text-sm text-slate-500">✓ 您选择了:{state.lastAction}</div>}

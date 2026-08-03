@@ -22,6 +22,17 @@ export function GameBackground({ children }: { children: ReactNode }) {
   )
 }
 
+/** 难度徽章(简单=绿/标准=黄/困难=红),HUD 与场景卡共用 */
+export function DifficultyBadge({ difficulty }: { difficulty: string }) {
+  const color =
+    difficulty === '简单'
+      ? 'bg-green-500/15 text-green-300'
+      : difficulty === '标准'
+        ? 'bg-yellow-500/15 text-yellow-300'
+        : 'bg-red-500/15 text-red-300'
+  return <span className={`rounded-full px-2 py-0.5 text-xs ${color}`}>⚙️ {difficulty}</span>
+}
+
 /** HUD 顶栏:场景/难度/回合 + AP 条 + 负面影响 + 档案库/API 入口 */
 export function Hud() {
   const state = useGameStore(selectState)
@@ -33,19 +44,7 @@ export function Hud() {
       <div className="flex items-center gap-3 text-sm text-slate-300">
         <span className="text-lg">🔍</span>
         <span className="font-semibold">{state.sceneName || '推理游戏引擎'}</span>
-        {state.difficulty && (
-          <span
-            className={`rounded-full px-2 py-0.5 text-xs ${
-              state.difficulty === '简单'
-                ? 'bg-green-500/15 text-green-300'
-                : state.difficulty === '标准'
-                  ? 'bg-yellow-500/15 text-yellow-300'
-                  : 'bg-red-500/15 text-red-300'
-            }`}
-          >
-            ⚙️ {state.difficulty}
-          </span>
-        )}
+        {state.difficulty && <DifficultyBadge difficulty={state.difficulty} />}
         {state.turnCount > 0 && <span className="text-xs text-slate-500">回合 {state.turnCount}</span>}
       </div>
 

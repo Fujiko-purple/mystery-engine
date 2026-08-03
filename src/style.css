@@ -1,2 +1,48 @@
 /* 引入 Tailwind v4 */
 @import "tailwindcss";
+
+/* ===== 全局暗色基调(配合 index.html 的 color-scheme: dark) ===== */
+body {
+  background-color: #020617; /* slate-950,与 theme-color 一致 */
+}
+
+/* ===== 自定义暗色滚动条(整页与弹窗) ===== */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #334155; /* slate-700 */
+  border-radius: 6px;
+  border: 2px solid #0f172a; /* slate-900 内缩,贴合暗色背景 */
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #475569; /* slate-600 */
+}
+
+/* ===== 档案纸质感(正文区/卡片用) ===== */
+/* 微噪点纹理:细密颗粒模拟旧纸张,极淡不抢视线 */
+.paper-texture {
+  background-image:
+    radial-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+  background-size: 4px 4px;
+}
+/* 双线档案框:外细线 + 内衬线(inset),营造纸张装帧感 */
+.paper-frame {
+  position: relative;
+  box-shadow:
+    inset 0 0 0 1px rgba(148, 163, 184, 0.07),
+    0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+/* ===== 首行缩进:中文叙事正文的阅读习惯 ===== */
+.prose-indent > p {
+  text-indent: 2em;
+}
+/* 首段(开头)不缩进,作为叙事起点 */
+.prose-indent > p:first-child {
+  text-indent: 0;
+}
