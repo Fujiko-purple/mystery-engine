@@ -1,5 +1,9 @@
 /**
- * 游戏主战场:描述区(玻璃拟态)+ 选项按钮 + 自由行动输入 + 状态栏
+ * 游戏主战场——三栏布局(对话式)
+ * 左栏:档案侧栏(线索/疑点,滚动收纳)
+ * 中栏:正文流(工具行 → 描述区 → 推理复盘 → 选项,正文衔接选项)
+ * 右栏:线索关系图(展开时显示,收起时正文占满)
+ * 底部:Minecraft 式状态条(AP/负面,贴近操作区)+ 自由行动输入框
  */
 
 import { useState } from 'react'
@@ -78,127 +82,172 @@ export function MainPlay() {
           查看结局(本局已完结,仅可重开新局)
         </button>
       )}
-      {/* 描述区:档案纸质感(纸纹+双线框+顶部金线+叙事首行缩进) */}
-      <div className="paper-frame paper-texture relative overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900/70 p-6 backdrop-blur">
-        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
-        {/* 开局引言条:仅第 0 回合显示场景描述(氛围引子,不重复 HUD 的场景名/难度) */}
-        {state.turnCount === 0 && state.sceneDesc && (
-          <div className="mb-3 border-b border-slate-800 pb-3 text-xs italic leading-relaxed text-slate-500">
-            <span className="mr-1.5 text-amber-400/60">◆</span>
-            {state.sceneDesc}
+
+      {/* 三栏布局:左档案 | 中正文流 | 右关系图(展开时) */}
+      <div className="flex items-start gap-4">
+        {/* 左栏:档案侧栏(线索/疑点,滚动收纳) */}
+        <aside className="hidden w-60 shrink-0 md:block">
+          <div className="paper-frame rounded-xl border border-slate-800 bg-slate-900/60 p-3 backdrop-blur">
+            <StatusPanel />
           </div>
-        )}
-        {state.lastAction && (
-          <div className="mb-3 border-l-2 border-slate-600 pl-3 text-xs text-slate-500">
-            <span className="text-slate-600">行动:</span> {state.lastAction}
-          </div>
-        )}
-        {/* 生成期间显示流式正文(streamText),完成后切换为引擎处理的最终正文 */}
-        <div className="prose-indent min-h-24">{renderAiText(streamText || state.lastText)}</div>
-        {/* 关键发现不再显示在正文区:内容已自动登记进状态栏线索(🔑 关键发现) */}
-        {state.lastWarning && (
-          <div className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-            {state.lastWarning}
-          </div>
-        )}
+        </aside>
 
-      </div>
-
-      {/* 状态栏 */}
-      <StatusPanel />
-
-      {/* 工具行:剧情回放 + 线索关系图 */}
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          onClick={() => setHistoryOpen(true)}
-          className="flex items-center justify-center gap-2 rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:border-slate-600 hover:text-slate-200"
-        >
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-800/80 text-slate-400">
-            <Icon name="scroll" size={14} />
-          </span>
-          剧情回放
-        </button>
-        <button
-          onClick={() => setGraphOpen(!graphOpen)}
-          className="flex items-center justify-center gap-2 rounded-lg border border-slate-800 bg-slate-900/50 p-2.5 text-sm text-slate-400 transition hover:border-slate-600 hover:text-slate-200"
-        >
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-800/80 text-slate-400">
-            <Icon name="network" size={14} />
-          </span>
-          线索关系图 {graphOpen ? '▾ 收起' : '▸ 展开'}
-        </button>
-      </div>
-      {graphOpen && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 backdrop-blur">
-          <ClueGraph />
-        </div>
-      )}
-
-      {/* 推理复盘区(内嵌,替代原弹窗) */}
-      <ReasoningPanel />
-
-      {/* 选项:点选高亮 → 点发送提交(结束后除切换场景外全部禁用) */}
-      <div className="space-y-2">
-        {state.options.map((o, i) => {
-          const disabled = busy || o.cost > state.ap || (ended && o.kind !== 'switch-scene')
-          const isSelected = selected === o.text
-          return (
+        {/* 中栏:正文流(工具行 → 描述区 → 推理复盘 → 选项) */}
+        <div className="min-w-0 flex-1 space-y-4">
+          {/* 工具行:剧情回放 + 线索关系图 */}
+          <div className="grid grid-cols-2 gap-2">
             <button
-              key={o.id}
-              disabled={disabled}
-              onClick={() => handleOption(o)}
-              style={{ animationDelay: `${i * 70}ms` }}
-              className={`rise-in flex w-full items-center gap-3 rounded-lg border p-3.5 text-left text-sm transition-all duration-150 ${
-                disabled
-                  ? 'cursor-not-allowed border-slate-800 text-slate-600'
-                  : isSelected
-                    ? 'translate-x-0.5 border-violet-400 bg-violet-500/15 shadow-[0_0_16px_rgba(139,92,246,0.25)]'
-                    : o.kind === 'action'
-                      ? 'border-slate-700 bg-slate-900/70 hover:translate-x-0.5 hover:border-violet-500 hover:bg-slate-900'
-                      : o.kind === 'mind-palace'
-                        ? 'border-violet-500/40 bg-violet-500/5 hover:translate-x-0.5 hover:bg-violet-500/10'
-                        : 'border-slate-800 bg-slate-900/40 text-slate-400 hover:translate-x-0.5 hover:text-slate-200'
-              }`}
+              onClick={() => setHistoryOpen(true)}
+              className="flex items-center justify-center gap-2 rounded-lg border border-slate-800 bg-slate-900/50 p-2 text-xs text-slate-400 transition hover:border-slate-600 hover:text-slate-200"
             >
-              {/* 圆形徽标:图标/编号(选中变实心) */}
-              <span
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${
-                  disabled
-                    ? 'border-slate-800 text-slate-700'
-                    : isSelected
-                      ? 'border-violet-400 bg-violet-500/25 text-violet-100'
-                      : 'border-slate-700 text-violet-400'
-                }`}
-              >
-                {o.id === 'free' ? (
-                  <Icon name="pencil" size={13} />
-                ) : o.id === 'mind-palace' ? (
-                  <Icon name="brain" size={13} />
-                ) : o.id === 'switch-scene' ? (
-                  <Icon name="refresh" size={13} />
-                ) : (
-                  <span className="text-xs font-bold tabular-nums">{o.id}</span>
-                )}
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-800/80 text-slate-400">
+                <Icon name="scroll" size={13} />
               </span>
-              <span className="flex-1">{o.text}</span>
-              {o.cost > 0 && (
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${
-                    disabled ? 'bg-slate-800/60 text-slate-700' : 'bg-slate-800 text-slate-500'
+              剧情回放
+            </button>
+            <button
+              onClick={() => setGraphOpen(!graphOpen)}
+              className="flex items-center justify-center gap-2 rounded-lg border border-slate-800 bg-slate-900/50 p-2 text-xs text-slate-400 transition hover:border-slate-600 hover:text-slate-200"
+            >
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-800/80 text-slate-400">
+                <Icon name="network" size={13} />
+              </span>
+              线索关系图 {graphOpen ? '▾ 收起' : '▸ 展开'}
+            </button>
+          </div>
+
+          {/* 描述区:档案纸质感(纸纹+双线框+顶部金线+叙事首行缩进) */}
+          <div className="paper-frame paper-texture relative overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900/70 p-6 backdrop-blur">
+            <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
+            {/* 开局引言条:仅第 0 回合显示场景描述(氛围引子,不重复 HUD 的场景名/难度) */}
+            {state.turnCount === 0 && state.sceneDesc && (
+              <div className="mb-3 border-b border-slate-800 pb-3 text-xs italic leading-relaxed text-slate-500">
+                <span className="mr-1.5 text-amber-400/60">◆</span>
+                {state.sceneDesc}
+              </div>
+            )}
+            {state.lastAction && (
+              <div className="mb-3 border-l-2 border-slate-600 pl-3 text-xs text-slate-500">
+                <span className="text-slate-600">行动:</span> {state.lastAction}
+              </div>
+            )}
+            {/* 生成期间显示流式正文(streamText),完成后切换为引擎处理后的最终正文 */}
+            <div className="prose-indent min-h-24">{renderAiText(streamText || state.lastText)}</div>
+            {/* 关键发现不再显示在正文区:内容已自动登记进状态栏线索(🔑 关键发现) */}
+            {state.lastWarning && (
+              <div className="mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+                {state.lastWarning}
+              </div>
+            )}
+          </div>
+
+          {/* 选项:正文衔接,点选高亮 → 点发送提交(结束后除切换场景外全部禁用) */}
+          <div className="space-y-2">
+            {state.options.map((o, i) => {
+              const disabled = busy || o.cost > state.ap || (ended && o.kind !== 'switch-scene')
+              const isSelected = selected === o.text
+              return (
+                <button
+                  key={o.id}
+                  disabled={disabled}
+                  onClick={() => handleOption(o)}
+                  style={{ animationDelay: `${i * 70}ms` }}
+                  className={`rise-in flex w-full items-center gap-3 rounded-lg border p-3.5 text-left text-sm transition-all duration-150 ${
+                    disabled
+                      ? 'cursor-not-allowed border-slate-800 text-slate-600'
+                      : isSelected
+                        ? 'translate-x-0.5 border-violet-400 bg-violet-500/15 shadow-[0_0_16px_rgba(139,92,246,0.25)]'
+                        : o.kind === 'action'
+                          ? 'border-slate-700 bg-slate-900/70 hover:translate-x-0.5 hover:border-violet-500 hover:bg-slate-900'
+                          : o.kind === 'mind-palace'
+                            ? 'border-violet-500/40 bg-violet-500/5 hover:translate-x-0.5 hover:bg-violet-500/10'
+                            : 'border-slate-800 bg-slate-900/40 text-slate-400 hover:translate-x-0.5 hover:text-slate-200'
                   }`}
                 >
-                  <Icon name="clock" size={10} className="mr-0.5 inline-block" />
-                  {o.cost} AP
-                </span>
-              )}
-              {isSelected && (
-                <span className="shrink-0 text-violet-300">
-                  <Icon name="check" size={14} />
-                </span>
-              )}
-            </button>
-          )
-        })}
+                  {/* 圆形徽标:图标/编号(选中变实心) */}
+                  <span
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${
+                      disabled
+                        ? 'border-slate-800 text-slate-700'
+                        : isSelected
+                          ? 'border-violet-400 bg-violet-500/25 text-violet-100'
+                          : 'border-slate-700 text-violet-400'
+                    }`}
+                  >
+                    {o.id === 'free' ? (
+                      <Icon name="pencil" size={13} />
+                    ) : o.id === 'mind-palace' ? (
+                      <Icon name="brain" size={13} />
+                    ) : o.id === 'switch-scene' ? (
+                      <Icon name="refresh" size={13} />
+                    ) : (
+                      <span className="text-xs font-bold tabular-nums">{o.id}</span>
+                    )}
+                  </span>
+                  <span className="flex-1">{o.text}</span>
+                  {o.cost > 0 && (
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${
+                        disabled ? 'bg-slate-800/60 text-slate-700' : 'bg-slate-800 text-slate-500'
+                      }`}
+                    >
+                      <Icon name="clock" size={10} className="mr-0.5 inline-block" />
+                      {o.cost} AP
+                    </span>
+                  )}
+                  {isSelected && (
+                    <span className="shrink-0 text-violet-300">
+                      <Icon name="check" size={14} />
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* 推理复盘区(内嵌,替代原弹窗) */}
+          <ReasoningPanel />
+        </div>
+
+        {/* 右栏:线索关系图(展开时显示,收起时正文占满) */}
+        {graphOpen && (
+          <aside className="hidden w-72 shrink-0 lg:block">
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 backdrop-blur">
+              <ClueGraph />
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {/* 底部状态条(Minecraft 式):贴近操作区,一眼可见 AP 余量 */}
+      <div className="flex items-center justify-center gap-10 rounded-lg border border-slate-800 bg-slate-900/50 px-4 py-2.5">
+        <div className="flex items-center gap-1.5" title="行动点">
+          <Icon name="clock" size={13} className="mr-1 text-slate-500" />
+          {Array.from({ length: state.maxAp }, (_, i) => (
+            <div
+              key={i}
+              className={`h-3 w-5 rounded-sm ${
+                i < state.ap
+                  ? state.ap <= 1
+                    ? 'bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.6)]'
+                    : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.4)]'
+                  : 'bg-slate-800'
+              }`}
+            />
+          ))}
+          <span className={`ml-1 text-xs tabular-nums ${state.ap <= 1 ? 'font-bold text-red-400' : 'text-slate-400'}`}>
+            {state.ap}/{state.maxAp}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5" title="负面影响">
+          <Icon name="alert" size={13} className="mr-1 text-slate-500" />
+          {Array.from({ length: state.maxNegativeImpacts }, (_, i) => (
+            <div
+              key={i}
+              className={`h-3 w-3 rounded-full ${i < state.negativeImpacts ? 'bg-red-500' : 'bg-slate-800'}`}
+            />
+          ))}
+        </div>
       </div>
 
       {/* 发送栏:已选行动 or 自由行动输入 */}

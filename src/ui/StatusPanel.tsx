@@ -1,6 +1,7 @@
 /**
- * 状态栏面板:线索列表 + 疑点列表
- * 数据来自引擎状态(结构化),🔔 标记本轮新增,✔️ 标记已解决疑点。
+ * 档案侧栏:已发现线索 + 待解疑点
+ * 侧栏紧凑列表:单列、细分隔线、文本两行截断、各自滚动收纳——
+ * 线索再多也不挤占主界面;无方框包裹,消除「挖空感」。
  */
 
 import { useGameStore, selectState } from '../store'
@@ -11,100 +12,96 @@ export function StatusPanel() {
   const state = useGameStore(selectState)
 
   return (
-    <div className="grid gap-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5 backdrop-blur sm:grid-cols-2">
+    <div className="space-y-4">
       {/* 线索 */}
-      <div>
-        <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-300">
-          <Icon name="key" size={14} className="text-slate-400" />
-          已发现线索 <span className="text-xs text-slate-500">({state.clues.length})</span>
+      <section>
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+          <Icon name="key" size={13} className="text-slate-400" />
+          已发现线索
+          <span className="text-slate-500">({state.clues.length})</span>
         </div>
         {state.clues.length === 0 ? (
-          <p className="text-sm text-slate-600">尚未发现任何线索</p>
+          <p className="text-xs text-slate-600">尚未发现任何线索</p>
         ) : (
-          /* 证据板:线索卡网格(编号徽标 + 图标 + 文本;关键发现金色描边) */
-          <ul className="grid gap-1.5 sm:grid-cols-2">
+          <ul className="max-h-72 overflow-y-auto pr-1">
             {state.clues.map((c, i) => (
               <li
                 key={c.id}
-                className={`rise-in flex items-start gap-2 rounded-lg border px-2.5 py-2 text-sm leading-relaxed ${
-                  c.category === '关键发现'
-                    ? 'border-amber-500/60 bg-amber-500/10 font-medium text-amber-200'
-                    : c.isKey
-                      ? 'border-amber-500/40 bg-amber-500/5 text-amber-200/90'
-                      : 'border-slate-700/60 bg-slate-950/50 text-slate-400'
+                className={`rise-in flex items-start gap-2 border-b border-slate-800/70 py-1.5 text-xs leading-relaxed ${
+                  c.isKey ? 'text-amber-200' : 'text-slate-400'
                 }`}
               >
                 <span
-                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold tabular-nums ${
-                    c.isKey ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-500'
+                  className={`mt-0.5 shrink-0 text-[10px] font-bold tabular-nums ${
+                    c.isKey ? 'text-amber-500' : 'text-slate-600'
                   }`}
                 >
-                  {i + 1}
+                  {i + 1}.
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="text-slate-600">{CLUE_ICONS[c.category]}</span> {c.text}
-                  {c.isKey && (
-                    <span className="ml-1 inline-flex items-center gap-0.5 text-[10px] text-amber-500">
-                      <Icon name="target" size={10} />
-                      {c.category === '关键发现' ? '关键突破' : '关键'}
-                    </span>
-                  )}
-                  {c.isNew && (
-                    <span className="ml-1 inline-flex text-amber-400">
-                      <Icon name="bell" size={11} />
-                    </span>
-                  )}
+                <span className="min-w-0">
+                  <span className={c.isKey ? '' : 'text-slate-600'}>{CLUE_ICONS[c.category]}</span>{' '}
+                  <span className="line-clamp-2">{c.text}</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    {c.isKey && (
+                      <span className="ml-1 inline-flex items-center gap-0.5 text-[9px] text-amber-500">
+                        <Icon name="target" size={9} />
+                        {c.category === '关键发现' ? '关键突破' : '关键'}
+                      </span>
+                    )}
+                    {c.isNew && (
+                      <span className="ml-1 inline-flex text-amber-400">
+                        <Icon name="bell" size={9} />
+                      </span>
+                    )}
+                  </span>
                 </span>
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </section>
 
       {/* 疑点 */}
-      <div>
-        <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-300">
-          <Icon name="help" size={14} className="text-slate-400" />
-          待解疑点 <span className="text-xs text-slate-500">({state.suspicions.filter((s) => !s.resolved).length})</span>
+      <section>
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+          <Icon name="help" size={13} className="text-slate-400" />
+          待解疑点
+          <span className="text-slate-500">({state.suspicions.filter((s) => !s.resolved).length})</span>
         </div>
         {state.suspicions.length === 0 ? (
-          <p className="text-sm text-slate-600">暂无明确疑点</p>
+          <p className="text-xs text-slate-600">暂无明确疑点</p>
         ) : (
-          <ul className="grid gap-1.5 sm:grid-cols-2">
+          <ul className="max-h-56 overflow-y-auto pr-1">
             {state.suspicions.map((s, i) => (
               <li
                 key={s.id}
-                className={`rise-in flex items-start gap-2 rounded-lg border px-2.5 py-2 text-sm leading-relaxed ${
-                  s.resolved
-                    ? 'border-green-500/30 bg-slate-950/40 text-slate-600 line-through'
-                    : 'border-slate-700/60 bg-slate-950/50 text-slate-400'
+                className={`rise-in flex items-start gap-2 border-b border-slate-800/70 py-1.5 text-xs leading-relaxed ${
+                  s.resolved ? 'text-slate-600 line-through' : 'text-slate-400'
                 }`}
               >
-                <span
-                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold tabular-nums ${
-                    s.resolved ? 'bg-green-500/15 text-green-500' : 'bg-slate-800 text-slate-500'
-                  }`}
-                >
-                  {i + 1}
+                <span className="mt-0.5 shrink-0 text-[10px] font-bold tabular-nums text-slate-600">
+                  {i + 1}.
                 </span>
-                <span className="min-w-0 flex-1">
-                  {s.text}
-                  {s.resolved && (
-                    <span className="ml-1 inline-flex text-green-400">
-                      <Icon name="check" size={11} />
-                    </span>
-                  )}
-                  {s.isNew && !s.resolved && (
-                    <span className="ml-1 inline-flex text-amber-400">
-                      <Icon name="bell" size={11} />
-                    </span>
-                  )}
+                <span className="min-w-0">
+                  <span className="line-clamp-2">{s.text}</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    {s.resolved && (
+                      <span className="ml-1 inline-flex text-green-400">
+                        <Icon name="check" size={9} />
+                      </span>
+                    )}
+                    {s.isNew && !s.resolved && (
+                      <span className="ml-1 inline-flex text-amber-400">
+                        <Icon name="bell" size={9} />
+                      </span>
+                    )}
+                  </span>
                 </span>
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </section>
     </div>
   )
 }

@@ -21,7 +21,7 @@ export function GameBackground({ children }: { children: ReactNode }) {
       <div className="atmo-drift-a pointer-events-none fixed -left-32 -top-32 h-96 w-96 animate-[drift-a_26s_ease-in-out_infinite] rounded-full bg-stone-400/4 blur-3xl" />
       <div className="atmo-drift-b pointer-events-none fixed -bottom-40 -right-32 h-[28rem] w-[28rem] animate-[drift-b_32s_ease-in-out_infinite] rounded-full bg-amber-900/6 blur-3xl" />
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(2,6,23,0.75))]" />
-      <div className="relative z-10 mx-auto max-w-4xl px-4 py-6">{children}</div>
+      <div className="relative z-10 mx-auto max-w-6xl px-4 py-6">{children}</div>
     </div>
   )
 }
@@ -59,40 +59,6 @@ export function Hud() {
 
       <div className="flex items-center gap-4">
         {busy && <span className="animate-pulse text-xs text-violet-300">AI 思考中...</span>}
-        {/* AP 条与负面影响:大厅阶段不显示 */}
-        {state.phase !== 'lobby' && (
-          <>
-            <div className="flex items-center gap-1.5" title="行动点">
-              <span className="text-xs text-slate-500">⏳ AP</span>
-              {Array.from({ length: state.maxAp }, (_, i) => (
-                <div
-                  key={i}
-                  className={`h-3.5 w-4 rounded-sm ${
-                    i < state.ap
-                      ? state.ap <= 1
-                        ? 'bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.6)]'
-                        : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.4)]'
-                      : 'bg-slate-800'
-                  }`}
-                />
-              ))}
-              <span className={`ml-1 text-xs ${state.ap <= 1 ? 'font-bold text-red-400' : 'text-slate-400'}`}>
-                {state.ap}/{state.maxAp}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5" title="负面影响">
-              <Icon name="alert" size={14} className="text-slate-500" />
-              {Array.from({ length: state.maxNegativeImpacts }, (_, i) => (
-                <div
-                  key={i}
-                  className={`h-3.5 w-3.5 rounded-full ${
-                    i < state.negativeImpacts ? 'bg-red-500' : 'bg-slate-800'
-                  }`}
-                />
-              ))}
-            </div>
-          </>
-        )}
         {/* 档案库入口 */}
         <button
           onClick={() => setArchiveOpen(true)}
