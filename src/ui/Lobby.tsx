@@ -1,9 +1,9 @@
 /**
- * 游戏大厅(主菜单)——「推理档案」印刷风
- * 设计取向:去霓虹/去光晕(避免通用 AI 生成界面感),以旧式印刷物为基调:
- * - 宋体(SimSun)标题大字 + 字距,老式刊头双线分隔
- * - 方形细框「印章按钮」+ 楷体(KaiTi),悬停反色、按压下沉
- * - 全页低饱和(墨黑底 + 米白字 + 旧金点缀),无发光动画
+ * 游戏大厅(主菜单)——「灯下案卷」
+ * 设计隐喻:全界面沉在暗处(未知/神秘),只有一束暖光落在案卷上(祛魅/理性)。
+ * - 纸页:米色纸底 + 墨字(宋体标题)+ 卷宗编号刊头 + 印章红点缀
+ * - 按钮:墨色细框印章式(楷体),悬停墨底反色、按压下沉
+ * - 光外:暗处留白,无霓虹无光晕动画,只有极淡灯影呼吸(减弱动效时静止)
  * 启动后停留在此,不触发任何 AI 调用;点「开始游戏」后才进入场景选择。
  */
 
@@ -14,43 +14,52 @@ export function Lobby() {
   const init = useGameStore((s) => s.init)
 
   return (
-    <div className="flex min-h-[70vh] flex-col items-center justify-center text-center">
-      {/* 刊头:卷宗编号 + 英文小字 + 双线(印刷式分隔) */}
-      <div className="mb-16 w-full max-w-md">
-        <div className="mb-3 flex items-end justify-between text-[10px] text-stone-500">
-          <span className="font-['KaiTi'] tracking-widest">卷宗编号 · 未登记</span>
-          <span className="uppercase tracking-[0.35em]">The Mystery Archive</span>
+    <div className="relative flex min-h-[70vh] flex-col items-center justify-center px-4">
+      {/* 灯下光晕:从顶部中央洒下的暖光(极淡,非霓虹) */}
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(245,229,194,0.08),transparent_58%)]" />
+
+      {/* 案卷纸页(物件):米色纸 + 墨字 */}
+      <div className="relative w-full max-w-lg">
+        {/* 纸页本体 */}
+        <div className="relative bg-[#f2ead9] shadow-[0_30px_60px_-15px_rgba(0,0,0,0.8)]">
+          {/* 纸页顶部:卷宗编号刊头 */}
+          <div className="flex items-baseline justify-between border-b border-stone-400/60 px-8 pb-3.5 pt-6">
+            <span className="font-['KaiTi'] text-xs tracking-widest text-stone-500">卷宗编号 · 未登记</span>
+            <span className="text-[9px] uppercase tracking-[0.35em] text-stone-400">Mystery File</span>
+          </div>
+
+          {/* 标题区 */}
+          <div className="px-8 pb-7 pt-9 text-center">
+            <h1 className="font-['SimSun'] text-4xl font-bold tracking-[0.2em] text-stone-900">
+              推理游戏引擎
+            </h1>
+            <div className="mt-5 flex items-center justify-center gap-2">
+              <span className="h-px w-12 bg-stone-500/60" />
+              <span className="h-1 w-1 rotate-45 bg-red-800/70" />
+              <span className="h-px w-12 bg-stone-500/60" />
+            </div>
+            <p className="mt-5 text-sm tracking-widest text-stone-600">
+              AI 驱动的沉浸式文字推理 · 每个案件都是全新的
+            </p>
+          </div>
+
+          {/* 按钮区(纸页页脚) */}
+          <div className="border-t border-stone-400/60 px-8 py-6 text-center">
+            <button
+              disabled={busy}
+              onClick={() => void init()}
+              className="rounded-none border border-stone-800 px-12 py-3.5 font-['KaiTi'] text-lg tracking-[0.3em] text-stone-800 transition-colors duration-200 hover:bg-stone-800 hover:text-[#f2ead9] active:translate-y-px disabled:opacity-50"
+            >
+              {busy ? '正在生成案件...' : '开 始 游 戏'}
+            </button>
+          </div>
         </div>
-        <div className="h-px bg-stone-600/70" />
-        <div className="mt-[3px] h-px bg-stone-800" />
+        {/* 纸页暗影(物体感) */}
+        <div className="absolute inset-x-6 -bottom-3 h-5 rounded-full bg-black/50 blur-lg" />
       </div>
 
-      {/* 标题:宋体大字,无任何光效 */}
-      <h1 className="mb-4 font-['SimSun'] text-5xl font-bold tracking-[0.25em] text-stone-100">
-        推理游戏引擎
-      </h1>
-      <p className="mb-14 text-sm tracking-widest text-stone-500">
-        AI 驱动的沉浸式文字推理 · 每个案件都是全新的
-      </p>
-
-      {/* 分隔:旧金点缀(低饱和) */}
-      <div className="mb-14 flex items-center gap-3">
-        <span className="h-px w-20 bg-stone-700" />
-        <span className="h-1 w-1 rotate-45 bg-amber-700/80" />
-        <span className="h-px w-20 bg-stone-700" />
-      </div>
-
-      {/* 印章按钮:方形细框 + 楷体,悬停反色、按压下沉 */}
-      <button
-        disabled={busy}
-        onClick={() => void init()}
-        className="rounded-none border border-stone-500/70 px-14 py-4 font-['KaiTi'] text-xl tracking-[0.3em] text-stone-200 transition-colors duration-200 hover:border-amber-700 hover:bg-amber-700/10 hover:text-amber-100 active:translate-y-px disabled:opacity-50"
-      >
-        {busy ? '正在生成案件...' : '开 始 游 戏'}
-      </button>
-
-      {/* 提示 */}
-      <div className="mt-16 space-y-1 text-xs text-stone-600">
+      {/* 暗处提示(光外留白,极淡) */}
+      <div className="mt-14 space-y-1 text-center text-xs text-stone-600">
         <p>右上角可切换 AI 提供商(DeepSeek / GPT / Kimi / Claude...)</p>
         <p>右上角可浏览已归档的完结案件</p>
         <p>每个案件:选择场景 → 选择难度 → 调查取证 → 推理复盘 → 指认凶手</p>
