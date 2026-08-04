@@ -50,18 +50,18 @@ export function SceneImage({ img, onRetry }: { img: SceneImageState; onRetry: ()
     )
   }
 
-  // done:图卡
+  // done:图卡(rise-in 弹入 + 悬停放大/金边/阴影)
   return (
     <>
       <button
         onClick={() => setZoom(true)}
-        className="group relative mb-3 block w-full overflow-hidden rounded-xl border border-slate-700/60 surface"
+        className="rise-in group relative mb-3 block w-full overflow-hidden rounded-xl border border-slate-700/60 surface transition-all duration-300 hover:border-amber-400/40 hover:shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
         title="点击放大"
       >
         <img
           src={img.url ?? ''}
           alt={img.scene}
-          className="aspect-video w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+          className="aspect-video w-full object-cover transition-transform duration-700 group-hover:scale-[1.05]"
         />
         <span className="absolute bottom-1.5 left-2 rounded bg-black/40 px-1.5 py-0.5 text-[11px] text-slate-200">{img.scene}</span>
         <span className="absolute bottom-1.5 right-2 rounded bg-black/50 px-1.5 py-0.5 text-[10px] text-slate-300">◈ AI 绘</span>

@@ -158,7 +158,7 @@ export function MainPlay() {
               </span>
             )}
             {/* 场景配图:切换场景时生成的插图(开关默认关;loading/error 态不挡正文) */}
-            <SceneImage img={sceneImage} onRetry={() => void requestSceneImage()} />
+            <SceneImage img={sceneImage} onRetry={() => void requestSceneImage(sceneImage.scene, sceneImage.prompt, true)} />
             {/* 开局引言条:仅第 0 回合显示场景描述(氛围引子,不重复 HUD 的场景名/难度) */}
             {state.turnCount === 0 && state.sceneDesc && (
               <div className="mb-3 border-b border-slate-800 pb-3 text-xs italic leading-relaxed text-slate-500">

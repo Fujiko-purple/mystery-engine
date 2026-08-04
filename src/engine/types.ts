@@ -186,6 +186,8 @@ export interface GameState {
   lastWarning: string | null
   /** 本回合剧情彩蛋事件(前端 🍀 标记;每回合收尾清除) */
   easterEggs: EasterEgg[]
+  /** 本回合 AI 描述的场景画面(add_scene_image 登记,生图提示词;回合收尾消费后清除) */
+  scenePrompt: string
 
   turnCount: number
   ending: EndingInfo | null

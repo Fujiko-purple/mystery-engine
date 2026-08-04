@@ -118,8 +118,8 @@ interface GameStore {
   }
   /** 打开/关闭场景配图(localStorage 持久化) */
   setSceneImageEnabled(on: boolean): void
-  /** 为当前场景请求配图(切场景自动触发;失败可手动重试) */
-  requestSceneImage(scene?: string): Promise<void>
+  /** 为场景请求配图:AI 描述的 prompt 优先,切场景兜底用场景名;force 强制重发(重试按钮) */
+  requestSceneImage(scene?: string, prompt?: string, force?: boolean): Promise<void>
 
   init(): Promise<void>
   /** 加载本地档案库(含旧 localStorage 数据一次性迁移) */
@@ -219,17 +219,17 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         }))
       }
     }
-    // 场景配图:生图开关开着且进入新场景时,异步为当前场景生成插图
-    // (不阻塞回合;失败不打断,玩家可在图卡上手动重试)
+    // 场景配图:生图开关开着时,为新场景(兜底场景名)或 AI 新描写的画面
+    // (add_scene_image 登记的 scenePrompt)异步生成插画;按完整 prompt 去重,不阻塞回合
     const img = useGameStore.getState().sceneImage
-    if (
-      img.enabled &&
-      st.phase === 'playing' &&
-      st.sceneName &&
-      st.sceneName !== img.scene &&
-      img.status !== 'loading'
-    ) {
-      void useGameStore.getState().requestSceneImage()
+    if (img.enabled && st.phase === 'playing' && st.sceneName && img.status !== 'loading') {
+      const sp = st.scenePrompt
+      const prompt = sp ? `${IMAGE_STYLE} ${sp}` : `${IMAGE_STYLE} 场景:${st.sceneName}`
+      if (img.prompt !== prompt) {
+        void useGameStore.getState().requestSceneImage(st.sceneName, prompt)
+        // 消费 AI 描述,避免下回合用旧描述重复触发(残余也由 clearTurnFlags 清)
+        if (sp) s.session.state = { ...s.session.state, scenePrompt: '' }
+      }
     }
     set(() => ({ busy: false, streamText: '' }))
   } catch (e) {
@@ -382,16 +382,17 @@ export const useGameStore = create<GameStore>((set) => {
     },
 
     /**
-     * 为指定(或当前)场景请求插图:拼风格前缀 → 调 /api/image(provider 可插拔)
-     * - 场景名变化时旧结果作废(返回后校验 scene 防并发覆盖)
-     * - 失败转 error 状态,UI 显示「点击重试」
+     * 为指定(或当前)场景请求插图:AI 描述优先,无描述时用场景名兜底
+     * - 按完整 prompt 去重(同描述生成过则跳过;切场景/AI 新描述都会让 prompt 变化)
+     * - 期间 prompt 变化时旧结果作废(返回后校验 prompt 防并发覆盖)
+     * - 失败转 error 状态,UI 显示「点击重试」(重试需 force 强制重发)
      */
-    async requestSceneImage(sceneArg?: string) {
+    async requestSceneImage(sceneArg?: string, promptArg?: string, force = false) {
       const { session, sceneImage } = useGameStore.getState()
       const scene = sceneArg ?? session.state.sceneName
       if (!scene) return
-      if (sceneImage.status === 'done' && sceneImage.scene === scene) return
-      const prompt = `${IMAGE_STYLE} 场景:${scene}`
+      const prompt = promptArg ?? `${IMAGE_STYLE} 场景:${scene}`
+      if (!force && sceneImage.prompt === prompt && sceneImage.status === 'done' && sceneImage.url) return
       set((s) => ({ sceneImage: { ...s.sceneImage, status: 'loading', scene, prompt, url: null, message: null } }))
       try {
         const res = await fetch('/api/image', {
@@ -400,19 +401,19 @@ export const useGameStore = create<GameStore>((set) => {
           body: JSON.stringify({ prompt }),
         })
         const data = (await res.json().catch(() => null)) as { ok?: boolean; data?: string; error?: string } | null
-        // 生图耗时长,期间可能已切场景:只接受当前场景的结果,否则丢弃
-        if (useGameStore.getState().sceneImage.scene !== scene) return
+        // 生图耗时长,期间描述/场景可能已变:只接受当前 prompt 的结果,否则丢弃
+        if (useGameStore.getState().sceneImage.prompt !== prompt) return
         const url = data?.ok && data.data ? data.data : null
         if (url) {
-          // 原图可能数 MB(qwen-image 高清 PNG),先压成小图再存;压缩耗时也可能切场景,再校验一次
+          // 原图可能数 MB(qwen-image 高清 PNG),先压成小图再存;压缩耗时也可能变,再校验一次
           const small = await compressDataUrl(url)
-          if (useGameStore.getState().sceneImage.scene !== scene) return
+          if (useGameStore.getState().sceneImage.prompt !== prompt) return
           set((s) => ({ sceneImage: { ...s.sceneImage, status: 'done', url: small } }))
         } else {
           set((s) => ({ sceneImage: { ...s.sceneImage, status: 'error', message: data?.error ?? '生图失败' } }))
         }
       } catch (e) {
-        if (useGameStore.getState().sceneImage.scene !== scene) return
+        if (useGameStore.getState().sceneImage.prompt !== prompt) return
         set((s) => ({ sceneImage: { ...s.sceneImage, status: 'error', message: e instanceof Error ? e.message : String(e) } }))
       }
     },

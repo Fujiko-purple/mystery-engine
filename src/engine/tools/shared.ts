@@ -66,6 +66,7 @@ export function createInitialState(): GameState {
     lastReward: null,
     lastWarning: null,
     easterEggs: [],
+    scenePrompt: '',
     turnCount: 0,
     ending: null,
   }
