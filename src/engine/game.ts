@@ -199,6 +199,15 @@ async function runTurn(
   preserveLastText = false,
 ): Promise<GameState> {
   session.messages.push({ role: 'user', content: userContent + protocol })
+  // 剧情彩蛋引导:有候选池时,在玩家消息末尾提示可让旧案人物客串(离注意力最近,遵循度高;
+  // 真相生成不走 runTurn,故彩蛋不污染真相结构)
+  const eggHint = session.easterEggPool
+    ? '\n【彩蛋·可选】若正文氛围合适,可让 system 中【彩蛋·可选】列的旧案人物以「路人/角落身影/随口一提」客串一次,并调用 add_easter_egg 登记。可不用。'
+    : ''
+  if (eggHint) {
+    const last = session.messages[session.messages.length - 1]
+    last.content = `${last.content}${eggHint}`
+  }
   // 玩家动作提前提取(不依赖消息历史——长工具回合裁剪历史后会导致 action 丢失)
   const playerAction = extractAction(userContent)
   // 自动扣费(确定性,不再依赖 AI 调 spend_ap):玩家行动回合在请求前扣除
