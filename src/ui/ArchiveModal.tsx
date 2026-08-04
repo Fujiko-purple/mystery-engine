@@ -131,11 +131,12 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
   const archive = useGameStore((s) => s.archive)
   const removeArchiveEntry = useGameStore((s) => s.removeArchiveEntry)
   const [selected, setSelected] = useState<ArchiveEntry | null>(null)
-  // 详情/列表两个滚动区:各自挂 lenis 惯性滚动(active 跟随条件渲染,容器挂载后才初始化)
+  // 详情/列表两个滚动区:各自挂 lenis 惯性滚动(active 必须含 open——
+  // 弹窗关闭时滚动区不在 DOM,open 变化才触发 effect 重跑,否则首次打开列表 lenis 未初始化)
   const detailRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  useSmoothScroll(detailRef, { allowNestedScroll: true, active: !!selected })
-  useSmoothScroll(listRef, { allowNestedScroll: true, active: !selected })
+  useSmoothScroll(detailRef, { allowNestedScroll: true, active: open && !!selected })
+  useSmoothScroll(listRef, { allowNestedScroll: true, active: open && !selected })
 
   /** 导出 Markdown 全文 */
   function exportEntry(a: ArchiveEntry): void {

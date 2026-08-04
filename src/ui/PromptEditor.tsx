@@ -31,9 +31,10 @@ function PromptEditorModal({ open, onClose }: { open: boolean; onClose: () => vo
   const [content, setContent] = useState('')
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState<{ ok?: boolean; text: string }>({ text: '' })
-  // 编辑区 textarea 挂 lenis 惯性滚动(active 跟随弹窗开合)
+  // 编辑区 textarea 挂 lenis 惯性滚动(active 跟随弹窗开合;allowNestedScroll 必须 false——
+  // textarea 本身是可滚容器,true 会让 lenis 放行原生滚动导致平滑不生效)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  useSmoothScroll(textareaRef, { allowNestedScroll: true, active: open })
+  useSmoothScroll(textareaRef, { allowNestedScroll: false, active: open })
 
   // 打开时加载当前规则文件
   useEffect(() => {
