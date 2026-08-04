@@ -220,11 +220,11 @@ npx tsx scripts/playtest.ts
 # 真相预生成单测(结构校验/审查/导演备忘录/套路提示)
 npx tsx scripts/truth-test.ts
 
-# ── 用 opencodego 套餐测试(默认,本机 CC Switch 本地代理,OpenAI 兼容)──
-# 走本地代理 127.0.0.1:15721,无需公网直连 DeepSeek;模型用 LLM_MODEL 覆盖
-$env:LLM_ENDPOINT="http://127.0.0.1:15721/v1/chat/completions"
-$env:DEEPSEEK_API_KEY="sk-xxx"   # opencodego 密钥(存 .env 的 OPENCODEGO_API_KEY;本地代理基本不校验)
-$env:LLM_MODEL="deepseek-v4-flash"  # 默认走 go 订阅的 v4flash;上游繁忙时临时换 deepseek-v4-pro
+# ── 用 opencodego 套餐测试(默认,直连公共端点,OpenAI 兼容)──
+# 端点 opencode.ai/zen/go(用户订阅的 opencodego 中转);模型用 LLM_MODEL 覆盖
+$env:LLM_ENDPOINT="https://opencode.ai/zen/go/v1/chat/completions"
+$env:DEEPSEEK_API_KEY="sk-xxx"   # opencodego 密钥(存 .env 的 OPENCODEGO_API_KEY)
+$env:LLM_MODEL="deepseek-v4-flash"  # 默认 go 订阅的 v4flash;Router.Unavailable/503 繁忙时临时换 deepseek-v4-pro
 npx tsx scripts/playtest.ts
 ```
 
