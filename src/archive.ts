@@ -42,8 +42,7 @@ export interface ArchiveEntry {
 const STORAGE_KEY = 'mystery-archive'
 
 /** 读取全部档案(新的在前)。读取失败返回 [] */
-export async function getArchive(): Promise<ArchiveEntry[]> {
-  try {
+export async function getArchive(): Promise<ArchiveEntry[]> {  try {
     const res = await fetch('/api/cases')
     if (!res.ok) return []
     const list = (await res.json()) as ArchiveEntry[]
@@ -104,4 +103,29 @@ export function buildHistoryTopics(list: ArchiveEntry[]): string {
     .map((a) => `《${a.sceneName}》(${a.difficulty}·${a.title}):${(a.summary ?? '').slice(0, 500)}`)
     .join('\n')
   return `【历史案件摘要】(以下剧情你都已主持过,新案件的诡计/核心人物/设定不得与其雷同,务必创新;允许变体,但手法机制与核心人物必须变化):\n${items}`
+}
+
+/**
+ * 剧情彩蛋(轻量版):从历史案件真相抽「旧案人物池」,随机选 1-2 个注入真相预生成,
+ * 让 AI 在新案中以「背景路人」身份自然客串。约 50% 概率触发(有惊喜感,不每局都有)。
+ * 铁律:彩蛋人物只做背景点缀,绝不参与案件核心(不是凶手、不提供线索、与真相无关)。
+ */
+export function buildEasterEggs(list: ArchiveEntry[]): string {
+  const pool: Array<{ name: string; origin: string }> = []
+  for (const a of list) {
+    for (const n of a.truth?.npcs ?? []) {
+      if (n?.name?.trim()) pool.push({ name: n.name.trim(), origin: a.sceneName || '旧案' })
+    }
+  }
+  if (pool.length === 0) return ''
+  // 约 50% 概率触发;随机抽 1-2 个候选,避免每局都有
+  if (Math.random() < 0.5) return ''
+  const candidates = [...pool].sort(() => Math.random() - 0.5).slice(0, 2)
+  const lines = candidates.map((c) => `- ${c.name}(${c.origin})`).join('\n')
+  return (
+    '\n【彩蛋·可选】(非必需)可让以下 1 个旧案人物在新案中以「背景路人」身份自然客串出场一次——' +
+    '仅作环境/闲聊/路过的点缀,绝不参与案件核心:不是凶手、不提供线索、与真相无关。' +
+    '使用时不加任何解释,自然融入即可。可用可不用。\n' +
+    lines
+  )
 }

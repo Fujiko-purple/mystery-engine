@@ -27,6 +27,7 @@ import {
   deleteArchiveEntry,
   migrateLegacyArchive,
   buildHistoryTopics,
+  buildEasterEggs,
   type TurnEntry,
   type ArchiveEntry,
 } from './archive'
@@ -346,7 +347,8 @@ export const useGameStore = create<GameStore>((set) => {
         const truthCallbacks: StreamCallbacks = {
           onReasoning: (d) => set((s2) => ({ thinkingStream: s2.thinkingStream + d })),
         }
-        await generateTruth(s.session, d, buildHistoryTopics(list), truthCallbacks)
+        // 彩蛋:从历史案件抽旧案人物候选,拼进真相预生成提示(约 50% 概率触发)
+        await generateTruth(s.session, d, buildHistoryTopics(list) + buildEasterEggs(list), truthCallbacks)
         // 2. 正式开局(真相已入 session.state,导演备忘录自动注入)
         await startGame(s.session, d, streamCallbacks())
         return s.session.state
