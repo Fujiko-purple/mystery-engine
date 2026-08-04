@@ -75,8 +75,9 @@ mystery-engine/
     ├── log.ts              # 游玩记录写入(调用 /api/log)
     ├── engine/             # ★ 引擎核心(纯逻辑,零 React 依赖,可独立测试)
     │   ├── types.ts        # 所有类型定义(Clue/Suspicion/GameState/ToolCall...)
-    │   ├── state.ts        # 状态机:工具执行器 + 硬规则(胜负边界)
-    │   ├── tools.ts        # 工具协议:13 个工具的 JSON Schema 定义(扣费已引擎化,无 spend_ap)
+    │   ├── state.ts        # 状态机入口:applyTool(查注册表)+ 硬规则/收尾检查
+    │   ├── tool-def.ts     # 工具插件化类型(ToolDef: schema+executor+limit+元数据)
+    │   ├── tools/          # 13 个工具插件(每个一个文件)+ index.ts 注册表 + shared.ts 共享函数
     │   ├── llm.ts          # LLM 封装:OpenAI 兼容流式 + Anthropic 转换 + 截断检测
     │   ├── prompt.ts       # 系统提示词(引擎骨架,不可改)+ 动态加载 config/system-prompt.md
     │   └── game.ts         # 回合控制器:消息组装/工具循环/历史裁剪/正文质量保障
@@ -104,7 +105,12 @@ mystery-engine/
 
 引擎维护的唯一数据源,包含:阶段(phase,含 lobby)、难度、AP(0-5)、负面影响(0-3)、线索列表(带分类图标)、疑点列表、线索关系、本轮选项、推理复盘状态、结局信息。**AI 只能通过工具调用修改,不能直接输出状态**。
 
-### 4.2 工具协议(13 个工具)
+### 4.2 工具协议(13 个工具,插件化)
+
+> **插件化**:每个工具一个文件(`src/engine/tools/<name>.ts`)导出 `ToolDef`(schema + executor + 可选
+> `limit/singleton/isOptionsTool/isSceneChange/truthOnly`),注册表 `tools/index.ts` 统一派生
+> `TOOLS`(发给 LLM)/`EXECUTORS`(applyTool 查表)/`ROUND_LIMITS`(每回合上限)/`TOOL_BY_NAME`(元数据)。
+> 新增工具 = 新建工具文件 + 在 `TOOL_DEFS` 注册,核心循环零改动。共享函数在 `tools/shared.ts`(只依赖 types,打破 import 循环)。
 
 > AP 扣费已引擎化:玩家点击行动即自动扣除(选项按标注 cost、自由行动 1 点),
 > AI 无需也不能调用扣费工具——「忘扣/多扣/乱扣」整类 bug 从架构上消除。
@@ -358,8 +364,8 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 ## 十、接手指南(给下一个 AI/开发者)
 
 1. **先读本 README**,再读 `src/engine/` 五个文件(按 types → state → tools → llm → game 顺序),最后看 UI 与 store。
-2. **改游戏机制**:`state.ts`(工具执行/硬规则)+ `tools.ts`(工具 schema)+ `prompt.ts`/回合协议(规则描述)。四者必须同步改。
-3. **新增工具**:tools.ts 加 schema → state.ts 加 executor → prompt.ts/回合协议提一句。三步即可,无需动 UI(UI 从状态数据渲染)。
+2. **改游戏机制**:改工具定义在 `tools/<name>.ts`(schema+executor+limit),改硬规则/流程在 `state.ts`/`game.ts`,规则描述在 `prompt.ts`/回合协议。
+3. **新增工具**:新建 `src/engine/tools/<name>.ts` 导出 `ToolDef`(schema+executor+可选 limit/singleton/isOptionsTool/isSceneChange/truthOnly),在 `tools/index.ts` 的 `TOOL_DEFS` 注册即可。核心循环零改动,无需动 UI(UI 从状态数据渲染)。
 4. **改 AI 行为**:优先改「回合协议」(game.ts)和系统提示词(prompt.ts),实测比改工具描述更有效;行为问题优先用「引擎检测 + 回弹」机制兜底,不要只押提示词。
 5. **改 UI 视觉**:只动 `src/ui/`,引擎与 UI 完全解耦。
 6. **验证**:改完先 `npx tsc --noEmit`,再跑 `playtest.ts` 观察 3 轮以上;实机问题让用户把 `logs/latest-game.jsonl` 给你,对着记录排查。
