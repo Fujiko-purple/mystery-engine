@@ -9,14 +9,14 @@ import { useGameStore } from '../store'
 export function Lobby() {
   const busy = useGameStore((s) => s.busy)
   const init = useGameStore((s) => s.init)
-  /** 樱瓣飘落(大厅氛围,契合二次元壁纸) */
+  /** 樱瓣飘落(大厅氛围,契合二次元壁纸);top 分散在屏幕内,初始即可见 */
   const petals = [
-    { left: '8%', dur: 9, delay: 0, size: 14 },
-    { left: '25%', dur: 12, delay: 3, size: 11 },
-    { left: '45%', dur: 10, delay: 1.5, size: 13 },
-    { left: '62%', dur: 14, delay: 5, size: 10 },
-    { left: '80%', dur: 11, delay: 2.5, size: 12 },
-    { left: '92%', dur: 13, delay: 4, size: 9 },
+    { left: '8%', top: '12%', dur: 9, delay: 0, size: 14 },
+    { left: '25%', top: '32%', dur: 12, delay: 3, size: 11 },
+    { left: '45%', top: '18%', dur: 10, delay: 1.5, size: 13 },
+    { left: '62%', top: '44%', dur: 14, delay: 5, size: 10 },
+    { left: '80%', top: '14%', dur: 11, delay: 2.5, size: 12 },
+    { left: '92%', top: '52%', dur: 13, delay: 4, size: 9 },
   ]
 
   return (
@@ -25,10 +25,8 @@ export function Lobby() {
         <span
           key={i}
           className="petal"
-          style={{ left: p.left, animationDuration: `${p.dur}s`, animationDelay: `${p.delay}s`, fontSize: p.size }}
-        >
-          ❀
-        </span>
+          style={{ left: p.left, top: p.top, animationDuration: `${p.dur}s`, animationDelay: `${p.delay}s`, width: p.size, height: p.size * 1.2 }}
+        />
       ))}
 
       <div className="relative w-full max-w-lg">
@@ -36,8 +34,6 @@ export function Lobby() {
           className="relative rounded-2xl border border-amber-200/25 bg-slate-900/50 shadow-xl backdrop-blur-md"
           style={{ animation: 'lobby-rise 0.6s ease-out both' }}
         >
-          <span className="pointer-events-none absolute -right-2 -top-3 text-xl text-amber-200/30">💬</span>
-
           {/* 刊头 */}
           <div className="flex items-baseline justify-between border-b border-amber-200/15 px-8 pb-3.5 pt-6">
             <span className="text-xs font-semibold tracking-widest text-amber-200/90">卷宗编号 · 未登记</span>

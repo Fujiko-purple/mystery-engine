@@ -116,24 +116,25 @@ body {
 /* ===== 大厅氛围动画(二次元感,克制不发光):樱瓣飘落 + 卡片入场 + 按钮光泽 ===== */
 @keyframes petal-fall {
   0% {
-    transform: translate3d(0, -6vh, 0) rotate(0deg);
-    opacity: 0;
-  }
-  8% {
-    opacity: 0.7;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 0.85;
   }
   100% {
-    transform: translate3d(7vw, 106vh, 0) rotate(320deg);
+    transform: translate3d(6vw, 80vh, 0) rotate(320deg);
     opacity: 0.3;
   }
 }
+/* CSS 图形樱瓣(椭圆渐变+圆角,不依赖字体字符);top 由内联分散在屏幕内,
+   即使动画不跑/减弱动效也能看到(静止在初始位置) */
 .petal {
   position: fixed;
-  top: -6vh;
-  color: rgba(255, 183, 197, 0.55);
+  background: radial-gradient(circle at 30% 25%, rgba(255, 190, 205, 0.75), rgba(255, 150, 170, 0.35));
+  border-radius: 100% 0 100% 0;
   pointer-events: none;
   z-index: 5;
-  animation: petal-fall linear infinite;
+  will-change: transform;
+  /* 完整 shorthand 含 duration 兜底(内联 animationDuration 覆盖各片时长) */
+  animation: petal-fall 10s linear infinite;
 }
 @keyframes lobby-rise {
   from {
@@ -173,7 +174,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .petal {
     animation: none;
-    display: none;
+    opacity: 0.7; /* 静止显示在初始位置,不隐藏——减弱动效用户也能看到花瓣 */
   }
 }
 
