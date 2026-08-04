@@ -104,7 +104,7 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
   const alphaPct = Math.round(wallpaper.cardAlpha * 100)
 
   return (
-    <ModalFrame open={open} cardClass="max-w-xl rounded-xl border border-slate-700 bg-slate-900 p-5">
+    <ModalFrame open={open} cardClass="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 p-5">
       <div className="mb-4 flex items-center justify-between">
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
             <Icon name="picture" size={15} />
