@@ -146,15 +146,17 @@ export const executors: Record<
    * 开局/切换场景:提供三个全新场景选项,并重置游戏状态
    */
   set_scene_options(state, args) {
-    const list = args.options as Array<{ category?: string; name?: string; desc?: string }>
+    // 数组元素判空:AI 可能输出 [null, {...}](JSON schema 对多数提供商非强校验),
+    // 不做防御会抛 TypeError 中断整个回合且残留残缺工具链(下回合 API 400)
+    const list = args.options as Array<{ category?: string; name?: string; desc?: string } | null | undefined>
     if (!Array.isArray(list) || list.length < 3) {
       return { state, result: { ok: false, error: '必须提供至少 3 个场景选项' } }
     }
     const sceneOptions: SceneOption[] = list.slice(0, 3).map((o, i) => ({
       index: i + 1,
-      category: String(o.category ?? '悬疑'),
-      name: String(o.name ?? `场景 ${i + 1}`),
-      desc: String(o.desc ?? ''),
+      category: String(o?.category ?? '悬疑'),
+      name: String(o?.name ?? `场景 ${i + 1}`),
+      desc: String(o?.desc ?? ''),
     }))
     return {
       // 场景选项就绪 → 进入场景选择(不能停留在 lobby)
@@ -170,6 +172,11 @@ export const executors: Record<
   start_game(state, args) {
     if (state.phase === 'playing') {
       return { state, result: { ok: true } }
+    }
+    // 终局守卫:已结束的游戏不允许复活——否则 AI 在同一响应批次里
+    // [accuse, start_game] 会撤销胜负、重置 AP/负面、导致结局不归档
+    if (state.phase === 'ended') {
+      return { state, result: { ok: false, error: '游戏已结束,不能重新开始' } }
     }
     const difficulty = String(args.difficulty ?? '')
     if (difficulty !== '简单' && difficulty !== '标准' && difficulty !== '困难') {
@@ -209,7 +216,11 @@ export const executors: Record<
    * 玩家在状态栏也能看到这次关键突破
    */
   award_ap(state, args) {
-    const amount = clamp(Number(args.amount ?? 1), 1, state.maxAp - state.ap)
+    // NaN 兜底:AI 传非数值(如 'abc')时 Number()=NaN,clamp 对 NaN 不设防
+    // (Math.min(Math.max(NaN,1),max) 恒 NaN)→ AP 永久变 NaN、耗尽机制失效。
+    // 显式 Number.isFinite 兜底为 1
+    const raw = Number(args.amount ?? 1)
+    const amount = Number.isFinite(raw) ? clamp(raw, 1, state.maxAp - state.ap) : 1
     const reason = String(args.reason ?? '关键发现')
     const clue: Clue = {
       id: nextId('c'),
@@ -222,7 +233,8 @@ export const executors: Record<
       state: {
         ...state,
         ap: state.ap + amount,
-        lastReward: `🎯 关键发现!${reason} +${amount} 行动点`,
+        // AP 已满时 clamp 得 0,不显示「+0 行动点」的尴尬提示(关键线索仍照常登记)
+        lastReward: amount > 0 ? `🎯 关键发现!${reason} +${amount} 行动点` : `🎯 关键发现!${reason}`,
         clues: [...state.clues, clue],
       },
       result: { ok: true },
@@ -314,14 +326,19 @@ export const executors: Record<
    * 设置本轮行动选项(引擎自动追加固定选项)
    */
   set_options(state, args) {
-    const list = args.options as Array<{ text?: string; cost?: number }>
+    // 数组元素判空:AI 可能输出 null 元素,防御避免 TypeError 中断回合(同 set_scene_options)
+    const list = args.options as Array<{ text?: string; cost?: number } | null | undefined>
     if (!Array.isArray(list) || list.length < 1) {
       return { state, result: { ok: false, error: '至少提供 1 个选项' } }
     }
-    const custom = list.slice(0, 4).map((o) => ({
-      text: String(o.text ?? ''),
-      cost: clamp(Number(o.cost ?? 1), 0, 1),
-    }))
+    const custom = list.slice(0, 4).map((o) => {
+      const c = Number(o?.cost ?? 1)
+      return {
+        text: String(o?.text ?? ''),
+        // NaN 兜底:AI 传非数值 cost 时 Number()=NaN,clamp 对 NaN 不设防会变免费选项
+        cost: Number.isFinite(c) ? clamp(c, 0, 1) : 1,
+      }
+    })
     if (custom.some((o) => !o.text)) return { state, result: { ok: false, error: '选项文本不能为空' } }
     return {
       state: { ...state, options: makeOptions(custom) },

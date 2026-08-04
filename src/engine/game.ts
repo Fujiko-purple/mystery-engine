@@ -229,6 +229,8 @@ async function runTurn(
   let sceneSwitched = false
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+    // 终局守卫:工具已把 phase 置为 ended(accuse/负面满→社交失败)后,不再发起新的 AI 请求
+    if (session.state.phase === 'ended') break
     const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), GAME_TOOLS, {}, callbacks)
     truncated = truncated || !!isTruncated
     // 记录思维链(取最后一次回复的,供前端诊断查看)
@@ -253,7 +255,17 @@ async function runTurn(
       if (g.debug?.includes('tools')) {
         console.log('[工具调用]', toolCalls.map((t) => `${t.name}(${JSON.stringify(t.args)})`).join(' | '))
       }
-      for (const call of toolCalls) {
+      for (let i = 0; i < toolCalls.length; i++) {
+        const call = toolCalls[i]
+        // 终局守卫:某个工具已把 phase 置为 ended(accuse/负面满→社交失败)后,
+        // 同批剩余工具不再执行;但必须补全 tool 消息——否则 assistant(tool_calls)
+        // 留下孤儿 tool_calls,下回合 API 400
+        if (session.state.phase === 'ended') {
+          for (let j = i; j < toolCalls.length; j++) {
+            session.messages.push({ role: 'tool', tool_call_id: toolCalls[j].id, content: '引擎已拒绝:游戏已结束,不再执行工具。' })
+          }
+          break
+        }
         if (call.name === 'set_scene') sceneSwitched = true
         if (call.name === 'set_options') {
           hasSetOptions = true
@@ -310,12 +322,15 @@ async function runTurn(
   }
 
   // 4. 超限保护:正文为空/占位/夹带选项列表/被截断/与上回合重复时,回弹一轮「只准输出正文」的请求(不提供工具)
-  if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText) || hasRepeatPrefix(finalText, session.state.lastText)) {
-    const rewrite = await forceRewrite(session, callbacks)
-    finalText = rewrite.text
-    if (rewrite.reasoning) finalReasoning = rewrite.reasoning
+  //    终局(accuse/社交失败)后不再重写正文/补选项——胜负已定,避免额外 AI 请求污染历史
+  if (session.state.phase !== 'ended') {
+    if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText) || hasRepeatPrefix(finalText, session.state.lastText)) {
+      const rewrite = await forceRewrite(session, callbacks)
+      finalText = rewrite.text
+      if (rewrite.reasoning) finalReasoning = rewrite.reasoning
+    }
+    await ensureOptions(session, countTurn, hasSetOptions, callbacks)
   }
-  await ensureOptions(session, countTurn, hasSetOptions, callbacks)
   session.state = checkApExhausted(session.state)
   return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
 }
