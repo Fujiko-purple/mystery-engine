@@ -39,7 +39,7 @@
 | 状态管理 | Zustand v5 | 单一 store 持有引擎会话 |
 | LLM API | DeepSeek(默认,OpenAI 兼容) | 前端可实时切换:GPT/Kimi/智谱/通义/Claude(Anthropic 协议)/opencodego 中转(自定义端点) |
 | 流式输出 | SSE 逐块转发 | 思维链(reasoning_content)与正文均实时增量显示 |
-| 测试 | tsx + 脚本 | `scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩) |
+| 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测) |
 | 版本管理 | git(本地) | 每阶段完成即提交,可随时回退 |
 
 ## 三、目录结构
@@ -64,7 +64,8 @@ mystery-engine/
 │   ├── playtest.ts         # 自动试玩:真相预生成 + 模拟玩家多回合,观察 AI 行为
 │   ├── stress-test.ts      # 压力测试:边界行为(自由行动扣费/负面/推理0AP/错误指控→lose)
 │   ├── win-test.ts         # win 路径验证:深入调查后正确指控 → 真相大白
-│   └── truth-test.ts       # 真相预生成单测:结构校验/审查/导演备忘录/套路提示
+│   ├── truth-test.ts       # 真相预生成单测:结构校验/审查/导演备忘录/套路提示
+│   └── edge-test.ts        # 边界回归:纯逻辑覆盖引擎边界(终局守卫/null 元素/NaN 兜底/真相校验等,秒级不调 API)
 └── src/
     ├── main.tsx            # 入口
     ├── App.tsx             # 阶段路由(lobby / scene-select / difficulty-select / playing / ended)
@@ -219,6 +220,9 @@ npx tsx scripts/playtest.ts
 
 # 真相预生成单测(结构校验/审查/导演备忘录/套路提示)
 npx tsx scripts/truth-test.ts
+
+# 边界回归测试(纯逻辑,不调 API,秒级:终局守卫/null 元素/NaN 兜底/真相校验等)
+npx tsx scripts/edge-test.ts
 
 # ── 用 opencodego 套餐测试(默认,直连公共端点,OpenAI 兼容)──
 # 端点 opencode.ai/zen/go(用户订阅的 opencodego 中转);模型用 LLM_MODEL 覆盖
