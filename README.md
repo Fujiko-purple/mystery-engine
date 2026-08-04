@@ -47,7 +47,7 @@
 ```
 mystery-engine/
 ├── index.html              # 入口 HTML
-├── vite.config.ts          # Vite 配置 + /api 代理(动态转发/注入 Key/规则读写/游玩记录/档案库)
+├── vite.config.ts          # Vite 配置 + /api 代理(动态转发/注入 Key/规则读写/游玩记录/档案库/生图)
 ├── tsconfig.json           # TS 严格模式配置
 ├── .env                    # DEEPSEEK_API_KEY(已被 .gitignore 排除,绝不入库)
 ├── config/
@@ -91,6 +91,7 @@ mystery-engine/
         ├── ReasoningPanel.tsx    # 内嵌推理复盘区(替代思维殿堂弹窗,0 AP,AP=0 高亮)
         ├── ClueGraph.tsx   # 线索关系索引(按关系分组的中文文本清单+未关联断链提示)
         ├── HistoryModal.tsx      # 剧情回放(全部历史正文,新内容在最下)
+        ├── SceneImage.tsx        # 场景配图(生图)三态组件:成功图卡/加载占位/失败重试
         ├── ArchiveModal.tsx      # 结局档案库(已完结案件,含完整回放)
         ├── ApiSettings.tsx       # API 切换面板(提供商/模型/Key/地址,实时生效)
         ├── PromptEditor.tsx      # 游戏规则编辑器(读写 config/system-prompt.md)
@@ -236,6 +237,12 @@ $env:LLM_ENDPOINT="https://opencode.ai/zen/go/v1/chat/completions"
 $env:DEEPSEEK_API_KEY="sk-xxx"   # opencodego 密钥(存 .env 的 OPENCODEGO_API_KEY)
 $env:LLM_MODEL="deepseek-v4-flash"  # 默认 go 订阅的 v4flash;近期人多,503/Router.Unavailable 属正常,多重试几次即可
 npx tsx scripts/playtest.ts
+
+# ── 场景配图(生图)配置 ──
+# .env 填 DASHSCOPE_API_KEY=sk-xxx(阿里云百炼/通义万相,与 deepseek-eyes 识图同平台)
+# 可选环境变量:IMAGE_GEN_PROVIDER=dashscope(默认)|pollinations(免费兜底,中文支持不稳,仅体验)
+#   IMAGE_GEN_MODEL=qwen-image-3.0-pro(DashScope 生图模型)
+# 前端「外观设置 → 场景配图」开关打开即生效;无 key 时打开会提示「未配置」而非报错
 ```
 
 API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注入,前端代码零密钥、无 CORS 问题。前端「⚙️ API」面板可实时切换提供商(Key 存 localStorage,可为空时回退 .env 默认)。
@@ -354,14 +361,16 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 - ✅ 惯性滚动:lenis 平滑滚动扩展到正文区/侧栏线索疑点/关系图抽屉/剧情回放(滚轮带物理滑行,allowNestedScroll 避免嵌套抢滚)
 - ✅ 新线索闪烁:线索/疑点/关系出现时背景闪烁 3 次后停在常亮高亮
 - ✅ 剧情彩蛋:历史案件人物注入游戏回合上下文,AI 可在正文中以「背景路人」客串(add_easter_egg 工具登记 🍀;只标记不进线索,不污染案件结构;约 50% 概率触发)
+- ✅ 场景配图(生图):切场景时异步生成一张场景插画插在正文上方(provider 可插拔:通义万相/qwen-image 默认、pollinations 免费兜底;三态图卡=成功 16:9+◈AI绘+lightbox/加载墨滴占位/失败重试;外观设置「场景配图」开关默认关防烧额度)
 - ✅ 透明度滑块范围 0-100%(可拉到全透明只剩壁纸);去掉正文区/回放底部水平滚动条
 
 ## 九、后续路线(按优先级)
 
 1. **多 API 切换实测**:自定义 OpenAI 兼容端点已实测(opencodego 直连公共端点 `opencode.ai/zen/go`,`LLM_MODEL` 覆盖模型,见「运行与测试」);Anthropic(Claude)转换路径已写入 llm.ts、切换 UI 已就绪,仍待实测。
-2. **工具插件化**:工具定义模块化,新增「场景构建/人物性格/逻辑检查」等能力无需改核心循环。
+2. **工具插件化**:已完成(2026-08-04),新增工具无需改核心循环。
 3. **案件批量预生成**:离线生成案件库,开局秒进、断网可玩、同一案件可重玩。
-4. **UI 剩余打磨**:音效、移动端适配(三栏布局/抽屉/流式正文/档案质感已交付)。
+4. **场景配图(生图)**:v1 已实现(provider 可插拔 + 三态图卡 + 外观开关默认关)——待填 `DASHSCOPE_API_KEY` 实测真实生图;后续扩展:人物/物证配图、多风格切换(贴合壁纸/复古悬疑/水墨)。
+5. **UI 剩余打磨**:音效、移动端适配(三栏布局/抽屉/流式正文/档案质感已交付)。
 
 ## 十、接手指南(给下一个 AI/开发者)
 
