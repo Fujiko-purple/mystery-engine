@@ -22,6 +22,7 @@ import { set_options } from './set-options'
 import { feedback_mind_palace } from './feedback-mind-palace'
 import { save_case_outline } from './save-case-outline'
 import { accuse } from './accuse'
+import { add_easter_egg } from './easter-egg'
 
 /** 全部工具定义(顺序保持 tools.ts 现状) */
 export const TOOL_DEFS: ToolDef[] = [
@@ -38,6 +39,7 @@ export const TOOL_DEFS: ToolDef[] = [
   feedback_mind_palace,
   save_case_outline,
   accuse,
+  add_easter_egg,
 ]
 
 // 构建时校验:重名 / 缺 schema → throw,防止静默覆盖

@@ -148,6 +148,12 @@ export function MainPlay() {
           {/* 描述区:档案纸质感(纸纹+双线框+顶部金线+叙事首行缩进) */}
           <div className="paper-frame paper-texture relative overflow-hidden rounded-xl border border-slate-700/60 surface p-6 backdrop-blur">
             <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
+            {/* 剧情彩蛋:本轮有旧案人物客串时显示 🍀(纯图标,无文字说明避免出戏) */}
+            {state.easterEggs.length > 0 && (
+              <span className="absolute right-3 top-2 text-sm" aria-label="剧情彩蛋">
+                🍀
+              </span>
+            )}
             {/* 开局引言条:仅第 0 回合显示场景描述(氛围引子,不重复 HUD 的场景名/难度) */}
             {state.turnCount === 0 && state.sceneDesc && (
               <div className="mb-3 border-b border-slate-800 pb-3 text-xs italic leading-relaxed text-slate-500">

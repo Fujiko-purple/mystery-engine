@@ -140,6 +140,12 @@ export interface EndingInfo {
   }
 }
 
+/** 剧情彩蛋事件(正文层客串标记,不进入线索系统/案件结构) */
+export interface EasterEgg {
+  name: string
+  scene?: string
+}
+
 /** 完整游戏状态 —— 引擎的唯一数据源 */
 export interface GameState {
   phase: GamePhase
@@ -178,6 +184,8 @@ export interface GameState {
   lastReward: string | null
   /** 警告通知(⚠️ 负面影响等) */
   lastWarning: string | null
+  /** 本回合剧情彩蛋事件(前端 🍀 标记;每回合收尾清除) */
+  easterEggs: EasterEgg[]
 
   turnCount: number
   ending: EndingInfo | null

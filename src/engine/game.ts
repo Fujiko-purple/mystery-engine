@@ -29,6 +29,8 @@ export interface GameSession {
   messages: LlmMessage[]
   /** 增量对话流:已记录的消息数(用于聊天式日志去重;裁剪后自动校正) */
   msgLogged?: number
+  /** 剧情彩蛋候选池(注入游戏回合 system,让 AI 在正文中让旧案人物客串;不进入真相结构) */
+  easterEggPool?: string
 }
 
 /** 新建会话 */
@@ -114,8 +116,10 @@ async function buildMessages(session: GameSession): Promise<LlmMessage[]> {
   const system = await buildSystemPrompt()
   // 真相存在时附加导演备忘录(完整注入,不压缩;每请求重建,不受历史裁剪影响)
   const memo = session.state.caseTruth ? `\n\n${formatTruthMemo(session.state.caseTruth)}` : ''
+  // 剧情彩蛋候选池:注入游戏回合上下文,让 AI 在正文中让旧案人物客串(不进入案件结构)
+  const eggPool = session.easterEggPool ? `\n\n${session.easterEggPool}` : ''
   return [
-    { role: 'system', content: `${system}${memo}` },
+    { role: 'system', content: `${system}${memo}${eggPool}` },
     { role: 'user', content: buildSnapshot(session.state) },
     ...session.messages,
   ]

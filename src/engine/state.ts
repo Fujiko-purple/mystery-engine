@@ -57,5 +57,6 @@ export function clearTurnFlags(state: GameState): GameState {
     clues: state.clues.map((c) => ({ ...c, isNew: false })),
     suspicions: state.suspicions.map((s) => ({ ...s, isNew: false })),
     clueLinks: state.clueLinks.map((l) => ({ ...l, isNew: false })),
+    easterEggs: [], // 彩蛋事件只在当轮显示
   }
 }

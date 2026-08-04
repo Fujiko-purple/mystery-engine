@@ -106,9 +106,9 @@ export function buildHistoryTopics(list: ArchiveEntry[]): string {
 }
 
 /**
- * 剧情彩蛋(轻量版):从历史案件真相抽「旧案人物池」,随机选 1-2 个注入真相预生成,
- * 让 AI 在新案中以「背景路人」身份自然客串。约 50% 概率触发(有惊喜感,不每局都有)。
- * 铁律:彩蛋人物只做背景点缀,绝不参与案件核心(不是凶手、不提供线索、与真相无关)。
+ * 剧情彩蛋:从历史案件真相抽「旧案人物池」,随机选 1-2 个注入游戏回合上下文,
+ * 让 AI 在正文中以「背景路人」身份自然客串(正文层,不进入案件结构)。
+ * 约 50% 概率触发(有惊喜感,不每局都有)。AI 用时调 add_easter_egg 登记 🍀。
  */
 export function buildEasterEggs(list: ArchiveEntry[]): string {
   const pool: Array<{ name: string; origin: string }> = []
@@ -123,9 +123,9 @@ export function buildEasterEggs(list: ArchiveEntry[]): string {
   const candidates = [...pool].sort(() => Math.random() - 0.5).slice(0, 2)
   const lines = candidates.map((c) => `- ${c.name}(${c.origin})`).join('\n')
   return (
-    '\n【彩蛋·可选】(非必需)可让以下 1 个旧案人物在新案中以「背景路人」身份自然客串出场一次——' +
-    '仅作环境/闲聊/路过的点缀,绝不参与案件核心:不是凶手、不提供线索、与真相无关。' +
-    '使用时不加任何解释,自然融入即可。可用可不用。\n' +
+    '\n【彩蛋·可选】(非必需)可在正文叙事中让以下 1 个旧案人物以「背景路人」身份自然出现' +
+    '(角落身影/路人/随口一提),纯叙事点缀——绝不登记为线索、绝不参与案件推理。' +
+    '若在正文中让其出现,调用 add_easter_egg 登记(触发 🍀)。可不用。\n' +
     lines
   )
 }

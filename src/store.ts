@@ -347,8 +347,9 @@ export const useGameStore = create<GameStore>((set) => {
         const truthCallbacks: StreamCallbacks = {
           onReasoning: (d) => set((s2) => ({ thinkingStream: s2.thinkingStream + d })),
         }
-        // 彩蛋:从历史案件抽旧案人物候选,拼进真相预生成提示(约 50% 概率触发)
-        await generateTruth(s.session, d, buildHistoryTopics(list) + buildEasterEggs(list), truthCallbacks)
+        await generateTruth(s.session, d, buildHistoryTopics(list), truthCallbacks)
+        // 完整版彩蛋:候选池注入游戏回合上下文(正文层客串,不污染真相结构)
+        s.session.easterEggPool = buildEasterEggs(list)
         // 2. 正式开局(真相已入 session.state,导演备忘录自动注入)
         await startGame(s.session, d, streamCallbacks())
         return s.session.state
