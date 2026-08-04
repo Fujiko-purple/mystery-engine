@@ -308,13 +308,14 @@ function llmProxyPlugin(defaultKey: string): Plugin {
             headers.Authorization = `Bearer ${apiKey}`
           }
 
-          // 4. 转发并回写(支持 GET/POST,10 分钟超时——推理模型长思考不会被误杀)
+          // 4. 转发并回写(支持 GET/POST,15 分钟超时——与前端 llm.ts REQUEST_TIMEOUT 一致,
+          //    之前 10 分钟 < 前端 15 分钟,长生成会先被代理掐断且 truncated 检测失效)
           const started = Date.now()
           const upstream = await fetch(url, {
             method,
             headers,
             ...(body ? { body } : {}),
-            signal: AbortSignal.timeout(600_000),
+            signal: AbortSignal.timeout(900_000),
           })
           // 诊断日志:记录请求模型与耗时,方便排查
           let model = '?'

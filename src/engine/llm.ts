@@ -230,49 +230,62 @@ async function chatStreamOpenAi(
   // 流式工具调用:按 index 增量拼接
   const toolCalls: NonNullable<LlmMessage['tool_calls']> = []
 
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
+  // 处理一条 SSE data 负载(循环内与循环后冲刷共用)
+  const handlePayload = (payload: string) => {
+    if (!payload || payload === '[DONE]') return
+    let json: { choices?: Array<{ finish_reason?: string | null; delta?: { content?: string; reasoning_content?: string; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> } }> }
+    try {
+      json = JSON.parse(payload)
+    } catch {
+      return
+    }
+    const choice = json?.choices?.[0]
+    // 关键:截断检测(推理内容与正文共享 max_tokens 预算,思考过长会截断正文)
+    if (choice?.finish_reason) finishReason = choice.finish_reason
+    const delta = choice?.delta
+    if (!delta) return
+    if (typeof delta.reasoning_content === 'string') {
+      reasoning += delta.reasoning_content
+      callbacks.onReasoning?.(delta.reasoning_content)
+    }
+    if (typeof delta.content === 'string') {
+      content += delta.content
+      callbacks.onText?.(delta.content)
+    }
+    if (Array.isArray(delta.tool_calls)) {
+      for (const tc of delta.tool_calls) {
+        const idx = tc.index ?? 0
+        if (!toolCalls[idx]) toolCalls[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } }
+        if (tc.id) toolCalls[idx].id = tc.id
+        if (tc.function?.name) toolCalls[idx].function.name = tc.function.name
+        if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments
+      }
+    }
+  }
+  // 处理 buffer 中完整的 SSE 事件(按空行分隔,最后一段可能不完整留给下一轮)
+  const flush = () => {
     const events = buffer.split('\n\n')
     buffer = events.pop() ?? ''
     for (const ev of events) {
       for (const line of ev.split('\n')) {
         const t = line.trim()
         if (!t.startsWith('data:')) continue
-        const payload = t.slice(5).trim()
-        if (!payload || payload === '[DONE]') continue
-        let json: { choices?: Array<{ finish_reason?: string | null; delta?: { content?: string; reasoning_content?: string; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> } }> }
-        try {
-          json = JSON.parse(payload)
-        } catch {
-          continue
-        }
-        const choice = json?.choices?.[0]
-        // 关键:截断检测(推理内容与正文共享 max_tokens 预算,思考过长会截断正文)
-        if (choice?.finish_reason) finishReason = choice.finish_reason
-        const delta = choice?.delta
-        if (!delta) continue
-        if (typeof delta.reasoning_content === 'string') {
-          reasoning += delta.reasoning_content
-          callbacks.onReasoning?.(delta.reasoning_content)
-        }
-        if (typeof delta.content === 'string') {
-          content += delta.content
-          callbacks.onText?.(delta.content)
-        }
-        if (Array.isArray(delta.tool_calls)) {
-          for (const tc of delta.tool_calls) {
-            const idx = tc.index ?? 0
-            if (!toolCalls[idx]) toolCalls[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } }
-            if (tc.id) toolCalls[idx].id = tc.id
-            if (tc.function?.name) toolCalls[idx].function.name = tc.function.name
-            if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments
-          }
-        }
+        handlePayload(t.slice(5).trim())
       }
     }
   }
+
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    flush()
+  }
+  // 流结束:冲刷 TextDecoder 内部缓冲(可能残留未完成的多字节 UTF-8 字符),
+  // 并处理最后一段残留事件——否则尾部中文丢字 / 最后一条带 finish_reason 的
+  // SSE 丢失(truncated 检测失效,半截正文被误判为完整)
+  buffer += decoder.decode()
+  flush()
 
   const completed = toolCalls.filter((tc) => tc.id && tc.function.name)
   return {
@@ -379,10 +392,13 @@ export async function chatCompletion(
   const cfg = getLlmConfig()
   // Node 测试模式可用 LLM_MODEL 环境变量覆盖模型(浏览器无此环境变量,不受影响)
   const model = g.process?.env?.LLM_MODEL || cfg.model || 'deepseek-v4-flash'
+  // OpenAI 兼容系默认输出上限按提供商适配:DeepSeek 系(opencodego)实测支持 128K;
+  // gpt-4o-mini/kimi/glm/qwen 等预设输出上限远低于此,统一 131072 会被端点 400 拒绝
+  const openAiMaxTokens = opts.maxTokens ?? (cfg.provider === 'deepseek' ? 131_072 : 16_384)
 
   // Node 直连模式(测试脚本):OpenAI 兼容协议非流式直连
   if (g.process?.env?.LLM_ENDPOINT) {
-    const body = { ...buildOpenAiBody(messages, tools, opts), model }
+    const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens: openAiMaxTokens }), model }
     try {
       const res = await fetch(g.process.env.LLM_ENDPOINT, {
         method: 'POST',
@@ -425,7 +441,7 @@ export async function chatCompletion(
   }
 
   // 浏览器:OpenAI 兼容协议 → 流式(Key/Base 经请求头传给本地代理)
-  const body = { ...buildOpenAiBody(messages, tools, opts), model }
+  const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens: openAiMaxTokens }), model }
   try {
     const result = await chatStreamOpenAi(
       '/api/chat/completions',
