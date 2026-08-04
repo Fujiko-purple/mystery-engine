@@ -49,7 +49,7 @@ const STYLES: Record<
     headerRight: 'text-[9px] uppercase tracking-[0.35em] text-slate-400/80',
     title: 'text-4xl font-extrabold tracking-[0.12em] text-amber-50',
     sub: 'text-sm tracking-widest text-slate-300/80',
-    btn: 'btn-shine rounded-full bg-gradient-to-r from-emerald-800 to-emerald-600 px-14 py-3.5 text-lg font-bold tracking-[0.2em] text-white shadow-lg transition-all duration-200 hover:brightness-110 active:translate-y-px disabled:opacity-50',
+    btn: 'btn-shine rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-14 py-3.5 text-lg font-bold tracking-[0.2em] text-white shadow-lg transition-all duration-200 hover:brightness-110 active:translate-y-px disabled:opacity-50',
     decor: (
       <span className="pointer-events-none absolute -right-2 -top-3 text-xl text-amber-200/30">💬</span>
     ),
