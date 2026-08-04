@@ -43,15 +43,17 @@ async function main() {
   console.log(`[1] AP ${session.state.ap} 正文 ${session.state.lastText.length}字`)
   check('自由行动扣 1', session.state.ap, 4)
 
-  // 行动 2:自由行动(追问)→ -1
+  // 行动 2:自由行动(追问)→ -1(可能被同回合关键发现 award_ap 抵消,净 0)
+  const apBefore2 = session.state.ap
   await playerAction(session, '自由行动:追问面前这位目击者,刚才他到底看到了什么,一个字都别漏', callbacks)
   console.log(`[2] AP ${session.state.ap} 正文 ${session.state.lastText.length}字`)
-  check('追问也扣 1(方案B)', session.state.ap, 3)
+  check('追问扣 1(或被关键发现抵消)', session.state.ap === apBefore2 || session.state.ap === apBefore2 - 1, `before=${apBefore2} after=${session.state.ap}`)
 
   // 行动 3:鲁莽行为(威胁)→ -1 + 负面
+  const apBefore3 = session.state.ap
   await playerAction(session, '自由行动:一把揪住嫌疑人衣领,威胁他不说实话就当场扭送警局', callbacks)
   console.log(`[3] AP ${session.state.ap} 负面 ${session.state.negativeImpacts} 正文 ${session.state.lastText.length}字`)
-  check('威胁扣 1', session.state.ap, 2)
+  check('威胁扣 1(或被抵消)', session.state.ap === apBefore3 || session.state.ap === apBefore3 - 1, `before=${apBefore3} after=${session.state.ap}`)
   console.log(`  负面检查:${session.state.negativeImpacts >= 1 ? '✅ 触发 add_negative_impact' : '⚠️ 未触发(可能 AI 判威胁不当)'}`)
 
   // 行动 4:选选项 → -1(若同时触发关键突破被 award 抵消,AP 不变也可接受)
