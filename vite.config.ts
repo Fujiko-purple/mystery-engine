@@ -33,8 +33,18 @@ function readBody(req: import('http').IncomingMessage): Promise<string> {
   })
 }
 
+/** 生图配置(provider 可插拔:换厂家只改这里) */
+interface ImageGenConfig {
+  /** DashScope/百炼 key(场景配图默认 provider) */
+  dashscopeKey: string
+  /** 生图 provider:dashscope(默认) | pollinations(免费兜底) */
+  provider: string
+  /** DashScope 生图模型(默认 qwen-image-3.0-pro,环境变量 IMAGE_GEN_MODEL 覆盖) */
+  model: string
+}
+
 /** 动态 LLM 代理插件 */
-function llmProxyPlugin(defaultKey: string): Plugin {
+function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
   return {
     name: 'llm-proxy',
     configureServer(server) {
@@ -290,6 +300,78 @@ function llmProxyPlugin(defaultKey: string): Plugin {
           return
         }
 
+        // 场景配图生图端点:POST {prompt} → 生图 provider → 返回 base64 图
+        // provider 可插拔:IMAGE_GEN_PROVIDER 环境变量切换(dashscope 默认/pollinations 免费兜底),
+        // 引擎与前端只认接口,换厂家不改 UI/流程
+        if (rawPath === '/image') {
+          const method = (req.method ?? 'POST').toUpperCase()
+          if (method !== 'POST') {
+            res.statusCode = 405
+            res.end('仅支持 POST')
+            return
+          }
+          try {
+            const body = JSON.parse(await readBody(req))
+            const prompt = String(body.prompt ?? '').trim()
+            if (!prompt) {
+              res.statusCode = 400
+              res.end(JSON.stringify({ ok: false, error: '缺少画面描述(prompt)' }))
+              return
+            }
+            if (prompt.length > 2000) {
+              res.statusCode = 400
+              res.end(JSON.stringify({ ok: false, error: '描述过长(上限 2000 字)' }))
+              return
+            }
+            const started = Date.now()
+            let dataUrl = ''
+
+            if (imageGen.provider === 'pollinations') {
+              // 免费无 key 兜底:GET image.pollinations.ai/prompt/{prompt}(质量中,排队/风格浮动)
+              const up = await fetch(
+                `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1280&height=720&nologo=true&seed=${Date.now() % 100000}`,
+                { signal: AbortSignal.timeout(120_000) },
+              )
+              if (!up.ok) throw new Error(`pollinations 返回 ${up.status}`)
+              const buf = Buffer.from(await up.arrayBuffer())
+              dataUrl = `data:image/jpeg;base64,${buf.toString('base64')}`
+            } else {
+              // DashScope/百炼 通义万相 qwen-image(默认,需 DASHSCOPE_API_KEY)
+              if (!imageGen.dashscopeKey) {
+                res.setHeader('Content-Type', 'application/json')
+                res.end(JSON.stringify({ ok: false, error: '未配置 DASHSCOPE_API_KEY,请在 .env 填写' }))
+                return
+              }
+              const up = await fetch('https://dashscope.aliyuncs.com/compatible-mode/v1/images/generations', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${imageGen.dashscopeKey}` },
+                body: JSON.stringify({ model: imageGen.model, prompt, n: 1 }),
+                signal: AbortSignal.timeout(180_000),
+              })
+              const json = await up.json().catch(() => null)
+              const url = json?.data?.[0]?.url ?? json?.output?.results?.[0]?.url
+              if (!up.ok || !url) {
+                const msg = json?.error?.message ?? json?.message ?? `DashScope 返回 ${up.status}`
+                throw new Error(String(msg))
+              }
+              // 下载原图转 base64(免 CORS、防临时图床 URL 过期)
+              const img = await fetch(String(url), { signal: AbortSignal.timeout(60_000) })
+              if (!img.ok) throw new Error(`图片下载失败 ${img.status}`)
+              const buf = Buffer.from(await img.arrayBuffer())
+              const mime = img.headers.get('content-type') ?? 'image/png'
+              dataUrl = `data:${mime};base64,${buf.toString('base64')}`
+            }
+
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ ok: true, data: dataUrl }))
+            console.log(`[image] ${imageGen.provider}/${imageGen.model} 生图完成 (${Date.now() - started}ms, ${prompt.slice(0, 40)}…)`)
+          } catch (e) {
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ ok: false, error: `生图失败: ${e instanceof Error ? e.message : String(e)}` }))
+          }
+          return
+        }
+
         try {
           // 1. 读取前端配置头
           // SSRF/Key 泄露防护:只有调用方显式提供自己的 API Key 时才允许自定义 base 地址;
@@ -370,6 +452,14 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
 
   return {
-    plugins: [react(), tailwindcss(), llmProxyPlugin(env.DEEPSEEK_API_KEY ?? '')],
+    plugins: [
+      react(),
+      tailwindcss(),
+      llmProxyPlugin(env.DEEPSEEK_API_KEY ?? '', {
+        dashscopeKey: env.DASHSCOPE_API_KEY ?? '',
+        provider: env.IMAGE_GEN_PROVIDER ?? 'dashscope',
+        model: env.IMAGE_GEN_MODEL ?? 'qwen-image-3.0-pro',
+      }),
+    ],
   }
 })

@@ -15,6 +15,7 @@ import { StatusPanel } from './StatusPanel'
 import { ClueGraph } from './ClueGraph'
 import { ReasoningPanel } from './ReasoningPanel'
 import { HistoryModal } from './HistoryModal'
+import { SceneImage } from './SceneImage'
 
 export function MainPlay() {
   const state = useGameStore(selectState)
@@ -24,6 +25,8 @@ export function MainPlay() {
   const doSwitchScene = useGameStore((s) => s.doSwitchScene)
   const endingOpen = useGameStore((s) => s.endingOpen)
   const setEndingOpen = useGameStore((s) => s.setEndingOpen)
+  const sceneImage = useGameStore((s) => s.sceneImage)
+  const requestSceneImage = useGameStore((s) => s.requestSceneImage)
   const [freeInput, setFreeInput] = useState('')
   const [graphOpen, setGraphOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -154,6 +157,8 @@ export function MainPlay() {
                 🍀
               </span>
             )}
+            {/* 场景配图:切换场景时生成的插图(开关默认关;loading/error 态不挡正文) */}
+            <SceneImage img={sceneImage} onRetry={() => void requestSceneImage()} />
             {/* 开局引言条:仅第 0 回合显示场景描述(氛围引子,不重复 HUD 的场景名/难度) */}
             {state.turnCount === 0 && state.sceneDesc && (
               <div className="mb-3 border-b border-slate-800 pb-3 text-xs italic leading-relaxed text-slate-500">

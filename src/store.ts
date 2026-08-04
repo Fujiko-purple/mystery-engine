@@ -33,6 +33,9 @@ import {
 } from './archive'
 import { logAppend, logClear } from './log'
 
+/** 场景配图默认风格(贴合二次元壁纸 + 悬疑氛围;后续可做成 UI 选项/多风格切换) */
+const IMAGE_STYLE = '日系二次元插画,电影级光影,悬疑推理氛围,细腻场景描绘,高细节'
+
 interface GameStore {
   session: GameSession
   /** 是否正在等待 AI 回复 */
@@ -75,6 +78,25 @@ interface GameStore {
   setWallpaperDarkness(d: number): void
   /** 实时调整卡片透明度(预览/保存) */
   setCardAlpha(a: number): void
+  /** 场景配图(生图)状态:开关 + 三态 + 当前图/场景/描述 */
+  sceneImage: {
+    /** 生图总开关(默认关,防悄悄烧生图额度) */
+    enabled: boolean
+    /** idle=未生成 / loading=生成中 / done=成功 / error=失败 */
+    status: 'idle' | 'loading' | 'done' | 'error'
+    /** 生成的图片 dataURL(base64) */
+    url: string | null
+    /** 已处理(配图/失败)的场景名,用于判断场景变化 */
+    scene: string
+    /** 发给生图服务的完整 prompt */
+    prompt: string
+    /** 错误/提示消息 */
+    message: string | null
+  }
+  /** 打开/关闭场景配图(localStorage 持久化) */
+  setSceneImageEnabled(on: boolean): void
+  /** 为当前场景请求配图(切场景自动触发;失败可手动重试) */
+  requestSceneImage(scene?: string): Promise<void>
 
   init(): Promise<void>
   /** 加载本地档案库(含旧 localStorage 数据一次性迁移) */
@@ -174,6 +196,18 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         }))
       }
     }
+    // 场景配图:生图开关开着且进入新场景时,异步为当前场景生成插图
+    // (不阻塞回合;失败不打断,玩家可在图卡上手动重试)
+    const img = useGameStore.getState().sceneImage
+    if (
+      img.enabled &&
+      st.phase === 'playing' &&
+      st.sceneName &&
+      st.sceneName !== img.scene &&
+      img.status !== 'loading'
+    ) {
+      void useGameStore.getState().requestSceneImage()
+    }
     set(() => ({ busy: false, streamText: '' }))
   } catch (e) {
     set(() => ({ busy: false, streamText: '', error: e instanceof Error ? e.message : String(e) }))
@@ -207,6 +241,15 @@ export const useGameStore = create<GameStore>((set) => {
       activeUrl: null,
       darkness: Number(localStorage.getItem('mystery-wallpaper-darkness') ?? 0),
       cardAlpha: Number(localStorage.getItem('mystery-card-alpha') ?? 0.7),
+    },
+    /** 场景配图默认:开关关(防悄悄烧额度),玩家在外观设置手动打开 */
+    sceneImage: {
+      enabled: localStorage.getItem('mystery-scene-image') === '1',
+      status: 'idle',
+      url: null,
+      scene: '',
+      prompt: '',
+      message: null,
     },
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
@@ -309,6 +352,45 @@ export const useGameStore = create<GameStore>((set) => {
       set((s) => ({ wallpaper: { ...s.wallpaper, cardAlpha: a } }))
     },
 
+    /** 打开/关闭场景配图(localStorage 持久化,默认关) */
+    setSceneImageEnabled(on: boolean) {
+      localStorage.setItem('mystery-scene-image', on ? '1' : '0')
+      set((s) => ({ sceneImage: { ...s.sceneImage, enabled: on } }))
+    },
+
+    /**
+     * 为指定(或当前)场景请求插图:拼风格前缀 → 调 /api/image(provider 可插拔)
+     * - 场景名变化时旧结果作废(返回后校验 scene 防并发覆盖)
+     * - 失败转 error 状态,UI 显示「点击重试」
+     */
+    async requestSceneImage(sceneArg?: string) {
+      const { session, sceneImage } = useGameStore.getState()
+      const scene = sceneArg ?? session.state.sceneName
+      if (!scene) return
+      if (sceneImage.status === 'done' && sceneImage.scene === scene) return
+      const prompt = `${IMAGE_STYLE} 场景:${scene}`
+      set((s) => ({ sceneImage: { ...s.sceneImage, status: 'loading', scene, prompt, url: null, message: null } }))
+      try {
+        const res = await fetch('/api/image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt }),
+        })
+        const data = (await res.json().catch(() => null)) as { ok?: boolean; data?: string; error?: string } | null
+        // 生图耗时长,期间可能已切场景:只接受当前场景的结果,否则丢弃
+        if (useGameStore.getState().sceneImage.scene !== scene) return
+        const url = data?.ok && data.data ? data.data : null
+        if (url) {
+          set((s) => ({ sceneImage: { ...s.sceneImage, status: 'done', url } }))
+        } else {
+          set((s) => ({ sceneImage: { ...s.sceneImage, status: 'error', message: data?.error ?? '生图失败' } }))
+        }
+      } catch (e) {
+        if (useGameStore.getState().sceneImage.scene !== scene) return
+        set((s) => ({ sceneImage: { ...s.sceneImage, status: 'error', message: e instanceof Error ? e.message : String(e) } }))
+      }
+    },
+
     /**
      * 玩家选择场景:直接进入难度选择(不调 AI,防连点、防重复生成)
      * 选完难度后,AI 一次性根据「剧情+难度」生成开局。
@@ -320,6 +402,8 @@ export const useGameStore = create<GameStore>((set) => {
       if (scene) {
         s.session.state = { ...s.session.state, sceneName: scene.name, sceneDesc: scene.desc }
       }
+      // 选新剧情=新局准备:清掉上一局的场景图(避免开局正文顶部残留旧图)
+      set(() => ({ sceneImage: { ...useGameStore.getState().sceneImage, status: 'idle', url: null, scene: '', message: null } }))
       enterDifficultySelect(s.session)
       set(() => ({}))
     },

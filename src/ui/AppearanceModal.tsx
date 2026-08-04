@@ -42,6 +42,8 @@ export function AppearanceModal({ onClose }: { onClose: () => void }) {
   const deleteWallpaper = useGameStore((s) => s.deleteWallpaper)
   const setWallpaperDarkness = useGameStore((s) => s.setWallpaperDarkness)
   const setCardAlpha = useGameStore((s) => s.setCardAlpha)
+  const sceneImage = useGameStore((s) => s.sceneImage)
+  const setSceneImageEnabled = useGameStore((s) => s.setSceneImageEnabled)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -185,6 +187,27 @@ export function AppearanceModal({ onClose }: { onClose: () => void }) {
             title="0% = 全透明(仅壁纸),100% = 实心"
           />
           <p className="mt-1 text-[10px] text-slate-600">作用于描述区/侧栏/选项/输入栏等主界面卡片;弹窗与固定栏保持较高不透明度。</p>
+        </div>
+
+        {/* 场景配图(生图)开关:默认关,防止悄悄烧生图额度 */}
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-slate-700 px-3 py-2.5">
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-slate-300">场景配图(生图)</div>
+            <p className="mt-0.5 text-[10px] leading-relaxed text-slate-600">
+              切换场景时生成一张场景插画插在正文上方。默认关闭,打开需在 .env 配置 DASHSCOPE_API_KEY。
+            </p>
+          </div>
+          <button
+            onClick={() => setSceneImageEnabled(!sceneImage.enabled)}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition ${sceneImage.enabled ? 'bg-violet-500' : 'bg-slate-700'}`}
+            title={sceneImage.enabled ? '点击关闭' : '点击开启'}
+          >
+            <span
+              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${
+                sceneImage.enabled ? 'left-[22px]' : 'left-0.5'
+              }`}
+            />
+          </button>
         </div>
 
         {msg && <p className={`mt-3 text-xs ${msg.startsWith('✓') ? 'text-green-400' : 'text-red-400'}`}>{msg}</p>}

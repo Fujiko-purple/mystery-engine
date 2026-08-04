@@ -144,3 +144,35 @@ body {
 .prose-indent > p:first-child {
   text-indent: 0;
 }
+
+/* ===== 场景配图:加载中的墨滴晕开动画(轻量,不发光) ===== */
+.ink-ripple {
+  position: relative;
+  display: inline-block;
+  width: 28px;
+  height: 28px;
+}
+.ink-ripple::before,
+.ink-ripple::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(167, 139, 250, 0.45);
+}
+.ink-ripple::before {
+  animation: ink-pulse 1.6s ease-out infinite;
+}
+.ink-ripple::after {
+  animation: ink-pulse 1.6s ease-out 0.8s infinite;
+}
+@keyframes ink-pulse {
+  from {
+    transform: scale(0.25);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
