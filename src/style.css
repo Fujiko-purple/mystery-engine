@@ -113,29 +113,7 @@ body {
   animation: flash-bg 0.55s ease 3;
 }
 
-/* ===== 大厅氛围动画(二次元感,克制不发光):樱瓣飘落 + 卡片入场 + 按钮光泽 ===== */
-@keyframes petal-fall {
-  0% {
-    transform: translate3d(0, 0, 0) rotate(0deg);
-    opacity: 0.85;
-  }
-  100% {
-    transform: translate3d(6vw, 80vh, 0) rotate(320deg);
-    opacity: 0.3;
-  }
-}
-/* CSS 图形樱瓣(椭圆渐变+圆角,不依赖字体字符);top 由内联分散在屏幕内,
-   即使动画不跑/减弱动效也能看到(静止在初始位置) */
-.petal {
-  position: fixed;
-  background: radial-gradient(circle at 30% 25%, rgba(255, 190, 205, 0.75), rgba(255, 150, 170, 0.35));
-  border-radius: 100% 0 100% 0;
-  pointer-events: none;
-  z-index: 5;
-  will-change: transform;
-  /* 完整 shorthand 含 duration 兜底(内联 animationDuration 覆盖各片时长) */
-  animation: petal-fall 10s linear infinite;
-}
+/* ===== 大厅动画(克制不发光):卡片入场 + 按钮弹动 ===== */
 @keyframes lobby-rise {
   from {
     opacity: 0;
@@ -146,21 +124,6 @@ body {
     transform: none;
   }
 }
-.btn-shine {
-  position: relative;
-  overflow: hidden;
-}
-.btn-shine::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
-  transform: translateX(-110%);
-  transition: transform 0.6s ease;
-}
-.btn-shine:hover::after {
-  transform: translateX(110%);
-}
 /* 按钮弹动:悬停弹起带回弹(overshoot 缓动),按下回缩 */
 .btn-bounce {
   transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -170,12 +133,6 @@ body {
 }
 .btn-bounce:active {
   transform: translateY(1px) scale(0.97);
-}
-@media (prefers-reduced-motion: reduce) {
-  .petal {
-    animation: none;
-    opacity: 0.7; /* 静止显示在初始位置,不隐藏——减弱动效用户也能看到花瓣 */
-  }
 }
 
 /* ===== 首行缩进:中文叙事正文的阅读习惯 ===== */
