@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import Lenis from 'lenis'
 import { useGameStore, selectState } from '../store'
 import { Icon } from './Icon'
 import { renderAiText } from './renderText'
@@ -36,6 +37,30 @@ export function MainPlay() {
     const el = graphScrollRef.current
     if (el && linkCount > 0) el.scrollTop = el.scrollHeight
   }, [linkCount])
+
+  /** 主内容区滚动容器(三栏整体,视口内滚动) */
+  const scrollRef = useRef<HTMLDivElement>(null)
+  /** 正文区惯性滚动:滚轮拖动带物理滑行(「推冰块」手感),消除滚动呆板感。
+   *  lenis 劫持 wrapper 滚轮事件,用缓动曲线逐帧驱动 scrollTop */
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const lenis = new Lenis({
+      wrapper: el,
+      duration: 1.1,
+      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+    })
+    let rafId = 0
+    const raf = (time: number) => {
+      lenis.raf(time)
+      rafId = requestAnimationFrame(raf)
+    }
+    rafId = requestAnimationFrame(raf)
+    return () => {
+      cancelAnimationFrame(rafId)
+      lenis.destroy()
+    }
+  }, [])
 
   /** 游戏已结束:仅「切换场景」可用,其余行动/推理/自由输入全部禁用 */
   const ended = state.phase === 'ended'
@@ -82,8 +107,8 @@ export function MainPlay() {
     /* 视口内自适应:整页固定高度,三栏内部滚动,底部输入区贴底——页面永不滚动
        (高度用内联 style,calc 带空格保证合法) */
     <div className="flex flex-col" style={{ height: 'calc(100vh - 8.5rem)' }}>
-      {/* 三栏内容区(内部滚动) */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* 三栏内容区(内部滚动);scrollBehavior:auto 防止与 lenis 惯性 lerp 二次平滑冲突 */}
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto" style={{ scrollBehavior: 'auto' }}>
         {/* 结局已结算且卡片已关闭:提供重新打开入口 */}
         {ended && !endingOpen && (
           <button
