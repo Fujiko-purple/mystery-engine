@@ -348,7 +348,8 @@ export async function chatCompletion(
   callbacks: StreamCallbacks = {},
 ): Promise<ChatResult> {
   const cfg = getLlmConfig()
-  const model = cfg.model || 'deepseek-v4-flash'
+  // Node 测试模式可用 LLM_MODEL 环境变量覆盖模型(浏览器无此环境变量,不受影响)
+  const model = g.process?.env?.LLM_MODEL || cfg.model || 'deepseek-v4-flash'
 
   // Node 直连模式(测试脚本):OpenAI 兼容协议非流式直连
   if (g.process?.env?.LLM_ENDPOINT) {

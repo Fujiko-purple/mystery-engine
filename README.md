@@ -37,7 +37,7 @@
 | 前端框架 | React 19 + Vite 8 + TypeScript 6 | 严格模式全开 |
 | 样式 | Tailwind CSS v4 | 暗色氛围(slate-950 + violet/amber 点缀) |
 | 状态管理 | Zustand v5 | 单一 store 持有引擎会话 |
-| LLM API | DeepSeek(默认,OpenAI 兼容) | 前端可实时切换:GPT/Kimi/智谱/通义/Claude(Anthropic 协议) |
+| LLM API | DeepSeek(默认,OpenAI 兼容) | 前端可实时切换:GPT/Kimi/智谱/通义/Claude(Anthropic 协议)/opencodego 中转(自定义端点) |
 | 流式输出 | SSE 逐块转发 | 思维链(reasoning_content)与正文均实时增量显示 |
 | 测试 | tsx + 脚本 | `scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩) |
 | 版本管理 | git(本地) | 每阶段完成即提交,可随时回退 |
@@ -219,6 +219,13 @@ npx tsx scripts/playtest.ts
 
 # 真相预生成单测(结构校验/审查/导演备忘录/套路提示)
 npx tsx scripts/truth-test.ts
+
+# ── 用 opencodego 套餐测试(默认,本机 CC Switch 本地代理,OpenAI 兼容)──
+# 走本地代理 127.0.0.1:15721,无需公网直连 DeepSeek;模型用 LLM_MODEL 覆盖
+$env:LLM_ENDPOINT="http://127.0.0.1:15721/v1/chat/completions"
+$env:DEEPSEEK_API_KEY="sk-xxx"   # opencodego 密钥(存 .env 的 OPENCODEGO_API_KEY;本地代理基本不校验)
+$env:LLM_MODEL="deepseek-v4-flash"  # 默认走 go 订阅的 v4flash;上游繁忙时临时换 deepseek-v4-pro
+npx tsx scripts/playtest.ts
 ```
 
 API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注入,前端代码零密钥、无 CORS 问题。前端「⚙️ API」面板可实时切换提供商(Key 存 localStorage,可为空时回退 .env 默认)。
@@ -326,7 +333,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 
 ## 九、后续路线(按优先级)
 
-1. **多 API 切换实测**:Anthropic(Claude)转换路径已写入 llm.ts,切换 UI 已就绪,尚未实测。
+1. **多 API 切换实测**:自定义 OpenAI 兼容端点已实测(opencodego/CC Switch 本地代理,`LLM_MODEL` 覆盖模型,见「运行与测试」);Anthropic(Claude)转换路径已写入 llm.ts、切换 UI 已就绪,仍待实测。
 2. **工具插件化**:工具定义模块化,新增「场景构建/人物性格/逻辑检查」等能力无需改核心循环。
 3. **案件批量预生成**:离线生成案件库,开局秒进、断网可玩、同一案件可重玩。
 4. **UI 剩余打磨**:音效、移动端适配(三栏布局/抽屉/流式正文/档案质感已交付)。
