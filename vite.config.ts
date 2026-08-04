@@ -342,19 +342,35 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
                 res.end(JSON.stringify({ ok: false, error: '未配置 DASHSCOPE_API_KEY,请在 .env 填写' }))
                 return
               }
-              const up = await fetch('https://dashscope.aliyuncs.com/compatible-mode/v1/images/generations', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${imageGen.dashscopeKey}` },
-                body: JSON.stringify({ model: imageGen.model, prompt, n: 1 }),
-                signal: AbortSignal.timeout(180_000),
-              })
-              const json = await up.json().catch(() => null)
-              const url = json?.data?.[0]?.url ?? json?.output?.results?.[0]?.url
-              if (!up.ok || !url) {
-                const msg = json?.error?.message ?? json?.message ?? `DashScope 返回 ${up.status}`
-                throw new Error(String(msg))
+              // qwen-image 只支持原生 multimodal-generation 端点
+              // (compatible-mode 的 images/generations 对 qwen-image 返回 404)
+              const dashGen = async (): Promise<{ status: number; json: any }> => {
+                const up = await fetch('https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${imageGen.dashscopeKey}` },
+                  body: JSON.stringify({
+                    model: imageGen.model,
+                    input: { messages: [{ role: 'user', content: [{ text: prompt }] }] },
+                    parameters: { n: 1 },
+                  }),
+                  signal: AbortSignal.timeout(180_000),
+                })
+                return { status: up.status, json: await up.json().catch(() => null) }
               }
-              // 下载原图转 base64(免 CORS、防临时图床 URL 过期)
+              // 429 限流(qwen-image 免费档常见):等 8 秒自动重试一次,再失败抛给前端
+              let dash = await dashGen()
+              if (dash.status === 429) {
+                await new Promise((r) => setTimeout(r, 8000))
+                dash = await dashGen()
+              }
+              const json = dash.json
+              const url = json?.output?.choices?.[0]?.message?.content?.[0]?.image
+              if (dash.status !== 200 || !url) {
+                const msg =
+                  dash.status === 429 ? '生图服务繁忙,请稍后重试' : String(json?.message ?? `DashScope 返回 ${dash.status}`)
+                throw new Error(msg)
+              }
+              // 下载原图转 base64(免 CORS、防 OSS 临时链接过期)
               const img = await fetch(String(url), { signal: AbortSignal.timeout(60_000) })
               if (!img.ok) throw new Error(`图片下载失败 ${img.status}`)
               const buf = Buffer.from(await img.arrayBuffer())

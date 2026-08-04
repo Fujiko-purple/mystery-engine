@@ -36,6 +36,29 @@ import { logAppend, logClear } from './log'
 /** 场景配图默认风格(贴合二次元壁纸 + 悬疑氛围;后续可做成 UI 选项/多风格切换) */
 const IMAGE_STYLE = '日系二次元插画,电影级光影,悬疑推理氛围,细腻场景描绘,高细节'
 
+/** 压缩 dataURL 图片(最长边 maxSide,JPEG 0.8):生图原图可能数 MB(qwen-image 2752x1536 PNG),先压小再存防 UI 卡顿 */
+function compressDataUrl(dataUrl: string, maxSide = 1280): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
+        const w = Math.round(img.width * scale)
+        const h = Math.round(img.height * scale)
+        const c = document.createElement('canvas')
+        c.width = w
+        c.height = h
+        c.getContext('2d')?.drawImage(img, 0, 0, w, h)
+        resolve(c.toDataURL('image/jpeg', 0.8))
+      } catch {
+        resolve(dataUrl) // 压缩失败回退原图(仍可显示)
+      }
+    }
+    img.onerror = () => resolve(dataUrl)
+    img.src = dataUrl
+  })
+}
+
 interface GameStore {
   session: GameSession
   /** 是否正在等待 AI 回复 */
@@ -381,7 +404,10 @@ export const useGameStore = create<GameStore>((set) => {
         if (useGameStore.getState().sceneImage.scene !== scene) return
         const url = data?.ok && data.data ? data.data : null
         if (url) {
-          set((s) => ({ sceneImage: { ...s.sceneImage, status: 'done', url } }))
+          // 原图可能数 MB(qwen-image 高清 PNG),先压成小图再存;压缩耗时也可能切场景,再校验一次
+          const small = await compressDataUrl(url)
+          if (useGameStore.getState().sceneImage.scene !== scene) return
+          set((s) => ({ sceneImage: { ...s.sceneImage, status: 'done', url: small } }))
         } else {
           set((s) => ({ sceneImage: { ...s.sceneImage, status: 'error', message: data?.error ?? '生图失败' } }))
         }
