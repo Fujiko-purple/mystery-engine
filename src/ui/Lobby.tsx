@@ -49,7 +49,7 @@ const STYLES: Record<
     headerRight: 'text-[9px] uppercase tracking-[0.35em] text-slate-400/80',
     title: 'text-4xl font-extrabold tracking-[0.12em] text-amber-50',
     sub: 'text-sm tracking-widest text-slate-300/80',
-    btn: 'rounded-full bg-gradient-to-r from-amber-500 to-amber-400 px-14 py-3.5 text-lg font-bold tracking-[0.2em] text-slate-900 shadow-lg transition-all duration-200 hover:brightness-110 active:translate-y-px disabled:opacity-50',
+    btn: 'btn-shine rounded-full bg-gradient-to-r from-emerald-800 to-emerald-600 px-14 py-3.5 text-lg font-bold tracking-[0.2em] text-white shadow-lg transition-all duration-200 hover:brightness-110 active:translate-y-px disabled:opacity-50',
     decor: (
       <span className="pointer-events-none absolute -right-2 -top-3 text-xl text-amber-200/30">💬</span>
     ),
@@ -81,11 +81,29 @@ export function Lobby() {
   const [style, setStyle] = useState<LobbyStyle>('A')
   const s = STYLES[style]
   const cycle = () => setStyle((cur) => (cur === 'A' ? 'B' : cur === 'B' ? 'C' : 'A'))
+  /** 樱瓣飘落(大厅氛围,契合二次元) */
+  const petals = [
+    { left: '8%', dur: 9, delay: 0, size: 14 },
+    { left: '25%', dur: 12, delay: 3, size: 11 },
+    { left: '45%', dur: 10, delay: 1.5, size: 13 },
+    { left: '62%', dur: 14, delay: 5, size: 10 },
+    { left: '80%', dur: 11, delay: 2.5, size: 12 },
+    { left: '92%', dur: 13, delay: 4, size: 9 },
+  ]
 
   return (
     <div className="relative flex min-h-[60vh] flex-col items-center justify-center px-4">
+      {petals.map((p, i) => (
+        <span
+          key={i}
+          className="petal"
+          style={{ left: p.left, animationDuration: `${p.dur}s`, animationDelay: `${p.delay}s`, fontSize: p.size }}
+        >
+          ❀
+        </span>
+      ))}
       <div className="relative w-full max-w-lg">
-        <div className={s.card} style={s.cardStyle}>
+        <div key={style} className={s.card} style={{ ...s.cardStyle, animation: 'lobby-rise 0.6s ease-out both' }}>
           {s.decor}
           {/* 刊头 */}
           <div className={s.header}>

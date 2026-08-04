@@ -113,6 +113,60 @@ body {
   animation: flash-bg 0.55s ease 3;
 }
 
+/* ===== 大厅氛围动画(二次元感,克制不发光):樱瓣飘落 + 卡片入场 + 按钮光泽 ===== */
+@keyframes petal-fall {
+  0% {
+    transform: translate3d(0, -6vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(7vw, 106vh, 0) rotate(320deg);
+    opacity: 0.3;
+  }
+}
+.petal {
+  position: fixed;
+  top: -6vh;
+  color: rgba(255, 183, 197, 0.55);
+  pointer-events: none;
+  z-index: 5;
+  animation: petal-fall linear infinite;
+}
+@keyframes lobby-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.btn-shine {
+  position: relative;
+  overflow: hidden;
+}
+.btn-shine::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  transform: translateX(-110%);
+  transition: transform 0.6s ease;
+}
+.btn-shine:hover::after {
+  transform: translateX(110%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .petal {
+    animation: none;
+    display: none;
+  }
+}
+
 /* ===== 首行缩进:中文叙事正文的阅读习惯 ===== */
 /* 对话/内心/观察等带标记样式的行(no-indent)不缩进 */
 .prose-indent > p:not(.no-indent) {
