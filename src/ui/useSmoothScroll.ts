@@ -19,24 +19,38 @@ export function useSmoothScroll(
   const lenisRef = useRef<Lenis | null>(null)
   useEffect(() => {
     if ((options?.active ?? true) === false) return
-    const el = ref.current
-    if (!el) return
-    const lenis = new Lenis({
-      wrapper: el,
-      duration: 1.1,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-      allowNestedScroll: options?.allowNestedScroll ?? false,
-    })
-    lenisRef.current = lenis
+    let lenis: Lenis | null = null
     let rafId = 0
-    const raf = (time: number) => {
-      lenis.raf(time)
+    let pollId = 0
+    const init = (el: HTMLElement) => {
+      lenis = new Lenis({
+        wrapper: el,
+        duration: 1.1,
+        easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+        allowNestedScroll: options?.allowNestedScroll ?? false,
+      })
+      lenisRef.current = lenis
+      const raf = (time: number) => {
+        lenis?.raf(time)
+        rafId = requestAnimationFrame(raf)
+      }
       rafId = requestAnimationFrame(raf)
     }
-    rafId = requestAnimationFrame(raf)
+    // 容器可能延迟挂载(ModalFrame 的 rendered 晚一帧渲染、条件渲染切换):
+    // rAF 轮询等 ref.current 出现再初始化,否则 effect 首跑时拿到 null 会永久错过
+    if (ref.current) {
+      init(ref.current)
+    } else {
+      const poll = () => {
+        if (ref.current) init(ref.current)
+        else pollId = requestAnimationFrame(poll)
+      }
+      pollId = requestAnimationFrame(poll)
+    }
     return () => {
       cancelAnimationFrame(rafId)
-      lenis.destroy()
+      cancelAnimationFrame(pollId)
+      lenis?.destroy()
       lenisRef.current = null
     }
   }, [ref, options?.allowNestedScroll, options?.active])
