@@ -285,6 +285,15 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 | 正文整块出现、打字机组件「从未生效」 | llm.ts 的 onText 回调从未被 store 接入(只接了思维链),正文本无流式 | 直接接入 onText 真流式(streamText 字段),删除打字机组件——流式输入与打字机动画冲突 |
 | 开局导语写成完整剧情开场(781 字,与选项卡片不相干) | SCENE_PROTOCOL 只约束工具调用,未约束正文写法,AI 自由发挥 | 协议补:导语仅 50-100 字氛围渲染,严禁展开剧情/人物/案件细节;口吻由 config「GM 风格」控制 |
 | 场景卡(开局大卡/回合窄条)与 HUD 顶栏信息重复 | 新组件复述了 HUD 已有信息 | 删除场景卡组件,场景名/难度/回合由 HUD 统一承担(用户习惯界面) |
+| AI 在终局回合后幻觉出 start_game,撤销胜负/重置 AP/结局不归档 | start_game 无 ended 守卫,工具循环也无终局门 | start_game 加 ended 守卫 + 工具循环终局守卫(剩余工具拒绝执行并补全 tool 消息防孤儿) |
+| set_scene_options/set_options 数组内 null 元素 → TypeError 中断回合并残留残缺工具链 | JSON schema 对多数提供商非强校验,AI 可输出 [null,{...}] | 逐元素判空(o?.x);set_options cost 同样 NaN 兜底 |
+| award_ap 传非数值 amount → AP 永久 NaN,耗尽机制失效 | clamp 对 NaN 不设防(Math.min(Math.max(NaN,1),max)=NaN) | Number.isFinite 兜底;AP 满时不显示「+0 行动点」 |
+| 全局 max_tokens=131072 被非 DeepSeek 预设(gpt/kimi/glm/qwen)以 400 拒绝 | 128K 仅 DeepSeek 系实测支持,其他预设上限远低 | max_tokens 按 provider 钳制:DeepSeek 128K / 其他 16K |
+| vite 代理上游超时(600s)< 前端(900s),长生成被代理掐断且 truncated 检测失效 | 代理超时先触发,流式被干净 EOF 掐断,finish_reason 丢失 | 代理超时统一 900s,与前端 REQUEST_TIMEOUT 一致 |
+| 推理/指控回合 AI 反馈覆盖主正文(玩家在看的剧情文本消失) | finishTurn 无条件把 lastText 设为 AI 反馈/空 | finishTurn 加 preserveLastText:推理/指控回合保留上回合剧情正文 |
+| 结局后「再来一局」可并发双开局(init 唯一不查 busy 的入口) | Ending 按钮无 disabled,busy 期间仍可触发 init | init 加 busy 防护;新局重建 session(清旧局消息防泄漏);切场景清 messages |
+| LLM 代理信任客户端 X-Api-Base,无 key 时转发 .env 默认 key(SSRF/Key 泄露) | 本地恶意进程可把默认 key 转发到任意服务器 | 无显式 X-Api-Key 时强制默认 base(仅自带 key 才允许自定义 base) |
+| 结局写盘失败仍标记「已归档」(刷新后档案凭空消失) | saveArchiveEntry 不检查 res.ok | 返回是否成功,失败不误标已归档(仍打开结局卡片) |
 
 **结论:DeepSeek 对 system 提示词的遵循是摇摆的,可靠做法是「协议注入 user 消息 + 引擎兜底 + 输出校验」,而不是把希望全押在提示词上。**
 
