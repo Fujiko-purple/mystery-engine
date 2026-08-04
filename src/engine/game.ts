@@ -6,7 +6,7 @@
 
 import { applyTool, createInitialState, checkApExhausted } from './state'
 import { buildSystemPrompt, formatTruthMemo } from './prompt'
-import { TOOLS } from './tools'
+import { TOOLS, ROUND_LIMITS, TOOL_BY_NAME } from './tools'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
 import { logChat } from '../log'
 import type { GameState, Difficulty, CaseTruth } from './types'
@@ -143,29 +143,14 @@ const TRUTH_PROTOCOL = `
 5. 严格遵守难度:简单→证据明显、误导≤1;困难→线索隐蔽、误导可多。
 6. 先想清楚再提交,不要重复调用 save_case_outline 提交多份真相。`
 
-/** 真相生成专用工具列表:只暴露 save_case_outline,杜绝 AI 调用其他工具 */
+/** 真相生成专用工具列表:只暴露 truthOnly 工具(save_case_outline) */
 function truthTools() {
-  return TOOLS.filter((t) => t.function.name === 'save_case_outline')
+  return TOOLS.filter((t) => TOOL_BY_NAME[t.function.name]?.truthOnly)
 }
 
-/** 游戏回合可用工具:排除导演环节工具(真相生成专用,开局/回合中不暴露——
+/** 游戏回合可用工具:排除 truthOnly 工具(真相生成专用,开局/回合中不暴露——
  * 实测 AI 在开局会重复调 save_case_outline,虽无害但污染回合工具日志) */
-const GAME_TOOLS = TOOLS.filter((t) => t.function.name !== 'save_case_outline')
-
-/**
- * 回合节奏硬限制(每回合每类工具调用次数上限)
- * 实测:AI 在工具循环内反复纠结流程,单回合出现 14 次 add_clue/resolve/add_link
- * 叠加(协议约束未拦住)。引擎直接拒绝超限调用,把节奏交还给确定性代码。
- * 上限留有余量(比协议节奏宽),正常回合不会误伤,只挡极端超标。
- */
-const ROUND_LIMITS: Record<string, number> = {
-  add_clue: 3,
-  add_suspicion: 2,
-  resolve_suspicion: 2,
-  add_link: 4,
-  award_ap: 1,
-  add_negative_impact: 1,
-}
+const GAME_TOOLS = TOOLS.filter((t) => !TOOL_BY_NAME[t.function.name]?.truthOnly)
 
 /** 真相生成失败分类:network(网络)/ api(API 错误)/ content(内容多次不过) */
 export class TruthError extends Error {
@@ -220,8 +205,8 @@ async function runTurn(
   let hasSetOptions = false
   /** 正文是否被 max_tokens 截断(推理思考过长挤掉正文预算)——截断正文必须重写 */
   let truncated = false
-  /** 本回合 set_options 已执行过(重复调用不再执行,防 AI 空转) */
-  let setOptionsDone = false
+  /** 本回合 singleton 工具已执行过(如 set_options,重复调用不再执行防空转) */
+  const singletonUsed = new Set<string>()
   /** 连续「无正文 + 纯 set_options」轮数(≥2 视为空转,提前结束循环) */
   let emptyRounds = 0
   /** 回合节奏硬限制:防 AI 单回合工具调用超标(实测《深夜电台》回合 4 出现 14 次调用) */
@@ -267,16 +252,19 @@ async function runTurn(
           }
           break
         }
-        if (call.name === 'set_scene') sceneSwitched = true
-        if (call.name === 'set_options') {
-          hasSetOptions = true
-          // 同回合去重:选项已设置过,重复调用只会无意义覆盖
-          if (setOptionsDone) {
-            // 提示明确「本回合尚未结束」——实测 AI 会误解为「以后都不用调工具」导致空转
-            session.messages.push({ role: 'tool', tool_call_id: call.id, content: 'set_options 本回合已调用过,无需重复。本回合尚未结束——可继续调用其他工具,或直接输出正文结束本回合。' })
+        const meta = TOOL_BY_NAME[call.name]
+        // 场景切换工具:正文合并用替换而非拼接(从注册表元数据判断,不硬编码工具名)
+        if (meta?.isSceneChange) sceneSwitched = true
+        // 提供选项工具:标记本回合已提供(ensureOptions 兜底判断)
+        if (meta?.isOptionsTool) hasSetOptions = true
+        // 同回合只执行一次的工具:重复调用回弹提示(防 AI 空转)
+        if (meta?.singleton) {
+          // 提示明确「本回合尚未结束」——实测 AI 会误解为「以后都不用调工具」导致空转
+          if (singletonUsed.has(call.name)) {
+            session.messages.push({ role: 'tool', tool_call_id: call.id, content: `${call.name} 本回合已调用过,无需重复。本回合尚未结束——可继续调用其他工具,或直接输出正文结束本回合。` })
             continue
           }
-          setOptionsDone = true
+          singletonUsed.add(call.name)
         }
         // 节奏硬限制:add_clue/resolve 等超限直接拒绝执行(机制优于堆指令)
         const limit = ROUND_LIMITS[call.name]
@@ -384,9 +372,10 @@ async function ensureOptions(
   callbacks: StreamCallbacks,
 ): Promise<void> {
   if (!countTurn || hasSetOptions || session.state.phase === 'ended') return
+  const optionsTool = Object.values(TOOL_BY_NAME).find((d) => d.isOptionsTool)?.name ?? 'set_options'
   session.messages.push({
     role: 'user',
-    content: '【引擎】你还没有调用 set_options 提供下一轮的行动选项!请立即调用 set_options 提供 1-4 个选项,不需要输出正文。',
+    content: `【引擎】你还没有调用 ${optionsTool} 提供下一轮的行动选项!请立即调用 ${optionsTool} 提供 1-4 个选项,不需要输出正文。`,
   })
   const retry = await chatCompletion(await buildMessages(session), GAME_TOOLS, {}, callbacks)
   if (retry.toolCalls.length > 0) {
