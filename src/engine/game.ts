@@ -708,7 +708,15 @@ export async function generateTruth(
   if (!truth || !review.pass) throw new TruthError('content', `真相审查未通过且修正失败: ${review.advice.slice(0, 200)}`)
 
   // 清除导演环节消息(真相已存 state.caseTruth,导演备忘录由 system 注入,不依赖历史)
-  session.messages = session.messages.slice(0, truthStart)
+  // 修复:真相预生成期间 trimHistory 会把历史裁剪到滑动窗口(HISTORY_LIMIT=12),
+  // 而 truthStart 记录的是「裁剪前」的索引——历史一长(slice 后数组变短),
+  // slice(0, truthStart) 就会裁不掉,导致导演消息(真相协议/save_case_outline 链/
+  // 审查意见)残留进开局上下文,污染开局甚至引发 API 400(孤儿 tool_calls)。
+  // 改为按内容定位【真相预生成】协议消息,清除协议及其后的全部导演消息。
+  const protoIdx = session.messages.findIndex(
+    (m) => m.role === 'user' && String(m.content ?? '').startsWith('【真相预生成】'),
+  )
+  session.messages = session.messages.slice(0, protoIdx >= 0 ? protoIdx : truthStart)
   return truth
 }
 

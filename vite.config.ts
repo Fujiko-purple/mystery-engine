@@ -108,6 +108,10 @@ function llmProxyPlugin(defaultKey: string): Plugin {
               } else if (body.action === 'append-chat' && body.entry) {
                 mkdirSync(join(LOG_DIR, 'prompts'), { recursive: true })
                 appendFileSync(CHAT_LOG_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
+              } else if (body.action === 'append-failed' && body.entry) {
+                // 失败请求完整上下文(调试用:400/5xx 时 recordPrompt 不触发,这里独立落盘)
+                mkdirSync(join(LOG_DIR, 'prompts'), { recursive: true })
+                appendFileSync(join(LOG_DIR, 'prompts', 'failed.jsonl'), JSON.stringify(body.entry) + '\n', 'utf-8')
               }
               res.end('OK')
             } catch (e) {
