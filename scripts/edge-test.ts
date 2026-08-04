@@ -87,6 +87,16 @@ async function main() {
   const r6e = apply(createInitialState(), 'add_suspicion', { text: '' })
   check('空疑点拒绝', !r6e.result.ok, `ok=${r6e.result.ok}`)
 
+  // 7. add_scene_image 场景配图(生图提示词登记)
+  console.log('\n── add_scene_image 场景配图 ──')
+  const r6f = apply(createInitialState(), 'add_scene_image', { scene_prompt: '废弃仓库,破窗斜光,尘埃浮动' })
+  check('正常写入 scenePrompt', r6f.result.ok && r6f.state.scenePrompt.includes('废弃仓库'), `prompt=${r6f.state.scenePrompt}`)
+  check('只登记不产生线索', r6f.state.clues.length === 0, `clues=${r6f.state.clues.length}`)
+  const r6g = apply(createInitialState(), 'add_scene_image', { scene_prompt: '' })
+  check('空描述拒绝', !r6g.result.ok, `ok=${r6g.result.ok}`)
+  const r6h = apply(createInitialState(), 'add_scene_image', { scene_prompt: 'x'.repeat(201) })
+  check('超长(>200字)拒绝', !r6h.result.ok, `ok=${r6h.result.ok}`)
+
   // 7. save_case_outline 校验 + sanitize
   console.log('\n── 真相校验 + keyBeats sanitize ──')
   const r7a = apply(createInitialState(), 'save_case_outline', { caseType: 'murder' })
