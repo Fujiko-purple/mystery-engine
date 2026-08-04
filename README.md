@@ -224,7 +224,7 @@ npx tsx scripts/truth-test.ts
 # 端点 opencode.ai/zen/go(用户订阅的 opencodego 中转);模型用 LLM_MODEL 覆盖
 $env:LLM_ENDPOINT="https://opencode.ai/zen/go/v1/chat/completions"
 $env:DEEPSEEK_API_KEY="sk-xxx"   # opencodego 密钥(存 .env 的 OPENCODEGO_API_KEY)
-$env:LLM_MODEL="deepseek-v4-flash"  # 默认 go 订阅的 v4flash;Router.Unavailable/503 繁忙时临时换 deepseek-v4-pro
+$env:LLM_MODEL="deepseek-v4-flash"  # 默认 go 订阅的 v4flash;近期人多,503/Router.Unavailable 属正常,多重试几次即可
 npx tsx scripts/playtest.ts
 ```
 
@@ -333,7 +333,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 
 ## 九、后续路线(按优先级)
 
-1. **多 API 切换实测**:自定义 OpenAI 兼容端点已实测(opencodego/CC Switch 本地代理,`LLM_MODEL` 覆盖模型,见「运行与测试」);Anthropic(Claude)转换路径已写入 llm.ts、切换 UI 已就绪,仍待实测。
+1. **多 API 切换实测**:自定义 OpenAI 兼容端点已实测(opencodego 直连公共端点 `opencode.ai/zen/go`,`LLM_MODEL` 覆盖模型,见「运行与测试」);Anthropic(Claude)转换路径已写入 llm.ts、切换 UI 已就绪,仍待实测。
 2. **工具插件化**:工具定义模块化,新增「场景构建/人物性格/逻辑检查」等能力无需改核心循环。
 3. **案件批量预生成**:离线生成案件库,开局秒进、断网可玩、同一案件可重玩。
 4. **UI 剩余打磨**:音效、移动端适配(三栏布局/抽屉/流式正文/档案质感已交付)。
