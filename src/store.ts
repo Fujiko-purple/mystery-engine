@@ -204,7 +204,12 @@ export const useGameStore = create<GameStore>((set) => {
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
     init() {
-      set(() => ({ history: [], archived: false, endingOpen: false }))
+      // busy 防护:Ending「再来一局」按钮无 disabled,不防护会并发双开局
+      // (init 是唯一不查 busy 的引擎入口,其余动作都先判 busy)
+      if (useGameStore.getState().busy) return Promise.resolve()
+      // 新一局:重建 session(清空旧局消息历史,防止旧案内容泄漏进新局上下文;
+      // set_scene_options 只重置 state 不动 messages)
+      set(() => ({ history: [], archived: false, endingOpen: false, session: newSession() }))
       void logClear()
       return wrap(set, async (s) => {
         // 刷新本地档案(迁移已由 loadArchive 完成),供防同质化注入最新列表
@@ -377,6 +382,9 @@ export const useGameStore = create<GameStore>((set) => {
     doSwitchScene() {
       if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
+        // 切换场景=重置游戏:清空旧局消息历史(set_scene_options 只重置 state 不动
+        // messages),防止旧局正文/结局泄漏进新场景开局上下文
+        s.session.messages = []
         await switchScene(s.session, streamCallbacks())
         return s.session.state
       })

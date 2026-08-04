@@ -207,6 +207,7 @@ async function runTurn(
   countTurn = false,
   protocol = ACTION_PROTOCOL,
   callbacks: StreamCallbacks = {},
+  preserveLastText = false,
 ): Promise<GameState> {
   session.messages.push({ role: 'user', content: userContent + protocol })
   // 玩家动作提前提取(不依赖消息历史——长工具回合裁剪历史后会导致 action 丢失)
@@ -318,7 +319,7 @@ async function runTurn(
     // 回合收尾:最终 AP 归零才开放终局判定(中途扣费又被奖励恢复不误触发)
     session.state = checkApExhausted(session.state)
     session.messages.push({ role: 'assistant', content: finalText })
-    return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
+    return finishTurn(session, finalText, countTurn, finalReasoning, playerAction, preserveLastText)
   }
 
   // 4. 超限保护:正文为空/占位/夹带选项列表/被截断/与上回合重复时,回弹一轮「只准输出正文」的请求(不提供工具)
@@ -511,10 +512,13 @@ function finishTurn(
   countTurn: boolean,
   finalReasoning: string | null,
   playerAction: string,
+  /** 非叙事回合(推理反馈/最终指控)为 true 时保留上回合正文:AI 输出是反馈/判定,
+   *  已由 ReasoningPanel/Ending 单独展示,覆盖成它会挤掉玩家正在看的剧情正文(#9) */
+  preserveLastText = false,
 ): GameState {
   session.state = {
     ...session.state,
-    lastText: finalText,
+    lastText: preserveLastText ? session.state.lastText : finalText,
     lastReasoning: finalReasoning,
     lastAction: playerAction,
     turnCount: countTurn ? session.state.turnCount + 1 : session.state.turnCount,
@@ -608,6 +612,7 @@ export function mindPalaceSubmit(session: GameSession, hypothesis: string, callb
     false,
     '',
     callbacks,
+    true, // preserveLastText:反馈不覆盖剧情正文(#9)
   )
 }
 
@@ -619,6 +624,7 @@ export function accuse(session: GameSession, accusation: string, callbacks: Stre
     true,
     '',
     callbacks,
+    true, // preserveLastText:指控判定由 Ending 弹窗展示,不覆盖剧情正文(#9)
   )
 }
 

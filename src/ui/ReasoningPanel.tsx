@@ -20,14 +20,14 @@ function verdictText(t: CaseTruth | null) {
         hint: '逻辑完备!真相已在掌握,可以指认凶手。',
         placeholder: '指认凶手 + 作案手法 + 决定性证据...',
         button: (apExhausted: boolean, busy: boolean) =>
-          busy ? '判定中...' : apExhausted ? '指认凶手(最后机会,胜负在此一举)' : '指认凶手(消耗 1 AP,结束游戏)',
+          busy ? '判定中...' : apExhausted ? '指认凶手(最后机会,胜负在此一举)' : '指认凶手(终结调查,立即判定)',
         icon: 'scale' as const,
       }
     : {
         hint: '逻辑完备!谜底已揭开,可以给出最终结论。',
         placeholder: '你的结论(真相 / 关键依据)...',
         button: (apExhausted: boolean, busy: boolean) =>
-          busy ? '判定中...' : apExhausted ? '揭示真相(最后机会,胜负在此一举)' : '揭示真相(消耗 1 AP,结束游戏)',
+          busy ? '判定中...' : apExhausted ? '揭示真相(最后机会,胜负在此一举)' : '揭示真相(终结调查,立即判定)',
         icon: 'target' as const,
       }
 }
