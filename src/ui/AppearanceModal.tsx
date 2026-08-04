@@ -44,6 +44,7 @@ export function AppearanceModal({ onClose }: { onClose: () => void }) {
   const setCardAlpha = useGameStore((s) => s.setCardAlpha)
   const sceneImage = useGameStore((s) => s.sceneImage)
   const setSceneImageEnabled = useGameStore((s) => s.setSceneImageEnabled)
+  const setSceneImageStyle = useGameStore((s) => s.setSceneImageStyle)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -208,6 +209,16 @@ export function AppearanceModal({ onClose }: { onClose: () => void }) {
               }`}
             />
           </button>
+        </div>
+        {/* 生图风格前缀:拼在每个场景描述前,影响整局画风(玩家可自定义,像改剧情偏好一样) */}
+        <div className="mt-2">
+          <div className="mb-1 text-[10px] text-slate-600">生图风格(拼在每张图描述前,AI 只写画面内容)</div>
+          <input
+            value={sceneImage.style}
+            onChange={(e) => setSceneImageStyle(e.target.value)}
+            placeholder="例:日系二次元插画,电影级光影,悬疑推理氛围…"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-300 transition focus:border-violet-500 focus:outline-none"
+          />
         </div>
 
         {msg && <p className={`mt-3 text-xs ${msg.startsWith('✓') ? 'text-green-400' : 'text-red-400'}`}>{msg}</p>}

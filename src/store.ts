@@ -33,8 +33,8 @@ import {
 } from './archive'
 import { logAppend, logClear } from './log'
 
-/** 场景配图默认风格(贴合二次元壁纸 + 悬疑氛围;后续可做成 UI 选项/多风格切换) */
-const IMAGE_STYLE = '日系二次元插画,电影级光影,悬疑推理氛围,细腻场景描绘,高细节'
+/** 场景配图默认风格(贴合二次元壁纸 + 悬疑氛围;玩家可在外观设置覆盖,存 localStorage) */
+const DEFAULT_IMAGE_STYLE = '日系二次元插画,电影级光影,悬疑推理氛围,细腻场景描绘,高细节'
 
 /** 档案 id 清理:去非法文件名字符(与后端目录名规则一致),空则回退调用方处理 */
 function sanitizeId(name: string): string {
@@ -122,9 +122,13 @@ interface GameStore {
     message: string | null
     /** 本局已生成的场景图(场景名 → 压缩 dataURL),结局归档时随案存到 saves/cases/<案件>/images/ */
     allImages: Record<string, string>
+    /** 生图风格前缀(玩家可编辑,拼在每个场景描述前,影响整局画风;localStorage 持久化) */
+    style: string
   }
   /** 打开/关闭场景配图(localStorage 持久化) */
   setSceneImageEnabled(on: boolean): void
+  /** 设置生图风格前缀(外观设置输入框实时改,持久化) */
+  setSceneImageStyle(style: string): void
   /** 为场景请求配图:AI 描述的 prompt 优先,切场景兜底用场景名;force 强制重发(重试按钮) */
   requestSceneImage(scene?: string, prompt?: string, force?: boolean): Promise<void>
 
@@ -233,7 +237,7 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     const img = useGameStore.getState().sceneImage
     if (img.enabled && st.phase === 'playing' && st.sceneName && img.status !== 'loading') {
       const sp = st.scenePrompt
-      const prompt = sp ? `${IMAGE_STYLE} ${sp}` : `${IMAGE_STYLE} 场景:${st.sceneName}`
+      const prompt = sp ? `${img.style} ${sp}` : `${img.style} 场景:${st.sceneName}`
       if (img.prompt !== prompt) {
         void useGameStore.getState().requestSceneImage(st.sceneName, prompt)
         // 消费 AI 描述,避免下回合用旧描述重复触发(残余也由 clearTurnFlags 清)
@@ -283,6 +287,7 @@ export const useGameStore = create<GameStore>((set) => {
       prompt: '',
       message: null,
       allImages: {},
+      style: localStorage.getItem('mystery-scene-style') ?? DEFAULT_IMAGE_STYLE,
     },
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
@@ -391,6 +396,12 @@ export const useGameStore = create<GameStore>((set) => {
       set((s) => ({ sceneImage: { ...s.sceneImage, enabled: on } }))
     },
 
+    /** 设置生图风格前缀(外观设置输入框,实时持久化;拼在每个场景描述前影响画风) */
+    setSceneImageStyle(style: string) {
+      localStorage.setItem('mystery-scene-style', style)
+      set((s) => ({ sceneImage: { ...s.sceneImage, style } }))
+    },
+
     /**
      * 为指定(或当前)场景请求插图:AI 描述优先,无描述时用场景名兜底
      * - 按完整 prompt 去重(同描述生成过则跳过;切场景/AI 新描述都会让 prompt 变化)
@@ -401,7 +412,7 @@ export const useGameStore = create<GameStore>((set) => {
       const { session, sceneImage } = useGameStore.getState()
       const scene = sceneArg ?? session.state.sceneName
       if (!scene) return
-      const prompt = promptArg ?? `${IMAGE_STYLE} 场景:${scene}`
+      const prompt = promptArg ?? `${sceneImage.style} 场景:${scene}`
       if (!force && sceneImage.prompt === prompt && sceneImage.status === 'done' && sceneImage.url) return
       set((s) => ({ sceneImage: { ...s.sceneImage, status: 'loading', scene, prompt, url: null, message: null } }))
       try {
