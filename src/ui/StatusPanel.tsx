@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useSmoothScroll } from './useSmoothScroll'
 import { useGameStore, selectState } from '../store'
 import { CLUE_ICONS } from '../engine/types'
 import { Icon } from './Icon'
@@ -14,14 +15,17 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
   /** 新线索出现时自动滚动到底部(直观看到更新) */
   const clueListRef = useRef<HTMLUListElement>(null)
   const suspicionListRef = useRef<HTMLUListElement>(null)
+  /** 线索/疑点列表惯性滚动(各自独立 lenis) */
+  const clueLenis = useSmoothScroll(clueListRef)
+  const suspicionLenis = useSmoothScroll(suspicionListRef)
 
   useEffect(() => {
-    const el = clueListRef.current
-    if (el && state.clues.some((c) => c.isNew)) el.scrollTop = el.scrollHeight
+    const lenis = clueLenis.current
+    if (lenis && state.clues.some((c) => c.isNew)) lenis.scrollTo(clueListRef.current?.scrollHeight ?? 0)
   }, [state.clues])
   useEffect(() => {
-    const el = suspicionListRef.current
-    if (el && state.suspicions.some((s) => s.isNew)) el.scrollTop = el.scrollHeight
+    const lenis = suspicionLenis.current
+    if (lenis && state.suspicions.some((s) => s.isNew)) lenis.scrollTo(suspicionListRef.current?.scrollHeight ?? 0)
   }, [state.suspicions])
 
   return (
@@ -45,7 +49,7 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
                 key={c.id}
                 className={`rise-in flex items-start gap-2 border-b border-slate-800/70 py-1.5 text-xs leading-relaxed ${
                   c.isNew
-                    ? 'rounded bg-amber-500/15 font-medium text-amber-100'
+                    ? 'is-new-flash rounded bg-amber-500/15 font-medium text-amber-100'
                     : c.isKey
                       ? 'text-amber-200'
                       : 'text-slate-400'
@@ -98,7 +102,7 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
                 key={s.id}
                 className={`rise-in flex items-start gap-2 border-b border-slate-800/70 py-1.5 text-xs leading-relaxed ${
                   s.isNew && !s.resolved
-                    ? 'rounded bg-amber-500/15 font-medium text-amber-100'
+                    ? 'is-new-flash rounded bg-amber-500/15 font-medium text-amber-100'
                     : s.resolved
                       ? 'text-slate-600 line-through'
                       : 'text-slate-400'

@@ -77,7 +77,7 @@ export function ClueGraph() {
                   key={i}
                   className={`rounded border px-2 py-1.5 text-[11px] leading-relaxed ${
                     r.isNew
-                      ? 'border-amber-500/60 bg-amber-500/10 text-amber-100'
+                      ? 'is-new-flash border-amber-500/60 bg-amber-500/10 text-amber-100'
                       : 'border-slate-800/70 bg-slate-950/40 text-slate-300'
                   }`}
                 >

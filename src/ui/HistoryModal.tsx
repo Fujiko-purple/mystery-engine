@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useRef } from 'react'
+import { useSmoothScroll } from './useSmoothScroll'
 import { createPortal } from 'react-dom'
 import { useGameStore } from '../store'
 import { Icon } from './Icon'
@@ -15,12 +16,15 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
   const history = useGameStore((s) => s.history)
   const sceneName = useGameStore((s) => s.session.state.sceneName)
   const sceneDesc = useGameStore((s) => s.session.state.sceneDesc)
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const scrollLenis = useSmoothScroll(scrollRef)
 
-  // 打开时滚动到底部(最新)
+  // 打开时滚动到底部(最新);用 lenis.scrollTo(scrollIntoView 会被 lenis 每帧拉回顶部)
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'instant' })
-  }, [])
+    const lenis = scrollLenis.current
+    if (lenis) lenis.scrollTo(scrollRef.current?.scrollHeight ?? 0)
+    else scrollRef.current?.scrollIntoView({ behavior: 'instant' })
+  }, [scrollLenis])
 
   return createPortal(
     <div className="fixed bottom-24 left-4 top-20 z-30 w-80 max-w-[calc(100vw-2rem)]">
@@ -37,8 +41,8 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        {/* 回放列表(时间正序:开场在最上,最新在最下) */}
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+        {/* 回放列表(时间正序:开场在最上,最新在最下);overflow-x-hidden 去水平滑块 */}
+        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-3 py-3">
           {history.length === 0 && <p className="py-10 text-center text-sm text-slate-600">还没有剧情记录</p>}
           {history.map((h, i) => (
             <div
@@ -76,7 +80,6 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
               {h.warning && <div className="mt-1 text-[11px] text-red-400">{h.warning}</div>}
             </div>
           ))}
-          <div ref={bottomRef} />
         </div>
       </div>
     </div>,

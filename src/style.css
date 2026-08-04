@@ -99,6 +99,20 @@ body {
   animation: rise-in 0.35s ease-out both;
 }
 
+/* ===== 新线索闪烁提示:出现时背景闪烁 3 次后停在常亮高亮(isNew 金色标注) ===== */
+@keyframes flash-bg {
+  0%,
+  100% {
+    background-color: rgba(251, 191, 36, 0.15);
+  }
+  50% {
+    background-color: rgba(251, 191, 36, 0.5);
+  }
+}
+.is-new-flash {
+  animation: flash-bg 0.55s ease 3;
+}
+
 /* ===== 首行缩进:中文叙事正文的阅读习惯 ===== */
 /* 对话/内心/观察等带标记样式的行(no-indent)不缩进 */
 .prose-indent > p:not(.no-indent) {
