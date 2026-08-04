@@ -7,20 +7,25 @@ body {
 }
 
 /* ===== 自定义暗色滚动条(整页与弹窗) ===== */
+/* 程序化滚动(自动滚到底部/锚点跳转)统一平滑过渡——新线索/正文出现时
+   自动滚底的「丝滑感」;滚轮/触控板原生滚动不受影响 */
+* {
+  scroll-behavior: smooth;
+}
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #334155; /* slate-700 */
+  background: linear-gradient(180deg, rgba(100, 116, 139, 0.5), rgba(71, 85, 105, 0.5)); /* slate 渐变半透明 */
   border-radius: 6px;
-  border: 2px solid #0f172a; /* slate-900 内缩,贴合暗色背景 */
+  border: 2px solid rgba(15, 23, 42, 0.5); /* 内缩,贴合暗色背景 */
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569; /* slate-600 */
+  background: linear-gradient(180deg, rgba(148, 163, 184, 0.75), rgba(100, 116, 139, 0.75)); /* hover 变亮 */
 }
 
 /* ===== 档案纸质感(正文区/卡片用) ===== */

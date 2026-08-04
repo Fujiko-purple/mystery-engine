@@ -2,7 +2,7 @@
  * 外观设置弹窗(壁纸库 + 界面外观统一管理)
  * - 壁纸库:多张壁纸缩略图网格,点击切换,可删除;上传自动压缩(原图 1920 + 缩略图 480)
  * - 背景明暗滑块:0%=原图无损,100%=全黑(实时预览)
- * - 界面卡片透明度滑块:50%-100%,所有主界面卡片(card-alpha 变量)实时变化
+ * - 界面卡片透明度滑块:0%-100%,所有主界面卡片(card-alpha 变量)实时变化
  */
 
 import { useRef, useState } from 'react'
@@ -177,12 +177,12 @@ export function AppearanceModal({ onClose }: { onClose: () => void }) {
           </div>
           <input
             type="range"
-            min={50}
+            min={0}
             max={100}
             value={alphaPct}
             onChange={(e) => setCardAlpha(Number(e.target.value) / 100)}
             className="w-full accent-violet-500"
-            title="50% = 很透(壁纸明显透出),100% = 实心"
+            title="0% = 全透明(仅壁纸),100% = 实心"
           />
           <p className="mt-1 text-[10px] text-slate-600">作用于描述区/侧栏/选项/输入栏等主界面卡片;弹窗与固定栏保持较高不透明度。</p>
         </div>
