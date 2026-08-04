@@ -53,16 +53,18 @@ export async function getArchive(): Promise<ArchiveEntry[]> {
   }
 }
 
-/** 新增一条档案(写入本地文件,同 id 覆盖;失败静默不影响游戏) */
-export async function saveArchiveEntry(entry: ArchiveEntry): Promise<void> {
+/** 新增一条档案(写入本地文件,同 id 覆盖;返回是否成功,
+ *  调用方据此决定是否标记「已归档」——写盘失败不误标,否则刷新后档案凭空消失) */
+export async function saveArchiveEntry(entry: ArchiveEntry): Promise<boolean> {
   try {
-    await fetch('/api/cases', {
+    const res = await fetch('/api/cases', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(entry),
     })
+    return res.ok
   } catch {
-    /* 写入失败不影响游戏 */
+    return false
   }
 }
 

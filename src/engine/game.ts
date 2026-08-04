@@ -9,7 +9,7 @@ import { buildSystemPrompt, formatTruthMemo } from './prompt'
 import { TOOLS } from './tools'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
 import { logChat } from '../log'
-import type { GameState, Difficulty, ToolCall, CaseTruth } from './types'
+import type { GameState, Difficulty, CaseTruth } from './types'
 import { CLUE_ICONS } from './types'
 
 /** 单回合内工具调用循环上限(防死循环;也限制 AI 一回合连续推进多个剧情) */
@@ -442,13 +442,6 @@ function isPlaceholderText(text: string): boolean {
 }
 
 /**
- * 多轮正文合并策略:
- * - 无正文:原样
- * - 短收尾(≤已有 40% 且非重写):拼接(主体+收尾,列车局 663+136 受益)
- * - 长内容(续写/重写,>40%):取最长(晨曦琴行局 598+949 换场景续写,
- *   拼接会膨胀成 2000+ 字且重复——取最长防膨胀)
- */
-/**
  * 多轮工具循环正文合并
  * 策略:内容优先——新内容一律拼接(流式期间玩家看到 A+B,最终必须是 A+B,
  * 否则「流式后段消失」);仅两类情况替换:
@@ -457,7 +450,9 @@ function isPlaceholderText(text: string): boolean {
  */
 function mergeBodyText(prev: string, cur: string, replace = false): string {
   if (!prev) return cur
-  if (replace) return cur.length > prev.length ? cur : prev
+  // 场景切换:新场景正文直接替换旧场景——若按长度取较长者,旧场景正文更长的
+  // 情况会保留旧场景,导致正文与 sceneName 错位
+  if (replace) return cur
   const a = prev.trim()
   const b = cur.trim()
   if (hasSamePrefix(a, b, 12) || a.includes(b) || b.includes(a)) {
@@ -786,7 +781,3 @@ export function switchScene(session: GameSession, callbacks: StreamCallbacks = {
     callbacks,
   )
 }
-
-/** 发送内部提示(如 AI 需要玩家配合的元动作),导出供调试 */
-export { buildSnapshot, runTurn }
-export type { ToolCall }

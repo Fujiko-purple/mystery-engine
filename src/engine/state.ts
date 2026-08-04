@@ -13,8 +13,10 @@ const nextId = (prefix: string) => `${prefix}${++seq}${Date.now().toString(36)}`
 
 /**
  * 真相结构校验(确定性代码,AI 无自评空间)
- * 最小完整集:形态无关字段必填;murder/mystery 额外要求凶手+手法;
- * 数量零强制——轻推理一条关键证据、一个角色也成立
+ * 最小完整集:形态无关字段必填;仅 murder(凶案)额外要求凶手+手法;
+ * mystery(悬疑谜案)允许无凶手(纯谜案/机关/超自然)——AI 曾因被强制
+ * 要求凶手而纠结(见 tools.ts 描述);数量零强制——轻推理一条关键证据、
+ * 一个角色也成立
  */
 function validateTruth(t: import('./types').CaseTruth): string | null {
   if (!t || typeof t !== 'object') return '参数必须是对象'
@@ -56,7 +58,7 @@ export function createInitialState(): GameState {
     suspicions: [],
     clueLinks: [],
     options: [],
-    mindPalace: { open: false, mode: null, feedback: '', accuseAvailable: false },
+    mindPalace: { mode: null, feedback: '', accuseAvailable: false },
     caseTruth: null,
     lastText: '',
     lastReasoning: null,
@@ -133,7 +135,7 @@ function finishGame(state: GameState, ending: EndingInfo): GameState {
     phase: 'ended',
     ending,
     options: [],
-    mindPalace: { ...state.mindPalace, open: false },
+    mindPalace: state.mindPalace,
   }
 }
 
@@ -384,7 +386,6 @@ export const executors: Record<
       state: {
         ...state,
         mindPalace: {
-          open: true,
           mode,
           feedback: String(args.feedback ?? ''),
           accuseAvailable: mode === 'complete' || state.mindPalace.accuseAvailable,
@@ -407,29 +408,6 @@ export const executors: Record<
         title: success ? '真相大白' : '指认失败',
         summary,
         stats: { turnCount: state.turnCount, cluesFound: state.clues.length, keyCluesFound: keyClues },
-      }),
-      result: { ok: true },
-    }
-  },
-
-  /**
-   * 主动结束游戏(如玩家放弃/直接揭示真相)
-   */
-  end_game(state, args) {
-    const result = String(args.result ?? 'lose')
-    if (result !== 'win' && result !== 'lose') {
-      return { state, result: { ok: false, error: 'result 必须是 win/lose' } }
-    }
-    return {
-      state: finishGame(state, {
-        result,
-        title: result === 'win' ? '真相大白' : '调查终止',
-        summary: String(args.summary ?? ''),
-        stats: {
-          turnCount: state.turnCount,
-          cluesFound: state.clues.length,
-          keyCluesFound: state.clues.filter((c) => c.isKey).length,
-        },
       }),
       result: { ok: true },
     }

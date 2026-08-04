@@ -66,8 +66,6 @@ export type OptionKind =
   | 'free' // 自由行动(固定)
   | 'mind-palace' // 思维殿堂(固定)
   | 'switch-scene' // 切换场景(固定)
-  | 'view-status' // 查看完整案卷(固定,UI 层)
-  | 'accuse' // 指认凶手(思维殿堂 complete 后出现)
 
 /** 玩家可用选项(引擎渲染成按钮) */
 export interface GameOption {
@@ -89,7 +87,6 @@ export interface SceneOption {
 
 /** 思维殿堂状态 */
 export interface MindPalaceState {
-  open: boolean
   /** 最近一次反馈模式:引导调查 / 纠错 / 结案 */
   mode: 'guide' | 'correct' | 'complete' | null
   /** AI 的最新反馈文本 */

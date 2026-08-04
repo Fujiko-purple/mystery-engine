@@ -15,7 +15,11 @@ async function compressImage(file: File, maxSide: number): Promise<string> {
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const i = new Image()
     i.onload = () => resolve(i)
-    i.onerror = () => reject(new Error('图片加载失败'))
+    i.onerror = () => {
+      // 解码失败也要释放 blob URL,否则每次选坏文件泄漏一个
+      URL.revokeObjectURL(i.src)
+      reject(new Error('图片加载失败'))
+    }
     i.src = URL.createObjectURL(file)
   })
   const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
@@ -78,13 +82,16 @@ export function AppearanceModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  /** 删除壁纸(若为当前壁纸则恢复默认) */
+  /** 删除壁纸(若为当前壁纸则恢复默认);失败提示而非静默吞掉 */
   async function onDelete() {
     if (!wallpaper.active) return
     setBusy(true)
+    setMsg(null)
     try {
       await deleteWallpaper(wallpaper.active)
       setMsg('壁纸已删除')
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : '删除失败')
     } finally {
       setBusy(false)
     }

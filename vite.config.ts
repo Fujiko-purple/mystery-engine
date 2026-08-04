@@ -216,17 +216,22 @@ function llmProxyPlugin(defaultKey: string): Plugin {
             // 列表:全部壁纸(元数据 + 缩略图 base64)
             try {
               const files = readdirSync(WALLPAPERS_DIR).filter((f) => f.endsWith('.jpg') && !f.includes('-thumb'))
-              const list = files.map((f) => {
-                const wid = f.replace('.jpg', '')
-                const thumb = readFileSync(join(WALLPAPERS_DIR, `${wid}-thumb.jpg`))
-                const st = statSync(join(WALLPAPERS_DIR, f))
-                return {
-                  id: wid,
-                  name: wid,
-                  date: st.mtime.toISOString(),
-                  thumb: `data:image/jpeg;base64,${thumb.toString('base64')}`,
+              const list: Array<{ id: string; name: string; date: string; thumb: string }> = []
+              for (const f of files) {
+                try {
+                  const wid = f.replace('.jpg', '')
+                  const thumb = readFileSync(join(WALLPAPERS_DIR, `${wid}-thumb.jpg`))
+                  const st = statSync(join(WALLPAPERS_DIR, f))
+                  list.push({
+                    id: wid,
+                    name: wid,
+                    date: st.mtime.toISOString(),
+                    thumb: `data:image/jpeg;base64,${thumb.toString('base64')}`,
+                  })
+                } catch {
+                  // 单张壁纸缺缩略图/损坏:跳过该条,不影响其余壁纸(per-file 容错)
                 }
-              })
+              }
               res.setHeader('Content-Type', 'application/json')
               res.end(JSON.stringify(list))
             } catch {
@@ -287,8 +292,14 @@ function llmProxyPlugin(defaultKey: string): Plugin {
 
         try {
           // 1. 读取前端配置头
-          const apiKey = String(req.headers['x-api-key'] ?? '').trim() || defaultKey
-          const apiBase = String(req.headers['x-api-base'] ?? 'https://api.deepseek.com').trim()
+          // SSRF/Key 泄露防护:只有调用方显式提供自己的 API Key 时才允许自定义 base 地址;
+          // 否则(回退 .env 默认 key 场景)强制用默认 base——防止本地恶意进程把
+          // X-Api-Base 指向攻击者服务器、诱使代理把 .env 的真实 key 转发出去
+          const hasOwnKey = String(req.headers['x-api-key'] ?? '').trim() !== ''
+          const apiKey = hasOwnKey ? String(req.headers['x-api-key']).trim() : defaultKey
+          const apiBase = hasOwnKey
+            ? String(req.headers['x-api-base'] ?? 'https://api.deepseek.com').trim()
+            : 'https://api.deepseek.com'
           const method = (req.method ?? 'POST').toUpperCase()
           const body = method === 'GET' ? '' : await readBody(req)
 

@@ -163,8 +163,14 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         if (cur.session.state.caseTruth) {
           entry.truth = cur.session.state.caseTruth
         }
-        await saveArchiveEntry(entry)
-        set((s2) => ({ archive: [entry, ...s2.archive], archived: true, endingOpen: true }))
+        // 写盘成功才标记已归档并加入内存列表;失败仍打开结局卡片(玩家能看到结局),
+        // 但不误标已归档——否则刷新后档案列表中不存在,玩家误以为已存档
+        const ok = await saveArchiveEntry(entry)
+        set((s2) => ({
+          archive: ok ? [entry, ...s2.archive] : s2.archive,
+          archived: ok,
+          endingOpen: true,
+        }))
       }
     }
     set(() => ({ busy: false, streamText: '' }))
@@ -278,9 +284,10 @@ export const useGameStore = create<GameStore>((set) => {
       set((s) => ({ wallpaper: { ...s.wallpaper, active: id, activeUrl: img.data ?? null } }))
     },
 
-    /** 删除壁纸(若删的是当前壁纸则恢复默认) */
+    /** 删除壁纸(若删的是当前壁纸则恢复默认);失败抛错由 UI catch 提示 */
     async deleteWallpaper(id: string) {
-      await fetch(`/api/wallpapers?id=${id}`, { method: 'DELETE' })
+      const res = await fetch(`/api/wallpapers?id=${id}`, { method: 'DELETE' })
+      if (!res.ok) throw new Error('壁纸删除失败')
       const cur = useGameStore.getState().wallpaper
       if (cur.active === id) {
         localStorage.removeItem('mystery-wallpaper-active')

@@ -17,8 +17,6 @@ import {
 /** 打印一回合的紧凑摘要 */
 function logTurn(session: ReturnType<typeof newSession>, label: string) {
   const s = session.state
-  const toolsUsed = (label: string) => label
-  void toolsUsed
   console.log('─'.repeat(70))
   console.log(`[${label}] 回合 ${s.turnCount} | AP ${s.ap}/${s.maxAp} | 负面 ${s.negativeImpacts} | 线索 ${s.clues.length} | 疑点 ${s.suspicions.length} | 选项 ${s.options.length}`)
   console.log(`AI 文本: ${s.lastText.slice(0, 150).replace(/\n/g, ' ')}`)
@@ -38,7 +36,7 @@ async function main() {
 
   enterDifficultySelect(session)
   // 真相预生成(导演本,防中途改设定;工具不入回合日志,思维链照常流式)
-  const truthCallbacks = { onReasoning: (d: string) => console.log(d.slice(0, 0)) }
+  const truthCallbacks = { onReasoning: (d: string) => void d } // 思维链不打印(太长刷屏),完整记录在 chat.jsonl
   const truth = await generateTruth(session, '标准', '', truthCallbacks)
   console.log(`真相: ${truth.caseType} | 谜题: ${truth.premise.slice(0, 60)} | 证据 ${truth.keyEvidence.length} 条 | 角色 ${truth.npcs.length} 个`)
   await startGame(session, '标准', callbacks)
