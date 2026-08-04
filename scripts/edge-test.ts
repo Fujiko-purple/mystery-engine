@@ -1,0 +1,139 @@
+/**
+ * 边界回归测试:确定性覆盖审查修复的引擎边界(纯逻辑,不调 API,秒级)
+ * 运行:npx tsx scripts/edge-test.ts
+ * 覆盖:
+ *  1. start_game 终局守卫(ended 后拒绝复活,胜负硬规则不可绕过)
+ *  2. set_options / set_scene_options 数组 null 元素不崩(修复 TypeError 中断回合)
+ *  3. award_ap NaN 兜底(AP 不坏,耗尽机制不失效)
+ *  4. set_options cost NaN 兜底
+ *  5. checkApExhausted 正常触发(AP 耗尽开放指控)
+ *  6. 未知工具 / 无效编号 / 负面上限等防御不崩
+ *  7. save_case_outline 结构校验 + timeline.keyBeats sanitize
+ *  8. mystery 形态无凶手通过 / murder 必须凶手+手法
+ */
+
+import { applyTool, createInitialState, checkApExhausted } from '../src/engine/state'
+import type { GameState, ToolCall, CaseTruth } from '../src/engine/types'
+
+let pass = 0
+let fail = 0
+function check(label: string, ok: boolean, detail = '') {
+  if (ok) {
+    pass++
+    console.log(`  ✅ ${label}`)
+  } else {
+    fail++
+    console.log(`  ❌ ${label} ${detail}`)
+  }
+}
+
+function apply(state: GameState, name: string, args: Record<string, unknown>) {
+  return applyTool(state, { name, args } as ToolCall)
+}
+
+async function main() {
+  console.log('========== 边界回归测试 ==========\n')
+
+  // 1. start_game 终局守卫
+  console.log('── start_game 终局守卫 ──')
+  const s1 = { ...createInitialState(), phase: 'ended' as const }
+  const r1 = apply(s1, 'start_game', { difficulty: '标准' })
+  check('ended 后调 start_game 被拒绝', !r1.result.ok, `ok=${r1.result.ok}`)
+  check('phase 保持 ended(不复活)', r1.state.phase === 'ended', `phase=${r1.state.phase}`)
+  // playing 状态幂等放行
+  const s1b = { ...createInitialState(), phase: 'playing' as const, ap: 2 }
+  const r1b = apply(s1b, 'start_game', { difficulty: '标准' })
+  check('playing 幂等放行', r1b.result.ok && r1b.state.ap === 2, `ok=${r1b.result.ok} ap=${r1b.state.ap}`)
+
+  // 2. set_options null 元素
+  console.log('\n── set_options / set_scene_options null 元素 ──')
+  const r2 = apply(createInitialState(), 'set_options', { options: [null, { text: '选项B', cost: 1 }] })
+  check('set_options [null,...] 不崩且正常', r2.result.ok && r2.state.options.length >= 2, `ok=${r2.result.ok}`)
+  const r2b = apply(createInitialState(), 'set_scene_options', {
+    options: [null, { name: '场景B', desc: 'x' }, { name: '场景C', desc: 'y' }],
+  })
+  check('set_scene_options [null,...] 不崩', r2b.result.ok && r2b.state.sceneOptions.length === 3, `ok=${r2b.result.ok}`)
+
+  // 3. award_ap NaN
+  console.log('\n── award_ap NaN 兜底 ──')
+  const r3 = apply({ ...createInitialState(), ap: 3 }, 'award_ap', { amount: 'abc', reason: '测试发现' })
+  check('amount=abc → AP 3→4(兜底 1)', r3.state.ap === 4, `ap=${r3.state.ap}`)
+  check('AP 为有限数值', Number.isFinite(r3.state.ap), `ap=${r3.state.ap}`)
+  const r3b = apply(createInitialState(), 'award_ap', { amount: 'abc', reason: '满AP测试' })
+  check('AP 已满:amount 钳 0,AP 不坏', Number.isFinite(r3b.state.ap), `ap=${r3b.state.ap}`)
+  check('AP 已满:关键线索仍登记', r3b.state.clues.some((c) => c.isKey), 'clues=' + r3b.state.clues.length)
+
+  // 4. set_options cost NaN
+  console.log('\n── set_options cost NaN 兜底 ──')
+  const r4 = apply(createInitialState(), 'set_options', { options: [{ text: '选项A', cost: 'abc' }, { text: '选项B', cost: 0 }] })
+  const optA = r4.state.options.find((o) => o.text === '选项A')
+  check('cost=abc → 兜底 1', optA?.cost === 1, `cost=${optA?.cost}`)
+
+  // 5. checkApExhausted
+  console.log('\n── AP 耗尽检查 ──')
+  const r5 = checkApExhausted({ ...createInitialState(), phase: 'playing', ap: 0 })
+  check('ap=0 开放指控', r5.mindPalace.accuseAvailable === true, 'accuseAvailable=' + r5.mindPalace.accuseAvailable)
+
+  // 6. 防御路径不崩
+  console.log('\n── 防御路径 ──')
+  const r6a = apply(createInitialState(), 'nonexistent_tool', {})
+  check('未知工具返回错误不崩', !r6a.result.ok, `ok=${r6a.result.ok}`)
+  const r6b = apply(createInitialState(), 'resolve_suspicion', { index: 999 })
+  check('无效疑点编号不崩', !r6b.result.ok, `ok=${r6b.result.ok}`)
+  const r6c = apply(createInitialState(), 'add_link', { from: 1, to: 2 })
+  check('无效线索编号不崩', !r6c.result.ok, `ok=${r6c.result.ok}`)
+  const r6d = apply({ ...createInitialState(), phase: 'playing', negativeImpacts: 3, maxNegativeImpacts: 3 }, 'add_negative_impact', { reason: 'x' })
+  check('负面上限后拒绝', !r6d.result.ok, `ok=${r6d.result.ok}`)
+  const r6e = apply(createInitialState(), 'add_suspicion', { text: '' })
+  check('空疑点拒绝', !r6e.result.ok, `ok=${r6e.result.ok}`)
+
+  // 7. save_case_outline 校验 + sanitize
+  console.log('\n── 真相校验 + keyBeats sanitize ──')
+  const r7a = apply(createInitialState(), 'save_case_outline', { caseType: 'murder' })
+  check('缺字段真相被拒', !r7a.result.ok, `ok=${r7a.result.ok}`)
+  const truth: CaseTruth = {
+    caseType: 'mystery',
+    caseName: '边界测试案',
+    premise: '这是一个足够长的谜题描述,用于通过最小长度校验条件',
+    truth: '真相解释需要足够长才能通过最小长度校验限制条件,这里补足字数',
+    keyEvidence: [{ evidence: '证据一', pointsTo: '指向真相' }],
+    npcs: [{ name: '张三', identity: '目击者' }],
+    timeline: [{ phase: '推进', goal: '查明真相' }], // 缺 keyBeats
+  }
+  const r7b = apply(createInitialState(), 'save_case_outline', truth)
+  check('合法真相通过', r7b.result.ok, `ok=${r7b.result.ok}`)
+  const beats = r7b.state.caseTruth?.timeline?.[0]?.keyBeats
+  check('timeline.keyBeats 被 sanitize 为空数组', Array.isArray(beats), `keyBeats=${JSON.stringify(beats)}`)
+
+  // 8. 形态校验
+  console.log('\n── 形态校验 ──')
+  const truthMystery: CaseTruth = {
+    caseType: 'mystery',
+    caseName: '无凶手谜案',
+    premise: '一个没有凶手的纯粹谜题,足够长能通过长度校验',
+    truth: '真相揭示其实是超自然现象,足够长的解释文字通过校验',
+    keyEvidence: [{ evidence: '线索', pointsTo: '结论' }],
+    npcs: [{ name: '甲', identity: '乙' }],
+  }
+  const r8 = apply(createInitialState(), 'save_case_outline', truthMystery)
+  check('mystery 无凶手通过', r8.result.ok, `ok=${r8.result.ok}`)
+  const truthMurder: CaseTruth = {
+    caseType: 'murder',
+    caseName: '凶案',
+    premise: '足够长的凶案谜题描述用于通过最小长度校验限制',
+    truth: '足够长的真相解释文本用于通过最小长度校验限制条件',
+    keyEvidence: [{ evidence: '证据', pointsTo: '指向' }],
+    npcs: [{ name: '嫌疑人', identity: '关系人' }],
+    // 缺 murderer/method
+  }
+  const r8b = apply(createInitialState(), 'save_case_outline', truthMurder)
+  check('murder 缺凶手被拒', !r8b.result.ok, `ok=${r8b.result.ok}`)
+
+  console.log(`\n========== 结果: ${pass} 通过 / ${fail} 失败 ==========`)
+  if (fail > 0) process.exit(1)
+}
+
+main().catch((e) => {
+  console.error('\n❌ 测试异常:', e.message ?? e)
+  process.exit(1)
+})

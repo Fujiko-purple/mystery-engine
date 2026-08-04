@@ -328,20 +328,25 @@ export const executors: Record<
    * 设置本轮行动选项(引擎自动追加固定选项)
    */
   set_options(state, args) {
-    // 数组元素判空:AI 可能输出 null 元素,防御避免 TypeError 中断回合(同 set_scene_options)
+    // 数组元素判空:AI 可能输出 null 元素(JSON schema 对多数提供商非强校验)。
+    // 跳过 null/空文本元素、保留有效选项——只校验数组与「至少 1 个有效选项」,
+    // 避免整批拒绝(此前 null→空文本→触发校验拒绝)
     const list = args.options as Array<{ text?: string; cost?: number } | null | undefined>
     if (!Array.isArray(list) || list.length < 1) {
       return { state, result: { ok: false, error: '至少提供 1 个选项' } }
     }
-    const custom = list.slice(0, 4).map((o) => {
-      const c = Number(o?.cost ?? 1)
-      return {
-        text: String(o?.text ?? ''),
-        // NaN 兜底:AI 传非数值 cost 时 Number()=NaN,clamp 对 NaN 不设防会变免费选项
-        cost: Number.isFinite(c) ? clamp(c, 0, 1) : 1,
-      }
-    })
-    if (custom.some((o) => !o.text)) return { state, result: { ok: false, error: '选项文本不能为空' } }
+    const custom = list
+      .slice(0, 4)
+      .filter((o): o is { text?: string; cost?: number } => !!o && String(o.text ?? '').trim() !== '')
+      .map((o) => {
+        const c = Number(o.cost ?? 1)
+        return {
+          text: String(o.text ?? ''),
+          // NaN 兜底:AI 传非数值 cost 时 Number()=NaN,clamp 对 NaN 不设防会变免费选项
+          cost: Number.isFinite(c) ? clamp(c, 0, 1) : 1,
+        }
+      })
+    if (custom.length < 1) return { state, result: { ok: false, error: '至少提供 1 个有效选项' } }
     return {
       state: { ...state, options: makeOptions(custom) },
       result: { ok: true },
