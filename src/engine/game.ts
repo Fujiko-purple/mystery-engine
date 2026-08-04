@@ -228,8 +228,8 @@ async function runTurn(
         finalText = mergeBodyText(finalText, content.trim(), sceneSwitched)
         emptyRounds = 0
       }
-      // 空转检测:无正文且本轮只有重复的 set_options → 提前结束(AI 在浪费请求)
-      if (content?.trim() || toolCalls.some((t) => t.name !== 'set_options')) {
+      // 空转检测:无正文且本轮只有重复的「选项工具」→ 提前结束(AI 在浪费请求)
+      if (content?.trim() || toolCalls.some((t) => !TOOL_BY_NAME[t.name]?.isOptionsTool)) {
         emptyRounds = 0
       } else {
         emptyRounds++
@@ -625,13 +625,15 @@ export async function generateTruth(
 ): Promise<CaseTruth> {
   const sceneName = session.state.sceneName || '未命名案件'
   const historyNote = historyTopics ? `\n${historyTopics}` : ''
+  // 真相工具名从注册表取(truthOnly 元数据)——兑现插件化:新增 truthOnly 工具无需改本流程
+  const truthToolName = Object.values(TOOL_BY_NAME).find((d) => d.truthOnly)?.name ?? 'save_case_outline'
   // 记录起始位置:真相生成阶段的消息(生成/审查/修正)属于「导演环节」,
   // 结束后整体清除——否则审查文本(「审查结论:PASS」)会残留进开局上下文,
   // AI 可能把它复制进正文(实测开局正文以「审查结论:PASS」开头)
   const truthStart = session.messages.length
   session.messages.push({
     role: 'user',
-    content: `【真相预生成】玩家选择了场景《${sceneName}》,难度:${difficulty}。请构思本局完整真相,调用 save_case_outline 提交。${historyNote}` + TRUTH_PROTOCOL,
+    content: `【真相预生成】玩家选择了场景《${sceneName}》,难度:${difficulty}。请构思本局完整真相,调用 ${truthToolName} 提交。${historyNote}` + TRUTH_PROTOCOL,
   })
 
   // 阶段一:生成 + 结构校验(失败带缺失清单回弹,最多 3 次)
@@ -640,13 +642,13 @@ export async function generateTruth(
   for (let attempt = 0; attempt < 3 && !truth; attempt++) {
     try {
       const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), {}, callbacks)
-      const call = toolCalls.find((t) => t.name === 'save_case_outline')
+      const call = toolCalls.find((t) => t.name === truthToolName)
       if (!call) {
         // 没调/调错工具:补齐消息链后回弹
-        pushRawTools(session, toolCalls, '本回合只能调用 save_case_outline 提交真相')
+        pushRawTools(session, toolCalls, `本回合只能调用 ${truthToolName} 提交真相`)
         session.messages.push({
           role: 'user',
-          content: '【引擎】你还没有通过 save_case_outline 提交真相!请立即构思并提交,本轮不需要输出正文。',
+          content: `【引擎】你还没有通过 ${truthToolName} 提交真相!请立即构思并提交,本轮不需要输出正文。`,
         })
         continue
       }
@@ -681,16 +683,16 @@ export async function generateTruth(
   for (let attempt = 0; attempt < 2 && !review.pass; attempt++) {
     session.messages.push({
       role: 'user',
-      content: `【审查未通过】审查意见:\n${review.advice}\n请根据意见修正真相,重新调用 save_case_outline 提交修正后的完整真相。`,
+      content: `【审查未通过】审查意见:\n${review.advice}\n请根据意见修正真相,重新调用 ${truthToolName} 提交修正后的完整真相。`,
     })
     try {
       const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), {}, callbacks)
-      const call = toolCalls.find((t) => t.name === 'save_case_outline')
+      const call = toolCalls.find((t) => t.name === truthToolName)
       if (!call) {
-        pushRawTools(session, toolCalls, '本回合只能调用 save_case_outline 提交修正后的真相')
+        pushRawTools(session, toolCalls, `本回合只能调用 ${truthToolName} 提交修正后的真相`)
         session.messages.push({
           role: 'user',
-          content: '【引擎】请根据审查意见调用 save_case_outline 提交修正后的完整真相。',
+          content: `【引擎】请根据审查意见调用 ${truthToolName} 提交修正后的完整真相。`,
         })
         continue
       }
