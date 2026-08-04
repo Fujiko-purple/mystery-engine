@@ -6,9 +6,9 @@
  */
 
 import { useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useGameStore } from '../store'
 import { Icon } from './Icon'
+import { ModalFrame } from './ModalFrame'
 
 /** canvas 压缩:最长边 MAX,JPEG 质量 0.8,返回 dataURL */
 async function compressImage(file: File, maxSide: number): Promise<string> {
@@ -35,7 +35,7 @@ async function compressImage(file: File, maxSide: number): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.8)
 }
 
-export function AppearanceModal({ onClose }: { onClose: () => void }) {
+export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const wallpaper = useGameStore((s) => s.wallpaper)
   const uploadWallpaper = useGameStore((s) => s.uploadWallpaper)
   const setActiveWallpaper = useGameStore((s) => s.setActiveWallpaper)
@@ -103,10 +103,9 @@ export function AppearanceModal({ onClose }: { onClose: () => void }) {
   const pct = Math.round(wallpaper.darkness * 100)
   const alphaPct = Math.round(wallpaper.cardAlpha * 100)
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-5">
-        <div className="mb-4 flex items-center justify-between">
+  return (
+    <ModalFrame open={open} cardClass="max-w-xl rounded-xl border border-slate-700 bg-slate-900 p-5">
+      <div className="mb-4 flex items-center justify-between">
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
             <Icon name="picture" size={15} />
             外观设置
@@ -222,8 +221,6 @@ export function AppearanceModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {msg && <p className={`mt-3 text-xs ${msg.startsWith('✓') ? 'text-green-400' : 'text-red-400'}`}>{msg}</p>}
-      </div>
-    </div>,
-    document.body,
+    </ModalFrame>
   )
 }

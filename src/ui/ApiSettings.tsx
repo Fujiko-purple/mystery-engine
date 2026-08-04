@@ -5,10 +5,10 @@
  */
 
 import { useState } from 'react'
-import { createPortal } from 'react-dom'
 import { getLlmConfig, saveLlmConfig, PROVIDERS, type LlmConfig } from '../config'
 import { chatCompletion, fetchModels } from '../engine/llm'
 import { Icon } from './Icon'
+import { ModalFrame } from './ModalFrame'
 
 export function ApiSettings() {
   const [open, setOpen] = useState(false)
@@ -22,12 +22,12 @@ export function ApiSettings() {
         <Icon name="cog" size={13} className="mr-1.5 inline-block" />
         API
       </button>
-      {open && <ApiSettingsModal onClose={() => setOpen(false)} />}
+      <ApiSettingsModal open={open} onClose={() => setOpen(false)} />
     </>
   )
 }
 
-function ApiSettingsModal({ onClose }: { onClose: () => void }) {
+function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [cfg, setCfg] = useState<LlmConfig>(() => getLlmConfig())
   const [testState, setTestState] = useState<{ busy: boolean; ok?: boolean; msg: string }>({ busy: false, msg: '' })
   const [models, setModels] = useState<string[]>([])
@@ -78,9 +78,8 @@ function ApiSettingsModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6">
+  return (
+    <ModalFrame open={open} cardClass="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
             <Icon name="cog" size={15} />
@@ -210,8 +209,6 @@ function ApiSettingsModal({ onClose }: { onClose: () => void }) {
             Key 仅保存在本机浏览器 localStorage,通过本地代理转发,不会上传任何服务器。
           </p>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </ModalFrame>
   )
 }

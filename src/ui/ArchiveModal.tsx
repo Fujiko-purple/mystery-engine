@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom'
 import { useGameStore } from '../store'
 import { Icon, type IconName } from './Icon'
 import { renderAiText } from './renderText'
+import { ModalFrame } from './ModalFrame'
 import type { ArchiveEntry } from '../archive'
 
 /** 结局类型配色 */
@@ -125,7 +126,7 @@ function ArchiveImages({ entry }: { entry: ArchiveEntry }) {
   )
 }
 
-export function ArchiveModal({ onClose }: { onClose: () => void }) {
+export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const archive = useGameStore((s) => s.archive)
   const removeArchiveEntry = useGameStore((s) => s.removeArchiveEntry)
   const [selected, setSelected] = useState<ArchiveEntry | null>(null)
@@ -142,9 +143,11 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
     if (selected?.id === a.id) setSelected(null)
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+  return (
+    <ModalFrame
+      open={open}
+      cardClass="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+    >
         {/* 头部 */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
@@ -296,8 +299,6 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
             ))}
           </div>
         )}
-      </div>
-    </div>,
-    document.body,
+    </ModalFrame>
   )
 }

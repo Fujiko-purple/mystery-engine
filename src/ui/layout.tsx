@@ -113,10 +113,10 @@ export function Hud() {
         <ApiSettings />
       </div>
 
-      {/* 档案库弹窗 */}
-      {archiveOpen && <ArchiveModal onClose={() => setArchiveOpen(false)} />}
+      {/* 档案库弹窗(受控 open,ModalFrame 负责开合动画) */}
+      <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
       {/* 外观设置弹窗 */}
-      {wallpaperOpen && <AppearanceModal onClose={() => setWallpaperOpen(false)} />}
+      <AppearanceModal open={wallpaperOpen} onClose={() => setWallpaperOpen(false)} />
     </div>
   )
 }

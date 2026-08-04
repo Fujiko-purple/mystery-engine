@@ -5,9 +5,9 @@
  */
 
 import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { loadPromptFile, savePromptFile } from '../config'
 import { Icon } from './Icon'
+import { ModalFrame } from './ModalFrame'
 
 export function PromptEditor() {
   const [open, setOpen] = useState(false)
@@ -21,12 +21,12 @@ export function PromptEditor() {
         <Icon name="note" size={13} className="mr-1.5 inline-block" />
         规则
       </button>
-      {open && <PromptEditorModal onClose={() => setOpen(false)} />}
+      <PromptEditorModal open={open} onClose={() => setOpen(false)} />
     </>
   )
 }
 
-function PromptEditorModal({ onClose }: { onClose: () => void }) {
+function PromptEditorModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [content, setContent] = useState('')
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState<{ ok?: boolean; text: string }>({ text: '' })
@@ -55,9 +55,8 @@ function PromptEditorModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+  return (
+    <ModalFrame open={open} cardClass="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
         {/* 头部 */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
           <div>
@@ -102,8 +101,6 @@ function PromptEditorModal({ onClose }: { onClose: () => void }) {
             保存到本地
           </button>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </ModalFrame>
   )
 }

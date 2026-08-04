@@ -176,3 +176,53 @@ body {
     opacity: 0;
   }
 }
+
+/* ===== 弹窗开合动画(ModalFrame):打开丝滑弹出,关闭丝滑收回 ===== */
+.modal-bg {
+  animation: modal-bg-in 0.16s ease-out both;
+}
+.modal-bg-out {
+  animation: modal-bg-out 0.16s ease-in both;
+}
+.modal-card {
+  animation: modal-pop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.modal-card-out {
+  animation: modal-pop-out 0.16s ease-in both;
+}
+@keyframes modal-bg-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes modal-bg-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes modal-pop-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
