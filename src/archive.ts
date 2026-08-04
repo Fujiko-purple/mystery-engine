@@ -36,6 +36,8 @@ export interface ArchiveEntry {
   history: TurnEntry[]
   /** 案件真相大纲(真相预生成的局才有;结局时才落盘,中途退出不留文件) */
   truth?: import('./engine/types').CaseTruth
+  /** 本局场景图引用(结局时随案存到 <case>/images/,file 为文件名;档案库按需拉取) */
+  images?: Array<{ scene: string; file: string }>
 }
 
 /** 旧版本 localStorage 存储键(仅迁移用) */
@@ -52,18 +54,26 @@ export async function getArchive(): Promise<ArchiveEntry[]> {  try {
   }
 }
 
-/** 新增一条档案(写入本地文件,同 id 覆盖;返回是否成功,
- *  调用方据此决定是否标记「已归档」——写盘失败不误标,否则刷新后档案凭空消失) */
-export async function saveArchiveEntry(entry: ArchiveEntry): Promise<boolean> {
+/**
+ * 新增一条档案(写入本地文件,每案一文件夹:<id>/case.json + images/ 图随案存)
+ * 返回写盘后的最终档案(含后端生成的实际 id 与 images 引用列表),失败返回 null。
+ * 调用方据此决定是否标记「已归档」——写盘失败不误标,否则刷新后档案凭空消失
+ */
+export async function saveArchiveEntry(
+  entry: ArchiveEntry,
+  images?: Record<string, string>,
+): Promise<ArchiveEntry | null> {
   try {
     const res = await fetch('/api/cases', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(entry),
+      body: JSON.stringify({ entry, images: images ?? {} }),
     })
-    return res.ok
+    if (!res.ok) return null
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; id?: string; entry?: ArchiveEntry } | null
+    return data?.ok && data.entry ? data.entry : null
   } catch {
-    return false
+    return null
   }
 }
 

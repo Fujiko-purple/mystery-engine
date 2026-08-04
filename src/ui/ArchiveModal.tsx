@@ -4,7 +4,7 @@
  * 每条可:导出全文(Markdown,可直接交给 AI/编辑器分析)、删除(本地文件同步删)
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useGameStore } from '../store'
 import { Icon, type IconName } from './Icon'
@@ -60,6 +60,69 @@ function download(filename: string, content: string, type: string): void {
 /** 导出文件名:去除 Windows 非法字符 */
 function safeFilename(name: string): string {
   return name.replace(/[\\/:*?"<>|]/g, '_')
+}
+
+/** 档案场景图集:按需从 /api/cases?action=image 拉取 base64 显示,点击放大(lightbox 走 portal) */
+function ArchiveImages({ entry }: { entry: ArchiveEntry }) {
+  const [imgs, setImgs] = useState<Record<string, string>>({})
+  const [zoom, setZoom] = useState<string | null>(null)
+  useEffect(() => {
+    let alive = true
+    for (const im of entry.images ?? []) {
+      fetch(`/api/cases?action=image&case=${encodeURIComponent(entry.id)}&file=${encodeURIComponent(im.file)}`)
+        .then((r) => r.json())
+        .then((j) => {
+          if (alive && j?.exists && j.data) setImgs((p) => ({ ...p, [im.file]: j.data }))
+        })
+        .catch(() => {})
+    }
+    return () => {
+      alive = false
+    }
+  }, [entry])
+  if ((entry.images ?? []).length === 0) return null
+  return (
+    <div className="mb-4">
+      <div className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-400">
+        <Icon name="picture" size={14} />
+        场景图({(entry.images ?? []).length})
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {(entry.images ?? []).map((im) => (
+          <button
+            key={im.file}
+            onClick={() => setZoom(im.file)}
+            className="group overflow-hidden rounded-lg border border-slate-700 transition hover:border-amber-400/40"
+            title="点击放大"
+          >
+            {imgs[im.file] ? (
+              <img
+                src={imgs[im.file]}
+                alt={im.scene}
+                className="aspect-video w-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+            ) : (
+              <div className="flex aspect-video w-full items-center justify-center text-[10px] text-slate-600">加载中…</div>
+            )}
+            <div className="truncate px-1.5 py-1 text-[10px] text-slate-500">{im.scene}</div>
+          </button>
+        ))}
+      </div>
+      {zoom &&
+        createPortal(
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4" onClick={() => setZoom(null)}>
+            <img src={imgs[zoom] ?? ''} alt="场景图" className="max-h-[85vh] max-w-full rounded-lg shadow-2xl" />
+            <button
+              className="absolute right-4 top-4 rounded-full border border-slate-600 bg-black/40 px-3 py-1 text-sm text-slate-300 transition hover:text-white"
+              onClick={() => setZoom(null)}
+            >
+              ✕ 关闭
+            </button>
+          </div>,
+          document.body,
+        )}
+    </div>
+  )
 }
 
 export function ArchiveModal({ onClose }: { onClose: () => void }) {
@@ -136,6 +199,8 @@ export function ArchiveModal({ onClose }: { onClose: () => void }) {
               </div>
               {renderAiText(selected.summary)}
             </div>
+            {/* 本局场景图(随案存于 <案件>/images/) */}
+            <ArchiveImages entry={selected} />
             {/* 案件真相大纲(玩完后对照复盘:真相 vs 你发现的) */}
             {selected.truth && (
               <div className="mb-4 rounded-xl border border-violet-500/20 bg-violet-500/5 p-4 text-sm text-slate-300">

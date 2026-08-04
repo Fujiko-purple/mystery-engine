@@ -36,6 +36,11 @@ import { logAppend, logClear } from './log'
 /** 场景配图默认风格(贴合二次元壁纸 + 悬疑氛围;后续可做成 UI 选项/多风格切换) */
 const IMAGE_STYLE = '日系二次元插画,电影级光影,悬疑推理氛围,细腻场景描绘,高细节'
 
+/** 档案 id 清理:去非法文件名字符(与后端目录名规则一致),空则回退调用方处理 */
+function sanitizeId(name: string): string {
+  return String(name ?? '').replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 60)
+}
+
 /** 压缩 dataURL 图片(最长边 maxSide,JPEG 0.8):生图原图可能数 MB(qwen-image 2752x1536 PNG),先压小再存防 UI 卡顿 */
 function compressDataUrl(dataUrl: string, maxSide = 1280): Promise<string> {
   return new Promise((resolve) => {
@@ -115,6 +120,8 @@ interface GameStore {
     prompt: string
     /** 错误/提示消息 */
     message: string | null
+    /** 本局已生成的场景图(场景名 → 压缩 dataURL),结局归档时随案存到 saves/cases/<案件>/images/ */
+    allImages: Record<string, string>
   }
   /** 打开/关闭场景配图(localStorage 持久化) */
   setSceneImageEnabled(on: boolean): void
@@ -193,7 +200,7 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
       const cur = useGameStore.getState()
       if (!cur.archived) {
         const entry: ArchiveEntry = {
-          id: `game-${Date.now()}`,
+          id: sanitizeId(st.sceneName) || `game-${Date.now()}`,
           date: new Date().toLocaleString('zh-CN'),
           sceneName: st.sceneName || '未命名案件',
           difficulty: st.difficulty ?? '标准',
@@ -209,12 +216,14 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         if (cur.session.state.caseTruth) {
           entry.truth = cur.session.state.caseTruth
         }
-        // 写盘成功才标记已归档并加入内存列表;失败仍打开结局卡片(玩家能看到结局),
-        // 但不误标已归档——否则刷新后档案列表中不存在,玩家误以为已存档
-        const ok = await saveArchiveEntry(entry)
+        // 图随案存:本局全部场景图一并落盘(每案一文件夹 <案件>/case.json + images/)
+        // 写盘成功才标记已归档并加入内存列表(用返回的最终档案:含后端实际 id 与 images 引用);
+        // 失败仍打开结局卡片(玩家能看到结局),但不误标已归档——否则刷新后档案列表中不存在,玩家误以为已存档
+        const saved = await saveArchiveEntry(entry, cur.sceneImage.allImages)
+        const final = saved ?? entry
         set((s2) => ({
-          archive: ok ? [entry, ...s2.archive] : s2.archive,
-          archived: ok,
+          archive: saved ? [final, ...s2.archive] : s2.archive,
+          archived: !!saved,
           endingOpen: true,
         }))
       }
@@ -273,6 +282,7 @@ export const useGameStore = create<GameStore>((set) => {
       scene: '',
       prompt: '',
       message: null,
+      allImages: {},
     },
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
@@ -408,7 +418,15 @@ export const useGameStore = create<GameStore>((set) => {
           // 原图可能数 MB(qwen-image 高清 PNG),先压成小图再存;压缩耗时也可能变,再校验一次
           const small = await compressDataUrl(url)
           if (useGameStore.getState().sceneImage.prompt !== prompt) return
-          set((s) => ({ sceneImage: { ...s.sceneImage, status: 'done', url: small } }))
+          // 记录到本局图缓存(结局归档时随案存)
+          set((s) => ({
+            sceneImage: {
+              ...s.sceneImage,
+              status: 'done',
+              url: small,
+              allImages: { ...s.sceneImage.allImages, [scene]: small },
+            },
+          }))
         } else {
           set((s) => ({ sceneImage: { ...s.sceneImage, status: 'error', message: data?.error ?? '生图失败' } }))
         }
@@ -429,8 +447,10 @@ export const useGameStore = create<GameStore>((set) => {
       if (scene) {
         s.session.state = { ...s.session.state, sceneName: scene.name, sceneDesc: scene.desc }
       }
-      // 选新剧情=新局准备:清掉上一局的场景图(避免开局正文顶部残留旧图)
-      set(() => ({ sceneImage: { ...useGameStore.getState().sceneImage, status: 'idle', url: null, scene: '', message: null } }))
+      // 选新剧情=新局准备:清掉上一局的场景图与本局图缓存(避免开局正文顶部残留旧图)
+      set(() => ({
+        sceneImage: { ...useGameStore.getState().sceneImage, status: 'idle', url: null, scene: '', message: null, allImages: {} },
+      }))
       enterDifficultySelect(s.session)
       set(() => ({}))
     },

@@ -135,23 +135,89 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           return
         }
 
-        // 案件档案端点:GET 读取全部 / POST 保存一条 / DELETE ?id=xxx 删除
-        // 单一数据源 = 本地文件 saves/cases/*.json(一局一个文件,含摘要/回放/真相)
+        // 案件档案端点:GET 读取全部(自动迁移旧平铺)/ POST 保存一条/ DELETE ?id= 删除
+        // 存储结构:saves/cases/<案件名>/case.json(档案,id=清理后的案件名,重名自动加后缀)+ images/<场景名>.png(本局场景图)
         if (rawPath === '/cases') {
           const method = (req.method ?? 'GET').toUpperCase()
+          const q = (k: string) => new URL(req.url ?? '', 'http://localhost').searchParams.get(k) ?? ''
+          /** 目录名清理:去非法文件名字符,空则回退 */
+          const sanitizeDir = (name: string): string =>
+            String(name ?? '').replace(/[\/:*?"<>|\u0000-\u001f]/g, '').trim().slice(0, 60) || 'game'
+          /** dataURL 的图片扩展名 */
+          const mimeExt = (dataUrl: string): string => {
+            const m = /^data:image\/(png|jpe?g|webp);/.exec(dataUrl)
+            return m ? (m[1] === 'jpeg' ? 'jpg' : m[1]) : 'jpg'
+          }
+          /** 防路径穿越:目录名/文件名不含分隔符与 .. */
+          const pathSafe = (s: string): boolean =>
+            !!s && !s.includes('..') && !s.includes('/') && !s.includes('\\')
+          /** 把 base64 图写进 <caseDir>/images/,返回 [{scene,file}] */
+          const writeImages = (caseDir: string, images: Record<string, string>): Array<{ scene: string; file: string }> => {
+            const imgDir = join(caseDir, 'images')
+            mkdirSync(imgDir, { recursive: true })
+            const used = new Set<string>()
+            const list: Array<{ scene: string; file: string }> = []
+            for (const [scene, data] of Object.entries(images)) {
+              const base = sanitizeDir(scene)
+              const ext = mimeExt(data)
+              let file = `${base}.${ext}`
+              let n = 1
+              while (used.has(file)) file = `${base}-${n++}.${ext}`
+              used.add(file)
+              const m = /^data:image\/(png|jpe?g|webp);base64,(.+)$/i.exec(data)
+              if (m) {
+                writeFileSync(join(imgDir, file), Buffer.from(m[2], 'base64'))
+                list.push({ scene, file })
+              }
+            }
+            return list
+          }
+
           if (method === 'GET') {
+            // 图片端点:?action=image&case=<id>&file=<file> → base64(档案库按需拉取)
+            if (q('action') === 'image') {
+              const c = q('case')
+              const f = q('file')
+              if (pathSafe(c) && pathSafe(f)) {
+                try {
+                  const buf = readFileSync(join(ARCHIVE_DIR, c, 'images', f))
+                  const mime = f.endsWith('.png') ? 'image/png' : f.endsWith('.webp') ? 'image/webp' : 'image/jpeg'
+                  res.setHeader('Content-Type', 'application/json')
+                  res.end(JSON.stringify({ exists: true, data: `data:${mime};base64,${buf.toString('base64')}` }))
+                  return
+                } catch {
+                  /* 缺图/坏图:按不存在处理 */
+                }
+              }
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ exists: false }))
+              return
+            }
             try {
-              const files = readdirSync(ARCHIVE_DIR).filter((f) => f.endsWith('.json'))
-              const list = files
-                .map((f) => {
-                  try {
-                    return JSON.parse(readFileSync(join(ARCHIVE_DIR, f), 'utf-8'))
-                  } catch {
-                    return null // 单个文件损坏不影响其他档案
-                  }
-                })
-                .filter(Boolean)
-                .sort((a, b) => (a.date < b.date ? 1 : -1)) // 新的在前
+              // 一次性迁移:旧平铺 game-*.json → <id>/case.json(挪入文件夹后删旧)
+              for (const f of readdirSync(ARCHIVE_DIR).filter((x) => x.endsWith('.json'))) {
+                try {
+                  const old = JSON.parse(readFileSync(join(ARCHIVE_DIR, f), 'utf-8'))
+                  const dir = sanitizeDir(String(old?.id ?? f.replace('.json', '')))
+                  const d = join(ARCHIVE_DIR, dir)
+                  if (!existsSync(d)) mkdirSync(d, { recursive: true })
+                  if (!existsSync(join(d, 'case.json'))) writeFileSync(join(d, 'case.json'), JSON.stringify(old, null, 2), 'utf-8')
+                  rmSync(join(ARCHIVE_DIR, f))
+                  console.log(`[archive] 迁移旧档案: ${f} → ${dir}/`)
+                } catch {
+                  /* 单个旧文件损坏:跳过不迁移 */
+                }
+              }
+              // 读全部新档案(每案一文件夹)
+              const list: unknown[] = []
+              for (const d of readdirSync(ARCHIVE_DIR, { withFileTypes: true }).filter((x) => x.isDirectory())) {
+                try {
+                  list.push(JSON.parse(readFileSync(join(ARCHIVE_DIR, d.name, 'case.json'), 'utf-8')))
+                } catch {
+                  /* 文件夹无 case.json:容错跳过 */
+                }
+              }
+              list.sort((a, b) => ((a as { date: string }).date < (b as { date: string }).date ? 1 : -1)) // 新的在前
               res.setHeader('Content-Type', 'application/json; charset=utf-8')
               res.end(JSON.stringify(list))
             } catch {
@@ -162,18 +228,23 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           }
           if (method === 'POST') {
             try {
-              const entry = JSON.parse(await readBody(req))
-              const id = String(entry?.id ?? '')
-              // id 白名单:防路径穿越(文件名由 id 生成)
-              if (!/^[a-z0-9-]+$/i.test(id)) {
-                res.statusCode = 400
-                res.end('档案 id 非法')
-                return
-              }
-              mkdirSync(ARCHIVE_DIR, { recursive: true })
-              writeFileSync(join(ARCHIVE_DIR, `${id}.json`), JSON.stringify(entry, null, 2), 'utf-8')
-              console.log(`[archive] 已保存档案: ${String(entry?.sceneName ?? '?')} (${id})`)
-              res.end('OK')
+              const body = JSON.parse(await readBody(req))
+              const entry = (body?.entry ?? {}) as Record<string, unknown>
+              const images = (body?.images ?? {}) as Record<string, string>
+              const sceneName = String(entry.sceneName ?? '未命名案件')
+              // 目录名 = 清理后的案件名;重名(同名案件玩多次)自动加 -2/-3 后缀
+              const base = sanitizeDir(sceneName)
+              let dir = base
+              let n = 1
+              while (existsSync(join(ARCHIVE_DIR, dir))) dir = `${base}-${++n}`
+              const caseDir = join(ARCHIVE_DIR, dir)
+              mkdirSync(caseDir, { recursive: true })
+              const imagesRef = writeImages(caseDir, images)
+              const final = { ...entry, id: dir, images: imagesRef }
+              writeFileSync(join(caseDir, 'case.json'), JSON.stringify(final, null, 2), 'utf-8')
+              console.log(`[archive] 已保存档案: ${sceneName} (${dir}, ${imagesRef.length} 图)`)
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ ok: true, id: dir, entry: final }))
             } catch (e) {
               res.statusCode = 500
               res.end(`保存失败: ${e instanceof Error ? e.message : String(e)}`)
@@ -182,15 +253,13 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           }
           if (method === 'DELETE') {
             try {
-              const q = new URL(req.url ?? '', 'http://localhost').searchParams
-              const id = q.get('id') ?? ''
-              if (!/^[a-z0-9-]+$/i.test(id)) {
+              const id = q('id')
+              if (!pathSafe(id)) {
                 res.statusCode = 400
                 res.end('档案 id 非法')
                 return
               }
-              const file = join(ARCHIVE_DIR, `${id}.json`)
-              if (existsSync(file)) rmSync(file)
+              if (existsSync(join(ARCHIVE_DIR, id))) rmSync(join(ARCHIVE_DIR, id), { recursive: true })
               console.log(`[archive] 已删除档案: ${id}`)
               res.end('OK')
             } catch (e) {
