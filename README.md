@@ -243,6 +243,8 @@ npx tsx scripts/playtest.ts
 # 可选环境变量:IMAGE_GEN_PROVIDER=dashscope(默认)|pollinations(免费兜底,中文支持不稳,仅体验)
 #   IMAGE_GEN_MODEL=qwen-image-3.0-pro(DashScope 生图模型)
 # 前端「外观设置 → 场景配图」开关打开即生效;无 key 时打开会提示「未配置」而非报错
+# 注意:qwen-image 走 DashScope 原生 multimodal-generation 端点(compatible-mode 不支持);
+# 免费档 429 限流频繁(实测 3/4 次限流)、单张 30-100 秒——引擎自动重试一次,仍失败图卡显示「点击重试」
 ```
 
 API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注入,前端代码零密钥、无 CORS 问题。前端「⚙️ API」面板可实时切换提供商(Key 存 localStorage,可为空时回退 .env 默认)。
@@ -312,6 +314,8 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 | LLM 代理信任客户端 X-Api-Base,无 key 时转发 .env 默认 key(SSRF/Key 泄露) | 本地恶意进程可把默认 key 转发到任意服务器 | 无显式 X-Api-Key 时强制默认 base(仅自带 key 才允许自定义 base) |
 | 结局写盘失败仍标记「已归档」(刷新后档案凭空消失) | saveArchiveEntry 不检查 res.ok | 返回是否成功,失败不误标已归档(仍打开结局卡片) |
 | 剧情彩蛋轻量版(注入真相生成)导致彩蛋人物污染案件结构 | 真相生成要填满 npcs/关键证据/误导,AI 会把彩蛋人物复用成证人/报案人/误导源 | 改为正文层:候选池注入游戏回合上下文,add_easter_egg 工具只登记 🍀 不进线索,真相结构不含彩蛋人物 |
+| 生图接 compatible-mode images/generations 返回 404 | qwen-image 只支持 DashScope 原生 multimodal-generation 端点,OpenAI 兼容层对它是空壳 | 改原生端点 `/api/v1/services/aigc/multimodal-generation/generation`,请求用 `input.messages`(chat 式),响应取 `output.choices[0].message.content[0].image` |
+| 生图免费档 429 限流频繁、单张 30-100 秒 | qwen-image 免费/试用档 RPM 极低,切场景生图常失败且慢 | 引擎自动重试一次(等 8 秒)+ 图卡失败态「点击重试」+ 前端压缩(原图 2752x1536 PNG 达 7MB,canvas 压到 1280 JPEG 防卡顿) |
 
 **结论:DeepSeek 对 system 提示词的遵循是摇摆的,可靠做法是「协议注入 user 消息 + 引擎兜底 + 输出校验」,而不是把希望全押在提示词上。**
 
