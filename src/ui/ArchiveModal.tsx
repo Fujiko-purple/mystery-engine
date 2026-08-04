@@ -4,12 +4,13 @@
  * 每条可:导出全文(Markdown,可直接交给 AI/编辑器分析)、删除(本地文件同步删)
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useGameStore } from '../store'
 import { Icon, type IconName } from './Icon'
 import { renderAiText } from './renderText'
 import { ModalFrame } from './ModalFrame'
+import { useSmoothScroll } from './useSmoothScroll'
 import type { ArchiveEntry } from '../archive'
 
 /** 结局类型配色 */
@@ -130,6 +131,11 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
   const archive = useGameStore((s) => s.archive)
   const removeArchiveEntry = useGameStore((s) => s.removeArchiveEntry)
   const [selected, setSelected] = useState<ArchiveEntry | null>(null)
+  // 详情/列表两个滚动区:各自挂 lenis 惯性滚动(active 跟随条件渲染,容器挂载后才初始化)
+  const detailRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  useSmoothScroll(detailRef, { allowNestedScroll: true, active: !!selected })
+  useSmoothScroll(listRef, { allowNestedScroll: true, active: !selected })
 
   /** 导出 Markdown 全文 */
   function exportEntry(a: ArchiveEntry): void {
@@ -162,7 +168,7 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
 
         {selected ? (
           /* 详情视图 */
-          <div className="flex-1 overflow-y-auto px-5 py-4">
+          <div ref={detailRef} className="flex-1 overflow-y-auto px-5 py-4">
             <div className="mb-3 flex items-center justify-between">
               <button onClick={() => setSelected(null)} className="text-xs text-violet-400 hover:underline">
                 ← 返回列表
@@ -248,7 +254,7 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
           </div>
         ) : (
           /* 列表视图 */
-          <div className="flex-1 space-y-2 overflow-y-auto px-5 py-4">
+          <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-5 py-4">
             <p className="pb-1 text-xs text-slate-600">档案存于本地文件 <code className="rounded bg-slate-800 px-1">saves/cases/</code>(一局一个文件:摘要+完整回放+真相),可直接打开交给 AI 分析;也可在下方导出全文。</p>
             {archive.length === 0 && (
               <p className="py-10 text-center text-sm text-slate-600">

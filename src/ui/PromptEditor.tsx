@@ -4,10 +4,11 @@
  * 下一回合 AI 即按新规则行动(无需刷新页面、不丢游戏进度)。
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { loadPromptFile, savePromptFile } from '../config'
 import { Icon } from './Icon'
 import { ModalFrame } from './ModalFrame'
+import { useSmoothScroll } from './useSmoothScroll'
 
 export function PromptEditor() {
   const [open, setOpen] = useState(false)
@@ -30,6 +31,9 @@ function PromptEditorModal({ open, onClose }: { open: boolean; onClose: () => vo
   const [content, setContent] = useState('')
   const [loading, setLoading] = useState(true)
   const [msg, setMsg] = useState<{ ok?: boolean; text: string }>({ text: '' })
+  // 编辑区 textarea 挂 lenis 惯性滚动(active 跟随弹窗开合)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  useSmoothScroll(textareaRef, { allowNestedScroll: true, active: open })
 
   // 打开时加载当前规则文件
   useEffect(() => {
@@ -79,6 +83,7 @@ function PromptEditorModal({ open, onClose }: { open: boolean; onClose: () => vo
             <p className="py-10 text-center text-sm text-slate-600">加载中...</p>
           ) : (
             <textarea
+              ref={textareaRef}
               value={content}
               onChange={(e) => setContent(e.target.value)}
               spellCheck={false}
