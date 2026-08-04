@@ -77,7 +77,7 @@ mystery-engine/
     │   ├── types.ts        # 所有类型定义(Clue/Suspicion/GameState/ToolCall...)
     │   ├── state.ts        # 状态机入口:applyTool(查注册表)+ 硬规则/收尾检查
     │   ├── tool-def.ts     # 工具插件化类型(ToolDef: schema+executor+limit+元数据)
-    │   ├── tools/          # 13 个工具插件(每个一个文件)+ index.ts 注册表 + shared.ts 共享函数
+    │   ├── tools/          # 15 个工具插件(每个一个文件)+ index.ts 注册表 + shared.ts 共享函数
     │   ├── llm.ts          # LLM 封装:OpenAI 兼容流式 + Anthropic 转换 + 截断检测
     │   ├── prompt.ts       # 系统提示词(引擎骨架,不可改)+ 动态加载 config/system-prompt.md
     │   └── game.ts         # 回合控制器:消息组装/工具循环/历史裁剪/正文质量保障
@@ -106,7 +106,7 @@ mystery-engine/
 
 引擎维护的唯一数据源,包含:阶段(phase,含 lobby)、难度、AP(0-5)、负面影响(0-3)、线索列表(带分类图标)、疑点列表、线索关系、本轮选项、推理复盘状态、结局信息。**AI 只能通过工具调用修改,不能直接输出状态**。
 
-### 4.2 工具协议(13 个工具,插件化)
+### 4.2 工具协议(15 个工具,插件化)
 
 > **插件化**:每个工具一个文件(`src/engine/tools/<name>.ts`)导出 `ToolDef`(schema + executor + 可选
 > `limit/singleton/isOptionsTool/isSceneChange/truthOnly`),注册表 `tools/index.ts` 统一派生
@@ -130,6 +130,8 @@ mystery-engine/
 | `set_options` | 提供 1-4 个行动选项(引擎自动追加固定选项) | 每轮必调 |
 | `feedback_mind_palace` | 推理反馈(guide/correct/complete) | 假说提交 |
 | `accuse` | 最终指控判定(胜利/失败) | 指认 |
+| `add_easter_egg` | 旧案人物正文客串登记 🍀(不进线索) | 剧情彩蛋 |
+| `add_scene_image` | 登记画面描述(生图提示词,limit≤1) | 切场景/进关键地点 |
 
 ### 4.3 硬规则(引擎保证,AI 无法绕过)
 
@@ -365,7 +367,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 - ✅ 惯性滚动:lenis 平滑滚动扩展到正文区/侧栏线索疑点/关系图抽屉/剧情回放(滚轮带物理滑行,allowNestedScroll 避免嵌套抢滚)
 - ✅ 新线索闪烁:线索/疑点/关系出现时背景闪烁 3 次后停在常亮高亮
 - ✅ 剧情彩蛋:历史案件人物注入游戏回合上下文,AI 可在正文中以「背景路人」客串(add_easter_egg 工具登记 🍀;只标记不进线索,不污染案件结构;约 50% 概率触发)
-- ✅ 场景配图(生图):切场景时异步生成一张场景插画插在正文上方(provider 可插拔:通义万相/qwen-image 默认、pollinations 免费兜底;三态图卡=成功 16:9+◈AI绘+lightbox/加载墨滴占位/失败重试;外观设置「场景配图」开关默认关防烧额度)
+- ✅ 场景配图(生图):AI 切换场景/进关键地点时调 `add_scene_image` 描写画面(引擎兜底用场景名),异步生成插画插在正文上方(provider 可插拔:通义万相/qwen-image 默认、pollinations 免费兜底;三态图卡=成功 16:9+◈AI绘+lightbox+弹入动画+悬停效果/加载墨滴占位/失败重试;按 prompt 去重防重复生成;外观设置「场景配图」开关默认关防烧额度)
 - ✅ 透明度滑块范围 0-100%(可拉到全透明只剩壁纸);去掉正文区/回放底部水平滚动条
 
 ## 九、后续路线(按优先级)
