@@ -45,7 +45,12 @@ export function MainPlay() {
   const scrollRef = useRef<HTMLDivElement>(null)
   /** 惯性滚动:正文区 + 关系图抽屉(滚轮带物理滑行)。
    *  正文 allowNestedScroll:滚轮在侧栏列表等嵌套可滚容器上时不抢滚动,让子容器自己的 lenis 处理 */
-  useSmoothScroll(scrollRef, { allowNestedScroll: true })
+  const scrollLenis = useSmoothScroll(scrollRef, { allowNestedScroll: true })
+  // 内容变化(新正文/推理反馈)后更新 lenis 滚动范围——否则 lenis 缓存旧上限,
+  // 内容增高后滚轮停在旧位置,推理复盘区(中栏底部)滚不到,只能拖动滚动条
+  useEffect(() => {
+    scrollLenis.current?.resize()
+  }, [state.lastText, state.lastReasoning])
   // 关系图抽屉是条件渲染:active 跟随 graphOpen,关闭销毁、重开重新初始化(否则 lenis 绑旧元素空转)
   const graphLenis = useSmoothScroll(graphScrollRef, { active: graphOpen })
 
