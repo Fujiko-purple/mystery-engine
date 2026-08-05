@@ -69,7 +69,7 @@ mystery-engine/
 └── src/
     ├── main.tsx            # 入口
     ├── App.tsx             # 阶段路由(lobby / scene-select / difficulty-select / playing / ended)
-    ├── store.ts            # Zustand store:持有 GameSession,包装引擎调用(busy/error/回放/归档/游玩日志)
+    ├── store.ts            # Zustand store:持有 GameSession,包装引擎调用(busy/error/回放/归档/游玩日志/同案重玩)
     ├── config.ts           # LLM 提供商配置(前端实时切换,localStorage)
     ├── archive.ts          # 结局归档(saves/cases/ 本地文件,经 /api/cases 读写)+ 防同质化
     ├── log.ts              # 游玩记录写入(调用 /api/log)
@@ -92,7 +92,7 @@ mystery-engine/
         ├── ClueGraph.tsx   # 线索关系索引(按关系分组的中文文本清单+未关联断链提示)
         ├── HistoryModal.tsx      # 剧情回放(全部历史正文,新内容在最下)
         ├── SceneImage.tsx        # 场景配图(生图)三态组件:成功图卡/加载占位/失败重试
-        ├── ArchiveModal.tsx      # 结局档案库(已完结案件,含完整回放)
+        ├── ArchiveModal.tsx      # 结局档案库(已完结案件,含完整回放/同案重玩)
         ├── ApiSettings.tsx       # API 切换面板(提供商/模型/Key/地址,实时生效)
         ├── PromptEditor.tsx      # 游戏规则编辑器(读写 config/system-prompt.md)
         ├── Ending.tsx      # 结局结算
