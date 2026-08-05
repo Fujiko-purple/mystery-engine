@@ -40,7 +40,7 @@
 | LLM API | DeepSeek(默认,OpenAI 兼容) | 前端可实时切换:GPT/Kimi/智谱/通义/Claude(Anthropic 协议)/opencodego 中转(自定义端点) |
 | 流式输出 | SSE 逐块转发 | 思维链(reasoning_content)与正文均实时增量显示 |
 | 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测) |
-| 版本管理 | git(本地) | 每阶段完成即提交,可随时回退 |
+| 版本管理 | git(本地 + GitHub 私有远程) | 每阶段完成即提交 + push 备份,可随时回退 |
 
 ## 三、目录结构
 
@@ -436,7 +436,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 4. **改 AI 行为**:优先改「回合协议」(game.ts)和系统提示词(prompt.ts),实测比改工具描述更有效;行为问题优先用「引擎检测 + 回弹」机制兜底,不要只押提示词。
 5. **改 UI 视觉**:只动 `src/ui/`,引擎与 UI 完全解耦。
 6. **验证**:改完先 `npx tsc --noEmit`,再跑 `playtest.ts` 观察 3 轮以上;实机问题让用户把 `logs/latest-game.jsonl` 给你,对着记录排查。
-7. **git**:每完成一个功能点提交一次,`git log` 可回溯,`git reset --hard <commit>` 回退;`config/system-prompt.md` 建议单独提交防误覆盖。
+7. **git**:每完成一个功能点提交一次并 `git push` 推送到 **GitHub 私有仓库**(`https://github.com/Fujiko-purple/mystery-engine`)异地备份;`git log` 可回溯,`git reset --hard <commit>` 回退;`config/system-prompt.md` 建议单独提交防误覆盖。
 
 ## 十一、参考文档(原始需求)
 
