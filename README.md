@@ -69,6 +69,7 @@ mystery-engine/
 │   ├── win-test.ts         # win 路径验证:深入调查后正确指控 → 真相大白
 │   ├── truth-test.ts       # 真相预生成单测:结构校验/审查/导演备忘录/套路提示
 │   └── edge-test.ts        # 边界回归:纯逻辑覆盖引擎边界(终局守卫/null 元素/NaN 兜底/真相校验等,秒级不调 API)
+│   └── stress-play.ts      # 压力试玩:10 种玩家策略(正常/不严谨推理/快速指控/重复调查/口头指控/AP 耗尽等),参数化指定轮次
 └── src/
     ├── main.tsx            # 入口
     ├── App.tsx             # 阶段路由(lobby / scene-select / difficulty-select / playing / ended)
