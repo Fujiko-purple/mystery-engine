@@ -254,8 +254,10 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     }
     // 场景配图:生图开关开着时,为新场景(兜底场景名)或 AI 新描写的画面
     // (add_scene_image 登记的 scenePrompt)异步生成插画;按完整 prompt 去重,不阻塞回合
+    // phase 含 ended:指控回合 AI 调 add_scene_image 可为「后日谈」配一张图(社交失败无指控
+    // 调用则 scenePrompt 为空 + 场景没变,不会误触发)
     const img = useGameStore.getState().sceneImage
-    if (img.enabled && st.phase === 'playing' && st.sceneName && img.status !== 'loading') {
+    if (img.enabled && (st.phase === 'playing' || st.phase === 'ended') && st.sceneName && img.status !== 'loading') {
       const sp = st.scenePrompt
       // 有 AI 描述 → 用描述生图;无描述且场景变化 → 兜底用场景名;
       // 无描述且场景没变 → 不触发(防止兜底用通用场景名覆盖 AI 精绘图并多烧一次额度)
