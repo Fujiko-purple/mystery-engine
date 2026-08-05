@@ -69,9 +69,10 @@ mystery-engine/
 └── src/
     ├── main.tsx            # 入口
     ├── App.tsx             # 阶段路由(lobby / scene-select / difficulty-select / playing / ended)
-    ├── store.ts            # Zustand store:持有 GameSession,包装引擎调用(busy/error/回放/归档/游玩日志/同案重玩)
+    ├── style.css           # 全局样式(暗色主题/卡片透明度 CSS 变量/动画:弹窗开合/墨滴/闪烁等)
+    ├── store.ts            # Zustand store:持有 GameSession,包装引擎调用(busy/error/回放/归档/游玩日志/同案重玩)+ 外观壁纸/生图状态(开关/风格/服务配置/图缓存)
     ├── config.ts           # LLM 提供商配置(前端实时切换,localStorage)
-    ├── archive.ts          # 结局归档(saves/cases/ 本地文件,经 /api/cases 读写)+ 防同质化
+    ├── archive.ts          # 结局归档(saves/cases/ 本地文件,经 /api/cases 读写)+ 防同质化(历史摘要同名去重)+ 剧情彩蛋候选池
     ├── log.ts              # 游玩记录写入(调用 /api/log)
     ├── engine/             # ★ 引擎核心(纯逻辑,零 React 依赖,可独立测试)
     │   ├── types.ts        # 所有类型定义(Clue/Suspicion/GameState/ToolCall...)
@@ -80,13 +81,13 @@ mystery-engine/
     │   ├── tools/          # 15 个工具插件(每个一个文件)+ index.ts 注册表 + shared.ts 共享函数
     │   ├── llm.ts          # LLM 封装:OpenAI 兼容流式 + Anthropic 转换 + 截断检测
     │   ├── prompt.ts       # 系统提示词(引擎骨架,不可改)+ 动态加载 config/system-prompt.md
-    │   └── game.ts         # 回合控制器:消息组装/工具循环/历史裁剪/正文质量保障
+    │   └── game.ts         # 回合控制器:消息组装/工具循环/历史裁剪/正文质量保障 + 真相预生成/推理提交/指控/场景切换入口
     └── ui/                 # 界面组件
         ├── layout.tsx      # 背景氛围 + HUD(AP 条/负面影响/档案库/规则/API 按钮)+ 思考指示器
         ├── Lobby.tsx       # 游戏大厅(点击开始才请求场景,启动不自动生成)
         ├── SceneSelect.tsx # 场景选择(三卡片)
         ├── DifficultySelect.tsx  # 难度选择(可返回重选剧情)
-        ├── MainPlay.tsx    # 主战场(描述区/状态栏/推理复盘区/关系图/回放/选中即发送)
+        ├── MainPlay.tsx    # 主战场(描述区/状态栏/推理复盘区/关系图/回放/选中即发送/惯性滚动)
         ├── StatusPanel.tsx # 档案侧栏(线索/疑点,紧凑列表+滚动收纳,完整显示不截断)
         ├── ReasoningPanel.tsx    # 内嵌推理复盘区(替代思维殿堂弹窗,0 AP,AP=0 高亮)
         ├── ClueGraph.tsx   # 线索关系索引(按关系分组的中文文本清单+未关联断链提示)
@@ -95,9 +96,11 @@ mystery-engine/
         ├── ArchiveModal.tsx      # 结局档案库(已完结案件,含完整回放/同案重玩)
         ├── ApiSettings.tsx       # API 切换面板(提供商/模型/Key/地址,实时生效)
         ├── PromptEditor.tsx      # 游戏规则编辑器(读写 config/system-prompt.md)
-        ├── Ending.tsx      # 结局结算
+        ├── ModalFrame.tsx        # 弹窗通用外壳(开合动画/点击外关闭/半透明玻璃/延迟卸载)
+        ├── useSmoothScroll.ts    # lenis 惯性滚动 hook(各滚动容器/弹窗挂平滑滚动)
+        ├── Ending.tsx      # 结局结算 + 后日谈(真相揭示/未破解收尾)
         ├── Icon.tsx        # 细线 SVG 图标库(统一视觉语言,替代散落 emoji)
-        └── renderText.tsx  # AI 正文标记渲染器(💬/💭/🔍/⚠️/🎯/加粗/对话高亮)
+        └── renderText.tsx  # AI 正文标记渲染器(💬/💭/🔍/⚠️/🎯/加粗/斜体/对话高亮)
 ```
 
 ## 四、引擎设计(核心)
