@@ -10,12 +10,15 @@ import { createPortal } from 'react-dom'
 export function ModalFrame({
   open,
   cardClass,
+  onClose,
   children,
 }: {
   /** 是否显示(受控);true→弹出,false→收回动画后卸载 */
   open: boolean
   /** 卡片样式(含宽度/圆角/背景,调用方决定) */
   cardClass: string
+  /** 点击卡片外区域(backdrop)关闭 */
+  onClose: () => void
   children: React.ReactNode
 }) {
   const [rendered, setRendered] = useState(open)
@@ -37,8 +40,14 @@ export function ModalFrame({
 
   if (!rendered) return null
   return createPortal(
-    <div className={`modal-bg ${closing ? 'modal-bg-out' : ''} fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm`}>
-      <div className={`modal-card ${closing ? 'modal-card-out' : ''} ${cardClass}`}>{children}</div>
+    <div
+      className={`modal-bg ${closing ? 'modal-bg-out' : ''} fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm`}
+      onClick={onClose}
+      title="点击外部关闭"
+    >
+      <div className={`modal-card ${closing ? 'modal-card-out' : ''} ${cardClass}`} onClick={(e) => e.stopPropagation()}>
+        {children}
+      </div>
     </div>,
     document.body,
   )

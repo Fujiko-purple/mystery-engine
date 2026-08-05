@@ -126,7 +126,7 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
   const alphaPct = Math.round(wallpaper.cardAlpha * 100)
 
   return (
-    <ModalFrame open={open} cardClass="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 p-5">
+    <ModalFrame open={open} onClose={onClose} cardClass="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 p-5">
       <div className="mb-4 flex items-center justify-between">
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
             <Icon name="picture" size={15} />
@@ -168,7 +168,7 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
           <button
             onClick={() => void onDelete()}
             disabled={busy}
-            className="mt-2 rounded-md border border-slate-700 px-2.5 py-1 text-[11px] text-slate-400 transition hover:border-red-500/60 hover:text-red-400 disabled:opacity-50"
+            className="mt-2 rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 transition hover:border-red-500/60 hover:text-red-400 disabled:opacity-50"
           >
             <Icon name="trash" size={11} className="mr-1 inline-block" />
             删除当前壁纸
@@ -190,7 +190,7 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
             className="w-full accent-violet-500"
             title="0% = 原图无损,100% = 全黑"
           />
-          <p className="mt-1 text-[11px] text-slate-400">0% 原图无损;背景太亮看不清文字时调高遮罩。</p>
+          <p className="mt-1 text-xs text-slate-300">0% 原图无损;背景太亮看不清文字时调高遮罩。</p>
         </div>
 
         {/* 界面卡片透明度滑块 */}
@@ -208,7 +208,7 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
             className="w-full accent-violet-500"
             title="0% = 全透明(仅壁纸),100% = 实心"
           />
-          <p className="mt-1 text-[11px] text-slate-400">作用于描述区/侧栏/选项/输入栏等主界面卡片;弹窗与固定栏保持较高不透明度。</p>
+          <p className="mt-1 text-xs text-slate-300">作用于描述区/侧栏/选项/输入栏等主界面卡片;弹窗与固定栏保持较高不透明度。</p>
         </div>
 
         {/* 场景配图(生图)开关:默认关,防止悄悄烧生图额度 */}
@@ -233,7 +233,7 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
         </div>
         {/* 生图风格前缀:拼在每个场景描述前,影响整局画风(玩家可自定义,像改剧情偏好一样) */}
         <div className="mt-2">
-          <div className="mb-1 text-[11px] text-slate-400">生图风格(拼在每张图描述前,AI 只写画面内容)</div>
+          <div className="mb-1 text-xs text-slate-300">生图风格(拼在每张图描述前,AI 只写画面内容)</div>
           <input
             value={sceneImage.style}
             onChange={(e) => setSceneImageStyle(e.target.value)}
@@ -245,7 +245,7 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
         <div className="mt-3 rounded-lg border border-slate-700 px-3 py-2.5">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-xs font-medium text-slate-300">生图服务</span>
-            <span className="text-[11px] text-slate-400">换 AI 生图在此配置</span>
+            <span className="text-xs text-slate-300">换 AI 生图在此配置</span>
           </div>
           <div className="space-y-2">
             <select

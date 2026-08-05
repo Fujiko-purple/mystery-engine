@@ -153,6 +153,7 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
   return (
     <ModalFrame
       open={open}
+      onClose={onClose}
       cardClass="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
     >
         {/* 头部 */}
@@ -170,7 +171,8 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
         {selected ? (
           /* 详情视图 */
           <div ref={detailRef} className="flex-1 overflow-y-auto px-5 py-4">
-            <div className="mb-3 flex items-center justify-between">
+            {/* 顶部操作行 sticky:滚动时保持可见,不用滑回顶部才能返回 */}
+            <div className="sticky top-0 -mx-5 mb-3 flex items-center justify-between border-b border-slate-800 bg-slate-900/95 px-5 py-3 backdrop-blur">
               <button onClick={() => setSelected(null)} className="text-xs text-violet-400 hover:underline">
                 ← 返回列表
               </button>

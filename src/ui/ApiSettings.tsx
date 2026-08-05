@@ -79,7 +79,7 @@ function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => voi
   }
 
   return (
-    <ModalFrame open={open} cardClass="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6">
+    <ModalFrame open={open} onClose={onClose} cardClass="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
             <Icon name="cog" size={15} />
