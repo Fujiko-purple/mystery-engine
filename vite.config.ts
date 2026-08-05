@@ -394,8 +394,16 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
             }
             const started = Date.now()
             let dataUrl = ''
+            // 前端可选传入生图配置(外观设置「生图服务」接入面板),否则回退服务端默认(.env/环境变量)
+            const gen = (body.gen ?? {}) as Record<string, string>
+            const provider = String(gen.provider || imageGen.provider)
+            const model = String(gen.model || imageGen.model)
+            // dashscope 可回退 .env 的 DASHSCOPE key;openai 必须用前端自己的 key(防 key 串用/SSRF)
+            const genApiKey = String(gen.apiKey || '')
+            const apiKey = genApiKey || (provider === 'dashscope' ? imageGen.dashscopeKey : '')
+            const baseUrl = String(gen.baseUrl || '').trim()
 
-            if (imageGen.provider === 'pollinations') {
+            if (provider === 'pollinations') {
               // 免费无 key 兜底:GET image.pollinations.ai/prompt/{prompt}(质量中,排队/风格浮动)
               const up = await fetch(
                 `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1280&height=720&nologo=true&seed=${Date.now() % 100000}`,
@@ -404,11 +412,31 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
               if (!up.ok) throw new Error(`pollinations 返回 ${up.status}`)
               const buf = Buffer.from(await up.arrayBuffer())
               dataUrl = `data:image/jpeg;base64,${buf.toString('base64')}`
+            } else if (provider === 'openai') {
+              // OpenAI 兼容生图:自定义端点(中转/Gemini 适配器等 images/generations 服务)
+              // SSRF 防护:无 apiKey 不允许自定义 baseUrl(否则本地 key 可能被转发到任意服务器)
+              if (!apiKey) throw new Error('OpenAI 兼容生图需提供 API Key(外观设置「生图服务」填写)')
+              const base = baseUrl || 'https://api.openai.com/v1'
+              const up = await fetch(`${base.replace(/\/+$/, '')}/images/generations`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+                body: JSON.stringify({ model, prompt, n: 1 }),
+                signal: AbortSignal.timeout(180_000),
+              })
+              const json = await up.json().catch(() => null)
+              const url = json?.data?.[0]?.url
+              if (!up.ok || !url) throw new Error(String(json?.error?.message ?? json?.message ?? `生图服务返回 ${up.status}`))
+              // 下载原图转 base64(免 CORS、防临时图床 URL 过期)
+              const img = await fetch(String(url), { signal: AbortSignal.timeout(60_000) })
+              if (!img.ok) throw new Error(`图片下载失败 ${img.status}`)
+              const buf = Buffer.from(await img.arrayBuffer())
+              const mime = img.headers.get('content-type') ?? 'image/png'
+              dataUrl = `data:${mime};base64,${buf.toString('base64')}`
             } else {
-              // DashScope/百炼 通义万相 qwen-image(默认,需 DASHSCOPE_API_KEY)
-              if (!imageGen.dashscopeKey) {
+              // DashScope/百炼 通义万相 qwen-image(默认)
+              if (!apiKey) {
                 res.setHeader('Content-Type', 'application/json')
-                res.end(JSON.stringify({ ok: false, error: '未配置 DASHSCOPE_API_KEY,请在 .env 填写' }))
+                res.end(JSON.stringify({ ok: false, error: '未配置生图 API Key,请在外观设置「生图服务」填写' }))
                 return
               }
               // qwen-image 只支持原生 multimodal-generation 端点
@@ -416,9 +444,9 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
               const dashGen = async (): Promise<{ status: number; json: any }> => {
                 const up = await fetch('https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation', {
                   method: 'POST',
-                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${imageGen.dashscopeKey}` },
+                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
                   body: JSON.stringify({
-                    model: imageGen.model,
+                    model,
                     input: { messages: [{ role: 'user', content: [{ text: prompt }] }] },
                     parameters: { n: 1 },
                   }),
@@ -449,7 +477,7 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
 
             res.setHeader('Content-Type', 'application/json')
             res.end(JSON.stringify({ ok: true, data: dataUrl }))
-            console.log(`[image] ${imageGen.provider}/${imageGen.model} 生图完成 (${Date.now() - started}ms, ${prompt.slice(0, 40)}…)`)
+            console.log(`[image] ${provider}/${model} 生图完成 (${Date.now() - started}ms, ${prompt.slice(0, 40)}…)`)
           } catch (e) {
             res.setHeader('Content-Type', 'application/json')
             res.end(JSON.stringify({ ok: false, error: `生图失败: ${e instanceof Error ? e.message : String(e)}` }))

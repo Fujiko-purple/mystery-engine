@@ -41,6 +41,18 @@ function sanitizeId(name: string): string {
   return String(name ?? '').replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 60)
 }
 
+/** 生图服务接入配置(前端「生图服务」面板编辑,类似 LLM API 面板;localStorage 持久化) */
+export interface ImageGenConfig {
+  /** dashscope(通义万相,默认) | openai(OpenAI 兼容自定义端点) | pollinations(免费兜底) */
+  provider: 'dashscope' | 'openai' | 'pollinations'
+  model: string
+  apiKey: string
+  /** OpenAI 兼容端点(如中转/Gemini 适配器);仅 provider=openai 时使用 */
+  baseUrl: string
+}
+/** 默认:通义万相 qwen-image(用 .env 的 DASHSCOPE_API_KEY) */
+const DEFAULT_IMAGE_GEN: ImageGenConfig = { provider: 'dashscope', model: 'qwen-image-3.0-pro', apiKey: '', baseUrl: '' }
+
 /** 压缩 dataURL 图片(最长边 maxSide,JPEG 0.8):生图原图可能数 MB(qwen-image 2752x1536 PNG),先压小再存防 UI 卡顿 */
 function compressDataUrl(dataUrl: string, maxSide = 1280): Promise<string> {
   return new Promise((resolve) => {
@@ -124,11 +136,15 @@ interface GameStore {
     allImages: Record<string, string>
     /** 生图风格前缀(玩家可编辑,拼在每个场景描述前,影响整局画风;localStorage 持久化) */
     style: string
+    /** 生图服务接入配置(provider/model/key/端点,外观设置「生图服务」编辑) */
+    gen: ImageGenConfig
   }
   /** 打开/关闭场景配图(localStorage 持久化) */
   setSceneImageEnabled(on: boolean): void
   /** 设置生图风格前缀(外观设置输入框实时改,持久化) */
   setSceneImageStyle(style: string): void
+  /** 设置生图服务接入配置(provider/model/key/端点,持久化) */
+  setImageGen(gen: ImageGenConfig): void
   /** 为场景请求配图:AI 描述的 prompt 优先,切场景兜底用场景名;force 强制重发(重试按钮) */
   requestSceneImage(scene?: string, prompt?: string, force?: boolean): Promise<void>
 
@@ -288,6 +304,13 @@ export const useGameStore = create<GameStore>((set) => {
       message: null,
       allImages: {},
       style: localStorage.getItem('mystery-scene-style') ?? DEFAULT_IMAGE_STYLE,
+      gen: (() => {
+        try {
+          return { ...DEFAULT_IMAGE_GEN, ...(JSON.parse(localStorage.getItem('mystery-image-gen') ?? '{}') ?? {}) }
+        } catch {
+          return { ...DEFAULT_IMAGE_GEN }
+        }
+      })(),
     },
 
     /** 启动/再来一局:清空旧回放与游玩记录,请求三个场景选项(注入历史案件防同质化) */
@@ -402,6 +425,12 @@ export const useGameStore = create<GameStore>((set) => {
       set((s) => ({ sceneImage: { ...s.sceneImage, style } }))
     },
 
+    /** 设置生图服务接入配置(外观设置「生图服务」面板,持久化) */
+    setImageGen(gen: ImageGenConfig) {
+      localStorage.setItem('mystery-image-gen', JSON.stringify(gen))
+      set((s) => ({ sceneImage: { ...s.sceneImage, gen } }))
+    },
+
     /**
      * 为指定(或当前)场景请求插图:AI 描述优先,无描述时用场景名兜底
      * - 按完整 prompt 去重(同描述生成过则跳过;切场景/AI 新描述都会让 prompt 变化)
@@ -419,7 +448,7 @@ export const useGameStore = create<GameStore>((set) => {
         const res = await fetch('/api/image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt }),
+          body: JSON.stringify({ prompt, gen: sceneImage.gen }),
         })
         const data = (await res.json().catch(() => null)) as { ok?: boolean; data?: string; error?: string } | null
         // 生图耗时长,期间描述/场景可能已变:只接受当前 prompt 的结果,否则丢弃

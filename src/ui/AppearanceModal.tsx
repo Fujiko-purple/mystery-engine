@@ -6,7 +6,7 @@
  */
 
 import { useRef, useState } from 'react'
-import { useGameStore } from '../store'
+import { useGameStore, type ImageGenConfig } from '../store'
 import { Icon } from './Icon'
 import { ModalFrame } from './ModalFrame'
 
@@ -45,6 +45,7 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
   const sceneImage = useGameStore((s) => s.sceneImage)
   const setSceneImageEnabled = useGameStore((s) => s.setSceneImageEnabled)
   const setSceneImageStyle = useGameStore((s) => s.setSceneImageStyle)
+  const setImageGen = useGameStore((s) => s.setImageGen)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -218,6 +219,49 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
             placeholder="例:日系二次元插画,电影级光影,悬疑推理氛围…"
             className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-300 transition focus:border-violet-500 focus:outline-none"
           />
+        </div>
+        {/* 生图服务接入配置:provider/模型/Key/端点(换 AI 生图无需改代码,类似 LLM API 面板) */}
+        <div className="mt-3 rounded-lg border border-slate-700 px-3 py-2.5">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-300">生图服务</span>
+            <span className="text-[10px] text-slate-600">换 AI 生图在此配置</span>
+          </div>
+          <div className="space-y-2">
+            <select
+              value={sceneImage.gen.provider}
+              onChange={(e) => setImageGen({ ...sceneImage.gen, provider: e.target.value as ImageGenConfig['provider'] })}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-300 focus:border-violet-500 focus:outline-none"
+            >
+              <option value="dashscope">通义万相(阿里云百炼)</option>
+              <option value="openai">OpenAI 兼容端点</option>
+              <option value="pollinations">免费兜底(pollinations)</option>
+            </select>
+            {sceneImage.gen.provider !== 'pollinations' && (
+              <>
+                <input
+                  value={sceneImage.gen.model}
+                  onChange={(e) => setImageGen({ ...sceneImage.gen, model: e.target.value })}
+                  placeholder={sceneImage.gen.provider === 'dashscope' ? '模型(默认 qwen-image-3.0-pro)' : '模型名'}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-300 focus:border-violet-500 focus:outline-none"
+                />
+                <input
+                  value={sceneImage.gen.apiKey}
+                  onChange={(e) => setImageGen({ ...sceneImage.gen, apiKey: e.target.value })}
+                  type="password"
+                  placeholder="API Key(留空用 .env 的 DASHSCOPE key)"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-300 focus:border-violet-500 focus:outline-none"
+                />
+                {sceneImage.gen.provider === 'openai' && (
+                  <input
+                    value={sceneImage.gen.baseUrl}
+                    onChange={(e) => setImageGen({ ...sceneImage.gen, baseUrl: e.target.value })}
+                    placeholder="端点,如 https://api.example.com/v1"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-300 focus:border-violet-500 focus:outline-none"
+                  />
+                )}
+              </>
+            )}
+          </div>
         </div>
 
         {msg && <p className={`mt-3 text-xs ${msg.startsWith('✓') ? 'text-green-400' : 'text-red-400'}`}>{msg}</p>}
