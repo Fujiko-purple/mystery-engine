@@ -43,7 +43,7 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
 
         {/* 回放列表(时间正序:开场在最上,最新在最下);overflow-x-hidden 去水平滑块 */}
         <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-3 py-3">
-          {history.length === 0 && <p className="py-10 text-center text-sm text-slate-600">还没有剧情记录</p>}
+          {history.length === 0 && <p className="py-10 text-center text-sm text-slate-400">还没有剧情记录</p>}
           {history.map((h, i) => (
             <div
               key={i}

@@ -215,7 +215,7 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
         <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-slate-700 px-3 py-2.5">
           <div className="min-w-0">
             <div className="text-xs font-medium text-slate-300">场景配图(生图)</div>
-            <p className="mt-0.5 text-[10px] leading-relaxed text-slate-600">
+            <p className="mt-0.5 text-xs leading-relaxed text-slate-300">
               切换场景时生成一张场景插画插在正文上方。默认关闭,打开需在 .env 配置 DASHSCOPE_API_KEY。
             </p>
           </div>

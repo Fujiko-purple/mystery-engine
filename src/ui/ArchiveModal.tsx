@@ -137,6 +137,11 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
   const listRef = useRef<HTMLDivElement>(null)
   useSmoothScroll(detailRef, { allowNestedScroll: true, active: open && !!selected })
   useSmoothScroll(listRef, { allowNestedScroll: true, active: open && !selected })
+  /** 详情滑下去后浮现返回图标(顶部操作行已滚走,需快捷返回) */
+  const [showBack, setShowBack] = useState(false)
+  const onDetailScroll = () => {
+    setShowBack((detailRef.current?.scrollTop ?? 0) > 80)
+  }
 
   /** 导出 Markdown 全文 */
   function exportEntry(a: ArchiveEntry): void {
@@ -170,9 +175,19 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
 
         {selected ? (
           /* 详情视图 */
-          <div ref={detailRef} className="flex-1 overflow-y-auto px-5 py-4">
-            {/* 顶部操作行 sticky:滚动时保持可见,不用滑回顶部才能返回 */}
-            <div className="sticky top-0 -mx-5 mb-3 flex items-center justify-between border-b border-slate-800 bg-slate-900/95 px-5 py-3 backdrop-blur">
+          <div ref={detailRef} onScroll={onDetailScroll} className="flex-1 overflow-y-auto px-5 py-4">
+            {/* 滑下去时浮现的返回图标(sticky 固定在滚动容器内,不用滑回顶部) */}
+            {showBack && (
+              <button
+                onClick={() => setSelected(null)}
+                className="sticky top-3 z-20 mb-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-600 bg-slate-900/95 text-lg text-slate-200 shadow-lg backdrop-blur transition hover:border-violet-400 hover:text-white"
+                title="返回档案库"
+              >
+                ←
+              </button>
+            )}
+            {/* 顶部操作行(随内容滚动离开;滑下去后有上方返回图标兜底) */}
+            <div className="mb-3 flex items-center justify-between">
               <button onClick={() => setSelected(null)} className="text-xs text-violet-400 hover:underline">
                 ← 返回列表
               </button>
@@ -260,7 +275,7 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
           <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-5 py-4">
             <p className="pb-1 text-xs text-slate-400">档案存于本地文件 <code className="rounded bg-slate-800 px-1">saves/cases/</code>(一局一个文件:摘要+完整回放+真相),可直接打开交给 AI 分析;也可在下方导出全文。</p>
             {archive.length === 0 && (
-              <p className="py-10 text-center text-sm text-slate-600">
+              <p className="py-10 text-center text-sm text-slate-400">
                 还没有完结的案件。去玩一局,走到结局后故事会自动归档到这里。
               </p>
             )}

@@ -205,7 +205,7 @@ function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => voi
               保存
             </button>
           </div>
-          <p className="text-xs leading-relaxed text-slate-600">
+          <p className="text-xs leading-relaxed text-slate-400">
             Key 仅保存在本机浏览器 localStorage,通过本地代理转发,不会上传任何服务器。
           </p>
         </div>

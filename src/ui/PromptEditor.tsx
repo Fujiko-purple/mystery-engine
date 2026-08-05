@@ -84,7 +84,7 @@ function PromptEditorModal({ open, onClose }: { open: boolean; onClose: () => vo
         {/* 编辑器 */}
         <div className="flex-1 overflow-hidden p-4">
           {loading ? (
-            <p className="py-10 text-center text-sm text-slate-600">加载中...</p>
+            <p className="py-10 text-center text-sm text-slate-400">加载中...</p>
           ) : (
             <textarea
               ref={textareaRef}

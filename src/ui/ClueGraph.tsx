@@ -32,7 +32,7 @@ export function ClueGraph() {
   const byId = useMemo(() => new Map(clues.map((c) => [c.id, c])), [clues])
 
   if (clues.length === 0) {
-    return <p className="py-6 text-center text-sm text-slate-600">尚未发现线索</p>
+    return <p className="py-6 text-center text-sm text-slate-400">尚未发现线索</p>
   }
   // 无关联时也继续渲染:未关联线索(断链提示)始终显示——它是调查方向,
   // 不能等第一次 add_link 才出现(实测无关联时提前返回,前面几回合断链提示消失)
@@ -83,7 +83,7 @@ export function ClueGraph() {
                   <span className={r.isNew ? 'text-amber-100/80' : 'text-slate-400'}>{r.from}</span>
                   <span className={`mx-1.5 ${g.color}`}>{r.rel}</span>
                   <span className={r.isNew ? 'text-amber-50' : 'text-slate-200'}>{r.to}</span>
-                  {r.note && <span className="block pl-1 text-[10px] italic text-slate-600">({r.note})</span>}
+                  {r.note && <span className="block pl-1 text-[11px] italic text-slate-400">({r.note})</span>}
                 </li>
               ))}
             </ul>
