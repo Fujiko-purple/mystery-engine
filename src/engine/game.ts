@@ -129,7 +129,7 @@ async function buildMessages(session: GameSession): Promise<LlmMessage[]> {
 
 /** 场景配图引导句(仅生图开关开启时拼入回合协议;关闭时替换为空,AI 完全不知道配图功能) */
 const SCENE_IMAGE_HINT =
-  '**进入新的场景/关键地点,或正文描写重要环境、出现重大发现时,调用 add_scene_image 用一句画面描述登记(地点/光线/氛围/关键物证,30-80字,贴合本回合正文细节),引擎会据此生成场景插画——仅描写画面,不登记线索。**'
+  '**仅当进入新的场景/关键地点或出现值得配图的重大画面(案发现场/关键物证/环境剧变)时,调用 add_scene_image 用一句画面描述登记(地点/光线/氛围/关键物证,30-80字,贴合正文细节)。不要每回合都配——同一场景的普通调查/对话推进不配图,一局 2-4 张足够。**'
 
 /** 常规回合协议:注入到每条玩家行动消息末尾,约束模型行为 */
 const ACTION_PROTOCOL = `
@@ -650,11 +650,12 @@ export function mindPalaceSubmit(session: GameSession, hypothesis: string, callb
 export function accuse(session: GameSession, accusation: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
   return runTurn(
     session,
-    `【最终指控】玩家指认:${accusation}。请按凶手/手法/决定性证据三要素判定,调用 accuse。本回合无需提供选项。`,
+    `【最终指控】玩家指认:${accusation}。按凶手/手法/决定性证据三要素判定,调用 accuse 结算。
+正文:判定结算后,写出「真相揭示 + 事后收尾(后日谈)」——凶案:主角与凶手(如有)的对话、其他 NPC 的反应、主角与 NPC 的后续交流;无凶手的谜案:揭示真相的余韵(当事人的如释重负/遗憾/释然);指认错误:被冤枉者的反应与主角的愧疚。本回合无需提供选项。`,
     true,
     '',
     callbacks,
-    true, // preserveLastText:指控判定由 Ending 弹窗展示,不覆盖剧情正文(#9)
+    false, // 正文显示「真相揭示+后日谈」(不再保留旧剧情;#9 由协议引导叙事而非覆盖)
   )
 }
 
