@@ -139,6 +139,26 @@ async function main() {
   const r8b = apply(createInitialState(), 'save_case_outline', truthMurder)
   check('murder 缺凶手被拒', !r8b.result.ok, `ok=${r8b.result.ok}`)
 
+  // 9. 全面审查修复回归(2026-08-05 ultracode 发现)
+  console.log('\n── 审查修复回归 ──')
+  // set_scene_options phase 守卫:playing 阶段误调被拒(防整局被静默重置)
+  const r9a = apply(
+    { ...createInitialState(), phase: 'playing' as const },
+    'set_scene_options',
+    { options: [{ category: '悬疑', name: 'A', desc: 'x' }, { category: '悬疑', name: 'B', desc: 'y' }, { category: '悬疑', name: 'C', desc: 'z' }] },
+  )
+  check('set_scene_options playing 阶段被拒', !r9a.result.ok && r9a.state.phase === 'playing', `ok=${r9a.result.ok}`)
+  // award_ap NaN 兜底也 clamp:AP 满(5/5)不溢出
+  const r9b = apply(createInitialState(), 'award_ap', { amount: 'abc', reason: '满AP' })
+  check('award_ap NaN AP满不溢出', r9b.state.ap <= r9b.state.maxAp, `ap=${r9b.state.ap}/${r9b.state.maxAp}`)
+  // checkApExhausted:AP 恢复后指控闩锁复位(除非 complete)
+  const r9c = checkApExhausted({ ...createInitialState(), phase: 'playing', ap: 0 })
+  check('ap=0 触发指控闩锁', r9c.mindPalace.accuseAvailable === true, `accuseAvailable=${r9c.mindPalace.accuseAvailable}`)
+  const r9d = checkApExhausted({ ...r9c, ap: 2 })
+  check('AP 恢复后指控闩锁复位', r9d.mindPalace.accuseAvailable === false, `accuseAvailable=${r9d.mindPalace.accuseAvailable}`)
+  const r9e = checkApExhausted({ ...createInitialState(), phase: 'playing', ap: 2, mindPalace: { mode: 'complete', feedback: '', accuseAvailable: true } })
+  check('complete 后 AP 恢复仍保持指控入口', r9e.mindPalace.accuseAvailable === true, `accuseAvailable=${r9e.mindPalace.accuseAvailable}`)
+
   console.log(`\n========== 结果: ${pass} 通过 / ${fail} 失败 ==========`)
   if (fail > 0) process.exit(1)
 }

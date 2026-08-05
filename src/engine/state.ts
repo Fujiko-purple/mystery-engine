@@ -41,6 +41,10 @@ export function checkApExhausted(state: GameState): GameState {
       },
     }
   }
+  // AP 恢复(如 award_ap):解除指控闩锁——除非推理已 complete(完备后持续开放指控入口)
+  if (state.ap > 0 && state.mindPalace.accuseAvailable && state.mindPalace.mode !== 'complete') {
+    return { ...state, mindPalace: { ...state.mindPalace, accuseAvailable: false } }
+  }
   return state
 }
 

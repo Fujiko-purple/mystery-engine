@@ -213,6 +213,8 @@ async function runTurn(
 ): Promise<GameState> {
   // 生图开关关闭:协议里的 add_scene_image 引导替换为空(AI 完全不知道配图功能)
   const proto = protocol.replace('__SCENE_IMAGE_HINT__', session.sceneImageTool === false ? '' : SCENE_IMAGE_HINT)
+  // 推理/指控回合(protocol 为空):不需要选项兜底,正文序号(推理梳理)不按选项列表误判
+  const noOptionsRound = protocol === ''
   session.messages.push({ role: 'user', content: userContent + proto })
   // 剧情彩蛋引导:有候选池时,在玩家消息末尾提示可让旧案人物客串(离注意力最近,遵循度高;
   // 真相生成不走 runTurn,故彩蛋不污染真相结构)
@@ -326,12 +328,14 @@ async function runTurn(
       finalText = mergeBodyText(finalText, content.trim(), sceneSwitched)
     }
     // 正文为空/占位/夹带选项列表/被截断/与上回合重复:回弹一轮「只输出正文」
-    if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText) || hasRepeatPrefix(finalText, session.state.lastText)) {
+    // (推理/指控回合正文是主人公推理梳理,含「1./2./3.」序号属正常,不按选项列表误判)
+    if (truncated || isPlaceholderText(finalText) || (!noOptionsRound && hasOptionList(finalText)) || hasRepeatPrefix(finalText, session.state.lastText)) {
       const rewrite = await forceRewrite(session, callbacks)
       finalText = rewrite.text
       if (rewrite.reasoning) finalReasoning = rewrite.reasoning
     }
-    await ensureOptions(session, countTurn, hasSetOptions, callbacks)
+    // 推理/指控回合无需选项兜底(指控漏调 accuse 时不该被带偏成普通回合)
+    if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks)
     // 回合收尾:最终 AP 归零才开放终局判定(中途扣费又被奖励恢复不误触发)
     session.state = checkApExhausted(session.state)
     session.messages.push({ role: 'assistant', content: finalText })
@@ -341,15 +345,16 @@ async function runTurn(
   // 4. 超限保护:正文为空/占位/夹带选项列表/被截断/与上回合重复时,回弹一轮「只准输出正文」的请求(不提供工具)
   //    终局(accuse/社交失败)后不再重写正文/补选项——胜负已定,避免额外 AI 请求污染历史
   if (session.state.phase !== 'ended') {
-    if (truncated || isPlaceholderText(finalText) || hasOptionList(finalText) || hasRepeatPrefix(finalText, session.state.lastText)) {
+    if (truncated || isPlaceholderText(finalText) || (!noOptionsRound && hasOptionList(finalText)) || hasRepeatPrefix(finalText, session.state.lastText)) {
       const rewrite = await forceRewrite(session, callbacks)
       finalText = rewrite.text
       if (rewrite.reasoning) finalReasoning = rewrite.reasoning
     }
-    await ensureOptions(session, countTurn, hasSetOptions, callbacks)
+    if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks)
   }
   session.state = checkApExhausted(session.state)
-  return finishTurn(session, finalText, countTurn, finalReasoning, playerAction)
+  // 终局(指控/社交失败)回合:保留上一回合剧情正文(否则 phase 置 ended 后这里把 lastText 覆盖为空,主正文区被清空)
+  return finishTurn(session, finalText, countTurn, finalReasoning, playerAction, preserveLastText)
 }
 
 /** 强制重写:正文为空/占位时,回弹一轮「只输出正文」(不提供工具),要求写实际内容 */
@@ -609,6 +614,11 @@ export async function startGame(
 
 /** 常规回合:玩家选择选项或自由行动 */
 export function playerAction(session: GameSession, actionText: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
+  // AP 耗尽:调查类行动(选项/自由行动)不再执行——这是最后机会,只允许提交推理或最终指控
+  if (session.state.ap <= 0) {
+    session.state = { ...session.state, lastWarning: '行动点已耗尽——这是最后机会:提交推理或发起最终指控。' }
+    return Promise.resolve(session.state)
+  }
   return runTurn(session, `【行动】玩家:${actionText}`, true, ACTION_PROTOCOL, callbacks)
 }
 
