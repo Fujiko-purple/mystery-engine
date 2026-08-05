@@ -109,7 +109,7 @@ export function ClueGraph() {
 
       {/* 提示 */}
       {isolated.length > 0 && (
-        <p className="text-[10px] text-slate-600">断链线索往往指向尚未展开的调查方向——试着围绕它们采取行动。</p>
+        <p className="text-[11px] text-slate-400">断链线索往往指向尚未展开的调查方向——试着围绕它们采取行动。</p>
       )}
     </div>
   )

@@ -45,7 +45,7 @@ export function SceneImage({ img, onRetry }: { img: SceneImageState; onRetry: ()
       >
         <span className="text-xs font-semibold text-slate-300">◆ {img.scene}</span>
         <span className="mt-1 block text-[11px] text-red-400">插画生成失败 · 点击重试</span>
-        {img.message && <span className="mt-0.5 block px-4 text-[10px] text-slate-600">{img.message}</span>}
+        {img.message && <span className="mt-0.5 block px-4 text-[11px] text-slate-400">{img.message}</span>}
       </button>
     )
   }

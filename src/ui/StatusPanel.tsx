@@ -41,7 +41,7 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
           {actions}
         </div>
         {state.clues.length === 0 ? (
-          <p className="text-xs text-slate-600">尚未发现任何线索</p>
+          <p className="text-xs text-slate-400">尚未发现任何线索</p>
         ) : (
           <ul ref={clueListRef} className="max-h-72 overflow-y-auto pr-1">
             {state.clues.map((c, i) => (
@@ -94,7 +94,7 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
           <span className="text-slate-500">({state.suspicions.filter((s) => !s.resolved).length})</span>
         </div>
         {state.suspicions.length === 0 ? (
-          <p className="text-xs text-slate-600">暂无明确疑点</p>
+          <p className="text-xs text-slate-400">暂无明确疑点</p>
         ) : (
           <ul ref={suspicionListRef} className="max-h-56 overflow-y-auto pr-1">
             {state.suspicions.map((s, i) => (

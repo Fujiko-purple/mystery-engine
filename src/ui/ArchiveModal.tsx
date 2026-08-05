@@ -104,7 +104,7 @@ function ArchiveImages({ entry }: { entry: ArchiveEntry }) {
                 className="aspect-video w-full object-cover transition-transform duration-500 group-hover:scale-105"
               />
             ) : (
-              <div className="flex aspect-video w-full items-center justify-center text-[10px] text-slate-600">加载中…</div>
+              <div className="flex aspect-video w-full items-center justify-center text-[11px] text-slate-400">加载中…</div>
             )}
             <div className="truncate px-1.5 py-1 text-[10px] text-slate-500">{im.scene}</div>
           </button>
@@ -256,7 +256,7 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
         ) : (
           /* 列表视图 */
           <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-5 py-4">
-            <p className="pb-1 text-xs text-slate-600">档案存于本地文件 <code className="rounded bg-slate-800 px-1">saves/cases/</code>(一局一个文件:摘要+完整回放+真相),可直接打开交给 AI 分析;也可在下方导出全文。</p>
+            <p className="pb-1 text-xs text-slate-400">档案存于本地文件 <code className="rounded bg-slate-800 px-1">saves/cases/</code>(一局一个文件:摘要+完整回放+真相),可直接打开交给 AI 分析;也可在下方导出全文。</p>
             {archive.length === 0 && (
               <p className="py-10 text-center text-sm text-slate-600">
                 还没有完结的案件。去玩一局,走到结局后故事会自动归档到这里。
