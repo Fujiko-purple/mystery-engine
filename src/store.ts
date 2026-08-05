@@ -162,6 +162,8 @@ interface GameStore {
   submitHypothesis(hypothesis: string): Promise<void>
   doAccuse(text: string): Promise<void>
   doSwitchScene(): Promise<void>
+  /** 同案重玩:复用档案真相/场景/难度,跳过真相生成,AI 重新演绎开局 */
+  replayArchive(entry: ArchiveEntry): Promise<void>
   clearError(): void
   setEndingOpen(open: boolean): void
 }
@@ -225,6 +227,7 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           id: sanitizeId(st.sceneName) || `game-${Date.now()}`,
           date: new Date().toLocaleString('zh-CN'),
           sceneName: st.sceneName || '未命名案件',
+          sceneDesc: st.sceneDesc,
           difficulty: st.difficulty ?? '标准',
           result: st.ending.result,
           title: st.ending.title,
@@ -578,6 +581,28 @@ export const useGameStore = create<GameStore>((set) => {
         await switchScene(s.session, streamCallbacks())
         // 新局:清空旧局回放/归档标记(否则新局回放混入旧局回合、旧局已归档后新局结局不再归档)
         set(() => ({ history: [], archived: false, endingOpen: false }))
+        return s.session.state
+      })
+    },
+
+    /** 同案重玩:复用档案的真相/场景/难度,跳过真相生成,AI 基于同一真相重新演绎开局 */
+    async replayArchive(entry: ArchiveEntry) {
+      if (useGameStore.getState().busy) return Promise.resolve()
+      if (!entry.truth) return Promise.resolve() // 无真相的旧档案无法重玩
+      // 新局:重建 session,预置真相(caseTruth)复用而非重新生成
+      const sess = newSession()
+      sess.state = {
+        ...sess.state,
+        phase: 'playing' as const,
+        sceneName: entry.sceneName,
+        sceneDesc: entry.sceneDesc ?? '',
+        difficulty: entry.difficulty as Difficulty,
+        caseTruth: entry.truth,
+      }
+      set(() => ({ history: [], archived: false, endingOpen: false, pendingDifficulty: null, session: sess }))
+      return wrap(set, async (s) => {
+        // startGame 只写开局正文(导演备忘录来自已预置的 caseTruth),不再生成真相
+        await startGame(s.session, entry.difficulty as Difficulty, streamCallbacks())
         return s.session.state
       })
     },

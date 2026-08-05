@@ -22,6 +22,8 @@ export interface ArchiveEntry {
   date: string
   /** 案件名 */
   sceneName: string
+  /** 场景描述(开局引言条;结局归档时存,供同案重玩复用) */
+  sceneDesc?: string
   difficulty: string
   /** 结局类型:win/lose/ap-exhausted/social-fail */
   result: string
@@ -108,7 +110,15 @@ export async function migrateLegacyArchive(): Promise<void> {
  */
 export function buildHistoryTopics(list: ArchiveEntry[]): string {
   if (list.length === 0) return ''
-  const items = list
+  // 同案多局(重玩)只保留最新一份摘要——否则新案真相生成被「别和《X》雷同」
+  // 重复提示同案多局,反而混乱。list 已按新→旧排序,去重保留最新
+  const seen = new Set<string>()
+  const dedup = list.filter((a) => {
+    if (!a.sceneName || seen.has(a.sceneName)) return false
+    seen.add(a.sceneName)
+    return true
+  })
+  const items = dedup
     .slice(0, 10)
     .map((a) => `《${a.sceneName}》(${a.difficulty}·${a.title}):${(a.summary ?? '').slice(0, 500)}`)
     .join('\n')

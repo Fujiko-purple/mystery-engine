@@ -130,6 +130,7 @@ function ArchiveImages({ entry }: { entry: ArchiveEntry }) {
 export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const archive = useGameStore((s) => s.archive)
   const removeArchiveEntry = useGameStore((s) => s.removeArchiveEntry)
+  const replayArchive = useGameStore((s) => s.replayArchive)
   const [selected, setSelected] = useState<ArchiveEntry | null>(null)
   // 详情/列表两个滚动区:各自挂 lenis 惯性滚动(active 必须含 open——
   // 弹窗关闭时滚动区不在 DOM,open 变化才触发 effect 重跑,否则首次打开列表 lenis 未初始化)
@@ -304,6 +305,15 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
                     <div className="mt-2 line-clamp-2 text-xs text-slate-500">{a.summary}</div>
                   </button>
                   <div className="flex shrink-0 flex-col justify-center gap-1.5">
+                    <button
+                      onClick={() => void replayArchive(a)}
+                      disabled={!a.truth}
+                      title={a.truth ? '同案重玩:复用真相,重新演绎这桩案子' : '此档案无真相,无法重玩'}
+                      className="rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-300 transition hover:border-green-500/60 hover:text-green-300 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Icon name="refresh" size={12} className="mr-1 inline-block" />
+                      重玩
+                    </button>
                     <button
                       onClick={() => exportEntry(a)}
                       title="导出全文(Markdown)"

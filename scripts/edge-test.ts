@@ -14,6 +14,8 @@
 
 import { applyTool, createInitialState, checkApExhausted } from '../src/engine/state'
 import type { GameState, ToolCall, CaseTruth } from '../src/engine/types'
+import { buildHistoryTopics } from '../src/archive'
+import type { ArchiveEntry } from '../src/archive'
 
 let pass = 0
 let fail = 0
@@ -158,6 +160,19 @@ async function main() {
   check('AP 恢复后指控闩锁复位', r9d.mindPalace.accuseAvailable === false, `accuseAvailable=${r9d.mindPalace.accuseAvailable}`)
   const r9e = checkApExhausted({ ...createInitialState(), phase: 'playing', ap: 2, mindPalace: { mode: 'complete', feedback: '', accuseAvailable: true } })
   check('complete 后 AP 恢复仍保持指控入口', r9e.mindPalace.accuseAvailable === true, `accuseAvailable=${r9e.mindPalace.accuseAvailable}`)
+
+  // 10. buildHistoryTopics 同名去重(同案重玩多局只注入一份,防新案被重复提示雷同)
+  console.log('\n── 历史摘要同名去重 ──')
+  const mkEntry = (sceneName: string, title: string): ArchiveEntry => ({
+    id: 'x', date: '', sceneName, difficulty: '标准', result: 'win', title,
+    summary: `摘要-${title}`, turns: 1, clues: 1, keyClues: 1, history: [],
+  })
+  const topics = buildHistoryTopics([mkEntry('雪夜列车', '结局一'), mkEntry('未来之信', '结局'), mkEntry('雪夜列车', '结局二'), mkEntry('雪夜列车', '结局三')])
+  check('同名案件只注入一份摘要', (topics.match(/《雪夜列车》/g) ?? []).length === 1, `雪夜列车次数=${(topics.match(/《雪夜列车》/g) ?? []).length}`)
+  check('不同案件都保留', (topics.match(/《未来之信》/g) ?? []).length === 1, `未来之信=${(topics.match(/《未来之信》/g) ?? []).length}`)
+  // list 按新→旧排序,去重保留最新的(结局一在前),不是重玩局(结局二/三)
+  check('去重取最新(非重玩局)', topics.includes('摘要-结局一') && !topics.includes('摘要-结局二'), topics.slice(0, 80))
+  check('空列表不注入', buildHistoryTopics([]) === '', `topic=${buildHistoryTopics([])}`)
 
   console.log(`\n========== 结果: ${pass} 通过 / ${fail} 失败 ==========`)
   if (fail > 0) process.exit(1)
