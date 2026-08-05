@@ -61,6 +61,8 @@ export function MainPlay() {
       document.getElementById('reasoning-input')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       document.getElementById('reasoning-input')?.focus()
     } else if (o.kind === 'switch-scene') {
+      // 防误触:切换场景会重置当前游戏(丢弃进度),需确认
+      if (!window.confirm('确定切换场景吗?当前案件进度将被重置,无法恢复。')) return
       setSelected(null)
       void doSwitchScene()
     } else if (o.kind === 'free') {
@@ -160,16 +162,16 @@ export function MainPlay() {
             )}
             {/* 场景配图:切换场景时生成的插图(开关默认关;loading/error 态不挡正文) */}
             <SceneImage img={sceneImage} onRetry={() => void requestSceneImage(sceneImage.scene, sceneImage.prompt, true)} />
-            {/* 开局引言条:仅第 0 回合显示场景描述(氛围引子,不重复 HUD 的场景名/难度) */}
+            {/* 开局引言条:仅第 0 回合显示场景描述(氛围引子,琥珀色标注) */}
             {state.turnCount === 0 && state.sceneDesc && (
-              <div className="mb-3 border-b border-slate-800 pb-3 text-xs italic leading-relaxed text-slate-500">
-                <span className="mr-1.5 text-amber-400/60">◆</span>
+              <div className="mb-3 border-b border-amber-500/20 pb-3 text-xs italic leading-relaxed text-amber-200/90">
+                <span className="mr-1.5 text-amber-400/70">◆</span>
                 {state.sceneDesc}
               </div>
             )}
             {state.lastAction && (
-              <div className="mb-3 border-l-2 border-slate-600 pl-3 text-xs text-slate-500">
-                <span className="text-slate-600">行动:</span> {state.lastAction}
+              <div className="mb-3 border-l-2 border-violet-500/60 pl-3 text-xs text-violet-200/90">
+                <span className="font-semibold text-violet-400">行动:</span> {state.lastAction}
               </div>
             )}
             {/* 生成期间显示流式正文(streamText),完成后切换为引擎处理后的最终正文 */}

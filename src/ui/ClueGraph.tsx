@@ -69,10 +69,10 @@ export function ClueGraph() {
               {rows.map((r, i) => (
                 <li
                   key={i}
-                  className={`rounded border px-2 py-1.5 text-[11px] leading-relaxed ${
+                  className={`rounded border px-2 py-1.5 text-[11px] leading-relaxed transition-transform duration-150 hover:z-10 hover:scale-[1.04] ${
                     r.isNew
                       ? 'is-new-flash border-amber-500/60 bg-amber-500/10 text-amber-100'
-                      : 'border-slate-800/70 bg-slate-950/40 text-slate-300'
+                      : 'border-slate-800/70 bg-slate-950/40 text-slate-300 hover:border-amber-400/40'
                   }`}
                 >
                   {r.isNew && (
@@ -99,7 +99,7 @@ export function ClueGraph() {
           </div>
           <ul className="space-y-1">
             {isolated.map((c) => (
-              <li key={c.id} className="rounded border border-slate-800/70 bg-slate-950/40 px-2 py-1.5 text-[11px] leading-relaxed text-slate-400">
+              <li key={c.id} className="rounded border border-slate-800/70 bg-slate-950/40 px-2 py-1.5 text-[11px] leading-relaxed text-slate-400 transition-transform duration-150 hover:z-10 hover:scale-[1.04] hover:border-amber-400/40 hover:text-slate-200">
                 {CLUE_ICONS[c.category]} {c.text}
               </li>
             ))}

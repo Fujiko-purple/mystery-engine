@@ -47,7 +47,7 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
             {state.clues.map((c, i) => (
               <li
                 key={c.id}
-                className={`rise-in flex items-start gap-2 border-b border-slate-800/70 py-1.5 text-xs leading-relaxed ${
+                className={`rise-in flex items-start gap-2 border-b border-slate-800/70 py-1.5 text-xs leading-relaxed transition-transform duration-150 hover:z-10 hover:scale-[1.04] hover:rounded hover:bg-slate-800/40 ${
                   c.isNew
                     ? 'is-new-flash rounded bg-amber-500/15 font-medium text-amber-100'
                     : c.isKey
@@ -100,7 +100,7 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
             {state.suspicions.map((s, i) => (
               <li
                 key={s.id}
-                className={`rise-in flex items-start gap-2 border-b border-slate-800/70 py-1.5 text-xs leading-relaxed ${
+                className={`rise-in flex items-start gap-2 border-b border-slate-800/70 py-1.5 text-xs leading-relaxed transition-transform duration-150 hover:z-10 hover:scale-[1.04] hover:rounded hover:bg-slate-800/40 ${
                   s.isNew && !s.resolved
                     ? 'is-new-flash rounded bg-amber-500/15 font-medium text-amber-100'
                     : s.resolved
