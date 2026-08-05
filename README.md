@@ -56,9 +56,12 @@ mystery-engine/
 │   ├── latest-game.jsonl   # 游玩记录(每回合自动追加,新开局清空,排查剧情问题)
 │   └── prompts/            # 调试记录(新开局清空)
 │       ├── latest.jsonl   # 全量快照:每次 LLM 请求的完整上下文(精确复现)
-│       └── chat.jsonl     # 增量对话流:每条消息只记一次+思维链(像聊天记录,无冗余)
+│       ├── chat.jsonl     # 增量对话流:每条消息只记一次+思维链(像聊天记录,无冗余)
+│       ├── failed.jsonl   # 失败请求完整上下文(400/5xx 时独立落盘,排查 AI 报错)
+│       └── playtest.jsonl # DEBUG_PROMPTS=1 时 Node 测试的提示词记录
 ├── saves/
-│   └── cases/              # 案件档案:每案一文件夹 <案件名>/case.json(摘要+回放+真相)+ images/(本局场景图)
+│   ├── cases/              # 案件档案:每案一文件夹 <案件名>/case.json(摘要+回放+真相)+ images/(本局场景图)
+│   └── wallpapers/         # 壁纸库(原图+缩略图,前端外观设置上传/切换)
 ├── scripts/
 │   ├── smoke.ts            # 冒烟测试:引擎全链路(直连 API)
 │   ├── playtest.ts         # 自动试玩:真相预生成 + 模拟玩家多回合,观察 AI 行为
@@ -71,7 +74,7 @@ mystery-engine/
     ├── App.tsx             # 阶段路由(lobby / scene-select / difficulty-select / playing / ended)
     ├── style.css           # 全局样式(暗色主题/卡片透明度 CSS 变量/动画:弹窗开合/墨滴/闪烁等)
     ├── store.ts            # Zustand store:持有 GameSession,包装引擎调用(busy/error/回放/归档/游玩日志/同案重玩)+ 外观壁纸/生图状态(开关/风格/服务配置/图缓存)
-    ├── config.ts           # LLM 提供商配置(前端实时切换,localStorage)
+    ├── config.ts           # LLM 提供商配置 + config/system-prompt.md 规则文件读写(loadPromptFile/savePromptFile,供规则编辑器)
     ├── archive.ts          # 结局归档(saves/cases/ 本地文件,经 /api/cases 读写)+ 防同质化(历史摘要同名去重)+ 剧情彩蛋候选池
     ├── log.ts              # 游玩记录写入(调用 /api/log)
     ├── engine/             # ★ 引擎核心(纯逻辑,零 React 依赖,可独立测试)
@@ -83,7 +86,7 @@ mystery-engine/
     │   ├── prompt.ts       # 系统提示词(引擎骨架,不可改)+ 动态加载 config/system-prompt.md
     │   └── game.ts         # 回合控制器:消息组装/工具循环/历史裁剪/正文质量保障 + 真相预生成/推理提交/指控/场景切换入口
     └── ui/                 # 界面组件
-        ├── layout.tsx      # 背景氛围 + HUD(AP 条/负面影响/档案库/规则/API 按钮)+ 思考指示器
+        ├── layout.tsx      # 背景氛围 + HUD(场景/难度/回合 + 外观/档案库/规则/API 按钮)+ 思考指示器
         ├── Lobby.tsx       # 游戏大厅(点击开始才请求场景,启动不自动生成)
         ├── SceneSelect.tsx # 场景选择(三卡片)
         ├── DifficultySelect.tsx  # 难度选择(可返回重选剧情)
@@ -93,6 +96,7 @@ mystery-engine/
         ├── ClueGraph.tsx   # 线索关系索引(按关系分组的中文文本清单+未关联断链提示)
         ├── HistoryModal.tsx      # 剧情回放(全部历史正文,新内容在最下)
         ├── SceneImage.tsx        # 场景配图(生图)三态组件:成功图卡/加载占位/失败重试
+        ├── AppearanceModal.tsx   # 外观设置弹窗(壁纸库/背景明暗/卡片透明度/生图开关/风格前缀/生图服务配置)
         ├── ArchiveModal.tsx      # 结局档案库(已完结案件,含完整回放/同案重玩)
         ├── ApiSettings.tsx       # API 切换面板(提供商/模型/Key/地址,实时生效)
         ├── PromptEditor.tsx      # 游戏规则编辑器(读写 config/system-prompt.md)
@@ -135,13 +139,14 @@ mystery-engine/
 | `accuse` | 最终指控判定(胜利/失败) | 指认 |
 | `add_easter_egg` | 旧案人物正文客串登记 🍀(不进线索) | 剧情彩蛋 |
 | `add_scene_image` | 登记画面描述(生图提示词,limit≤1) | 切场景/进关键地点 |
+| `save_case_outline` | 真相预生成:提交案件真相(truthOnly,仅导演环节暴露,游戏回合不提供) | 选难度后 |
 
 ### 4.3 硬规则(引擎保证,AI 无法绕过)
 
 - 负面影响 ≥ 3 → 【社交失败】自动结束
 - AP = 0 → 开放指控(推理复盘区红色高亮,最后机会)
 - AP 上限 5、负面上限 3,工具执行时钳制
-- 这些边界在 `state.ts` 的 `enforceHardRules` 中,不依赖 AI 自觉
+- 这些边界在 `tools/shared.ts` 的 `enforceHardRules` 中(由 `state.ts` 的 applyTool 调用),不依赖 AI 自觉
 
 ### 4.4 回合循环(runTurn)
 
@@ -239,7 +244,7 @@ npm run dev          # 启动开发服务器(默认 http://localhost:5173)
 npx tsc --noEmit     # 类型检查
 npx vite build       # 生产构建
 
-# 快捷启动:双击项目目录下的 start-dev.bat
+# 快捷启动:双击项目目录下的「启动游戏.bat」
 
 # 冒烟测试(直连 API,不经浏览器;Windows PowerShell 下先设置环境变量)
 $env:LLM_ENDPOINT="https://api.deepseek.com/chat/completions"
@@ -352,9 +357,9 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 - ✅ 游戏大厅:启动不自动生成,点击开始才请求场景
 - ✅ 完整开局流程:场景选择(3 卡片)→ 难度选择(可返回)→ 一次性开局(场景+难度)
 - ✅ 回合制调查:选项/自由行动/0AP 追问判定/AP 奖励/引擎兜底扣费
-- ✅ 线索/疑点系统:分类图标、关键线索、🔔 新增标记、疑点解决、线索关系图
+- ✅ 线索/疑点系统:分类图标、关键线索、「新」文字徽章+背景闪烁、疑点解决、线索关系图
 - ✅ 推理复盘区(内嵌,替代思维殿堂弹窗):提交推理(0 AP)→ 主人公自然转述推理+辩证自洽性;验证标准=「推理在已发现线索下是否自洽」而非「与真相一致」(自洽但错误的推理可通过,真相由终局判定揭晓);AP=0 红色高亮开放指控
-- ✅ 结局系统:真相大白/指认失败/AP 耗尽/社交失败 + 自动归档
+- ✅ 结局系统:真相大白(win)/指认失败(lose)/社交失败(social-fail)+ 自动归档;AP 耗尽=最后机会开放指控(不直接结束,玩家须给出最终推理或指控)
 - ✅ 同案重玩:档案库「重玩」按钮——复用该案真相/场景/难度(sceneDesc 归档存),跳过真相生成,AI 基于同一真相重新演绎开局(正文/线索/选项不同,谜底一致);多局分别归档(同名加 -2/-3);历史摘要同名去重只注入一份(防新案被重复提示雷同)
 - ✅ 结局档案库:本地文件 `saves/cases/<案件名>/` 单一数据源(每案一文件夹:case.json 含完整剧情回放+真相,images/ 含本局场景图),可导出 Markdown 全文、删除;开局注入历史案件防同质化;旧 localStorage 数据自动一次性迁移;旧平铺档案自动迁移为文件夹
 - ✅ 剧情回放:全部历史正文,新内容在最下
@@ -392,7 +397,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 - ✅ 真相预生成:选难度后生成权威设定(形态适配/独立审查/失败重试按钮),
   每回合导演备忘录注入防漂移;结局时随档案落盘(中途退出不留文件)
 - ✅ 案件档案:一局一个文件(摘要+完整回放+真相),档案库可对照复盘「真相 vs 发现」
-- ✅ 桌面快捷启动:start-dev.bat(项目目录内,相对路径)
+- ✅ 桌面快捷启动:「启动游戏.bat」(项目目录内,相对路径)
 - ✅ 大厅二次元风格:半透明圆角玻璃卡 + 金线 + 淡樱粉弹动按钮(贴合二次元壁纸)+ 卡片入场动画
 - ✅ 惯性滚动:lenis 平滑滚动扩展到正文区/侧栏线索疑点/关系图抽屉/剧情回放/档案库弹窗(详情+列表)/规则编辑区
   (滚轮带物理滑行,allowNestedScroll 避免嵌套抢滚;弹窗滚动区用 active 参数跟随条件渲染延迟挂载)
