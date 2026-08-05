@@ -129,7 +129,7 @@ async function buildMessages(session: GameSession): Promise<LlmMessage[]> {
 
 /** 场景配图引导句(仅生图开关开启时拼入回合协议;关闭时替换为空,AI 完全不知道配图功能) */
 const SCENE_IMAGE_HINT =
-  '**仅当进入新的场景/关键地点或出现值得配图的重大画面(案发现场/关键物证/环境剧变)时,调用 add_scene_image 用一句画面描述登记(地点/光线/氛围/关键物证,30-80字,贴合正文细节)。不要每回合都配——同一场景的普通调查/对话推进不配图,一局 2-4 张足够。**'
+  '**仅当进入新的场景/关键地点或出现值得配图的重大画面(案发现场/关键物证/环境剧变/重要发现)时,调用 add_scene_image 用一句画面描述登记(地点/光线/氛围/关键物证,30-80字,贴合正文细节)。不要只配开局一张,关键物证与重要场景都要配;也不要每回合都配——普通调查/对话推进不配图,一局 2-4 张。**'
 
 /** 常规回合协议:注入到每条玩家行动消息末尾,约束模型行为 */
 const ACTION_PROTOCOL = `
@@ -138,7 +138,7 @@ const ACTION_PROTOCOL = `
 1. 正文:最终回复必须包含完整正文,**以玩家本回合行动开头转述过程**——「你到了 X 之后…」「你推开 X 的门…」「你俯下身检查…」,先写行动过程,再写发现与结果:玩家翻开了什么、看到了什么细节、NPC 说了什么原话(用引号)、环境发生了什么变化。严禁跳过过程直接给结果(如「配电房之行结束,你手里多了一张纸条」)、严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形")。严禁只写氛围过渡句(如"他的话在空气中落下")、严禁输出"已生成回应完毕""等待玩家下一步行动""请做出你的选择"之类的占位文本。**严禁用"已登记…""正文已在上一段呈现""接下来…由你决定""请继续调查"等总结-指导式文本代替叙事——玩家必须经历调查的过程(翻开、看到、听到、环境变化),不是收取结果。** 正文应描绘什么内容见系统规则中的「正文内容标准」(按故事风格可调整);不要刻意凑字数,把内容写完整、写具体即可。正文是玩家唯一看到的叙事,玩家必须能从中知道到底发生了什么。
 2. 登记:本轮任何新发现/证言/物品 → add_clue;新疑问 → add_suspicion;疑点已查明 → resolve_suspicion;线索间存在因果/矛盾/支持关系 → add_link。**玩家出现无证据指控、威胁、强闯、破坏证物等鲁莽行为时,必须调用 add_negative_impact 并说明后果(负面后果必须体现在后续剧情中)。** __SCENE_IMAGE_HINT__
 3. 选项:必须调用 set_options 提供 1-4 个下一步行动选项。严禁在正文中输出任何选项列表(「选项:」字样、数字/字母序号如 "1. 2. 3." 或 "A. B. C." 都不允许)——正文出现选项列表即视为严重违规。
-4. 效率:所有工具调用尽量在同一轮内一次性并行完成,不要拆成多轮反复调用;不要重复调用已执行成功的工具。
+4. 效率:所有工具调用尽量在同一轮内一次性并行完成,不要拆成多轮反复调用;不要重复调用已执行成功的工具。**正文只写一次完整版:回合开头完整输出正文,后续补调工具(如 set_options)时不要再重写已写过的正文或调查过程,只简短衔接或直接结束回合——严禁把同一段调查过程写两遍。**
 5. 节奏(重要):一次玩家行动只推进一个剧情步骤——最多登记 2 条线索、最多解决 1 个疑点、最多推进 1 个事件。禁止在一回合内连续完成多个调查目标(如同时救人+取证+破案);未完成的部分留给玩家后续回合。
 6. 结案时机:若本回合剧情已当面揭示真相(凶手当面承认、人赃并获、铁证当众出示),正文完整描写揭示过程后,**直接调用 accuse 结算(result=success),不要等玩家再指认**——真相已揭示时无需重复指控流程。仅当真相尚未当面揭示时,才由玩家发起指认。`
 
@@ -277,6 +277,15 @@ async function runTurn(
         // 同批剩余工具不再执行;但必须补全 tool 消息——否则 assistant(tool_calls)
         // 留下孤儿 tool_calls,下回合 API 400
         if (session.state.phase === 'ended') {
+          // 例外:add_scene_image 只登记画面描述、不改变游戏状态——终局(指控/后日谈)后
+          // 仍放行,供「后日谈配图」使用(否则 accuse 同批的 add_scene_image 会被拦截,
+          // 结局图永远生成不了)
+          if (call.name === 'add_scene_image') {
+            const { state, result } = applyTool(session.state, call)
+            session.state = state
+            session.messages.push({ role: 'tool', tool_call_id: call.id, content: result.ok ? '已执行' : `执行失败: ${result.error}` })
+            continue
+          }
           for (let j = i; j < toolCalls.length; j++) {
             session.messages.push({ role: 'tool', tool_call_id: toolCalls[j].id, content: '引擎已拒绝:游戏已结束,不再执行工具。' })
           }
@@ -477,10 +486,26 @@ function mergeBodyText(prev: string, cur: string, replace = false): string {
   if (replace) return cur
   const a = prev.trim()
   const b = cur.trim()
-  if (hasSamePrefix(a, b, 12) || a.includes(b) || b.includes(a)) {
+  // 公共前缀≥12 / 互相包含 / 行级内容重叠(工具循环 AI 重写相似正文) → 视为重复,保留较长者
+  if (hasSamePrefix(a, b, 12) || a.includes(b) || b.includes(a) || bodyOverlaps(a, b)) {
     return cur.length > prev.length ? cur : prev
   }
   return `${prev}\n\n${cur}`
+}
+
+/** 行级内容重叠检测:工具循环里 AI 每轮重写相似正文时,公共前缀/包含查不出
+ * (措辞略异)——若 b 的多数行(≥40%,按前 15 字)在 a 中已有相同内容,视为重复 */
+function bodyOverlaps(a: string, b: string): boolean {
+  const aLines = new Set(a.split('\n').map((s) => s.trim()).filter((s) => s.length >= 8))
+  if (aLines.size === 0) return false
+  const bLines = b.split('\n').map((s) => s.trim()).filter((s) => s.length >= 8)
+  if (bLines.length === 0) return false
+  let hit = 0
+  for (const bl of bLines) {
+    const key = bl.slice(0, 15)
+    if ([...aLines].some((al) => al.startsWith(key) || key.startsWith(al.slice(0, 15)))) hit++
+  }
+  return hit / bLines.length >= 0.4
 }
 
 /** 两段文本公共前缀长度(重复检测) */
