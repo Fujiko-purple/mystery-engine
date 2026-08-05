@@ -52,6 +52,14 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
         // 本地配置读写端点:GET/POST /api/config/system-prompt(前端编辑器使用)
         // 去掉 query 串:DELETE /api/cases?id=xxx 才能匹配到端点(而非掉进 LLM 转发)
         const rawPath = (req.url ?? '').split('?')[0]
+        // 本地写端点安全:仅允许本机来源(localhost/127.0.0.1)——恶意网页可用 text/plain
+        // 简单请求(免 CORS 预检)直接 POST 覆写规则文件/写盘,防 localhost CSRF
+        const origin = String(req.headers.origin ?? '')
+        if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin)) {
+          res.statusCode = 403
+          res.end('跨源请求被拒绝')
+          return
+        }
         if (rawPath === '/config/system-prompt') {
           const method = (req.method ?? 'GET').toUpperCase()
           if (method === 'GET') {
