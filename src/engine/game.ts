@@ -681,7 +681,11 @@ export function accuse(session: GameSession, accusation: string, callbacks: Stre
     '',
     callbacks,
     false, // 正文显示「真相揭示+后日谈」(不再保留旧剧情;#9 由协议引导叙事而非覆盖)
-  )
+  ).then((state) => {
+    // 「行动」行只显示简短动作,不把引擎协议全文(「正文:判定结算后…」)回显成行动
+    session.state = { ...state, lastAction: '最终指控' }
+    return session.state
+  })
 }
 
 /**

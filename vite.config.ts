@@ -455,7 +455,7 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
                 body: JSON.stringify({ model, prompt, n: 1 }),
-                signal: AbortSignal.timeout(180_000),
+                signal: AbortSignal.timeout(300_000),
               })
               const json = await up.json().catch(() => null)
               const url = json?.data?.[0]?.url
@@ -484,7 +484,7 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
                     input: { messages: [{ role: 'user', content: [{ text: prompt }] }] },
                     parameters: { n: 1 },
                   }),
-                  signal: AbortSignal.timeout(180_000),
+                  signal: AbortSignal.timeout(300_000),
                 })
                 return { status: up.status, json: await up.json().catch(() => null) }
               }

@@ -306,7 +306,9 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
                   </button>
                   <div className="flex shrink-0 flex-col justify-center gap-1.5">
                     <button
-                      onClick={() => void replayArchive(a)}
+                      onClick={() => {
+                        if (window.confirm(`确定重玩《${a.sceneName}》吗?将复用该案真相重新开局,原档案保留。`)) void replayArchive(a)
+                      }}
                       disabled={!a.truth}
                       title={a.truth ? '同案重玩:复用真相,重新演绎这桩案子' : '此档案无真相,无法重玩'}
                       className="rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-300 transition hover:border-green-500/60 hover:text-green-300 disabled:cursor-not-allowed disabled:opacity-40"

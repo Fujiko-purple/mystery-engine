@@ -277,7 +277,7 @@ export function MainPlay() {
                 收起 ✕
               </button>
             </div>
-            <div ref={graphScrollRef} className="min-h-0 flex-1 overflow-y-auto pr-1">
+            <div ref={graphScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1">
               <ClueGraph />
             </div>
           </div>
