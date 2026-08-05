@@ -624,7 +624,7 @@ export function mindPalaceSubmit(session: GameSession, hypothesis: string, callb
     session,
     `【推理复盘】玩家向主人公陈述了推理:${hypothesis}。
 正文:以主人公的视角写这次推理的梳理——把已发现的线索在脑中串联、哪一环还解释不通、接下来要去验证什么。用 💭 内心描写,不要直接判定推理对错、不要直接说出真凶。
-反馈:调用 feedback_mind_palace 引导式反馈(guide/correct/complete)——引用已发现线索,让主人公自己发现矛盾(如「那截钓鱼线没有被拉扯过的痕迹,如果机关成立,它应该被拉过」),不要直接说出真凶身份或正确答案。本回合无需提供选项。`,
+反馈:调用 feedback_mind_palace 引导式反馈(guide/correct/complete)——引用已发现线索中与推理相矛盾之处,让主人公自己发现漏洞,不要直接说出真凶身份或正确答案。本回合无需提供选项。`,
     false,
     '',
     callbacks,
