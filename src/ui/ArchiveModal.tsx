@@ -13,6 +13,13 @@ import { ModalFrame } from './ModalFrame'
 import { useSmoothScroll } from './useSmoothScroll'
 import type { ArchiveEntry } from '../archive'
 
+/** 重玩局(id 带 -2/-3 后缀)显示区分,否则原名——未来之信 vs 未来之信-2 */
+function displayName(a: ArchiveEntry): string {
+  const base = a.sceneName || '未命名'
+  if (a.id && a.id.startsWith(base) && a.id.length > base.length) return a.id
+  return base
+}
+
 /** 结局类型配色 */
 const RESULT_STYLE: Record<string, { icon: IconName; color: string }> = {
   win: { icon: 'trophy', color: 'text-amber-300' },
@@ -292,7 +299,7 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
                         <span className={RESULT_STYLE[a.result]?.color}>
                           <Icon name={RESULT_STYLE[a.result]?.icon ?? 'scroll'} size={13} />
                         </span>
-                        <span className="truncate">《{a.sceneName}》</span>
+                        <span className="truncate">《{displayName(a)}》</span>
                       </div>
                       <span className="shrink-0 text-xs text-slate-500">{a.date}</span>
                     </div>

@@ -23,7 +23,14 @@ export const accuse: ToolDef = {
   },
   executor(state, args) {
     const success = args.result === 'success'
-    const summary = String(args.summary ?? '')
+    // AI 漏写结局摘要时用真相兜底(否则档案 summary 空,档案库/防同质化拿不到内容)
+    const summary =
+      String(args.summary ?? '').trim() ||
+      (state.caseTruth
+        ? `案件真相:${state.caseTruth.premise}。${state.caseTruth.truth}`
+        : success
+          ? '真相大白,案件告破。'
+          : '指认未达真相,案件留下谜团。')
     const keyClues = state.clues.filter((c) => c.isKey).length
     return {
       state: finishGame(state, {
