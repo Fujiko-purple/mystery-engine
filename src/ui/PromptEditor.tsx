@@ -16,7 +16,7 @@ export function PromptEditor() {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="rounded-lg border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+        className="rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
         title="编辑游戏规则(角色卡式,保存到本地文件)"
       >
         <Icon name="note" size={13} className="mr-1.5 inline-block" />
@@ -64,7 +64,7 @@ function PromptEditorModal({ open, onClose }: { open: boolean; onClose: () => vo
   }
 
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900/70 shadow-2xl backdrop-blur-md">
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900/60 shadow-2xl backdrop-blur-md">
         {/* 头部 */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
           <div>
