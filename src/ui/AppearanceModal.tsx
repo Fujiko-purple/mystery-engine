@@ -49,6 +49,27 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [testState, setTestState] = useState<{ busy: boolean; ok?: boolean; msg: string }>({ busy: false, msg: '' })
+
+  /** 测试生图连接:不实际生图,调 /api/image?test 验证 provider/key/端点 */
+  async function testGen() {
+    setTestState({ busy: true, msg: '测试中…' })
+    try {
+      const res = await fetch('/api/image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ test: true, gen: sceneImage.gen }),
+      })
+      const j = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null
+      setTestState(
+        j?.ok
+          ? { busy: false, ok: true, msg: '✓ 连接成功' }
+          : { busy: false, ok: false, msg: `✗ ${j?.error ?? '测试失败'}` },
+      )
+    } catch (e) {
+      setTestState({ busy: false, ok: false, msg: `✗ ${e instanceof Error ? e.message : String(e)}` })
+    }
+  }
 
   /** 选择并压缩图片(原图 + 缩略图),上传后自动设为当前 */
   async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
@@ -260,6 +281,17 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
                   />
                 )}
               </>
+            )}
+            {/* 测试连接:验证 key/端点,不实际生图 */}
+            <button
+              onClick={() => void testGen()}
+              disabled={testState.busy}
+              className="mt-2 w-full rounded-lg border border-violet-500/40 bg-violet-500/10 px-2.5 py-1.5 text-xs font-medium text-violet-300 transition hover:bg-violet-500/20 disabled:opacity-50"
+            >
+              {testState.busy ? '测试中…' : '测试连接'}
+            </button>
+            {testState.msg && (
+              <p className={`mt-1 text-[10px] ${testState.ok ? 'text-green-400' : 'text-red-400'}`}>{testState.msg}</p>
             )}
           </div>
         </div>

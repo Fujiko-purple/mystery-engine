@@ -381,19 +381,6 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           }
           try {
             const body = JSON.parse(await readBody(req))
-            const prompt = String(body.prompt ?? '').trim()
-            if (!prompt) {
-              res.statusCode = 400
-              res.end(JSON.stringify({ ok: false, error: '缺少画面描述(prompt)' }))
-              return
-            }
-            if (prompt.length > 2000) {
-              res.statusCode = 400
-              res.end(JSON.stringify({ ok: false, error: '描述过长(上限 2000 字)' }))
-              return
-            }
-            const started = Date.now()
-            let dataUrl = ''
             // 前端可选传入生图配置(外观设置「生图服务」接入面板),否则回退服务端默认(.env/环境变量)
             const gen = (body.gen ?? {}) as Record<string, string>
             const provider = String(gen.provider || imageGen.provider)
@@ -402,6 +389,43 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
             const genApiKey = String(gen.apiKey || '')
             const apiKey = genApiKey || (provider === 'dashscope' ? imageGen.dashscopeKey : '')
             const baseUrl = String(gen.baseUrl || '').trim()
+            const started = Date.now()
+            let dataUrl = ''
+            const prompt = String(body.prompt ?? '').trim()
+            // 测试连接请求(test=true)不带 prompt,跳过画面描述校验
+            if (!body?.test) {
+              if (!prompt) {
+                res.statusCode = 400
+                res.end(JSON.stringify({ ok: false, error: '缺少画面描述(prompt)' }))
+                return
+              }
+              if (prompt.length > 2000) {
+                res.statusCode = 400
+                res.end(JSON.stringify({ ok: false, error: '描述过长(上限 2000 字)' }))
+                return
+              }
+            }
+
+            // 测试连接:不实际生图,验证 provider/key/端点可达(外观设置「测试连接」按钮)
+            if (body?.test) {
+              const verify = async (): Promise<{ ok: boolean; error?: string }> => {
+                if (provider === 'pollinations') return { ok: true }
+                if (!apiKey) return { ok: false, error: '未提供 API Key' }
+                const url =
+                  provider === 'openai'
+                    ? `${(baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')}/models`
+                    : 'https://dashscope.aliyuncs.com/compatible-mode/v1/models'
+                const up = await fetch(url, {
+                  headers: { Authorization: `Bearer ${apiKey}` },
+                  signal: AbortSignal.timeout(30_000),
+                })
+                return up.ok ? { ok: true } : { ok: false, error: `连接失败: HTTP ${up.status}` }
+              }
+              const v = await verify().catch((e) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }))
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify(v))
+              return
+            }
 
             if (provider === 'pollinations') {
               // 免费无 key 兜底:GET image.pollinations.ai/prompt/{prompt}(质量中,排队/风格浮动)
@@ -464,7 +488,9 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
               const url = json?.output?.choices?.[0]?.message?.content?.[0]?.image
               if (dash.status !== 200 || !url) {
                 const msg =
-                  dash.status === 429 ? '生图服务繁忙,请稍后重试' : String(json?.message ?? `DashScope 返回 ${dash.status}`)
+                  dash.status === 429
+                    ? '429 限流:生图服务繁忙(免费档额度紧张),请稍后重试,或换模型/生图服务'
+                    : String(json?.message ?? `DashScope 返回 ${dash.status}`)
                 throw new Error(msg)
               }
               // 下载原图转 base64(免 CORS、防 OSS 临时链接过期)
