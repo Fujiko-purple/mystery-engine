@@ -36,8 +36,11 @@ function PromptEditorModal({ open, onClose }: { open: boolean; onClose: () => vo
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   useSmoothScroll(textareaRef, { allowNestedScroll: false, active: open })
 
-  // 打开时加载当前规则文件
+  // 打开时加载当前规则文件(依赖 open:弹窗关闭期间外部可能改过 config,重开要看到最新内容,
+  // 否则用旧快照保存会静默覆盖磁盘新编辑)
   useEffect(() => {
+    if (!open) return
+    setLoading(true)
     loadPromptFile()
       .then((text) => {
         setContent(text)
@@ -47,7 +50,7 @@ function PromptEditorModal({ open, onClose }: { open: boolean; onClose: () => vo
         setMsg({ ok: false, text: `读取失败:${e.message}` })
         setLoading(false)
       })
-  }, [])
+  }, [open])
 
   /** 保存到本地文件(下一回合生效,不丢当前进度) */
   async function save() {

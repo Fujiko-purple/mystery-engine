@@ -46,7 +46,8 @@ export function MainPlay() {
   /** 惯性滚动:正文区 + 关系图抽屉(滚轮带物理滑行)。
    *  正文 allowNestedScroll:滚轮在侧栏列表等嵌套可滚容器上时不抢滚动,让子容器自己的 lenis 处理 */
   useSmoothScroll(scrollRef, { allowNestedScroll: true })
-  const graphLenis = useSmoothScroll(graphScrollRef)
+  // 关系图抽屉是条件渲染:active 跟随 graphOpen,关闭销毁、重开重新初始化(否则 lenis 绑旧元素空转)
+  const graphLenis = useSmoothScroll(graphScrollRef, { active: graphOpen })
 
   /** 游戏已结束:仅「切换场景」可用,其余行动/推理/自由输入全部禁用 */
   const ended = state.phase === 'ended'

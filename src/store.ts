@@ -247,6 +247,8 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           archive: saved ? [final, ...s2.archive] : s2.archive,
           archived: !!saved,
           endingOpen: true,
+          // 写盘失败要提示玩家(否则点「再来一局」init 清空内存,该局记录永久丢失且无感知)
+          error: saved ? s2.error : '归档失败:本局记录未能写入磁盘,点「再来一局」将丢失,请重试或检查磁盘。',
         }))
       }
     }
@@ -255,8 +257,11 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     const img = useGameStore.getState().sceneImage
     if (img.enabled && st.phase === 'playing' && st.sceneName && img.status !== 'loading') {
       const sp = st.scenePrompt
-      const prompt = sp ? `${img.style} ${sp}` : `${img.style} 场景:${st.sceneName}`
-      if (img.prompt !== prompt) {
+      // 有 AI 描述 → 用描述生图;无描述且场景变化 → 兜底用场景名;
+      // 无描述且场景没变 → 不触发(防止兜底用通用场景名覆盖 AI 精绘图并多烧一次额度)
+      const sceneChanged = img.scene !== st.sceneName
+      const prompt = sp ? `${img.style} ${sp}` : sceneChanged ? `${img.style} 场景:${st.sceneName}` : null
+      if (prompt && img.prompt !== prompt) {
         void useGameStore.getState().requestSceneImage(st.sceneName, prompt)
         // 消费 AI 描述,避免下回合用旧描述重复触发(残余也由 clearTurnFlags 清)
         if (sp) s.session.state = { ...s.session.state, scenePrompt: '' }
@@ -569,6 +574,8 @@ export const useGameStore = create<GameStore>((set) => {
         // messages),防止旧局正文/结局泄漏进新场景开局上下文
         s.session.messages = []
         await switchScene(s.session, streamCallbacks())
+        // 新局:清空旧局回放/归档标记(否则新局回放混入旧局回合、旧局已归档后新局结局不再归档)
+        set(() => ({ history: [], archived: false, endingOpen: false }))
         return s.session.state
       })
     },
