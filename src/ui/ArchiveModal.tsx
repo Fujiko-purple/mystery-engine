@@ -175,17 +175,19 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
 
         {selected ? (
           /* 详情视图 */
-          <div ref={detailRef} onScroll={onDetailScroll} className="flex-1 overflow-y-auto px-5 py-4">
-            {/* 滑下去时浮现的返回图标(sticky 固定在滚动容器内,不用滑回顶部) */}
+          <div className="relative flex-1 overflow-hidden">
+            {/* 滑下去时浮现的返回图标:absolute 固定在卡片层,不参与滚动流
+                (占流会让出现/消失瞬间滚动高度变化→lenis 抽搐) */}
             {showBack && (
               <button
                 onClick={() => setSelected(null)}
-                className="sticky top-3 z-20 mb-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-600 bg-slate-900/95 text-lg text-slate-200 shadow-lg backdrop-blur transition hover:border-violet-400 hover:text-white"
+                className="absolute left-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-slate-600 bg-slate-900/95 text-lg text-slate-200 shadow-lg backdrop-blur transition hover:border-violet-400 hover:text-white"
                 title="返回档案库"
               >
                 ←
               </button>
             )}
+            <div ref={detailRef} onScroll={onDetailScroll} className="h-full overflow-y-auto px-5 py-4">
             {/* 顶部操作行(随内容滚动离开;滑下去后有上方返回图标兜底) */}
             <div className="mb-3 flex items-center justify-between">
               <button onClick={() => setSelected(null)} className="text-xs text-violet-400 hover:underline">
@@ -268,6 +270,7 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
                   {h.warning && <div className="mt-1 text-xs text-red-400">{h.warning}</div>}
                 </div>
               ))}
+            </div>
             </div>
           </div>
         ) : (
