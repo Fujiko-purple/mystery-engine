@@ -159,14 +159,16 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           /** 防路径穿越:目录名/文件名不含分隔符与 .. */
           const pathSafe = (s: string): boolean =>
             !!s && !s.includes('..') && !s.includes('/') && !s.includes('\\')
-          /** 把 base64 图写进 <caseDir>/images/,返回 [{scene,file}] */
-          const writeImages = (caseDir: string, images: Record<string, string>): Array<{ scene: string; file: string }> => {
+          /** 把 base64 图写进 <caseDir>/images/,返回 [{scene,file}](数组:同场景多图保留,重名加后缀) */
+          const writeImages = (caseDir: string, images: Array<{ scene: string; data: string }>): Array<{ scene: string; file: string }> => {
             const imgDir = join(caseDir, 'images')
             mkdirSync(imgDir, { recursive: true })
             const used = new Set<string>()
             const list: Array<{ scene: string; file: string }> = []
-            for (const [scene, data] of Object.entries(images)) {
-              const base = sanitizeDir(scene)
+            for (const im of images) {
+              const scene = String(im?.scene ?? '')
+              const data = String(im?.data ?? '')
+              const base = sanitizeDir(scene) || 'scene'
               const ext = mimeExt(data)
               let file = `${base}.${ext}`
               let n = 1
@@ -238,7 +240,7 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
             try {
               const body = JSON.parse(await readBody(req))
               const entry = (body?.entry ?? {}) as Record<string, unknown>
-              const images = (body?.images ?? {}) as Record<string, string>
+              const images = (body?.images ?? []) as Array<{ scene: string; data: string }>
               const sceneName = String(entry.sceneName ?? '未命名案件')
               // 目录名 = 清理后的案件名;重名(同名案件玩多次)自动加 -2/-3 后缀
               const base = sanitizeDir(sceneName)

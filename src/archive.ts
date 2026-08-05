@@ -61,13 +61,13 @@ export async function getArchive(): Promise<ArchiveEntry[]> {  try {
  */
 export async function saveArchiveEntry(
   entry: ArchiveEntry,
-  images?: Record<string, string>,
+  images?: Array<{ scene: string; data: string }>,
 ): Promise<ArchiveEntry | null> {
   try {
     const res = await fetch('/api/cases', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entry, images: images ?? {} }),
+      body: JSON.stringify({ entry, images: images ?? [] }),
     })
     if (!res.ok) return null
     const data = (await res.json().catch(() => null)) as { ok?: boolean; id?: string; entry?: ArchiveEntry } | null

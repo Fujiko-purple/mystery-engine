@@ -175,8 +175,8 @@ export function MainPlay() {
               </div>
             )}
             {state.lastAction && (
-              <div className="mb-3 border-l-2 border-violet-500/60 pl-3 text-xs text-violet-200/90">
-                <span className="font-semibold text-violet-400">行动:</span> {state.lastAction}
+              <div className="mb-3 border-l-2 border-slate-500 pl-3 text-xs text-slate-300">
+                <span className="font-semibold text-amber-400">行动:</span> {state.lastAction}
               </div>
             )}
             {/* 生成期间显示流式正文(streamText),完成后切换为引擎处理后的最终正文 */}

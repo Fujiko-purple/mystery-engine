@@ -132,8 +132,8 @@ interface GameStore {
     prompt: string
     /** 错误/提示消息 */
     message: string | null
-    /** 本局已生成的场景图(场景名 → 压缩 dataURL),结局归档时随案存到 saves/cases/<案件>/images/ */
-    allImages: Record<string, string>
+    /** 本局已生成的场景图(按时间追加不覆盖——换生图模型/同场景多次配图都保留,结局随案存) */
+    allImages: Array<{ scene: string; data: string }>
     /** 生图风格前缀(玩家可编辑,拼在每个场景描述前,影响整局画风;localStorage 持久化) */
     style: string
     /** 生图服务接入配置(provider/model/key/端点,外观设置「生图服务」编辑) */
@@ -309,7 +309,7 @@ export const useGameStore = create<GameStore>((set) => {
       scene: '',
       prompt: '',
       message: null,
-      allImages: {},
+      allImages: [],
       style: localStorage.getItem('mystery-scene-style') ?? DEFAULT_IMAGE_STYLE,
       gen: (() => {
         try {
@@ -465,13 +465,13 @@ export const useGameStore = create<GameStore>((set) => {
           // 原图可能数 MB(qwen-image 高清 PNG),先压成小图再存;压缩耗时也可能变,再校验一次
           const small = await compressDataUrl(url)
           if (useGameStore.getState().sceneImage.prompt !== prompt) return
-          // 记录到本局图缓存(结局归档时随案存)
+          // 追加到本局图缓存(不覆盖:换模型/同场景多次配图都保留,结局随案存)
           set((s) => ({
             sceneImage: {
               ...s.sceneImage,
               status: 'done',
               url: small,
-              allImages: { ...s.sceneImage.allImages, [scene]: small },
+              allImages: [...s.sceneImage.allImages, { scene, data: small }],
             },
           }))
         } else {
@@ -496,7 +496,7 @@ export const useGameStore = create<GameStore>((set) => {
       }
       // 选新剧情=新局准备:清掉上一局的场景图与本局图缓存(避免开局正文顶部残留旧图)
       set(() => ({
-        sceneImage: { ...useGameStore.getState().sceneImage, status: 'idle', url: null, scene: '', message: null, allImages: {} },
+        sceneImage: { ...useGameStore.getState().sceneImage, status: 'idle', url: null, scene: '', message: null, allImages: [] },
       }))
       enterDifficultySelect(s.session)
       set(() => ({}))
