@@ -34,14 +34,8 @@ export function ClueGraph() {
   if (clues.length === 0) {
     return <p className="py-6 text-center text-sm text-slate-600">尚未发现线索</p>
   }
-  if (links.length === 0) {
-    return (
-      <div className="space-y-3 text-sm">
-        <p className="text-slate-400">暂无任何线索关联。</p>
-        <p className="text-slate-600">继续调查,新发现会在此建立联系。</p>
-      </div>
-    )
-  }
+  // 无关联时也继续渲染:未关联线索(断链提示)始终显示——它是调查方向,
+  // 不能等第一次 add_link 才出现(实测无关联时提前返回,前面几回合断链提示消失)
 
   /** 已建立关联的线索 id 集合 */
   const connectedIds = new Set(links.flatMap((l) => [l.fromId, l.toId]))

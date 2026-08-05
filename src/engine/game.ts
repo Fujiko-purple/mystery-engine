@@ -613,19 +613,27 @@ export function playerAction(session: GameSession, actionText: string, callbacks
 }
 
 /**
- * 推理复盘:玩家提交推理,AI 验证反馈(0 AP,不消耗回合、不计回合数)
- * countTurn=false:不扣 AP(实测 countTurn=true 时引擎兜底补扣 1 点)、
- * 不触发 ensureOptions(推理反馈不需要新选项)、回合数不 +1
+ * 推理复盘:玩家提交推理,AI 以主人公视角写推理梳理 + 引导式反馈
+ * (0 AP,不消耗回合、不计回合数)
+ * - 正文:主人公内心对推理的梳理(用 💭),不直接判定对错
+ * - 反馈:feedback_mind_palace 引导式——引用线索让主人公自己发现矛盾,不直接说真凶
+ * - preserveLastText=false:正文显示本次推理梳理(原 #9 保留旧剧情,改为协议引导叙事)
  */
 export function mindPalaceSubmit(session: GameSession, hypothesis: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
   return runTurn(
     session,
-    `【推理复盘】玩家的推理:${hypothesis}。请评估并调用 feedback_mind_palace 反馈(guide/correct/complete)。本回合无需提供选项。`,
+    `【推理复盘】玩家向主人公陈述了推理:${hypothesis}。
+正文:以主人公的视角写这次推理的梳理——把已发现的线索在脑中串联、哪一环还解释不通、接下来要去验证什么。用 💭 内心描写,不要直接判定推理对错、不要直接说出真凶。
+反馈:调用 feedback_mind_palace 引导式反馈(guide/correct/complete)——引用已发现线索,让主人公自己发现矛盾(如「那截钓鱼线没有被拉扯过的痕迹,如果机关成立,它应该被拉过」),不要直接说出真凶身份或正确答案。本回合无需提供选项。`,
     false,
     '',
     callbacks,
-    true, // preserveLastText:反馈不覆盖剧情正文(#9)
-  )
+    false,
+  ).then((state) => {
+    // 推理全文不放「行动」行(太长且玩家刚提交过),显示简短动作
+    session.state = { ...state, lastAction: '提交推理' }
+    return session.state
+  })
 }
 
 /** 最终指控 */
