@@ -31,6 +31,8 @@ export interface GameSession {
   msgLogged?: number
   /** 剧情彩蛋候选池(注入游戏回合 system,让 AI 在正文中让旧案人物客串;不进入真相结构) */
   easterEggPool?: string
+  /** 生图开关(false=关闭):关闭时隐藏 add_scene_image 工具与协议引导,AI 完全不知道配图功能 */
+  sceneImageTool?: boolean
 }
 
 /** 新建会话 */
@@ -125,12 +127,16 @@ async function buildMessages(session: GameSession): Promise<LlmMessage[]> {
   ]
 }
 
+/** 场景配图引导句(仅生图开关开启时拼入回合协议;关闭时替换为空,AI 完全不知道配图功能) */
+const SCENE_IMAGE_HINT =
+  '**进入新的场景/关键地点,或正文描写重要环境、出现重大发现时,调用 add_scene_image 用一句画面描述登记(地点/光线/氛围/关键物证,30-80字,贴合本回合正文细节),引擎会据此生成场景插画——仅描写画面,不登记线索。**'
+
 /** 常规回合协议:注入到每条玩家行动消息末尾,约束模型行为 */
 const ACTION_PROTOCOL = `
 
 【本回合协议】(引擎强制,必须逐条遵守)
 1. 正文:最终回复必须包含完整正文,**以玩家本回合行动开头转述过程**——「你到了 X 之后…」「你推开 X 的门…」「你俯下身检查…」,先写行动过程,再写发现与结果:玩家翻开了什么、看到了什么细节、NPC 说了什么原话(用引号)、环境发生了什么变化。严禁跳过过程直接给结果(如「配电房之行结束,你手里多了一张纸条」)、严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形")。严禁只写氛围过渡句(如"他的话在空气中落下")、严禁输出"已生成回应完毕""等待玩家下一步行动""请做出你的选择"之类的占位文本。**严禁用"已登记…""正文已在上一段呈现""接下来…由你决定""请继续调查"等总结-指导式文本代替叙事——玩家必须经历调查的过程(翻开、看到、听到、环境变化),不是收取结果。** 正文应描绘什么内容见系统规则中的「正文内容标准」(按故事风格可调整);不要刻意凑字数,把内容写完整、写具体即可。正文是玩家唯一看到的叙事,玩家必须能从中知道到底发生了什么。
-2. 登记:本轮任何新发现/证言/物品 → add_clue;新疑问 → add_suspicion;疑点已查明 → resolve_suspicion;线索间存在因果/矛盾/支持关系 → add_link。**玩家出现无证据指控、威胁、强闯、破坏证物等鲁莽行为时,必须调用 add_negative_impact 并说明后果(负面后果必须体现在后续剧情中)。** **进入新的场景/关键地点,或正文描写重要环境、出现重大发现时,调用 add_scene_image 用一句画面描述登记(地点/光线/氛围/关键物证,30-80字,贴合本回合正文细节),引擎会据此生成场景插画——仅描写画面,不登记线索。**
+2. 登记:本轮任何新发现/证言/物品 → add_clue;新疑问 → add_suspicion;疑点已查明 → resolve_suspicion;线索间存在因果/矛盾/支持关系 → add_link。**玩家出现无证据指控、威胁、强闯、破坏证物等鲁莽行为时,必须调用 add_negative_impact 并说明后果(负面后果必须体现在后续剧情中)。** __SCENE_IMAGE_HINT__
 3. 选项:必须调用 set_options 提供 1-4 个下一步行动选项。严禁在正文中输出任何选项列表(「选项:」字样、数字/字母序号如 "1. 2. 3." 或 "A. B. C." 都不允许)——正文出现选项列表即视为严重违规。
 4. 效率:所有工具调用尽量在同一轮内一次性并行完成,不要拆成多轮反复调用;不要重复调用已执行成功的工具。
 5. 节奏(重要):一次玩家行动只推进一个剧情步骤——最多登记 2 条线索、最多解决 1 个疑点、最多推进 1 个事件。禁止在一回合内连续完成多个调查目标(如同时救人+取证+破案);未完成的部分留给玩家后续回合。
@@ -155,6 +161,13 @@ function truthTools() {
 /** 游戏回合可用工具:排除 truthOnly 工具(真相生成专用,开局/回合中不暴露——
  * 实测 AI 在开局会重复调 save_case_outline,虽无害但污染回合工具日志) */
 const GAME_TOOLS = TOOLS.filter((t) => !TOOL_BY_NAME[t.function.name]?.truthOnly)
+
+/** 游戏回合工具:生图开关关闭时剔除 add_scene_image——AI 完全不知道配图功能(省 token/不白调) */
+function gameTools(session: GameSession) {
+  return session.sceneImageTool === false
+    ? GAME_TOOLS.filter((t) => t.function.name !== 'add_scene_image')
+    : GAME_TOOLS
+}
 
 /** 真相生成失败分类:network(网络)/ api(API 错误)/ content(内容多次不过) */
 export class TruthError extends Error {
@@ -198,7 +211,9 @@ async function runTurn(
   callbacks: StreamCallbacks = {},
   preserveLastText = false,
 ): Promise<GameState> {
-  session.messages.push({ role: 'user', content: userContent + protocol })
+  // 生图开关关闭:协议里的 add_scene_image 引导替换为空(AI 完全不知道配图功能)
+  const proto = protocol.replace('__SCENE_IMAGE_HINT__', session.sceneImageTool === false ? '' : SCENE_IMAGE_HINT)
+  session.messages.push({ role: 'user', content: userContent + proto })
   // 剧情彩蛋引导:有候选池时,在玩家消息末尾提示可让旧案人物客串(离注意力最近,遵循度高;
   // 真相生成不走 runTurn,故彩蛋不污染真相结构)
   const eggHint = session.easterEggPool
@@ -230,7 +245,7 @@ async function runTurn(
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     // 终局守卫:工具已把 phase 置为 ended(accuse/负面满→社交失败)后,不再发起新的 AI 请求
     if (session.state.phase === 'ended') break
-    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), GAME_TOOLS, {}, callbacks)
+    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), gameTools(session), {}, callbacks)
     truncated = truncated || !!isTruncated
     // 记录思维链(取最后一次回复的,供前端诊断查看)
     if (reasoning) finalReasoning = reasoning
@@ -390,7 +405,7 @@ async function ensureOptions(
     role: 'user',
     content: `【引擎】你还没有调用 ${optionsTool} 提供下一轮的行动选项!请立即调用 ${optionsTool} 提供 1-4 个选项,不需要输出正文。`,
   })
-  const retry = await chatCompletion(await buildMessages(session), GAME_TOOLS, {}, callbacks)
+  const retry = await chatCompletion(await buildMessages(session), gameTools(session), {}, callbacks)
   if (retry.toolCalls.length > 0) {
     session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
     for (const call of retry.toolCalls) {
@@ -574,7 +589,7 @@ export async function startGame(
       content:
         '【引擎】你还没有调用 start_game 工具!请立即调用 start_game(难度已确定),本回合无需重复输出正文,直接开始游戏。',
     })
-    const retry = await chatCompletion(await buildMessages(session), GAME_TOOLS, {}, callbacks)
+    const retry = await chatCompletion(await buildMessages(session), gameTools(session), {}, callbacks)
     if (retry.toolCalls.length > 0) {
       session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
       for (const call of retry.toolCalls) {

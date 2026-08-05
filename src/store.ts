@@ -171,6 +171,8 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
   set(() => ({ busy: true, error: null, thinkingStream: '', streamText: '', turnTools: [] }))
   try {
     const s = useGameStore.getState()
+    // 生图开关同步给引擎:关闭时隐藏 add_scene_image 工具与协议引导(AI 完全不知道配图)
+    s.session.sceneImageTool = useGameStore.getState().sceneImage.enabled
     // 上回合的奖励/警告通知已写入回放历史,新回合开始前清除(不再重复显示)
     s.session.state.lastReward = null
     s.session.state.lastWarning = null
