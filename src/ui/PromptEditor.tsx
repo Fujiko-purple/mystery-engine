@@ -64,7 +64,7 @@ function PromptEditorModal({ open, onClose }: { open: boolean; onClose: () => vo
   }
 
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900/70 shadow-2xl backdrop-blur-md">
         {/* 头部 */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
           <div>
