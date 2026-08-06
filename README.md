@@ -294,7 +294,7 @@ npx tsx scripts/playtest.ts
 # 压力试玩(多策略,指定轮次)/误导反转专项/真实预生成验证(同样带以上环境变量)
 npx tsx scripts/stress-play.ts 1,3      # 指定轮次(逗号分隔;不传跑全部)
 npx tsx scripts/stress-misleading.ts    # 误导→complete→指控→fail 反转闭环专项(手工注入真相)
-npx tsx scripts/truth-live-test.ts      # 真实预生成案件:验证 AI 生成真相的误导强度/披露纪律/反转稳定性
+npx tsx scripts/truth-live-test.ts [难度] # 真实预生成案件:验证 AI 生成真相的误导强度/披露纪律/反转稳定性(难度:简单/标准/困难,默认标准)
 
 # ── 场景配图(生图)配置 ──
 # .env 填 DASHSCOPE_API_KEY=sk-xxx(阿里云百炼/通义万相,与 deepseek-eyes 识图同平台)

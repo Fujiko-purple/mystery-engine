@@ -13,14 +13,14 @@ import { newSession, requestSceneOptions, generateTruth, startGame, playerAction
 const logLines: string[] = []
 const log = (s: string) => { logLines.push(s); console.log(s) }
 
-async function setup() {
+async function setup(difficulty: string) {
   const sess = newSession()
   await requestSceneOptions(sess, '', {})
   const scene = sess.state.sceneOptions[0]
   sess.state.sceneName = scene.name
   sess.state.sceneDesc = scene.desc
-  await generateTruth(sess, '标准', '', {})
-  await startGame(sess, '标准', {})
+  await generateTruth(sess, difficulty as any, '', {})
+  await startGame(sess, difficulty as any, {})
   return sess
 }
 
@@ -35,9 +35,11 @@ async function play(sess: ReturnType<typeof newSession>, actions: string[]) {
 }
 
 async function main() {
-  const sess = await setup()
+  // 难度参数: npx tsx scripts/truth-live-test.ts 困难(默认标准)
+  const difficulty = (process.argv[2] as string) || '标准'
+  const sess = await setup(difficulty)
   const t = sess.state.caseTruth
-  log(`案件: ${sess.state.sceneName} | 形态: ${t?.caseType} | 难度: 标准`)
+  log(`案件: ${sess.state.sceneName} | 形态: ${t?.caseType} | 难度: ${difficulty}`)
   log(`redHerrings: ${t?.redHerrings?.length ?? 0} 条`)
   for (const r of t?.redHerrings ?? []) log(`  误导: ${r}`)
   log(`keyEvidence: ${t?.keyEvidence?.length ?? 0} 条`)
