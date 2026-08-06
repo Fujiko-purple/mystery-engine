@@ -563,8 +563,7 @@ function finishTurn(
 ): GameState {
   session.state = {
     ...session.state,
-    // AI 没写正文(如指控回合只调工具)时保留上回合正文——正文永不因空输出消失
-    lastText: preserveLastText || !finalText ? session.state.lastText : finalText,
+    lastText: preserveLastText ? session.state.lastText : finalText,
     lastReasoning: finalReasoning,
     lastAction: playerAction,
     turnCount: countTurn ? session.state.turnCount + 1 : session.state.turnCount,
