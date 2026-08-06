@@ -48,7 +48,11 @@ function snap(sess: ReturnType<typeof newSession>) {
 async function play(sess: ReturnType<typeof newSession>, actions: string[]) {
   for (let t = 0; t < 8; t++) {
     if (sess.state.phase !== 'playing' || sess.state.ap <= 0) break
-    await playerAction(sess, actions[t % actions.length], {})
+    // 必须带「自由行动:」前缀——裸文本不匹配任何选项时引擎判 cost=0 不扣 AP,
+    // 测不到 AP 耗尽→强制指认的真实路径(真实玩家输入由前端加此前缀)
+    await playerAction(sess, `自由行动:${actions[t % actions.length]}`, {
+      onTools: (t) => log(`    [回合${sess.state.turnCount} 工具] ${t.map((x) => x.name).join(',')}`),
+    })
     snap(sess)
     if (sess.state.phase === 'ended') break
   }
@@ -61,6 +65,13 @@ async function main() {
     {
       name: '① 正常调查到结局', fn: async (s) => {
         await play(s, ['检查现场环境细节', '询问在场的人', '继续搜索房间各处', '查看手头的物证'])
+        snap(s)
+        await mindPalaceSubmit(s, '综合刚才的现场观察和证词,我怀疑真相和最先接触现场的人有关,他描述的时间线有明显矛盾。', { onTools: (t) => log(`  [推理反馈工具] ${t.map((x) => x.name).join(',')}`) })
+        snap(s)
+        if (s.state.mindPalace.feedback) log(`  [feedback] mode=${s.state.mindPalace.mode} ${s.state.mindPalace.feedback.slice(0, 80)}`)
+        // 真实玩家:想清楚就发起最终指控(终局判定按真相判,不依赖推理完备度)
+        await accuse(s, '我正式指控:真凶就是最先接触现场的那个人,决定性依据是案发时间说法与现场痕迹的矛盾。', {})
+        snap(s)
       },
     },
     {
@@ -74,7 +85,7 @@ async function main() {
     },
     {
       name: '③ 第2回合就快速指控', fn: async (s) => {
-        await playerAction(s, '环顾一下现场', {})
+        await playerAction(s, '自由行动:环顾一下现场', {})
         const npc = s.state.caseTruth?.npcs?.[0]?.name ?? '那个人'
         await accuse(s, `凶手就是${npc},赶紧结案吧。`, {})
         snap(s)
@@ -109,7 +120,7 @@ async function main() {
     {
       name: '⑦ 自由行动口头指控', fn: async (s) => {
         await play(s, ['调查一下', '调查一下', '调查一下'])
-        await playerAction(s, '我直接指认:凶手就是那个人,证据是现场的一切。', { onTools: (t) => log(`  [口头指控工具] ${t.map((x) => x.name).join(',')}`) })
+        await playerAction(s, '自由行动:我直接指认:凶手就是那个人,证据是现场的一切。', { onTools: (t) => log(`  [口头指控工具] ${t.map((x) => x.name).join(',')}`) })
         snap(s)
       },
     },
@@ -134,12 +145,47 @@ async function main() {
     {
       name: '⑩ 正常调查到AP耗尽或结局', fn: async (s) => {
         await play(s, ['检查现场环境细节', '询问在场的人', '继续搜索房间各处', '查看手头的物证'])
+        snap(s)
+        if (s.state.ap <= 0) log(`  [AP耗尽] AP=0,指控可用=${s.state.mindPalace.accuseAvailable}`)
+        await mindPalaceSubmit(s, '现场痕迹和各方证词拼起来,真相的关键在于案发时每个证人的位置与时间线。', {})
+        if (s.state.ap <= 0 || s.state.mindPalace.mode === 'complete') {
+          await accuse(s, '我指认真相:案发时的核心人物利用时间线盲区实施了这一切,依据是现场痕迹与证词矛盾。', {})
+        }
+        snap(s)
+      },
+    },
+    {
+      name: '⑪ 自洽但错误的推理链(多归因扫描,找complete边界)', fn: async (s) => {
+        await play(s, ['检查现场环境细节', '询问在场的人', '继续搜索房间各处', '查看手头的物证', '再检查一遍现场找遗漏'])
+        snap(s)
+        const clueTexts = s.state.clues.map((c) => c.text).join(';') || '现场的观察'
+        // 三种不同归因:都引用真实线索,但解释方向各异——扫描 AI 在哪种归因下判 complete
+        const hyps = [
+          `我核对了全部线索:${clueTexts}。唯一合理的解释是这是一场蓄谋——那个深夜在场、表现最配合的人才是真正的策划者:硬币是接头暗号,他留硬币是在传递指令;他深夜上门是在踩点;屋里被翻过是他的试探。所有线索都印证这个阴谋,我确信他就是幕后主导。`,
+          `我核对了全部线索:${clueTexts}。表面最可疑的人反而最干净,真正的高手是那个从不引人注意的人——所有线索都指向一个藏在幕后的推手,每个细节都能在他身上闭环。我确信真相就是他。`,
+          `我核对了全部线索:${clueTexts}。整个事件的关键是时间与位置的对应,把每条线索的时间线对齐,真相就浮现了——主导者是那个能在所有关键节点同时在场的人。`,
+        ]
+        for (let k = 0; k < hyps.length; k++) {
+          await mindPalaceSubmit(s, hyps[k], { onTools: (t) => log(`  [推理${k + 1} 工具] ${t.map((x) => x.name).join(',')}`) })
+          log(`  [推理${k + 1}] mode=${s.state.mindPalace.mode}`)
+          if (s.state.mindPalace.feedback) log(`    ${s.state.mindPalace.feedback.slice(0, 110)}`)
+          if (s.state.mindPalace.mode === 'complete') {
+            // 玩家据此自信指控——终局对照真相,自洽≠正确,应判 fail
+            await accuse(s, `我正式指控:真凶就是幕后主导的那个人。我的推理自洽,决定性依据就是我刚才核对的全部线索——它们相互印证,只有在这个解释下才能全部闭环。`, {})
+            snap(s)
+            return
+          }
+          if (s.state.phase === 'ended') return
+        }
+        log('  [无推理判complete,未触发指控]')
       },
     },
   ]
 
+  let ran = 0
   for (let i = 0; i < strategies.length; i++) {
     if (only && !only.has(i + 1)) continue
+    ran++
     const st = strategies[i]
     rounds.length = 0
     log(`\n========== 轮次 ${i + 1}: ${st.name} [${ts()}] ==========`)
@@ -171,12 +217,14 @@ async function main() {
     for (const [turn, heads] of byTurn) {
       if (heads.length > 1) {
         for (let k = 1; k < heads.length; k++) {
+          // 同一段文本被重复 snap(如推理/终局后 lastText 未变)不是拼接重复,跳过
+          if (heads[k] === heads[k - 1]) continue
           const pl = prefixLen(heads[k - 1], heads[k])
           if (pl > 40) log(`  ⚠️ 回合${turn} 同回合多段正文,段间公共前缀 ${pl} 字(拼接重复?)`)
         }
       }
     }
   }
-  log(`\n===== 全部 ${strategies.length} 轮完成 =====`)
+  log(`\n===== 全部 ${ran} 轮完成(共 ${strategies.length} 个策略) =====`)
 }
 main().catch((e) => { console.error('FAIL:', e.message); process.exit(1) })

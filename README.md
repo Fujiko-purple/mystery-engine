@@ -39,7 +39,7 @@
 | 状态管理 | Zustand v5 | 单一 store 持有引擎会话 |
 | LLM API | DeepSeek(默认,OpenAI 兼容) | 前端可实时切换:GPT/Kimi/智谱/通义/Claude(Anthropic 协议)/opencodego 中转(自定义端点) |
 | 流式输出 | SSE 逐块转发 | 思维链(reasoning_content)与正文均实时增量显示 |
-| 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测) |
+| 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测)、`scripts/stress-play.ts`(多策略压力试玩)、`scripts/stress-misleading.ts`(误导反转专项)、`scripts/truth-live-test.ts`(真实预生成案件验证) |
 | 版本管理 | git(本地 + GitHub 私有远程) | 每阶段完成即提交 + push 备份,可随时回退 |
 
 ## 三、目录结构
@@ -68,8 +68,10 @@ mystery-engine/
 │   ├── stress-test.ts      # 压力测试:边界行为(自由行动扣费/负面/推理0AP/错误指控→lose)
 │   ├── win-test.ts         # win 路径验证:深入调查后正确指控 → 真相大白
 │   ├── truth-test.ts       # 真相预生成单测:结构校验/审查/导演备忘录/套路提示
-│   └── edge-test.ts        # 边界回归:纯逻辑覆盖引擎边界(终局守卫/null 元素/NaN 兜底/真相校验等,秒级不调 API)
-│   └── stress-play.ts      # 压力试玩:10 种玩家策略(正常/不严谨推理/快速指控/重复调查/口头指控/AP 耗尽等),参数化指定轮次
+│   ├── edge-test.ts        # 边界回归:纯逻辑覆盖引擎边界(终局守卫/null 元素/NaN 兜底/真相校验等,秒级不调 API)
+│   ├── stress-play.ts      # 压力试玩:10+ 种玩家策略(正常/不严谨推理/快速指控/重复调查/口头指控/AP 耗尽/多归因扫描等),参数化指定轮次
+│   ├── stress-misleading.ts # 误导专项:手工注入含误导真相,验证「误导→complete→指控→fail」反转闭环
+│   └── truth-live-test.ts  # 真实预生成案件验证:AI 生成真相,验证误导强度/披露纪律/反转在真实案件下是否稳定
 └── src/
     ├── main.tsx            # 入口
     ├── App.tsx             # 阶段路由(lobby / scene-select / difficulty-select / playing / ended)
@@ -181,6 +183,8 @@ mystery-engine/
 | **提交推理** | 0 AP(不计回合) | 头脑风暴:AI 以主人公视角**转述推理 + 辩证自洽性**,返回 guide(给调查方向)/correct(指逻辑硬伤)/complete(开放指控框);**不推进剧情**,玩家原地思考 |
 | **指控框** | 1 AP | 终局判定:引擎按真相三要素对比,**判对 win / 判错 lose 立即结束**,与 AP 剩余无关 |
 
+- **complete 判定基准 = 玩家视角**:完备性只看「玩家已发现的线索体系」里逻辑是否闭环、证据是否彼此印证——**不因「与真相相反」或「相比真相缺证据」而否定玩家推理**。AI 虽知真相(导演备忘录),但推理区判定必须站在玩家视角,且判 complete 时只能引用玩家已发现的线索。这正是「误导→自洽推理→complete→指控→终局 fail」反转体验成立的基础。
+
 - **指控框开放条件**:推理 feedback 达 complete(逻辑自洽完备)或 AP 耗尽(最后通牒)。推理完备后玩家可**主动**指控提前终结,无需等 AP 用完。
 - **推理区 ≠ 行动**:提交推理只获反馈与方向指引,**推进剧情必须**选 A/B/C/D 选项(按 cost 扣 AP)或自由行动(1 AP)。
 - **自由行动口头指控**:依赖 AI 判断——AI 识别为指控(明确指认凶手/手法/证据)则调 `accuse` 直接终局判定结束;未识别(试探/讨论)则当普通行动扣 1 AP 继续。识别与否由 AI 按文本明确度判断,无固定答案(设计使然,不是机制缺陷)。
@@ -202,6 +206,10 @@ mystery-engine/
   日常轻推理一条关键证据、一个角色也成立;凶手/手法仅凶案形态必填
 - **审查官**:独立第二次调用(非自评),按形态清单查动机/手法/证据链/误导,输出固定格式
   由引擎解析;FAIL 时意见回传修正轮(最多 2 次),修正后仅结构校验即接受
+- **误导强度按难度分级**(TRUTH_PROTOCOL):简单=误导 0-1 条且浅(稍加查证即识破);
+  标准=1-2 条且「半深」(表面站得住、留一两处可反转暗门,查深才识破);
+  困难=最多 3 条且「查不透」(误导证据链在玩家可查范围内完整站得住,真相关键证据藏在玩家
+  没想到要查的地方)。审查官同步核对:误导「能支撑错误结论」又「留有细节暗门可洗清」——这是反转体验的前提
 - **失败处理**:自动重试有上限;全部失败抛分类错误(网络/API/内容),
   错误栏显示原因 + 「🔄 重试」按钮重新走流程,**绝不静默降级开局**
 - **防同质化**:真相生成请求注入「历史案件摘要」(结局时 AI 写的 summary,
@@ -282,6 +290,11 @@ $env:LLM_ENDPOINT="https://opencode.ai/zen/go/v1/chat/completions"
 $env:DEEPSEEK_API_KEY="sk-xxx"   # opencodego 密钥(存 .env 的 OPENCODEGO_API_KEY)
 $env:LLM_MODEL="deepseek-v4-flash"  # 默认 go 订阅的 v4flash;近期人多,503/Router.Unavailable 属正常,多重试几次即可
 npx tsx scripts/playtest.ts
+
+# 压力试玩(多策略,指定轮次)/误导反转专项/真实预生成验证(同样带以上环境变量)
+npx tsx scripts/stress-play.ts 1,3      # 指定轮次(逗号分隔;不传跑全部)
+npx tsx scripts/stress-misleading.ts    # 误导→complete→指控→fail 反转闭环专项(手工注入真相)
+npx tsx scripts/truth-live-test.ts      # 真实预生成案件:验证 AI 生成真相的误导强度/披露纪律/反转稳定性
 
 # ── 场景配图(生图)配置 ──
 # .env 填 DASHSCOPE_API_KEY=sk-xxx(阿里云百炼/通义万相,与 deepseek-eyes 识图同平台)
@@ -364,6 +377,8 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 | 剧情彩蛋轻量版(注入真相生成)导致彩蛋人物污染案件结构 | 真相生成要填满 npcs/关键证据/误导,AI 会把彩蛋人物复用成证人/报案人/误导源 | 改为正文层:候选池注入游戏回合上下文,add_easter_egg 工具只登记 🍀 不进线索,真相结构不含彩蛋人物 |
 | 生图接 compatible-mode images/generations 返回 404 | qwen-image 只支持 DashScope 原生 multimodal-generation 端点,OpenAI 兼容层对它是空壳 | 改原生端点 `/api/v1/services/aigc/multimodal-generation/generation`,请求用 `input.messages`(chat 式),响应取 `output.choices[0].message.content[0].image` |
 | 生图免费档 429 限流频繁、单张 30-100 秒 | qwen-image 免费/试用档 RPM 极低,切场景生图常失败且慢 | 引擎自动重试一次(等 8 秒)+ 图卡失败态「点击重试」+ 前端压缩(原图 2752x1536 PNG 达 7MB,canvas 压到 1280 JPEG 防卡顿) |
+| 玩家推理自洽但方向错,AI 却总拿真相否定(判 correct/guide),玩家体验不到「自认为完备推理→结局反转」 | ①AI 借任何人之口泄露未查方向的真相线索(借 NPC 台词/尾随/顺手带出),误导形同虚设 ②complete 判定基准模糊,AI 拿「与真相比缺证据」压玩家 ③误导线索「一查就穿」(玩家查误导对象,AI 主动帮他洗清) | **三层机制** ①铁律第 6 条「线索披露纪律」:玩家查哪只披露哪,未查区域真相严禁借机泄露;「误导烟幕维持」——玩家查误导对象时维持基于事实的可疑假象,洗清只靠玩家找到更深层矛盾 ②complete 判定以「玩家已发现线索体系」为准:逻辑闭环、证据彼此印证即完备,不对照真相 ③TRUTH_PROTOCOL 误导强度按难度分级(标准=留暗门/困难=查不透),审查官核对「能支撑错误结论」又「留细节暗门」。实测「误导→complete→指控→fail」反转闭环打通 |
+| AI 擅自指控终结(玩家还在调查,某回合 AI 直接调 accuse 判 win,复现 2 次) | 协议第 6 条授权 AI 在「真相当面揭示」时主动结算,但「当面揭示」边界模糊,AI 把「调查充分」误判为「真相已揭示」 | 收紧协议第 6 条:「当面揭示」必须指玩家眼前的关键揭示动作(当面承认/人赃并获/铁证出示);「调查充分≠真相已揭示」,AI 不得据此主动 accuse,应等玩家自行发起指认 |
 
 **结论:DeepSeek 对 system 提示词的遵循是摇摆的,可靠做法是「协议注入 user 消息 + 引擎兜底 + 输出校验」,而不是把希望全押在提示词上。**
 
@@ -420,6 +435,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 - ✅ 剧情彩蛋:历史案件人物注入游戏回合上下文,AI 可在正文中以「背景路人」客串(add_easter_egg 工具登记 🍀;只标记不进线索,不污染案件结构;约 50% 概率触发)
 - ✅ 场景配图(生图):AI 按「关键时配图」引导(新场景/关键地点/重大画面,一局 2-4 张,不每回合),异步生成插画插在正文上方(生图服务接入面板可换 AI:通义万相默认/OpenAI 兼容端点/免费兜底;三态图卡=成功 16:9+◈AI绘+lightbox+弹入动画+悬停效果/加载墨滴占位/失败重试;生图风格前缀前端可编辑;开关默认关防烧额度;**图缓存数组追加——换生图模型/同场景多次配图都保留**;**指控/后日谈回合可配一张结局图**;结局时图随案存到 `saves/cases/<案件>/images/`,档案库可回看图集)
 - ✅ 透明度滑块范围 0-100%(可拉到全透明只剩壁纸);去掉正文区/回放底部水平滚动条
+- ✅ 反转体验(误导→自洽→打脸):三层机制——线索披露纪律(玩家查哪只披露哪、未查区域真相不借机泄露、误导烟幕维持)、推理完备性以「玩家已发现线索体系」为准(不对照真相,误导方向自洽推理可判 complete)、真相预生成误导强度按难度分级(标准留暗门/困难查不透)。实测「误导→complete→自信指控→终局 fail」反转闭环打通,玩家会经历「我信了、结果错了」的体验
 
 ## 九、后续路线(按优先级)
 
