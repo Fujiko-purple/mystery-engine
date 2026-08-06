@@ -147,7 +147,7 @@ const TRUTH_PROTOCOL = `
 
 【真相预生成协议】(引擎强制,必须遵守)
 1. 本回合唯一目标:构思完整案件真相,通过 save_case_outline 一次性提交。禁止输出正文,禁止调用其他工具。
-2. 真相必须自洽:truth 能解释 premise 的一切异常;keyEvidence 每条都指向真相,线索→结论唯一闭环。
+2. 真相必须自洽:truth 能解释 premise 的一切异常;keyEvidence 每条都指向真相,线索→结论唯一闭环。**证据以对话/证词矛盾/人物关系为主**(关键证据至少大半是「谁说了什么、和谁对不上」类),物证少而精、仅作辅助印证,且必须是玩家生活常识内能理解的东西(严禁把核心推理建立在专业物件上)。
 3. 按故事形态自选 caseType:murder=凶案 / mystery=悬疑谜案 / daily=日常轻推理。日常轻推理不需要凶手和手法——一个角色、一条关键证据也成立;不要为了凑结构硬编多余角色或证据。
 4. 套路规避:结合【历史案件套路】提示,新案件的诡计/核心人物/设定不得与已玩案件雷同;允许变体,但手法机制与核心人物必须变化。若剧情只容纳一个角色,该角色就是核心,不必强行加人。
 5. 严格遵守难度与误导强度(误导是反转体验的核心,强度按难度分级):
@@ -563,7 +563,8 @@ function finishTurn(
 ): GameState {
   session.state = {
     ...session.state,
-    lastText: preserveLastText ? session.state.lastText : finalText,
+    // AI 没写正文(如指控回合只调工具)时保留上回合正文——正文永不因空输出消失
+    lastText: preserveLastText || !finalText ? session.state.lastText : finalText,
     lastReasoning: finalReasoning,
     lastAction: playerAction,
     turnCount: countTurn ? session.state.turnCount + 1 : session.state.turnCount,
@@ -679,7 +680,7 @@ export function accuse(session: GameSession, accusation: string, callbacks: Stre
   return runTurn(
     session,
     `【最终指控】玩家指认:${accusation}。按凶手/手法/决定性证据三要素判定,调用 accuse 结算。
-正文:判定结算后,写出「真相揭示 + 事后收尾(后日谈)」——凶案:主角与凶手(如有)的对话、其他 NPC 的反应、主角与 NPC 的后续交流;无凶手的谜案:揭示真相的余韵(当事人的如释重负/遗憾/释然);指认错误:被冤枉者的反应与主角的愧疚。若想为后日谈配一张画面(如对峙/揭示真相的时刻),可调用 add_scene_image 描述。本回合无需提供选项。`,
+本回合必须先输出正文,再调用 accuse——正文完整写出「真相揭示 + 事后收尾(后日谈)」:凶案:主角与凶手(如有)的对话、其他 NPC 的反应、主角与 NPC 的后续交流;无凶手的谜案:揭示真相的余韵(当事人的如释重负/遗憾/释然);指认错误:被冤枉者的反应与主角的愧疚。若想为后日谈配一张画面(如对峙/揭示真相的时刻),可调用 add_scene_image 描述。本回合无需提供选项。`,
     true,
     '',
     callbacks,
@@ -829,7 +830,7 @@ async function reviewTruth(
       JSON.stringify(truth, null, 1) +
       '\n审查清单:\n1. 按 caseType 检查形态结构:murder/mystery 查凶手动机与手法是否成立;daily 查谜题机制是否自洽、玩家能否通过关键证据自然推理出来。\n' +
       '2. truth 能否解释 premise 的一切异常?有无无法解释的遗漏?\n' +
-      '3. keyEvidence 每条是否「线索→结论」闭环,且结论唯一指向真相?有无牵强联想?\n' +
+      '3. keyEvidence 每条是否「线索→结论」闭环,且结论唯一指向真相?有无牵强联想?是否过度依赖物证(玩家无法直观理解的专业物件/长篇细节)?关键证据是否以对话/证词矛盾/人物关系为主?\n' +
       '4. 误导(若有)是否基于事实、有解除方法?按难度核对强度:难度越高误导越深(标准=查深可识破;困难=误导链在可查范围内站得住、只留细节暗门);误导必须「能支撑错误结论」(否则玩家不会信、没有反转)又「留有一两处细节暗门供查深识破」(否则玩家无从洗清)。\n' +
       '5. 整体有无逻辑矛盾?玩家按 keyEvidence 调查,能否以当前难度合理地解出真相?\n' +
       '输出固定格式,禁止输出其他内容:\n审查结论:PASS 或 FAIL\n修改意见:(FAIL 时给出具体问题清单供修正;PASS 时留空)',
