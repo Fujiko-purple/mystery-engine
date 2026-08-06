@@ -39,7 +39,7 @@
 | 状态管理 | Zustand v5 | 单一 store 持有引擎会话 |
 | LLM API | DeepSeek(默认,OpenAI 兼容) | 前端可实时切换:GPT/Kimi/智谱/通义/Claude(Anthropic 协议)/opencodego 中转(自定义端点) |
 | 流式输出 | SSE 逐块转发 | 思维链(reasoning_content)与正文均实时增量显示 |
-| 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测)、`scripts/stress-play.ts`(多策略压力试玩)、`scripts/stress-misleading.ts`(误导反转专项)、`scripts/truth-live-test.ts`(真实预生成案件验证) |
+| 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测)、`scripts/stress-play.ts`(多策略压力试玩)、`scripts/stress-misleading.ts`(误导反转专项)、`scripts/truth-live-test.ts`(真实预生成案件验证)、`scripts/focused-misleading.ts`(聚焦误导专项) |
 | 版本管理 | git(本地 + GitHub 私有远程) | 每阶段完成即提交 + push 备份,可随时回退 |
 
 ## 三、目录结构
@@ -71,7 +71,8 @@ mystery-engine/
 │   ├── edge-test.ts        # 边界回归:纯逻辑覆盖引擎边界(终局守卫/null 元素/NaN 兜底/真相校验等,秒级不调 API)
 │   ├── stress-play.ts      # 压力试玩:10+ 种玩家策略(正常/不严谨推理/快速指控/重复调查/口头指控/AP 耗尽/多归因扫描等),参数化指定轮次
 │   ├── stress-misleading.ts # 误导专项:手工注入含误导真相,验证「误导→complete→指控→fail」反转闭环
-│   └── truth-live-test.ts  # 真实预生成案件验证:AI 生成真相,验证误导强度/披露纪律/反转在真实案件下是否稳定
+│   ├── truth-live-test.ts  # 真实预生成案件验证:AI 生成真相,验证误导强度/披露纪律/反转在真实案件下是否稳定(可带难度参数)
+│   └── focused-misleading.ts # 聚焦误导专项:真实预生成+玩家只钻可疑对象,验证反转概率路径
 └── src/
     ├── main.tsx            # 入口
     ├── App.tsx             # 阶段路由(lobby / scene-select / difficulty-select / playing / ended)
@@ -295,6 +296,7 @@ npx tsx scripts/playtest.ts
 npx tsx scripts/stress-play.ts 1,3      # 指定轮次(逗号分隔;不传跑全部)
 npx tsx scripts/stress-misleading.ts    # 误导→complete→指控→fail 反转闭环专项(手工注入真相)
 npx tsx scripts/truth-live-test.ts [难度] # 真实预生成案件:验证 AI 生成真相的误导强度/披露纪律/反转稳定性(难度:简单/标准/困难,默认标准)
+npx tsx scripts/focused-misleading.ts [难度] # 聚焦误导:真实预生成+玩家只钻可疑对象,验证反转概率路径(难度同上,默认标准)
 
 # ── 场景配图(生图)配置 ──
 # .env 填 DASHSCOPE_API_KEY=sk-xxx(阿里云百炼/通义万相,与 deepseek-eyes 识图同平台)
