@@ -48,7 +48,8 @@
 mystery-engine/
 ├── index.html              # 入口 HTML
 ├── vite.config.ts          # Vite 配置 + /api 代理(动态转发/注入 Key/规则读写/游玩记录/档案库/生图)
-├── tsconfig.json           # TS 严格模式配置
+├── tsconfig.json           # TS 严格模式配置(仅 src;已开 noUnusedLocals/noUnusedParameters)
+├── tsconfig.scripts.json   # 测试脚本类型检查配置(src + scripts,见「运行与测试」)
 ├── .env                    # DEEPSEEK_API_KEY(已被 .gitignore 排除,绝不入库)
 ├── config/
 │   └── system-prompt.md    # ★ 游戏风味规则(用户可编辑,前端编辑器读写)
@@ -63,6 +64,7 @@ mystery-engine/
 │   ├── cases/              # 案件档案:每案一文件夹 <案件名>/case.json(摘要+回放+真相)+ images/(本局场景图)
 │   └── wallpapers/         # 壁纸库(原图+缩略图,前端外观设置上传/切换)
 ├── scripts/
+│   ├── _shared.ts          # 测试脚本共享工具(日志/开局装配/回合循环;消除各脚本重复)
 │   ├── smoke.ts            # 冒烟测试:引擎全链路(直连 API)
 │   ├── playtest.ts         # 自动试玩:真相预生成 + 模拟玩家多回合,观察 AI 行为
 │   ├── stress-test.ts      # 压力测试:边界行为(自由行动扣费/负面/推理0AP/错误指控→lose)
@@ -265,7 +267,8 @@ mystery-engine/
 ```bash
 npm install          # 安装依赖
 npm run dev          # 启动开发服务器(默认 http://localhost:5173)
-npx tsc --noEmit     # 类型检查
+npm run typecheck    # 类型检查(仅 src,与 vite build 同一配置)
+npm run typecheck:all # 类型检查(含 scripts/ 测试脚本;防止死代码在脚本里悄悄积累)
 npx vite build       # 生产构建
 
 # 快捷启动:双击项目目录下的「启动游戏.bat」
@@ -383,6 +386,10 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 | AI 擅自指控终结(玩家还在调查,某回合 AI 直接调 accuse 判 win,复现 2 次) | 协议第 6 条授权 AI 在「真相当面揭示」时主动结算,但「当面揭示」边界模糊,AI 把「调查充分」误判为「真相已揭示」 | 收紧协议第 6 条:「当面揭示」必须指玩家眼前的关键揭示动作(当面承认/人赃并获/铁证出示);「调查充分≠真相已揭示」,AI 不得据此主动 accuse,应等玩家自行发起指认 |
 | 指控回合正文空白(玩家指控后游戏结束,正文区无内容) | 指控回合 AI 只调 accuse 不写正文,lastText 被空覆盖,正文消失、history 不记录指控条 | 指控协议加强「本回合必须先输出正文(真相揭示+后日谈),再调 accuse」;**不兜底保留旧正文**——空白是「AI 未写正文」的直观信号,便于发现后继续加强引导(用户确认:旧正文掩盖问题,宁要空白暴露) |
 | 物证堆砌(玩家需脑补陌生物件,体验累) | 真相预生成 keyEvidence 偏向物证,正文协议鼓励「观察到的具体细节」→ AI 大量物证细节铺陈 | **对话优先**:config 偏好+正文标准明确「关键线索/矛盾主要藏于对话/证词/人物关系,物证少而精、2-3 句点到为止」;TRUTH_PROTOCOL 引导 keyEvidence 以对话矛盾为主;审查官检查物证依赖 |
+| 测试脚本长期游离于类型检查之外 | tsconfig 的 include 只有 `src`,scripts/ 从不被检查:残留字段 `mindPalace.open`、未使用的 `loadArchives()`、只写不读的 `logLines` 数组全都因此存活——tsc 看不见,运行时也不报错 | 新增 `tsconfig.scripts.json` + `npm run typecheck:all` 把 scripts/ 纳入检查(与主配置分离,脚本问题不阻断 `vite build`);顺带抽出 `scripts/_shared.ts`,消除 play×3 / setup×2 / log×4 的跨脚本重复 |
+| `EndingInfo.result` 里挂着 `'ap-exhausted'` 死成员 | 全项目无产出点(README 早已说明 AP 耗尽不是独立结局类型),属于删特性时漏改的类型定义 | 收窄为 `win` / `lose` / `social-fail` 三态,并补注释点明 AP 耗尽的真实语义(只是触发最终判定的方式) |
+| `game.ts` 回合收尾逻辑存在重复 | 「正文质量校验」块逐字重复两份(工具循环内 + 超限保护外),「回弹并执行工具」模式重复两份;后续改一处漏一处会让两条路径悄悄分叉 | 纯提取 `ensureQualityText()` / `retryWithTools()`,零语义变更(edge-test 34 项回归全通过) |
+| `public/` 里混着脚手架残留资源 | `favicon.svg`、`icons.svg` 由初始提交引入后从未改动:index.html 无 favicon link,icons.svg 里是 Bluesky/Discord/GitHub 社交图标——全项目零引用,却每次构建都打进 dist | 删除;日后若要标签页图标,自建一个并补 `<link rel="icon">` |
 
 **结论:DeepSeek 对 system 提示词的遵循是摇摆的,可靠做法是「协议注入 user 消息 + 引擎兜底 + 输出校验」,而不是把希望全押在提示词上。**
 
@@ -456,7 +463,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 3. **新增工具**:新建 `src/engine/tools/<name>.ts` 导出 `ToolDef`(schema+executor+可选 limit/singleton/isOptionsTool/isSceneChange/truthOnly),在 `tools/index.ts` 的 `TOOL_DEFS` 注册即可。核心循环零改动,无需动 UI(UI 从状态数据渲染)。
 4. **改 AI 行为**:优先改「回合协议」(game.ts)和系统提示词(prompt.ts),实测比改工具描述更有效;行为问题优先用「引擎检测 + 回弹」机制兜底,不要只押提示词。
 5. **改 UI 视觉**:只动 `src/ui/`,引擎与 UI 完全解耦。
-6. **验证**:改完先 `npx tsc --noEmit`,再跑 `playtest.ts` 观察 3 轮以上;实机问题让用户把 `logs/latest-game.jsonl` 给你,对着记录排查。
+6. **验证**:改完先 `npm run typecheck:all`(含 scripts,能抓出脚本里的死代码),再跑 `playtest.ts` 观察 3 轮以上;实机问题让用户把 `logs/latest-game.jsonl` 给你,对着记录排查。
 7. **git**:每完成一个功能点提交一次并 `git push` 推送到 **GitHub 私有仓库**(`https://github.com/Fujiko-purple/mystery-engine`)异地备份;`git log` 可回溯,`git reset --hard <commit>` 回退;`config/system-prompt.md` 建议单独提交防误覆盖。
 
 ## 十一、参考文档(原始需求)

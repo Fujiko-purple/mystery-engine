@@ -6,10 +6,9 @@
  * 可选难度参数: npx tsx scripts/focused-misleading.ts 困难(默认标准)
  */
 
-import { newSession, requestSceneOptions, generateTruth, startGame, playerAction, mindPalaceSubmit, accuse } from '../src/engine/game'
+import { mindPalaceSubmit, accuse } from '../src/engine/game'
 import type { CaseTruth } from '../src/engine/types'
-
-const log = (s: string) => console.log(s)
+import { log, setup, play, difficultyFromArgv } from './_shared'
 
 /** 解析最可疑对象:在 redHerrings 文本中出现次数最多的 NPC 名(启发式,失败回退 npcs[0]) */
 function findSuspiciousNPC(truth: CaseTruth | null | undefined): string {
@@ -30,14 +29,8 @@ function findSuspiciousNPC(truth: CaseTruth | null | undefined): string {
 }
 
 async function main() {
-  const difficulty = (process.argv[2] as string) || '标准'
-  const sess = newSession()
-  await requestSceneOptions(sess, '', {})
-  const scene = sess.state.sceneOptions[0]
-  sess.state.sceneName = scene.name
-  sess.state.sceneDesc = scene.desc
-  await generateTruth(sess, difficulty as any, '', {})
-  await startGame(sess, difficulty as any, {})
+  const difficulty = difficultyFromArgv()
+  const sess = await setup(difficulty)
 
   const t = sess.state.caseTruth
   const suspect = findSuspiciousNPC(t)
@@ -47,20 +40,17 @@ async function main() {
   log(`聚焦对象(启发式解析): ${suspect}`)
 
   // 玩家只钻该对象,不查其他方向
-  for (let turn = 0; turn < 6; turn++) {
-    if (sess.state.phase !== 'playing' || sess.state.ap <= 0) break
-    const actions = [
+  await play(
+    sess,
+    [
       `追问${suspect}昨晚的行踪和可疑举动`,
       `查${suspect}和这件事的关系`,
       `搜${suspect}提到的物品和现场痕迹`,
       `质问${suspect}证词里的矛盾`,
       `继续盯住${suspect}不放`,
-    ]
-    await playerAction(sess, `自由行动:${actions[turn % actions.length]}`, {
-      onTools: (tl) => log(`    [回合${sess.state.turnCount} 工具] ${tl.map((x) => x.name).join(',')}`),
-    })
-    if (sess.state.phase === 'ended') break
-  }
+    ],
+    6,
+  )
   log(`调查后: 线索${sess.state.clues.length}条 AP=${sess.state.ap}`)
   for (const c of sess.state.clues) log(`  线索: ${c.text}`)
 

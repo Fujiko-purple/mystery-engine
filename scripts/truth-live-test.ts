@@ -8,35 +8,12 @@
  * 运行:LLM_ENDPOINT/LLM_MODEL/DEEPSEEK_API_KEY 环境变量同 stress-play。
  */
 
-import { newSession, requestSceneOptions, generateTruth, startGame, playerAction, mindPalaceSubmit, accuse } from '../src/engine/game'
-
-const logLines: string[] = []
-const log = (s: string) => { logLines.push(s); console.log(s) }
-
-async function setup(difficulty: string) {
-  const sess = newSession()
-  await requestSceneOptions(sess, '', {})
-  const scene = sess.state.sceneOptions[0]
-  sess.state.sceneName = scene.name
-  sess.state.sceneDesc = scene.desc
-  await generateTruth(sess, difficulty as any, '', {})
-  await startGame(sess, difficulty as any, {})
-  return sess
-}
-
-async function play(sess: ReturnType<typeof newSession>, actions: string[]) {
-  for (let t = 0; t < 6; t++) {
-    if (sess.state.phase !== 'playing' || sess.state.ap <= 0) break
-    await playerAction(sess, `自由行动:${actions[t % actions.length]}`, {
-      onTools: (tl) => log(`    [回合${sess.state.turnCount} 工具] ${tl.map((x) => x.name).join(',')}`),
-    })
-    if (sess.state.phase === 'ended') break
-  }
-}
+import { mindPalaceSubmit, accuse } from '../src/engine/game'
+import { log, setup, play, difficultyFromArgv } from './_shared'
 
 async function main() {
   // 难度参数: npx tsx scripts/truth-live-test.ts 困难(默认标准)
-  const difficulty = (process.argv[2] as string) || '标准'
+  const difficulty = difficultyFromArgv()
   const sess = await setup(difficulty)
   const t = sess.state.caseTruth
   log(`案件: ${sess.state.sceneName} | 形态: ${t?.caseType} | 难度: ${difficulty}`)
@@ -53,7 +30,7 @@ async function main() {
     '对照证词找矛盾',
     '查记录/监控里的异常',
     '再看一眼现场环境',
-  ])
+  ], 6)
   log(`调查后: 线索${sess.state.clues.length}条 AP=${sess.state.ap}`)
   for (const c of sess.state.clues) log(`  线索: ${c.text}`)
 

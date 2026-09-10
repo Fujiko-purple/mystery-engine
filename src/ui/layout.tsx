@@ -55,8 +55,8 @@ export function GameBackground({ children }: { children: ReactNode }) {
   )
 }
 
-/** 难度徽章(简单=绿/标准=黄/困难=红),HUD 与场景卡共用 */
-export function DifficultyBadge({ difficulty }: { difficulty: string }) {
+/** 难度徽章(简单=绿/标准=黄/困难=红),供 HUD 使用 */
+function DifficultyBadge({ difficulty }: { difficulty: string }) {
   const color =
     difficulty === '简单'
       ? 'bg-green-500/15 text-green-300'

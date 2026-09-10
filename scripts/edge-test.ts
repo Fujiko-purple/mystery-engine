@@ -14,8 +14,7 @@
 
 import { applyTool, createInitialState, checkApExhausted } from '../src/engine/state'
 import type { GameState, ToolCall, CaseTruth } from '../src/engine/types'
-import { buildHistoryTopics } from '../src/archive'
-import type { ArchiveEntry } from '../src/archive'
+import { buildHistoryTopics, type ArchiveEntry } from '../src/archive'
 
 let pass = 0
 let fail = 0
@@ -29,7 +28,12 @@ function check(label: string, ok: boolean, detail = '') {
   }
 }
 
-function apply(state: GameState, name: string, args: Record<string, unknown>) {
+/**
+ * 执行工具(测试简写)
+ * args 放宽为 object:测试里直接构造带类型的工具参数(如 CaseTruth),
+ * 而 ToolCall.args 在生产上是 JSON 解析出的 Record<string, unknown>——在此做一次边界转换。
+ */
+function apply(state: GameState, name: string, args: object) {
   return applyTool(state, { name, args } as ToolCall)
 }
 
@@ -103,6 +107,9 @@ async function main() {
   console.log('\n── 真相校验 + keyBeats sanitize ──')
   const r7a = apply(createInitialState(), 'save_case_outline', { caseType: 'murder' })
   check('缺字段真相被拒', !r7a.result.ok, `ok=${r7a.result.ok}`)
+  // 故意让 timeline 条目缺 keyBeats:验证 save_case_outline 落盘前的 sanitize
+  // 能修补 AI 输出的不完整结构(否则导演备忘录构建时 «undefined.join» 崩溃)
+  const incompleteTimeline = [{ phase: '推进', goal: '查明真相' }] as unknown as CaseTruth['timeline']
   const truth: CaseTruth = {
     caseType: 'mystery',
     caseName: '边界测试案',
@@ -110,7 +117,7 @@ async function main() {
     truth: '真相解释需要足够长才能通过最小长度校验限制条件,这里补足字数',
     keyEvidence: [{ evidence: '证据一', pointsTo: '指向真相' }],
     npcs: [{ name: '张三', identity: '目击者' }],
-    timeline: [{ phase: '推进', goal: '查明真相' }], // 缺 keyBeats
+    timeline: incompleteTimeline,
   }
   const r7b = apply(createInitialState(), 'save_case_outline', truth)
   check('合法真相通过', r7b.result.ok, `ok=${r7b.result.ok}`)

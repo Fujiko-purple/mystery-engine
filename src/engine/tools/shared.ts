@@ -1,6 +1,6 @@
 /**
  * 工具共享函数(下沉到这里打破 import 循环)
- * 只依赖 types.ts——被 13 个工具文件与 state.ts 的 applyTool 复用。
+ * 只依赖 types.ts——被 7 个工具文件与 state.ts 的 applyTool 复用。
  * 注意:nextId 的 seq 计数器必须是模块级单例(一处),否则各工具 id 递增序列独立、破坏同局唯一。
  */
 

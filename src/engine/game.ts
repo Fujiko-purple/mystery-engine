@@ -339,13 +339,10 @@ async function runTurn(
     if (content?.trim()) {
       finalText = mergeBodyText(finalText, content.trim(), sceneSwitched)
     }
-    // 正文为空/占位/夹带选项列表/被截断/与上回合重复:回弹一轮「只输出正文」
-    // (推理/指控回合正文是主人公推理梳理,含「1./2./3.」序号属正常,不按选项列表误判)
-    if (truncated || isPlaceholderText(finalText) || (!noOptionsRound && hasOptionList(finalText)) || hasRepeatPrefix(finalText, session.state.lastText)) {
-      const rewrite = await forceRewrite(session, callbacks)
-      finalText = rewrite.text
-      if (rewrite.reasoning) finalReasoning = rewrite.reasoning
-    }
+    // 正文质量保障(空/占位/夹带选项/截断/重复开头 → 回弹重写)
+    const quality = await ensureQualityText(session, finalText, finalReasoning, { truncated, noOptionsRound }, callbacks)
+    finalText = quality.text
+    finalReasoning = quality.reasoning
     // 推理/指控回合无需选项兜底(指控漏调 accuse 时不该被带偏成普通回合)
     if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks)
     // 回合收尾:最终 AP 归零才开放终局判定(中途扣费又被奖励恢复不误触发)
@@ -357,16 +354,39 @@ async function runTurn(
   // 4. 超限保护:正文为空/占位/夹带选项列表/被截断/与上回合重复时,回弹一轮「只准输出正文」的请求(不提供工具)
   //    终局(accuse/社交失败)后不再重写正文/补选项——胜负已定,避免额外 AI 请求污染历史
   if (session.state.phase !== 'ended') {
-    if (truncated || isPlaceholderText(finalText) || (!noOptionsRound && hasOptionList(finalText)) || hasRepeatPrefix(finalText, session.state.lastText)) {
-      const rewrite = await forceRewrite(session, callbacks)
-      finalText = rewrite.text
-      if (rewrite.reasoning) finalReasoning = rewrite.reasoning
-    }
+    // 正文质量保障(空/占位/夹带选项/截断/重复开头 → 回弹重写)
+    const quality = await ensureQualityText(session, finalText, finalReasoning, { truncated, noOptionsRound }, callbacks)
+    finalText = quality.text
+    finalReasoning = quality.reasoning
     if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks)
   }
   session.state = checkApExhausted(session.state)
   // 终局(指控/社交失败)回合:保留上一回合剧情正文(否则 phase 置 ended 后这里把 lastText 覆盖为空,主正文区被清空)
   return finishTurn(session, finalText, countTurn, finalReasoning, playerAction, preserveLastText)
+}
+
+/**
+ * 正文质量保障:检测最终正文是否不合格(被截断/空泛占位/夹带选项列表/与上回合重复开头),
+ * 不合格则回弹一轮「只输出正文」的强制请求(forceRewrite)。
+ * 推理/指控回合(noOptionsRound)正文是主人公的推理梳理,含「1./2./3.」序号属正常,
+ * 不按「夹带选项列表」误判。
+ * @returns 校验(必要时重写)后的正文与思维链;思维链仅在重写返回新值时更新
+ */
+async function ensureQualityText(
+  session: GameSession,
+  finalText: string,
+  finalReasoning: string | null,
+  opts: { truncated: boolean; noOptionsRound: boolean },
+  callbacks: StreamCallbacks,
+): Promise<{ text: string; reasoning: string | null }> {
+  const needsRewrite =
+    opts.truncated ||
+    isPlaceholderText(finalText) ||
+    (!opts.noOptionsRound && hasOptionList(finalText)) ||
+    hasRepeatPrefix(finalText, session.state.lastText)
+  if (!needsRewrite) return { text: finalText, reasoning: finalReasoning }
+  const rewrite = await forceRewrite(session, callbacks)
+  return { text: rewrite.text, reasoning: rewrite.reasoning ?? finalReasoning }
 }
 
 /** 强制重写:正文为空/占位时,回弹一轮「只输出正文」(不提供工具),要求写实际内容 */
@@ -407,21 +427,12 @@ function autoChargeAp(session: GameSession, userContent: string): void {
 }
 
 /**
- * 引擎兜底:玩家行动回合若 AI 忘了调 set_options,回弹一轮强制补调,
- * 保证选项按钮永远有内容(否则会出现「正文更新了、选项还是旧的」)。
+ * 引擎兜底回弹:注入一条指令消息 → 再请求一轮 → 执行返回的工具调用(若有)。
+ * 用于「AI 漏调必需工具」的补调场景(漏调 set_options / 漏调 start_game)。
+ * 注意:此路径不经过 runTurn 的 singleton / ROUND_LIMITS 守卫——它是引擎自己发起的补调。
  */
-async function ensureOptions(
-  session: GameSession,
-  countTurn: boolean,
-  hasSetOptions: boolean,
-  callbacks: StreamCallbacks,
-): Promise<void> {
-  if (!countTurn || hasSetOptions || session.state.phase === 'ended') return
-  const optionsTool = Object.values(TOOL_BY_NAME).find((d) => d.isOptionsTool)?.name ?? 'set_options'
-  session.messages.push({
-    role: 'user',
-    content: `【引擎】你还没有调用 ${optionsTool} 提供下一轮的行动选项!请立即调用 ${optionsTool} 提供 1-4 个选项,不需要输出正文。`,
-  })
+async function retryWithTools(session: GameSession, instruction: string, callbacks: StreamCallbacks): Promise<void> {
+  session.messages.push({ role: 'user', content: instruction })
   const retry = await chatCompletion(await buildMessages(session), gameTools(session), {}, callbacks)
   if (retry.toolCalls.length > 0) {
     session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
@@ -433,6 +444,25 @@ async function ensureOptions(
   } else {
     session.messages.push({ role: 'assistant', content: retry.content ?? '' })
   }
+}
+
+/**
+ * 引擎兜底:玩家行动回合若 AI 忘了调 set_options,回弹一轮强制补调,
+ * 保证选项按钮永远有内容(否则会出现「正文更新了、选项还是旧的」)。
+ */
+async function ensureOptions(
+  session: GameSession,
+  countTurn: boolean,
+  hasSetOptions: boolean,
+  callbacks: StreamCallbacks,
+): Promise<void> {
+  if (!countTurn || hasSetOptions || session.state.phase === 'ended') return
+  const optionsTool = Object.values(TOOL_BY_NAME).find((d) => d.isOptionsTool)?.name ?? 'set_options'
+  await retryWithTools(
+    session,
+    `【引擎】你还没有调用 ${optionsTool} 提供下一轮的行动选项!请立即调用 ${optionsTool} 提供 1-4 个选项,不需要输出正文。`,
+    callbacks,
+  )
 }
 
 /**
@@ -617,22 +647,11 @@ export async function startGame(
 
   // 兜底:AI 漏调 start_game 时强制回弹补调(否则阶段不切换,界面停留在难度选择)
   if (session.state.phase !== 'playing') {
-    session.messages.push({
-      role: 'user',
-      content:
-        '【引擎】你还没有调用 start_game 工具!请立即调用 start_game(难度已确定),本回合无需重复输出正文,直接开始游戏。',
-    })
-    const retry = await chatCompletion(await buildMessages(session), gameTools(session), {}, callbacks)
-    if (retry.toolCalls.length > 0) {
-      session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
-      for (const call of retry.toolCalls) {
-        const { state, result } = applyTool(session.state, call)
-        session.state = state
-        session.messages.push({ role: 'tool', tool_call_id: call.id, content: result.ok ? '已执行' : `错误: ${result.error}` })
-      }
-    } else {
-      session.messages.push({ role: 'assistant', content: retry.content ?? '' })
-    }
+    await retryWithTools(
+      session,
+      '【引擎】你还没有调用 start_game 工具!请立即调用 start_game(难度已确定),本回合无需重复输出正文,直接开始游戏。',
+      callbacks,
+    )
   }
   // 回放动作覆盖:开局消息是引擎指令(「玩家选择了场景…请调用 start_game」),
   // 直接显示会泄漏指令原文,换成简短的人类可读描述

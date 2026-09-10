@@ -130,7 +130,8 @@ export interface CaseTruth {
 
 /** 游戏结束结算信息 */
 export interface EndingInfo {
-  result: 'win' | 'lose' | 'ap-exhausted' | 'social-fail'
+  /** 胜负三态。AP 耗尽不是独立结局类型,只是「触发最终判定」的方式,最终仍由 accuse 判为 win/lose */
+  result: 'win' | 'lose' | 'social-fail'
   title: string
   summary: string
   stats: {

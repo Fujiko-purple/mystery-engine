@@ -1,0 +1,9 @@
+{
+  // 测试脚本专用类型检查配置(scripts/ 不在主 tsconfig 的 include 内)
+  // 目的:让 scripts/ 也受类型检查,防止死代码/字段漂移在此处悄悄积累
+  // (历史上 mindPalace.open、未使用的 loadArchives、logLines 死累加都因此存活)。
+  // 单独一个配置文件而非并入主 tsconfig:vite build 走主配置,脚本有问题不该阻断生产构建。
+  // 用法:npm run typecheck:all
+  "extends": "./tsconfig.json",
+  "include": ["src", "scripts"]
+}

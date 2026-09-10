@@ -22,7 +22,7 @@ export interface LlmMessage {
 }
 
 /** 一次聊天返回:正文 + 思维链 + 工具调用(保留原始结构以便回传) */
-export interface ChatResult {
+interface ChatResult {
   content: string | null
   /** AI 思维链(deepseek reasoning_content / anthropic thinking) */
   reasoning: string | null
@@ -40,7 +40,7 @@ export interface ChatResult {
   truncated?: boolean
 }
 
-export interface ChatOptions {
+interface ChatOptions {
   temperature?: number
   maxTokens?: number
 }

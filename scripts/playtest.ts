@@ -57,7 +57,6 @@ async function main() {
   }
 
   // 思维殿堂(假说用通用表述,AI 会结合当前案件的实际线索回答)
-  session.state.mindPalace = { ...session.state.mindPalace, open: true }
   await mindPalaceSubmit(session, '根据已发现的线索,我怀疑密室是个假象:钥匙的摆放和门锁状态说明有人事后布置,请验证我的推理方向', callbacks)
   logTurn(session, '思维殿堂')
   console.log(`殿堂反馈模式: ${session.state.mindPalace.mode} | 可指认: ${session.state.mindPalace.accuseAvailable}`)

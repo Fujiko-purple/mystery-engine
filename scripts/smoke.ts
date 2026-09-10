@@ -47,7 +47,6 @@ async function main() {
   console.log('AI 回复:', session.state.lastText.slice(0, 120).replace(/\n/g, ' '))
 
   console.log('\n=== 5. 思维殿堂:提交推理 ===')
-  session.state.mindPalace = { ...session.state.mindPalace, open: true }
   await mindPalaceSubmit(session, '我怀疑守塔人提供了假证词,时间线对不上')
   check('收到思维殿堂反馈', session.state.mindPalace.feedback.length > 0, session.state.mindPalace.feedback.slice(0, 60))
   check('反馈模式合法', ['guide', 'correct', 'complete'].includes(session.state.mindPalace.mode ?? ''), String(session.state.mindPalace.mode))

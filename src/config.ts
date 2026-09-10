@@ -26,7 +26,7 @@ export const PROVIDERS: Array<{ id: string; name: string; baseUrl: string; model
 ]
 
 /** 默认配置:DeepSeek(与本地 .env 配合,Key 可为空走代理兜底) */
-export const DEFAULT_CONFIG: LlmConfig = {
+const DEFAULT_CONFIG: LlmConfig = {
   provider: 'deepseek',
   model: 'deepseek-v4-flash',
   apiKey: '',

@@ -5,11 +5,9 @@
  * 运行:LLM_ENDPOINT/LLM_MODEL/DEEPSEEK_API_KEY 环境变量同 stress-play。
  */
 
-import { newSession, startGame, playerAction, mindPalaceSubmit, accuse } from '../src/engine/game'
+import { newSession, startGame, mindPalaceSubmit, accuse } from '../src/engine/game'
 import type { CaseTruth } from '../src/engine/types'
-
-const logLines: string[] = []
-const log = (s: string) => { logLines.push(s); console.log(s) }
+import { log, play } from './_shared'
 
 /** 手工构造的含误导真相:真相是店主老周,误导线索表面指向神秘顾客 */
 const TRUTH: CaseTruth = {
@@ -57,16 +55,6 @@ const TRUTH: CaseTruth = {
       missPenalty: '坚持顾客方向不回头,终局将判失败',
     },
   ],
-}
-
-async function play(sess: ReturnType<typeof newSession>, actions: string[]) {
-  for (let t = 0; t < 8; t++) {
-    if (sess.state.phase !== 'playing' || sess.state.ap <= 0) break
-    await playerAction(sess, `自由行动:${actions[t % actions.length]}`, {
-      onTools: (tl) => log(`    [回合${sess.state.turnCount} 工具] ${tl.map((x) => x.name).join(',')}`),
-    })
-    if (sess.state.phase === 'ended') break
-  }
 }
 
 async function main() {

@@ -10,7 +10,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 
 /** 与 store.sceneImage 同构(避免反向依赖 store 类型) */
-export interface SceneImageState {
+interface SceneImageState {
   enabled: boolean
   status: 'idle' | 'loading' | 'done' | 'error'
   url: string | null
