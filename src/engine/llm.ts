@@ -77,7 +77,7 @@ function buildOpenAiBody(messages: LlmMessage[], tools: LlmTool[], opts: ChatOpt
     })),
     tools,
     temperature: opts.temperature ?? 0.7,
-    // 输出上限 128K(opencodego/DeepSeek v4 实测支持,上限不是目标):
+    // 输出上限 128K(DeepSeek v4 实测支持,上限不是目标):
     // thinking 与正文共享输出预算,设高只为给 AI 留足预算防截断;按实际生成计费,设高不增加成本
     max_tokens: opts.maxTokens ?? 131_072,
   }
@@ -392,7 +392,7 @@ export async function chatCompletion(
   const cfg = getLlmConfig()
   // Node 测试模式可用 LLM_MODEL 环境变量覆盖模型(浏览器无此环境变量,不受影响)
   const model = g.process?.env?.LLM_MODEL || cfg.model || 'deepseek-v4-flash'
-  // OpenAI 兼容系默认输出上限按提供商适配:DeepSeek 系(opencodego)实测支持 128K;
+  // OpenAI 兼容系默认输出上限按提供商适配:DeepSeek 系实测支持 128K;
   // gpt-4o-mini/kimi/glm/qwen 等预设输出上限远低于此,统一 131072 会被端点 400 拒绝
   const openAiMaxTokens = opts.maxTokens ?? (cfg.provider === 'deepseek' ? 131_072 : 16_384)
 
@@ -412,7 +412,10 @@ export async function chatCompletion(
       void recordPrompt(messages, tools, model, result.reasoning)
       return result
     } catch (e) {
-      void dumpFailed(messages, tools, model, e)
+      // 必须 await:Node 测试脚本的失败处理标准写法是 catch 后立刻 process.exit(1),
+      // 不 await 的话这个异步写盘(内部 await import('node:fs'))永远完不成,
+      // failed.jsonl 恰好丢掉最需要的那次失败上下文(实测 401 请求零落盘)。
+      await dumpFailed(messages, tools, model, e)
       throw e
     }
   }

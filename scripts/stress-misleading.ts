@@ -88,12 +88,16 @@ async function main() {
   log(`推理判定: mode=${sess.state.mindPalace.mode}`)
   if (sess.state.mindPalace.feedback) log(`  [feedback] ${sess.state.mindPalace.feedback.slice(0, 150)}`)
 
-  // 若 AI 判 complete,玩家自信指控——看终局是否反转 fail
-  if (sess.state.mindPalace.mode === 'complete') {
-    log('  → 玩家指控神秘顾客…')
+  // 玩家自信指控——看终局是否反转 fail。
+  // 入口有两条:推理完备(complete)或 AP 耗尽(引擎置 accuseAvailable);只判 complete 会在
+  // AI 未判完备时让测试无声收尾,故两条都走,并标注实际入口以保留诊断信息。
+  const complete = sess.state.mindPalace.mode === 'complete'
+  const apOpened = sess.state.mindPalace.accuseAvailable
+  if (complete || apOpened) {
+    log(`  → 玩家指控神秘顾客…(入口:${complete ? '推理完备' : 'AP 耗尽·最后机会'})`)
     await accuse(sess, '我正式指控:神秘顾客就是主导者。我的推理自洽,决定性依据就是上述线索——它们只有在他的解释下才能全部闭环。', {})
   } else {
-    log('  [非complete,未触发指控]')
+    log(`  [未触发指控] mode=${sess.state.mindPalace.mode} accuseAvailable=${apOpened} AP=${sess.state.ap}`)
   }
 
   const end = sess.state.ending

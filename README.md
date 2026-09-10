@@ -37,7 +37,7 @@
 | 前端框架 | React 19 + Vite 8 + TypeScript 6 | 严格模式全开 |
 | 样式 | Tailwind CSS v4 | 暗色氛围(slate-950 + violet/amber 点缀) |
 | 状态管理 | Zustand v5 | 单一 store 持有引擎会话 |
-| LLM API | DeepSeek(默认,OpenAI 兼容) | 前端可实时切换:GPT/Kimi/智谱/通义/Claude(Anthropic 协议)/opencodego 中转(自定义端点) |
+| LLM API | DeepSeek(默认,OpenAI 兼容) | 前端可实时切换:GPT/Kimi/智谱/通义/Claude(Anthropic 协议)/自定义 OpenAI 兼容端点 |
 | 流式输出 | SSE 逐块转发 | 思维链(reasoning_content)与正文均实时增量显示 |
 | 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测)、`scripts/stress-play.ts`(多策略压力试玩)、`scripts/stress-misleading.ts`(误导反转专项)、`scripts/truth-live-test.ts`(真实预生成案件验证)、`scripts/focused-misleading.ts`(聚焦误导专项) |
 | 版本管理 | git(本地 + GitHub 私有远程) | 每阶段完成即提交 + push 备份,可随时回退 |
@@ -175,7 +175,7 @@ mystery-engine/
    - **生成截断**:`finish_reason=length`(推理思考挤占输出预算导致正文被硬截断)
    - **工具空转**:连续 2 轮「无正文+纯 set_options」提前结束;同回合重复 set_options 不再执行
 4. **引擎兜底**:AP 由引擎自动扣除(确定性,无 spend_ap 工具);忘调 `set_options` 回弹强制补调;漏调 `start_game` 回弹补调(否则界面停留在难度选择)。
-5. **max_tokens 128K**:thinking 与正文共享输出预算,8192 会被长思考占满截断(实测复现);现设 128K(opencodego/DeepSeek v4 实测支持,256K 也过,128K 是输出上限×超时窗口的平衡)——上限不是目标,按实际生成计费,设高不增加成本。请求超时 15 分钟与之匹配。
+5. **max_tokens 128K**:thinking 与正文共享输出预算,8192 会被长思考占满截断(实测复现);现设 128K(DeepSeek v4 实测支持,256K 也过,128K 是输出上限×超时窗口的平衡)——上限不是目标,按实际生成计费,设高不增加成本。请求超时 15 分钟与之匹配。
 
 ### 4.4.1 推理与指控(头脑风暴 vs 终局)
 
@@ -288,14 +288,8 @@ npx tsx scripts/truth-test.ts
 # 边界回归测试(纯逻辑,不调 API,秒级:终局守卫/null 元素/NaN 兜底/真相校验等)
 npx tsx scripts/edge-test.ts
 
-# ── 用 opencodego 套餐测试(默认,直连公共端点,OpenAI 兼容)──
-# 端点 opencode.ai/zen/go(用户订阅的 opencodego 中转);模型用 LLM_MODEL 覆盖
-$env:LLM_ENDPOINT="https://opencode.ai/zen/go/v1/chat/completions"
-$env:DEEPSEEK_API_KEY="sk-xxx"   # opencodego 密钥(存 .env 的 OPENCODEGO_API_KEY)
-$env:LLM_MODEL="deepseek-v4-flash"  # 默认 go 订阅的 v4flash;近期人多,503/Router.Unavailable 属正常,多重试几次即可
-npx tsx scripts/playtest.ts
-
-# 压力试玩(多策略,指定轮次)/误导反转专项/真实预生成验证(同样带以上环境变量)
+# 模型默认取 config.ts 的 deepseek-v4-flash,可用 LLM_MODEL 覆盖
+# 压力试玩(多策略,指定轮次)/误导反转专项/真实预生成验证(同样带上面 smoke 的环境变量)
 npx tsx scripts/stress-play.ts 1,3      # 指定轮次(逗号分隔;不传跑全部)
 npx tsx scripts/stress-misleading.ts    # 误导→complete→指控→fail 反转闭环专项(手工注入真相)
 npx tsx scripts/truth-live-test.ts [难度] # 真实预生成案件:验证 AI 生成真相的误导强度/披露纪律/反转稳定性(难度:简单/标准/困难,默认标准)
@@ -390,6 +384,8 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 | `EndingInfo.result` 里挂着 `'ap-exhausted'` 死成员 | 全项目无产出点(README 早已说明 AP 耗尽不是独立结局类型),属于删特性时漏改的类型定义 | 收窄为 `win` / `lose` / `social-fail` 三态,并补注释点明 AP 耗尽的真实语义(只是触发最终判定的方式) |
 | `game.ts` 回合收尾逻辑存在重复 | 「正文质量校验」块逐字重复两份(工具循环内 + 超限保护外),「回弹并执行工具」模式重复两份;后续改一处漏一处会让两条路径悄悄分叉 | 纯提取 `ensureQualityText()` / `retryWithTools()`,零语义变更(edge-test 34 项回归全通过) |
 | `public/` 里混着脚手架残留资源 | `favicon.svg`、`icons.svg` 由初始提交引入后从未改动:index.html 无 favicon link,icons.svg 里是 Bluesky/Discord/GitHub 社交图标——全项目零引用,却每次构建都打进 dist | 删除;日后若要标签页图标,自建一个并补 `<link rel="icon">` |
+| Node 测试脚本失败时抓不到现场(failed.jsonl 里没有那条错误) | `llm.ts` 的 Node 分支写的是 `void dumpFailed(...)`(不 await),而脚本失败处理的标准写法是 catch 后立刻 `process.exit(1)`——异步写盘(内部还要 `await import('node:fs')`)还没完成进程就退了,**恰好丢掉最需要的那次失败上下文**(实测 401 请求零落盘) | Node 分支改为 `await dumpFailed(...)`:失败 dump 的存在意义就是「任何请求失败都能抓到完整上下文」,写盘必须在抛错之前完成 |
+| 专项测试脚本跑完拿不到终局结论(phase 仍停在 playing) | 3 个全流程脚本只判 `mode === 'complete'` 才发起指控,漏了引擎的另一条入口——AP 耗尽时引擎已置 `accuseAvailable` 开放「最后机会」;AI 没判完备时脚本就无声收尾,白烧一次 API 却拿不到任何结局 | 两条入口都走,并打印实际走的入口(`推理完备` / `AP 耗尽·最后机会`):既不掩盖「AI 没判完备」这个诊断信息,又能真的跑到终局结论 |
 
 **结论:DeepSeek 对 system 提示词的遵循是摇摆的,可靠做法是「协议注入 user 消息 + 引擎兜底 + 输出校验」,而不是把希望全押在提示词上。**
 
@@ -450,7 +446,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 
 ## 九、后续路线(按优先级)
 
-1. **多 API 切换实测**:自定义 OpenAI 兼容端点已实测(opencodego 直连公共端点 `opencode.ai/zen/go`,`LLM_MODEL` 覆盖模型,见「运行与测试」);Anthropic(Claude)转换路径已写入 llm.ts、切换 UI 已就绪,仍待实测。
+1. **多 API 切换实测**:自定义 OpenAI 兼容端点已实测(直连 DeepSeek 官方端点,`LLM_MODEL` 覆盖模型,见「运行与测试」);Anthropic(Claude)转换路径已写入 llm.ts、切换 UI 已就绪,仍待实测。
 2. **工具插件化**:已完成(2026-08-04),新增工具无需改核心循环。
 3. **案件批量预生成**:离线生成案件库,开局秒进、断网可玩、同一案件可重玩。← **下一步主攻**
 4. **场景配图(生图)**:已完成且实测通过(2026-08-05)——AI 关键时配图(一局 2-4 张)、图缓存数组(换模型不丢图)、指控/后日谈配结局图、图随案存;`DASHSCOPE_API_KEY` 已配置。后续扩展:人物/物证配图、多风格切换(贴合壁纸/复古悬疑/水墨)。
