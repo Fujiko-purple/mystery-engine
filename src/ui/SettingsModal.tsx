@@ -350,6 +350,7 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
       ) : (
         <div className="rounded-lg border border-dashed border-slate-700 p-3 text-slate-500">该阶段由程序直接执行,没有提示词。</div>
       )}
+      {def && (
       <div className="mt-3 border-t border-slate-800 pt-2">
         <div className="mb-1 text-slate-500">阶段模型(覆盖角色/{stageRole(stage.id)})</div>
         <select
@@ -388,6 +389,7 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
           </label>
         </div>
       </div>
+      )}
     </div>
   )
 }
@@ -612,7 +614,7 @@ function ModelRoutingPanel({ onOpenApi }: { onOpenApi: () => void }) {
   const [profiles] = useState<LlmProfilesState>(() => loadLlmProfiles())
   const [routing, setRouting] = useState(() => loadLlmRouting())
   const options = useMemo(() => choiceOptions(profiles), [profiles])
-  const roles = useMemo(() => [...new Set(PIPELINE_STAGES.map((s) => s.role))], [])
+  const roles = useMemo(() => [...new Set(PIPELINE_STAGES.filter((s) => s.promptId).map((s) => s.role))], [])
 
   function updateStage(stageId: string, value: string) {
     const [profileId, model] = value.split('|')
