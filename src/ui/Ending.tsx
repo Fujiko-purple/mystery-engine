@@ -35,7 +35,7 @@ export function Ending({ onClose }: { onClose: () => void }) {
         </div>
         <h2 className={`mb-1 text-2xl font-bold ${config.color}`}>{e.title}</h2>
         <p className="mb-1 text-sm text-slate-500">{config.desc}</p>
-        <p className="mb-6 leading-relaxed text-slate-300">{renderAiText(e.summary)}</p>
+        <div className="mb-6 leading-relaxed text-slate-300">{renderAiText(e.summary)}</div>
 
         <div className="mb-8 flex justify-center gap-8 text-sm text-slate-400">
           <div>
