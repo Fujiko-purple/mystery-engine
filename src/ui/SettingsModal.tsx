@@ -23,9 +23,10 @@ import { Icon, type IconName } from './Icon'
 import { ModalFrame } from './ModalFrame'
 import { PipelinePanel } from './PipelinePanel'
 import { ToolSchemaPanel } from './ToolSchemaPanel'
+import { GuidePanel } from './GuidePanel'
 import { buildRuns, createRunExport, runExportFilename, searchRuns, type RunSummary, type TraceCall, type TraceTurn } from '../governance/trace'
 
-type TabId = 'overview' | 'pipeline' | 'prompts' | 'schemas' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive'
+type TabId = 'overview' | 'guide' | 'pipeline' | 'prompts' | 'schemas' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive'
 
 const ROLE_LABELS: Record<string, string> = {
   director: '导演',
@@ -70,6 +71,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
 
   const tabs: Array<{ id: TabId; label: string; icon: IconName }> = [
     { id: 'overview', label: '概览', icon: 'gamepad' },
+    { id: 'guide', label: '操作手册', icon: 'book' },
     { id: 'pipeline', label: '流程', icon: 'network' },
     { id: 'prompts', label: '提示词', icon: 'note' },
     { id: 'schemas', label: '输出 Schema', icon: 'shield' },
@@ -119,6 +121,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
 
         <section className="h-full min-w-0 flex-1 overflow-y-auto p-5">
           {tab === 'overview' && <OverviewPanel onOpenTrace={() => setTab('trace')} />}
+          {tab === 'guide' && <GuidePanel />}
           {tab === 'pipeline' && <PipelinePanel />}
           {tab === 'prompts' && <PromptPanel focusId={null} />}
           {tab === 'schemas' && <ToolSchemaPanel />}

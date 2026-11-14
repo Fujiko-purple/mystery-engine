@@ -52,7 +52,8 @@ mystery-engine/
 ├── tsconfig.scripts.json   # 测试脚本类型检查配置(src + scripts,见「运行与测试」)
 ├── docs/
 │   ├── 经验与教训.md        # ★ 踩坑记录(72 条经验,按主题分类;改机制前必读)
-│   └── 治理中心.md          # ★ 设置/提示词覆盖/模型路由/Trace 的数据格式与现状
+│   ├── 治理中心.md          # ★ 设置/提示词覆盖/模型路由/Trace 的数据格式与现状
+│   └── 操作手册.md          # ★ 新人第一次操作:设置页/流程画布/提示词/Schema/排错
 ├── .env                    # DEEPSEEK_API_KEY(已被 .gitignore 排除,绝不入库)
 ├── config/
 │   ├── system-prompt.md    # ★ 游戏风味规则(用户可编辑,前端编辑器读写)
