@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useGameStore, selectState } from '../store'
 import { Icon } from './Icon'
 import { ApiSettings } from './ApiSettings'
+import { ModelSwitcher } from './ModelSwitcher'
 import { PromptEditor } from './PromptEditor'
 import { AppearanceModal } from './AppearanceModal'
 import { ArchiveModal } from './ArchiveModal'
@@ -112,6 +113,8 @@ export function Hud() {
         </button>
         {/* 游戏规则编辑入口 */}
         <PromptEditor />
+        {/* 游玩中切换模型(下一回合生效) */}
+        <ModelSwitcher />
         {/* API 设置入口 */}
         <ApiSettings />
       </div>

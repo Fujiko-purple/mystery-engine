@@ -290,7 +290,7 @@ npx tsx scripts/truth-test.ts
 # 边界回归测试(纯逻辑,不调 API,秒级:终局守卫/null 元素/NaN 兜底/真相校验/模型列表归一化等)
 npm test   # = npx tsx scripts/edge-test.ts
 
-# 模型默认取 config.ts 的 deepseek-flash,可用 LLM_MODEL 覆盖
+# 模型取「API」面板当前启用的配置,可用 LLM_MODEL 覆盖
 # 压力试玩(多策略,指定轮次)/误导反转专项/真实预生成验证(同样带上面 smoke 的环境变量)
 npx tsx scripts/stress-play.ts 1,3      # 指定轮次(逗号分隔;不传跑全部)
 npx tsx scripts/stress-misleading.ts    # 误导→complete→指控→fail 反转闭环专项(手工注入真相)
@@ -361,6 +361,7 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
   档案详情滑动浮现返回图标(absolute 不占流防抽搐);说明性辅助文案提亮(slate-300/400);外观卡片 max-w-2xl
 - ✅ 主界面视口内自适应:整页固定高度,三栏内部滚动,底部输入区贴底——页面永不滚动
 - ✅ 前端 AI 接入:多套自定义配置(启用/编辑/删除/添加),模型弹窗搜索/全选/更新列表,协议自动识别,实时切换
+- ✅ 游玩中切换模型:顶部模型按钮列出所有配置的已启用模型,点一下切到该配置+模型(下一回合生效)
 - ✅ 前端规则编辑器:读写 config/system-prompt.md(角色卡式体验)
 - ✅ 游玩记录自动落盘:logs/latest-game.jsonl 每回合追加
 - ✅ 硬规则:负面 3 次社交失败、AP=0 开放指控,引擎保证

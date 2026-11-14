@@ -122,6 +122,11 @@ function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => voi
         />
       ) : (
         <>
+          {state.profiles.length === 0 && (
+            <div className="rounded-xl border border-dashed border-slate-700 px-3 py-6 text-center text-xs text-slate-500">
+              还没有模型配置,点下面「添加模型提供商」开始。
+            </div>
+          )}
           <div className="space-y-2">
             {state.profiles.map((p) => {
               const active = p.id === state.activeId
@@ -242,7 +247,7 @@ function ProfileEditor({
           onChange={(e) => update({ name: e.target.value })}
           spellCheck={false}
           autoComplete="off"
-          placeholder="如 DeepSeek / 智谱 / 公司中转"
+          placeholder="如 猫站 / 公司中转 / 本地模型"
           className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
         />
       </div>
@@ -256,7 +261,7 @@ function ProfileEditor({
           onBlur={() => setCfg((c) => ({ ...c, baseUrl: normalizeBaseUrl(c.baseUrl) }))}
           spellCheck={false}
           autoComplete="off"
-          placeholder="https://api.deepseek.com/v1"
+          placeholder="https://example.com/v1"
           className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
         />
         <p className="mt-1 text-xs text-slate-500">
@@ -299,7 +304,7 @@ function ProfileEditor({
             onChange={(e) => update({ model: e.target.value })}
             spellCheck={false}
             autoComplete="off"
-            placeholder="deepseek-flash"
+            placeholder="模型名(可手输)"
             className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
           />
           <button

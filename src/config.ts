@@ -52,7 +52,7 @@ export function detectProtocol(baseUrl: string, model: string): LlmProtocol {
  */
 export function normalizeBaseUrl(input: string): string {
   let url = String(input ?? '').trim()
-  if (!url) return 'https://api.deepseek.com/v1'
+  if (!url) return ''
   if (!/^https?:\/\//i.test(url)) url = `https://${url}`
   url = url.replace(/\/+$/, '')
   url = url.replace(/\/(chat\/completions|messages|completions)$/i, '')
@@ -92,21 +92,13 @@ export function normalizeLlmProfile(profile: LlmProfile): LlmProfile {
   }
 }
 
-/** 新建一套配置(用于「添加模型提供商」) */
+/** 新建一套配置(用于「添加模型提供商」):不预填任何厂商/地址/模型 */
 export function createLlmProfile(partial: Partial<LlmProfile> = {}): LlmProfile {
-  return normalizeLlmProfile({
-    id: newId(),
-    name: '新配置',
-    baseUrl: 'https://api.deepseek.com/v1',
-    apiKey: '',
-    model: 'deepseek-flash',
-    models: ['deepseek-flash'],
-    protocol: 'openai',
-    ...partial,
-  })
+  return { id: newId(), name: '', baseUrl: '', apiKey: '', model: '', models: [], protocol: 'openai', ...partial }
 }
 
-const DEFAULT_PROFILE = createLlmProfile({ name: 'DeepSeek' })
+/** 完全没有配置时给引擎的占位(chatCompletion 会直接抛「未配置模型」) */
+const EMPTY_PROFILE: LlmProfile = { id: '', name: '', baseUrl: '', apiKey: '', model: '', models: [], protocol: 'openai' }
 
 /** 读取本地字符串(Node 测试环境无 localStorage 时返回 null) */
 function readLocal(key: string): string | null {
@@ -149,10 +141,10 @@ export function loadLlmProfiles(): LlmProfilesState {
       const migrated = normalizeLlmProfile({
         id: newId(),
         name: hostName(old.baseUrl ?? ''),
-        baseUrl: old.baseUrl ?? DEFAULT_PROFILE.baseUrl,
+        baseUrl: old.baseUrl ?? '',
         apiKey: old.apiKey ?? '',
-        model: old.model ?? DEFAULT_PROFILE.model,
-        models: [old.model ?? DEFAULT_PROFILE.model],
+        model: old.model ?? '',
+        models: old.model ? [old.model] : [],
         protocol: old.provider === 'anthropic' || old.protocol === 'anthropic' ? 'anthropic' : 'openai',
       })
       const state: LlmProfilesState = { activeId: migrated.id, profiles: [migrated] }
@@ -167,7 +159,16 @@ export function loadLlmProfiles(): LlmProfilesState {
       /* 旧配置损坏:用默认 */
     }
   }
-  return { activeId: DEFAULT_PROFILE.id, profiles: [DEFAULT_PROFILE] }
+  return { activeId: '', profiles: [] }
+}
+
+/** 通知 UI(顶部模型切换器)配置有更新;Node 环境无 window,忽略 */
+function notifyProfilesChanged(): void {
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('llm-profiles-changed'))
+  } catch {
+    /* 忽略 */
+  }
 }
 
 /** 保存全部配置(自动归一化 id/协议) */
@@ -176,6 +177,7 @@ export function saveLlmProfiles(state: LlmProfilesState): void {
     const profiles = state.profiles.map((p) => normalizeLlmProfile(p))
     const activeId = profiles.some((p) => p.id === state.activeId) ? state.activeId : profiles[0]?.id ?? ''
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ activeId, profiles }))
+    notifyProfilesChanged()
   } catch {
     /* 存储不可用时静默失败 */
   }
@@ -184,7 +186,7 @@ export function saveLlmProfiles(state: LlmProfilesState): void {
 /** 引擎读取当前启用的档案 */
 export function getLlmConfig(): LlmConfig {
   const state = loadLlmProfiles()
-  return state.profiles.find((p) => p.id === state.activeId) ?? state.profiles[0] ?? DEFAULT_PROFILE
+  return state.profiles.find((p) => p.id === state.activeId) ?? state.profiles[0] ?? EMPTY_PROFILE
 }
 
 /* ---------------- 游戏规则文件读写(前端编辑器) ---------------- */
