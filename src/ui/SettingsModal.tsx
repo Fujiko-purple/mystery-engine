@@ -86,10 +86,10 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
       open={open}
       onClose={onClose}
       zClass="z-[55]"
-      cardClass="h-[84vh] w-[min(1120px,94vw)] overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/80 backdrop-blur-md"
+      cardClass="h-[90vh] w-[min(1420px,96vw)] overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/80 backdrop-blur-md"
     >
       <div className="flex h-full min-h-0">
-        <aside className="flex w-44 shrink-0 flex-col border-r border-slate-800 bg-slate-950/40 p-3">
+        <aside className="flex w-48 shrink-0 flex-col border-r border-slate-800 bg-slate-950/40 p-3">
           <div className="mb-4 flex items-center justify-between px-1">
             <h2 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
               <Icon name="cog" size={16} />

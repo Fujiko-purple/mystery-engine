@@ -138,7 +138,7 @@ function ConditionEditor({
     return (
       <button
         onClick={() => onChange({ variable: 'review.pass', operator: 'eq', value: true })}
-        className="rounded border border-dashed border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-500 hover:border-violet-500/50 hover:text-violet-300"
+        className="rounded border border-dashed border-slate-700 px-1.5 py-0.5 text-[11px] text-slate-500 hover:border-violet-500/50 hover:text-violet-300"
       >
         ＋ 添加条件
       </button>
@@ -151,12 +151,12 @@ function ConditionEditor({
         value={condition.variable}
         onChange={(e) => onChange({ ...condition, variable: e.target.value })}
         placeholder="变量,如 review.pass"
-        className="w-[132px] rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 outline-none focus:border-violet-500"
+        className="w-[132px] rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[11px] text-slate-300 outline-none focus:border-violet-500"
       />
       <select
         value={condition.operator}
         onChange={(e) => onChange({ ...condition, operator: e.target.value as ConditionOperator })}
-        className="rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-[10px] text-slate-300 outline-none"
+        className="rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-[11px] text-slate-300 outline-none"
       >
         {CONDITION_OPERATORS.map((op) => <option key={op.id} value={op.id}>{op.label}</option>)}
       </select>
@@ -165,10 +165,10 @@ function ConditionEditor({
           value={displayConditionValue(condition)}
           onChange={(e) => onChange({ ...condition, value: parseConditionValue(e.target.value) })}
           placeholder="值"
-          className="w-[76px] rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 outline-none focus:border-violet-500"
+          className="w-[76px] rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[11px] text-slate-300 outline-none focus:border-violet-500"
         />
       )}
-      <button onClick={() => onChange(undefined)} className="px-1 text-[10px] text-slate-600 hover:text-red-300" title="移除条件">×</button>
+      <button onClick={() => onChange(undefined)} className="px-1 text-[11px] text-slate-600 hover:text-red-300" title="移除条件">×</button>
     </div>
   )
 }
@@ -244,7 +244,7 @@ export function PipelinePanel() {
       <div className="min-w-0 flex-1">
         <div className="mb-3">
           <h3 className="text-base font-semibold text-slate-200">流程拓扑</h3>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-sm text-slate-500">
             滚轮缩放、拖拽平移。阶段可新增/删除/上下重排;支持进入条件与执行后条件分支,每个阶段绑定提示词/模型/参数。
           </p>
         </div>
@@ -253,23 +253,23 @@ export function PipelinePanel() {
           <select
             value={addStageId}
             onChange={(e) => setAddStageId(e.target.value)}
-            className="min-w-0 flex-1 rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none"
+            className="min-w-0 flex-1 rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-300 outline-none"
           >
             {catalog.map((s) => (
               <option key={s.id} value={s.id}>{s.name}{s.id === CUSTOM_STAGE_ID ? '(绑定任意提示词)' : ''}</option>
             ))}
           </select>
-          <button onClick={addStage} className="rounded bg-violet-600 px-2 py-1 text-xs text-white hover:bg-violet-500">＋ 新增阶段</button>
+          <button onClick={addStage} className="rounded bg-violet-600 px-2 py-1 text-sm text-white hover:bg-violet-500">＋ 新增阶段</button>
           <button
             onClick={() => { if (window.confirm('恢复默认流程?当前拓扑编辑会丢失。')) commit(resetPipelineTopology()) }}
-            className="rounded border border-slate-700 px-2 py-1 text-xs text-slate-400 hover:text-slate-200"
+            className="rounded border border-slate-700 px-2 py-1 text-sm text-slate-400 hover:text-slate-200"
           >
             恢复默认
           </button>
         </div>
 
         {issues.length > 0 && (
-          <div className="mb-2 space-y-1 rounded-lg border border-amber-500/20 bg-amber-500/5 px-2 py-1.5 text-[10px] text-amber-200/80">
+          <div className="mb-2 space-y-1 rounded-lg border border-amber-500/20 bg-amber-500/5 px-2 py-1.5 text-[11px] text-amber-200/80">
             {issues.slice(0, 3).map((issue, i) => (
               <div key={i}>{issue.level === 'error' ? '⛔' : '⚠️'} {issue.message}</div>
             ))}
@@ -279,7 +279,7 @@ export function PipelinePanel() {
 
         <div
           ref={viewportRef}
-          className="relative h-[54vh] touch-none select-none overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60 cursor-grab active:cursor-grabbing"
+          className="relative h-[64vh] touch-none select-none overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60 cursor-grab active:cursor-grabbing"
           style={{ backgroundImage: 'radial-gradient(circle, rgba(148,163,184,0.16) 1px, transparent 1px)', backgroundSize: '18px 18px' }}
           onWheel={(e) => {
             e.preventDefault()
@@ -302,16 +302,16 @@ export function PipelinePanel() {
           onPointerCancel={() => { dragRef.current = null }}
         >
           <div className="absolute left-3 top-3 z-20 flex items-center gap-1">
-            <button onClick={() => zoomAt(zoom + 0.1)} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">＋</button>
-            <button onClick={() => zoomAt(zoom - 0.1)} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">－</button>
-            <button onClick={() => { setZoom(1); setPan({ x: 24, y: 12 }) }} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-[10px] text-slate-400">重置</button>
-            <span className="px-1 text-[10px] text-slate-600">{Math.round(zoom * 100)}%</span>
+            <button onClick={() => zoomAt(zoom + 0.1)} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-sm text-slate-300">＋</button>
+            <button onClick={() => zoomAt(zoom - 0.1)} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-sm text-slate-300">－</button>
+            <button onClick={() => { setZoom(1); setPan({ x: 24, y: 12 }) }} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-[11px] text-slate-400">重置</button>
+            <span className="px-1 text-[11px] text-slate-600">{Math.round(zoom * 100)}%</span>
           </div>
           <div
-            className="pointer-events-none absolute left-0 top-0 w-[540px] will-change-transform"
+            className="pointer-events-none absolute left-0 top-0 w-[600px] will-change-transform"
             style={{ transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px) scale(' + zoom + ')' , transformOrigin: '0 0' }}
           >
-            <svg width="540" height={topology.nodes.length * 110 + 50} className="absolute left-0 top-0">
+            <svg width="600" height={topology.nodes.length * 126 + 50} className="absolute left-0 top-0">
               <defs>
                 <marker id="flow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
                   <path d="M 0 0 L 10 5 L 0 10 z" fill="rgb(100 116 139)" />
@@ -321,19 +321,19 @@ export function PipelinePanel() {
                 </marker>
               </defs>
               {topology.nodes.map((node, i) => {
-                const y = 30 + i * 110
+                const y = 30 + i * 126
                 return (
                   <g key={node.id}>
                     {i < topology.nodes.length - 1 && (
-                      <path d={'M32 ' + (y + 38) + ' L36 ' + (y + 102)} stroke="rgb(71 85 105)" strokeWidth="1" strokeDasharray="3 4" fill="none" markerEnd="url(#flow-arrow)" />
+                      <path d={'M32 ' + (y + 42) + ' L32 ' + (y + 118)} stroke="rgb(71 85 105)" strokeWidth="1" strokeDasharray="3 4" fill="none" markerEnd="url(#flow-arrow)" />
                     )}
                     {node.branches.map((branch, bi) => {
                       if (!branch.target || branch.target === END_NODE) return null
                       const ti = topology.nodes.findIndex((n) => n.id === branch.target)
                       if (ti < 0) return null
-                      const ty = 30 + ti * 110
+                      const ty = 30 + ti * 126
                       return (
-                        <path key={branch.id + bi} d={'M356 ' + (y + 30) + ' C430 ' + (y + 30) + ' 430 ' + (ty + 30) + ' 356 ' + (ty + 30)} stroke="rgb(56 189 248 / 0.55)" strokeWidth="1.2" fill="none" strokeDasharray="4 3" markerEnd="url(#flow-arrow)" />
+                        <path key={branch.id + bi} d={'M396 ' + (y + 36) + ' C430 ' + (y + 36) + ' 430 ' + (ty + 36) + ' 396 ' + (ty + 36)} stroke="rgb(56 189 248 / 0.55)" strokeWidth="1.2" fill="none" strokeDasharray="4 3" markerEnd="url(#flow-arrow)" />
                       )
                     })}
                   </g>
@@ -343,10 +343,10 @@ export function PipelinePanel() {
                 const turn = topology.nodes.find((n) => n.stageId === 'turn')
                 if (!turn) return null
                 const ti = topology.nodes.findIndex((n) => n.id === turn.id)
-                const y = 30 + ti * 110
+                const y = 30 + ti * 126
                 return (
                   <g>
-                    <path d={'M356 ' + (y + 22) + ' C424 ' + (y + 2) + ' 424 ' + (y + 82) + ' 356 ' + (y + 54)} stroke="rgb(167 139 250 / 0.8)" strokeWidth="1.3" fill="none" markerEnd="url(#flow-arrow-violet)" />
+                    <path d={'M396 ' + (y + 26) + ' C424 ' + (y + 2) + ' 424 ' + (y + 94) + ' 396 ' + (y + 62)} stroke="rgb(167 139 250 / 0.8)" strokeWidth="1.3" fill="none" markerEnd="url(#flow-arrow-violet)" />
                     <text x="372" y={y - 2} fill="rgb(196 181 253)" fontSize="8.5">正文/选项 ⇄ 玩家行动</text>
                   </g>
                 )
@@ -357,11 +357,11 @@ export function PipelinePanel() {
                 if (!review || !revise) return null
                 const ri = topology.nodes.findIndex((n) => n.id === review.id)
                 const vi = topology.nodes.findIndex((n) => n.id === revise.id)
-                const ry = 30 + ri * 110
-                const vy = 30 + vi * 110
+                const ry = 30 + ri * 126
+                const vy = 30 + vi * 126
                 return (
                   <g>
-                    <path d={'M356 ' + (vy + 30) + ' C430 ' + (vy + 30) + ' 430 ' + (ry + 30) + ' 356 ' + (ry + 30)} stroke="rgb(251 191 36 / 0.55)" strokeWidth="1.2" fill="none" strokeDasharray="4 3" markerEnd="url(#flow-arrow)" />
+                    <path d={'M396 ' + (vy + 36) + ' C430 ' + (vy + 36) + ' 430 ' + (ry + 36) + ' 396 ' + (ry + 36)} stroke="rgb(251 191 36 / 0.55)" strokeWidth="1.2" fill="none" strokeDasharray="4 3" markerEnd="url(#flow-arrow)" />
                     <text x="370" y={(ry + vy) / 2} fill="rgb(252 211 77)" fontSize="8.5">审查 FAIL ⇄ 修正</text>
                   </g>
                 )
@@ -371,9 +371,9 @@ export function PipelinePanel() {
               const def = getStageDef(node.stageId)
               const active = node.id === selected?.id
               const choice = resolvePipelineNodeChoice(node)
-              const y = 30 + i * 110
+              const y = 30 + i * 126
               return (
-                <div key={node.id} className={'group absolute ' + (node.enabled ? '' : 'opacity-50')} style={{ left: 56, top: y - 4, width: 300 }}>
+                <div key={node.id} className={'group absolute ' + (node.enabled ? '' : 'opacity-50')} style={{ left: 56, top: y - 4, width: 340 }}>
                   <div className={'absolute -left-10 top-0 flex h-8 w-8 items-center justify-center rounded-full border ' + (active ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-600 bg-slate-900 text-slate-400')}>
                     <Icon name={stageIcon(node.stageId)} size={15} />
                   </div>
@@ -381,14 +381,14 @@ export function PipelinePanel() {
                     onClick={() => setSelectedId(node.id)}
                     onPointerDown={(e) => e.stopPropagation()}
                     title={def?.description}
-                    className={'pointer-events-auto flex min-h-[62px] w-full flex-col items-start rounded-lg border px-3 py-1.5 text-left transition ' + (active ? 'border-violet-500/70 bg-violet-500/10 shadow-[0_0_0_1px_rgba(139,92,246,0.15)]' : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500')}
+                    className={'pointer-events-auto flex min-h-[72px] w-full flex-col items-start rounded-lg border px-3 py-1.5 text-left transition ' + (active ? 'border-violet-500/70 bg-violet-500/10 shadow-[0_0_0_1px_rgba(139,92,246,0.15)]' : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500')}
                   >
-                    <span className="flex w-full items-center gap-1.5 text-xs font-semibold text-slate-200">
-                      <span className="text-[10px] text-slate-500">{i + 1}.</span>
+                    <span className="flex w-full items-center gap-1.5 text-sm font-semibold text-slate-200">
+                      <span className="text-[11px] text-slate-500">{i + 1}.</span>
                       <span className="truncate">{node.name ?? def?.name ?? node.stageId}</span>
-                      {!node.enabled && <span className="ml-auto rounded bg-slate-800 px-1 text-[9px] text-slate-500">停用</span>}
+                      {!node.enabled && <span className="ml-auto rounded bg-slate-800 px-1 text-[10px] text-slate-500">停用</span>}
                     </span>
-                    <span className="mt-1 flex flex-wrap items-center gap-1 text-[9px] text-slate-500">
+                    <span className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
                       <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="note" size={9} />{node.promptId || '程序执行'}</span>
                       <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="brain" size={9} />{choice?.model || '未选择'}</span>
                       {node.params.temperature !== undefined && <span className="rounded bg-slate-950/70 px-1 py-0.5">T={node.params.temperature}</span>}
@@ -397,11 +397,11 @@ export function PipelinePanel() {
                       {node.branches.length > 0 && <span className="rounded bg-sky-500/10 px-1 py-0.5 text-sky-300/80">{node.branches.length} 分支</span>}
                     </span>
                   </button>
-                  <div className="pointer-events-auto absolute left-[308px] top-1 hidden shrink-0 items-center gap-0.5 group-hover:flex">
+                  <div className="pointer-events-auto absolute left-[348px] top-1 hidden shrink-0 items-center gap-0.5 group-hover:flex">
                     <button onClick={() => commit(movePipelineNode(topology, node.id, -1))} disabled={i === 0} className="rounded px-1 text-[11px] text-slate-500 hover:text-slate-200 disabled:opacity-20" title="上移">↑</button>
                     <button onClick={() => commit(movePipelineNode(topology, node.id, 1))} disabled={i === topology.nodes.length - 1} className="rounded px-1 text-[11px] text-slate-500 hover:text-slate-200 disabled:opacity-20" title="下移">↓</button>
-                    <button onClick={() => commit(duplicatePipelineNode(topology, node.id))} className="rounded px-1 text-[10px] text-slate-500 hover:text-slate-200" title="复制">⧉</button>
-                    <button onClick={() => commit(removePipelineNode(topology, node.id))} className="rounded px-1 text-[10px] text-slate-500 hover:text-red-300" title="删除">×</button>
+                    <button onClick={() => commit(duplicatePipelineNode(topology, node.id))} className="rounded px-1 text-[11px] text-slate-500 hover:text-slate-200" title="复制">⧉</button>
+                    <button onClick={() => commit(removePipelineNode(topology, node.id))} className="rounded px-1 text-[11px] text-slate-500 hover:text-red-300" title="删除">×</button>
                   </div>
                 </div>
               )
@@ -411,7 +411,7 @@ export function PipelinePanel() {
         </div>
       </div>
 
-      <div className="flex w-[350px] shrink-0 flex-col overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+      <div className="flex w-[400px] shrink-0 flex-col overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/40 p-3">
         {selected ? (
           <StageInspector
             key={selected.id}
@@ -423,7 +423,7 @@ export function PipelinePanel() {
             onDuplicate={() => commit(duplicatePipelineNode(topology, selected.id))}
           />
         ) : (
-          <div className="rounded-lg border border-dashed border-slate-700 p-3 text-xs text-slate-500">流程为空,请新增一个阶段。</div>
+          <div className="rounded-lg border border-dashed border-slate-700 p-3 text-sm text-slate-500">流程为空,请新增一个阶段。</div>
         )}
       </div>
 
@@ -531,13 +531,13 @@ function StageInspector({
 
   const isLlm = def?.kind === 'llm' || node.stageId === CUSTOM_STAGE_ID
   return (
-    <div className="flex h-full flex-col text-xs">
+    <div className="flex h-full flex-col text-sm">
       <div className="mb-2 flex items-center gap-2">
         <span className="flex h-7 w-7 items-center justify-center rounded-full bg-violet-500/15 text-violet-200"><Icon name={stageIcon(node.stageId)} size={14} /></span>
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold text-slate-200">{node.name ?? def?.name ?? node.stageId}</div>
-          <div className="text-[10px] text-slate-500">{stageLabel(node.stageId)} · {roleLabel(def?.role ?? stageRole(node.stageId))} · {def?.kind ?? 'llm'}</div>
-          <div className="mt-0.5 text-[10px] leading-relaxed text-slate-600">{def?.description}</div>
+          <div className="text-[11px] text-slate-500">{stageLabel(node.stageId)} · {roleLabel(def?.role ?? stageRole(node.stageId))} · {def?.kind ?? 'llm'}</div>
+          <div className="mt-0.5 text-[11px] leading-relaxed text-slate-600">{def?.description}</div>
         </div>
       </div>
 
@@ -546,22 +546,22 @@ function StageInspector({
         <input type="checkbox" checked={node.enabled} onChange={(e) => onToggle(e.target.checked)} className="accent-violet-500" />
       </label>
 
-      <label className="mb-2 block text-[10px] text-slate-500">
+      <label className="mb-2 block text-[11px] text-slate-500">
         显示名(可选)
         <input
           value={node.name ?? ''}
           onChange={(e) => onChange({ name: e.target.value || undefined })}
           placeholder={def?.name}
-          className="mt-0.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none focus:border-violet-500"
+          className="mt-0.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-300 outline-none focus:border-violet-500"
         />
       </label>
 
       <div className="mb-2 border-t border-slate-800 pt-2">
-        <div className="mb-1 text-[10px] text-slate-500">绑定提示词</div>
+        <div className="mb-1 text-[11px] text-slate-500">绑定提示词</div>
         <select
           value={node.promptId}
           onChange={(e) => onChange({ promptId: e.target.value })}
-          className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300 outline-none"
+          className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-300 outline-none"
         >
           <option value="">程序执行 / 不绑定</option>
           {PROMPT_DEFS.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}
@@ -576,7 +576,7 @@ function StageInspector({
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               spellCheck={false}
-              className="min-h-[150px] w-full resize-none rounded-lg border border-slate-700 bg-slate-950 p-2 font-mono text-[11px] leading-relaxed text-slate-300 outline-none focus:border-violet-500"
+              className="min-h-[220px] w-full resize-y rounded-lg border border-slate-700 bg-slate-950 p-2.5 font-mono text-[13px] leading-relaxed text-slate-300 outline-none focus:border-violet-500"
             />
             <div className="mt-1 flex gap-1.5">
               <button onClick={() => void savePrompt()} className="rounded bg-violet-600 px-2 py-1 text-[11px] text-white hover:bg-violet-500">保存提示词</button>
@@ -585,41 +585,41 @@ function StageInspector({
             </div>
           </>
         ) : (
-          <div className="mt-1 rounded-lg border border-dashed border-slate-700 p-2 text-[10px] text-slate-500">该阶段没有绑定提示词(程序执行)。</div>
+          <div className="mt-1 rounded-lg border border-dashed border-slate-700 p-2 text-[11px] text-slate-500">该阶段没有绑定提示词(程序执行)。</div>
         )}
       </div>
 
       {isLlm && (
         <div className="mb-2 border-t border-slate-800 pt-2">
-          <div className="mb-1 text-[10px] text-slate-500">绑定模型(覆盖阶段路由/{roleLabel(stageRole(node.stageId))})</div>
+          <div className="mb-1 text-[11px] text-slate-500">绑定模型(覆盖阶段路由/{roleLabel(stageRole(node.stageId))})</div>
           <select
             value={node.model ? node.model.profileId + '|' + node.model.model : ''}
             onChange={(e) => setModel(e.target.value)}
-            className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300 outline-none"
+            className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-300 outline-none"
           >
             <option value="">继承角色({roleLabel(stageRole(node.stageId))})</option>
             {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
-          <div className="mt-1 text-[10px] text-slate-600">实际生效:{choice ? choice.model : '未解析到模型'}</div>
+          <div className="mt-1 text-[11px] text-slate-600">实际生效:{choice ? choice.model : '未解析到模型'}</div>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <label className="text-[10px] text-slate-500">
+            <label className="text-[11px] text-slate-500">
               温度
               <input
                 type="number" step="0.1" min="0" max="2"
                 value={node.params.temperature ?? ''}
                 onChange={(e) => setParam('temperature', e.target.value)}
                 placeholder="默认"
-                className="mt-0.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none"
+                className="mt-0.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-300 outline-none"
               />
             </label>
-            <label className="text-[10px] text-slate-500">
+            <label className="text-[11px] text-slate-500">
               最大 tokens
               <input
                 type="number" step="1024" min="256"
                 value={node.params.maxTokens ?? ''}
                 onChange={(e) => setParam('maxTokens', e.target.value)}
                 placeholder="自动"
-                className="mt-0.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none"
+                className="mt-0.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-300 outline-none"
               />
             </label>
           </div>
@@ -627,7 +627,7 @@ function StageInspector({
       )}
 
       <div className="mb-2 border-t border-slate-800 pt-2">
-        <div className="mb-1 flex items-center justify-between text-[10px] text-slate-500">
+        <div className="mb-1 flex items-center justify-between text-[11px] text-slate-500">
           <span>进入条件</span>
           <span className="text-slate-600">不满足则跳过本阶段</span>
         </div>
@@ -635,27 +635,27 @@ function StageInspector({
       </div>
 
       <div className="mb-2 border-t border-slate-800 pt-2">
-        <div className="mb-1 flex items-center justify-between text-[10px] text-slate-500">
+        <div className="mb-1 flex items-center justify-between text-[11px] text-slate-500">
           <span>执行后分支</span>
-          <button onClick={addBranch} className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-slate-200">＋ 分支</button>
+          <button onClick={addBranch} className="rounded border border-slate-700 px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-slate-200">＋ 分支</button>
         </div>
         {node.branches.length === 0 ? (
-          <div className="rounded border border-dashed border-slate-700 px-2 py-1 text-[10px] text-slate-600">无分支:执行后顺序进入下一阶段。</div>
+          <div className="rounded border border-dashed border-slate-700 px-2 py-1 text-[11px] text-slate-600">无分支:执行后顺序进入下一阶段。</div>
         ) : (
           <div className="space-y-1.5">
             {node.branches.map((branch, i) => (
               <div key={branch.id} className="rounded-lg border border-slate-800 bg-slate-950/50 p-1.5">
                 <div className="flex items-center gap-1">
-                  <span className="text-[10px] text-slate-500">#{i + 1}</span>
+                  <span className="text-[11px] text-slate-500">#{i + 1}</span>
                   <select
                     value={branch.target ?? END_NODE}
                     onChange={(e) => setBranch(i, { target: e.target.value })}
-                    className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-[10px] text-slate-300 outline-none"
+                    className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-[11px] text-slate-300 outline-none"
                   >
                     <option value={END_NODE}>结束流程</option>
                     {topology.nodes.map((n) => <option key={n.id} value={n.id}>{n.name ?? getStageDef(n.stageId)?.name ?? n.id}</option>)}
                   </select>
-                  <button onClick={() => removeBranch(i)} className="px-1 text-[10px] text-slate-600 hover:text-red-300">×</button>
+                  <button onClick={() => removeBranch(i)} className="px-1 text-[11px] text-slate-600 hover:text-red-300">×</button>
                 </div>
                 <div className="mt-1">
                   <ConditionEditor condition={branch.when} onChange={(when) => setBranch(i, { when })} />
