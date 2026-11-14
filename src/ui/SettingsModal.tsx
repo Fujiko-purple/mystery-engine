@@ -5,11 +5,12 @@
  * - 提示词覆盖写 config/prompt-overrides.json;每次保存追加版本记录
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   getLlmConfig,
   loadLlmProfiles,
   loadLlmRouting,
+  resolveLlmChoice,
   saveLlmRouting,
   stageRole,
   type LlmProfilesState,
@@ -32,7 +33,6 @@ interface PromptOverride {
 
 export function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [tab, setTab] = useState<TabId>('overview')
-  const [promptFocus, setPromptFocus] = useState<string | null>(null)
 
   const tabs: Array<{ id: TabId; label: string; icon: IconName }> = [
     { id: 'overview', label: '概览', icon: 'gamepad' },
@@ -45,11 +45,6 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
     { id: 'appearance', label: '外观', icon: 'picture' },
     { id: 'archive', label: '档案库', icon: 'book' },
   ]
-
-  function openPrompt(id: string) {
-    setPromptFocus(id)
-    setTab('prompts')
-  }
 
   return (
     <ModalFrame
@@ -89,8 +84,8 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
 
         <section className="h-full min-w-0 flex-1 overflow-y-auto p-5">
           {tab === 'overview' && <OverviewPanel onOpenTrace={() => setTab('trace')} />}
-          {tab === 'pipeline' && <PipelinePanel onSelectPrompt={openPrompt} />}
-          {tab === 'prompts' && <PromptPanel focusId={promptFocus} />}
+          {tab === 'pipeline' && <PipelinePanel />}
+          {tab === 'prompts' && <PromptPanel focusId={null} />}
           {tab === 'models' && <ModelRoutingPanel onOpenApi={() => setTab('providers')} />}
           {tab === 'trace' && <TracePanel />}
           {tab === 'data' && <DataPanel />}
@@ -157,54 +152,182 @@ function OverviewPanel({ onOpenTrace }: { onOpenTrace: () => void }) {
   )
 }
 
-function PipelinePanel({ onSelectPrompt }: { onSelectPrompt: (id: string) => void }) {
-  const [overrides, setOverrides] = useState<Record<string, PromptOverride>>({})
+function PipelinePanel() {
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [selectedId, setSelectedId] = useState<string>(PIPELINE_STAGES[0]?.id ?? '')
+  const [, forceRefresh] = useState(0)
+  const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
+
+  // 模型路由变更后刷新节点上的「实际生效模型」
   useEffect(() => {
-    void fetch('/api/prompts').then((r) => r.json()).then((d: { overrides?: Record<string, PromptOverride> }) => setOverrides(d.overrides ?? {})).catch(() => {})
+    const refresh = () => forceRefresh((v) => v + 1)
+    window.addEventListener('llm-profiles-changed', refresh)
+    return () => window.removeEventListener('llm-profiles-changed', refresh)
   }, [])
 
+  const selected = PIPELINE_STAGES.find((s) => s.id === selectedId) ?? PIPELINE_STAGES[0]
+  const nodeH = 118
+  const contentH = PIPELINE_STAGES.length * nodeH + 40
+
   return (
-    <div>
-      <SectionTitle title="流程" desc="从上到下是数据流向:阶段 → 提示词 → 实际模型。点阶段跳到对应提示词。" />
-      <div className="relative">
-        {PIPELINE_STAGES.map((stage, i) => {
-          const def = PROMPT_DEFS.find((p) => p.id === stage.promptId)
-          const model = stage.promptId ? getLlmConfig(stage.id).model : '程序执行'
-          const version = stage.promptId && overrides[stage.promptId] ? 'v' + overrides[stage.promptId].version : '默认'
-          return (
-            <div key={stage.id} className="relative flex gap-3 pb-3 last:pb-0">
-              {/* 竖向流向线 */}
-              {i < PIPELINE_STAGES.length - 1 && (
-                <span className="absolute bottom-0 left-[15px] top-9 w-px bg-slate-700" aria-hidden="true" />
-              )}
-              <div className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-violet-500/40 bg-slate-900 text-violet-300">
-                <Icon name={stage.icon} size={15} />
-              </div>
-              <button
-                onClick={() => stage.promptId && onSelectPrompt(stage.promptId)}
-                className="min-w-0 flex-1 rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-left transition hover:border-violet-500/40"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-slate-200">{i + 1}. {stage.name}</span>
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">{stage.kind}</span>
+    <div className="flex h-full min-h-0 gap-3">
+      <div className="min-w-0 flex-1">
+        <SectionTitle title="流程" desc="可缩放/拖拽的数据流画布;点击节点在右侧直接编辑提示词与模型。" />
+        <div
+          className="relative h-[58vh] overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60"
+          onWheel={(e) => {
+            e.preventDefault()
+            setZoom((z) => Math.min(1.6, Math.max(0.55, z - e.deltaY * 0.001)))
+          }}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest('button')) return
+            dragRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y }
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            const d = dragRef.current
+            if (!d) return
+            setPan({ x: d.panX + e.clientX - d.x, y: d.panY + e.clientY - d.y })
+          }}
+          onPointerUp={(e) => {
+            dragRef.current = null
+            e.currentTarget.releasePointerCapture(e.pointerId)
+          }}
+        >
+          <div className="absolute left-3 top-3 z-20 flex gap-1">
+            <button onClick={() => setZoom((z) => Math.min(1.6, z + 0.1))} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">＋</button>
+            <button onClick={() => setZoom((z) => Math.max(0.55, z - 0.1))} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">－</button>
+            <button onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-[10px] text-slate-400">重置</button>
+          </div>
+          <div
+            className="absolute left-0 top-0"
+            style={{ transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px) scale(' + zoom + ')' , transformOrigin: '0 0' }}
+          >
+            <svg width="640" height={contentH} className="absolute left-0 top-0">
+              <line x1="56" y1="56" x2="56" y2={contentH - 36} stroke="rgb(71 85 105)" strokeWidth="1" strokeDasharray="3 4" />
+            </svg>
+            {PIPELINE_STAGES.map((stage, i) => {
+              const def = PROMPT_DEFS.find((p) => p.id === stage.promptId)
+              const model = stage.promptId ? getLlmConfig(stage.id).model : '程序执行'
+              return (
+                <div key={stage.id} className="absolute flex items-center gap-3" style={{ left: 28, top: 32 + i * nodeH }}>
+                  <div className={'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ' + (selectedId === stage.id ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-600 bg-slate-900 text-slate-400')}>
+                    <Icon name={stage.icon} size={16} />
+                  </div>
+                  <button
+                    onClick={() => setSelectedId(stage.id)}
+                    className={'w-[500px] rounded-xl border p-3 text-left transition ' + (selectedId === stage.id ? 'border-violet-500/60 bg-violet-500/10' : 'border-slate-800 bg-slate-950/80 hover:border-slate-600')}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-slate-200">{i + 1}. {stage.name}</span>
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">{stage.kind}</span>
+                    </div>
+                    <div className="mt-1 text-xs text-slate-500">{stage.description}</div>
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5"><Icon name={def?.icon ?? 'note'} size={11} />{def?.id ?? '无提示词'}</span>
+                      <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5"><Icon name="brain" size={11} />{model || '未选择模型'}</span>
+                    </div>
+                  </button>
                 </div>
-                <div className="mt-1 text-xs text-slate-500">{stage.description}</div>
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                  <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5">
-                    <Icon name={def?.icon ?? 'note'} size={11} />
-                    {def?.id ?? '无提示词'}
-                  </span>
-                  <span className="rounded bg-slate-900 px-1.5 py-0.5">{version}</span>
-                  <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5">
-                    <Icon name="brain" size={11} />
-                    {model || '未选择模型'}
-                  </span>
-                  <span className="rounded bg-slate-900 px-1.5 py-0.5">role: {stage.role}</span>
-                </div>
-              </button>
-            </div>
-          )
-        })}
+              )
+            })}
+          </div>
+        </div>
+      </div>
+      <div className="w-[360px] shrink-0 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+        {selected && <StageInspector stage={selected} key={selected.id} />}
+      </div>
+    </div>
+  )
+}
+
+function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) {
+  const [overrides, setOverrides] = useState<Record<string, PromptOverride>>({})
+  const [draft, setDraft] = useState('')
+  const [msg, setMsg] = useState('')
+  const [profiles] = useState<LlmProfilesState>(() => loadLlmProfiles())
+  const [routing, setRouting] = useState(() => loadLlmRouting())
+  const def = PROMPT_DEFS.find((p) => p.id === stage.promptId)
+  const options = useMemo(() => choiceOptions(profiles), [profiles])
+  const choice = resolveLlmChoice(stage.id)
+
+  async function loadOverrides() {
+    const d = (await (await fetch('/api/prompts')).json()) as { overrides?: Record<string, PromptOverride> }
+    setOverrides(d.overrides ?? {})
+  }
+  useEffect(() => {
+    void loadOverrides()
+  }, [])
+  useEffect(() => {
+    if (def) setDraft(overrides[def.id]?.text ?? def.defaultText)
+    setMsg('')
+  }, [def?.id, overrides])
+
+  async function savePrompt() {
+    if (!def) return
+    const res = await fetch('/api/prompts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: def.id, text: draft }) })
+    if (!res.ok) { setMsg('✗ ' + await res.text()); return }
+    window.dispatchEvent(new Event('prompts-changed'))
+    await loadOverrides()
+    setMsg('✓ 已保存;下一轮生效')
+  }
+  async function resetPrompt() {
+    if (!def) return
+    await fetch('/api/prompts?id=' + encodeURIComponent(def.id), { method: 'DELETE' })
+    window.dispatchEvent(new Event('prompts-changed'))
+    await loadOverrides()
+    setMsg('✓ 已恢复默认')
+  }
+  function setStageModel(value: string) {
+    const [profileId, model] = value.split('|')
+    const next = { ...routing, stages: { ...routing.stages } }
+    if (value) next.stages[stage.id] = { profileId, model }
+    else delete next.stages[stage.id]
+    setRouting(next)
+    saveLlmRouting(next)
+  }
+
+  return (
+    <div className="text-xs">
+      <div className="mb-2 flex items-center gap-2">
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-violet-500/15 text-violet-200"><Icon name={stage.icon} size={14} /></span>
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold text-slate-200">{stage.name}</div>
+          <div className="text-[10px] text-slate-500">{stage.id} · {stage.role}</div>
+        </div>
+      </div>
+      {def ? (
+        <>
+          <div className="mb-1 flex items-center justify-between text-slate-500">
+            <span className="inline-flex items-center gap-1"><Icon name={def.icon} size={12} />{def.id}</span>
+            <span>{overrides[def.id] ? 'v' + overrides[def.id].version : '默认'}</span>
+          </div>
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            spellCheck={false}
+            className="h-48 w-full resize-none rounded-lg border border-slate-700 bg-slate-950 p-2 font-mono text-[11px] leading-relaxed text-slate-300 outline-none focus:border-violet-500"
+          />
+          <div className="mt-1 flex gap-1.5">
+            <button onClick={() => void savePrompt()} className="rounded bg-violet-600 px-2 py-1 text-[11px] text-white hover:bg-violet-500">保存提示词</button>
+            <button onClick={() => void resetPrompt()} className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-400 hover:text-slate-200">恢复默认</button>
+            <span className={msg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400'}>{msg}</span>
+          </div>
+        </>
+      ) : (
+        <div className="rounded-lg border border-dashed border-slate-700 p-3 text-slate-500">该阶段由程序直接执行,没有提示词。</div>
+      )}
+      <div className="mt-3 border-t border-slate-800 pt-2">
+        <div className="mb-1 text-slate-500">阶段模型(覆盖角色/{stageRole(stage.id)})</div>
+        <select
+          value={choice ? choice.profileId + '|' + choice.model : ''}
+          onChange={(e) => setStageModel(e.target.value)}
+          className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300 outline-none"
+        >
+          <option value="">继承角色({stageRole(stage.id)})</option>
+          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
       </div>
     </div>
   )
@@ -414,6 +537,18 @@ function choiceOptions(profiles: LlmProfilesState) {
   )
 }
 
+function roleIcon(role: string): IconName {
+  const map: Record<string, IconName> = {
+    director: 'sparkles',
+    narrator: 'message',
+    reviewer: 'shield',
+    judge: 'gavel',
+    human: 'users',
+    state: 'archive',
+  }
+  return map[role] ?? 'brain'
+}
+
 function ModelRoutingPanel({ onOpenApi }: { onOpenApi: () => void }) {
   const [profiles] = useState<LlmProfilesState>(() => loadLlmProfiles())
   const [routing, setRouting] = useState(() => loadLlmRouting())
@@ -457,7 +592,7 @@ function ModelRoutingPanel({ onOpenApi }: { onOpenApi: () => void }) {
               const choice = routing.roles[role]
               return (
                 <div key={role} className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/30 p-2">
-                  <span className="w-20 shrink-0 text-xs text-slate-400">{role}</span>
+                  <span className="flex w-20 shrink-0 items-center gap-1.5 text-xs text-slate-400"><Icon name={roleIcon(role)} size={12} />{role}</span>
                   <select
                     value={choice ? choice.profileId + '|' + choice.model : ''}
                     onChange={(e) => updateRole(role, e.target.value)}
@@ -478,7 +613,7 @@ function ModelRoutingPanel({ onOpenApi }: { onOpenApi: () => void }) {
               const choice = routing.stages[stage.id]
               return (
                 <div key={stage.id} className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/30 p-2">
-                  <span className="w-28 shrink-0 text-xs text-slate-400">{stage.name}</span>
+                  <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-slate-400"><Icon name={stage.icon} size={12} />{stage.name}</span>
                   <select
                     value={choice ? choice.profileId + '|' + choice.model : ''}
                     onChange={(e) => updateStage(stage.id, e.target.value)}

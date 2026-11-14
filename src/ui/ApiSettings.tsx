@@ -12,6 +12,7 @@ import {
   normalizeBaseUrl,
   normalizeLlmProfile,
   saveLlmProfiles,
+  selectLlmModel,
   type LlmModel,
   type LlmProfile,
   type LlmProfilesState,
@@ -140,6 +141,7 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                     <span className={'h-2 w-2 shrink-0 rounded-full ' + (selected ? 'bg-emerald-400' : 'bg-slate-600')} />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
+                        <Icon name="cloud" size={13} className="shrink-0 text-slate-500" />
                         <span className="truncate font-medium text-slate-200">{p.name || '未命名配置'}</span>
                         {selected && (
                           <span className="shrink-0 rounded bg-emerald-500/15 px-1 py-0.5 text-[10px] text-emerald-300">
@@ -151,6 +153,23 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                         {p.models.length} 个模型 · {p.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}
                         {selected && selectedModel ? ' · ' + selectedModel : ''}
                       </div>
+                      {p.models.length > 0 && (
+                        <select
+                          value={selected ? state.selection?.model ?? '' : ''}
+                          onChange={(e) => {
+                            if (!e.target.value) return
+                            selectLlmModel(p.id, e.target.value)
+                            setState(loadLlmProfiles())
+                          }}
+                          className="mt-1 max-w-full rounded-md border border-slate-700 bg-slate-950 px-1.5 py-1 text-[10px] text-slate-400 outline-none"
+                          title="直接切换这套配置的模型"
+                        >
+                          <option value="">切换模型…</option>
+                          {p.models.map((m) => (
+                            <option key={m.id} value={m.id}>{m.label || m.id}</option>
+                          ))}
+                        </select>
+                      )}
                     </div>
                   </div>
                   <button
