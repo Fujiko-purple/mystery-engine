@@ -332,10 +332,12 @@ async function runTurnInner(
   // 工具调用/工具结果只留在 logs/trace,不再污染下一轮上下文。
   const historyBefore = session.messages.slice()
   // 生图开关关闭:协议里的 add_scene_image 引导替换为空(AI 完全不知道配图功能)
-  const protocolSource = protocol ?? (await stagePromptText('turn', 'action-protocol', ACTION_PROTOCOL))
+  // 只有普通行动回合使用 ACTION_PROTOCOL;开局/推理/指控各有自己的提示词，
+  // 不能把 submit_turn 协议塞给只暴露 start_game/feedback/accuse 的阶段。
+  const protocolSource = protocol ?? (stage === 'turn' ? await stagePromptText('turn', 'action-protocol', ACTION_PROTOCOL) : '')
   const proto = protocolSource.replaceAll('__SCENE_IMAGE_HINT__', session.sceneImageTool === false ? '' : SCENE_IMAGE_HINT)
-  // 推理/指控回合(protocol 为空):不需要选项兜底,正文序号(推理梳理)不按选项列表误判
-  const noOptionsRound = protocol === ''
+  // 推理/指控/开局不需要选项兜底,正文序号不按选项列表误判
+  const noOptionsRound = protocol === '' || stage !== 'turn'
   session.messages.push({ role: 'user', content: userContent + proto })
   // 剧情彩蛋引导:有候选池时,在玩家消息末尾提示可让旧案人物客串(离注意力最近,遵循度高;
   // 真相生成不走 runTurn,故彩蛋不污染真相结构)
@@ -761,7 +763,7 @@ export const ACCUSE_PROMPT = `【最终指控】玩家指认:{{accusation}}。�
 本回合必须先输出正文,再调用 accuse——正文完整写出「真相揭示 + 事后收尾(后日谈)」:凶案:主角与凶手(如有)的对话、其他 NPC 的反应、主角与 NPC 的后续交流;无凶手的谜案:揭示真相的余韵(当事人的如释重负/遗憾/释然);指认错误:被冤枉者的反应与主角的愧疚。若想为后日谈配一张画面(如对峙/揭示真相的时刻),可调用 add_scene_image 描述。本回合无需提供选项。`
 
 /** 开局 prompt(治理中心可编辑) */
-export const START_GAME_PROMPT = `【开局】玩家选择了场景《{{caseName}}》{{sceneDescPart}},难度:{{difficulty}}。请调用 start_game 开始游戏,并生成完整开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点、第一组行动选项。`
+export const START_GAME_PROMPT = `【开局】玩家选择了场景《{{caseName}}》{{sceneDescPart}},难度:{{difficulty}}。请调用 start_game 开始游戏,并生成完整开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点;然后必须调用 set_options 提供第一组行动选项(1-4 个,cost 0/1)。`
 
 /* ---------------- 对外入口 ---------------- */
 
@@ -817,6 +819,10 @@ export async function startGame(
       callbacks,
       'opening',
     )
+  }
+  // 开局也必须保证有第一组选项:开局不走 countTurn,ensureOptions 的常规入口不会触发
+  if (session.state.phase === 'playing' && session.state.options.length === 0) {
+    await ensureOptions(session, true, false, callbacks, 'opening')
   }
   // 回放动作覆盖:开局消息是引擎指令(「玩家选择了场景…请调用 start_game」),
   // 直接显示会泄漏指令原文,换成简短的人类可读描述
