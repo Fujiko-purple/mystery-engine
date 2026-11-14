@@ -170,10 +170,17 @@ function truthTools() {
 const GAME_TOOLS = TOOLS.filter((t) => !TOOL_BY_NAME[t.function.name]?.truthOnly)
 
 /** 游戏回合工具:生图开关关闭时剔除 add_scene_image——AI 完全不知道配图功能(省 token/不白调) */
-function gameTools(session: GameSession) {
-  return session.sceneImageTool === false
-    ? GAME_TOOLS.filter((t) => t.function.name !== 'add_scene_image')
-    : GAME_TOOLS
+function gameTools(session: GameSession, stage = 'turn') {
+  // 阶段白名单:普通回合只给 submit_turn(一次提交),推理只给反馈工具,终局只给 accuse
+  const allowed: Record<string, string[]> = {
+    turn: ['submit_turn', 'add_scene_image', 'accuse'],
+    reasoning: ['feedback_mind_palace'],
+    accuse: ['accuse', 'add_scene_image'],
+    scene_generate: ['set_scene_options'],
+  }
+  const names = allowed[stage]
+  const base = names ? GAME_TOOLS.filter((t) => names.includes(t.function.name)) : GAME_TOOLS
+  return session.sceneImageTool === false ? base.filter((t) => t.function.name !== 'add_scene_image') : base
 }
 
 /** 真相生成失败分类:network(网络)/ api(API 错误)/ content(内容多次不过) */
@@ -238,6 +245,13 @@ async function runTurn(
   }
 }
 
+/** 回合成功后压缩历史:只保留玩家行动与最终正文,避免 tool_calls/tool 消息污染上下文 */
+function compactHistory(session: GameSession, before: LlmMessage[], userContent: string, finalText: string): void {
+  const action = extractAction(userContent) || userContent
+  session.messages = [...before, { role: 'user', content: action }, { role: 'assistant', content: finalText }]
+  session.msgLogged = session.messages.length
+}
+
 /** 实际回合循环(异常由 runTurn 统一回滚) */
 async function runTurnInner(
   session: GameSession,
@@ -248,6 +262,9 @@ async function runTurnInner(
   preserveLastText = false,
   stage = 'turn',
 ): Promise<GameState> {
+  // 本回合开始前的干净历史:成功后把本回合压成「玩家行动 → 正文」两条,
+  // 工具调用/工具结果只留在 logs/trace,不再污染下一轮上下文。
+  const historyBefore = session.messages.slice()
   // 生图开关关闭:协议里的 add_scene_image 引导替换为空(AI 完全不知道配图功能)
   const protocolSource = protocol ?? (await loadPrompt('action-protocol', ACTION_PROTOCOL))
   const proto = protocolSource.replace('__SCENE_IMAGE_HINT__', session.sceneImageTool === false ? '' : SCENE_IMAGE_HINT)
@@ -287,7 +304,7 @@ async function runTurnInner(
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     // 终局守卫:工具已把 phase 置为 ended(accuse/负面满→社交失败)后,不再发起新的 AI 请求
     if (session.state.phase === 'ended') break
-    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), gameTools(session), { stage, promptId: ({ turn: 'action-protocol', opening: 'start-game-prompt', scene_generate: 'scene-protocol', reasoning: 'reasoning-prompt', accuse: 'accuse-prompt' } as Record<string, string>)[stage], runId: session.runId, turn: session.state.turnCount }, callbacks)
+    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), gameTools(session, stage), { stage, promptId: ({ turn: 'action-protocol', opening: 'start-game-prompt', scene_generate: 'scene-protocol', reasoning: 'reasoning-prompt', accuse: 'accuse-prompt' } as Record<string, string>)[stage], runId: session.runId, turn: session.state.turnCount }, callbacks)
     truncated = truncated || !!isTruncated
     // 记录思维链(取最后一次回复的,供前端诊断查看)
     if (reasoning) finalReasoning = reasoning
@@ -393,7 +410,7 @@ async function runTurnInner(
     if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks, stage)
     // 回合收尾:最终 AP 归零才开放终局判定(中途扣费又被奖励恢复不误触发)
     session.state = checkApExhausted(session.state)
-    session.messages.push({ role: 'assistant', content: finalText })
+    compactHistory(session, historyBefore, userContent, finalText)
     return finishTurn(session, finalText, countTurn, finalReasoning, playerAction, preserveLastText)
   }
 
@@ -407,6 +424,7 @@ async function runTurnInner(
     if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks, stage)
   }
   session.state = checkApExhausted(session.state)
+  compactHistory(session, historyBefore, userContent, finalText)
   // 终局(指控/社交失败)回合:保留上一回合剧情正文(否则 phase 置 ended 后这里把 lastText 覆盖为空,主正文区被清空)
   return finishTurn(session, finalText, countTurn, finalReasoning, playerAction, preserveLastText)
 }
@@ -481,7 +499,7 @@ function autoChargeAp(session: GameSession, userContent: string): void {
  */
 async function retryWithTools(session: GameSession, instruction: string, callbacks: StreamCallbacks, stage = 'turn'): Promise<void> {
   session.messages.push({ role: 'user', content: instruction })
-  const retry = await chatCompletion(await buildMessages(session), gameTools(session), { stage, runId: session.runId, turn: session.state.turnCount }, callbacks)
+  const retry = await chatCompletion(await buildMessages(session), gameTools(session, stage), { stage, runId: session.runId, turn: session.state.turnCount }, callbacks)
   if (retry.toolCalls.length > 0) {
     session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
     for (const call of retry.toolCalls) {
@@ -506,10 +524,12 @@ async function ensureOptions(
   stage = 'turn',
 ): Promise<void> {
   if (!countTurn || hasSetOptions || session.state.phase === 'ended') return
-  const optionsTool = Object.values(TOOL_BY_NAME).find((d) => d.isOptionsTool)?.name ?? 'set_options'
+  const optionsTool = gameTools(session, stage).find((t) => TOOL_BY_NAME[t.function.name]?.isOptionsTool)?.function.name ?? 'set_options'
   await retryWithTools(
     session,
-    `【引擎】你还没有调用 ${optionsTool} 提供下一轮的行动选项!请立即调用 ${optionsTool} 提供 1-4 个选项,不需要输出正文。`,
+    optionsTool === 'submit_turn'
+      ? '【引擎】请立即调用 submit_turn:把本轮完整正文放进 body,并在 options 里提供 1-4 个下一步行动选项;不要输出工具之外的正文。'
+      : `【引擎】你还没有调用 ${optionsTool} 提供下一轮的行动选项!请立即调用 ${optionsTool} 提供 1-4 个选项,不需要输出正文。`,
     callbacks,
     stage,
   )
