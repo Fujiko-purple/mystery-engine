@@ -17,6 +17,7 @@ import {
   getStageDef,
   type StageDef,
   type StageKind,
+  type StageSegment,
 } from './stage-catalog'
 import {
   getLlmConfigForChoice,
@@ -178,6 +179,28 @@ function normalizeBranch(raw: unknown, index: number): StageBranch | null {
   }
 }
 
+const SEGMENT_ORDER: StageSegment[] = ['setup', 'truth', 'play', 'end']
+const CATALOG_ORDER = new Map(STAGE_CATALOG.map((def, index) => [def.id, index]))
+
+/**
+ * 归一化节点顺序:
+ * - truth 段(PipelineRuntime 可执行区间)保持用户相对顺序,且必须连续;
+ * - 其余状态机阶段按阶段目录固定顺序排列——UI 不可重排,持久化层也不接受伪造顺序。
+ * 这样旧版本里被拖到 opening 之后的 custom 节点会被移回真相段,画布与真实执行一致。
+ */
+function canonicalizePipelineOrder(nodes: PipelineNode[]): PipelineNode[] {
+  const ordered: PipelineNode[] = []
+  for (const segment of SEGMENT_ORDER) {
+    const group = nodes.filter((node) => (getStageDef(node.stageId)?.segment ?? 'truth') === segment)
+    if (segment === 'truth') {
+      ordered.push(...group)
+    } else {
+      ordered.push(...group.sort((a, b) => (CATALOG_ORDER.get(a.stageId) ?? 999) - (CATALOG_ORDER.get(b.stageId) ?? 999)))
+    }
+  }
+  return ordered
+}
+
 /** 把任意持久化/旧版数据归一化为可执行拓扑;未知阶段类型会被丢弃。 */
 export function normalizePipelineTopology(raw: unknown): PipelineTopology {
   if (!raw || typeof raw !== 'object') return createDefaultPipeline()
@@ -228,7 +251,7 @@ export function normalizePipelineTopology(raw: unknown): PipelineTopology {
       .filter((b): b is StageBranch => !!b && (b.target === null || b.target === END_NODE || ids.has(b.target)))
   }
 
-  return { version: 2, nodes }
+  return { version: 2, nodes: canonicalizePipelineOrder(nodes) }
 }
 
 /* ---------------- 持久化 ---------------- */
@@ -299,6 +322,94 @@ export function resetPipelineTopology(options: LoadPipelineOptions = {}): Pipeli
     /* 忽略 */
   }
   return createDefaultPipeline()
+}
+
+/* ---------------- Runtime 可执行范围 ---------------- */
+
+export interface RuntimeStageRange {
+  /** 拓扑数组下标(含) */
+  startIndex: number
+  /** 拓扑数组下标(含) */
+  endIndex: number
+  /** 区间内的节点 id */
+  nodeIds: string[]
+}
+
+/** 阶段类型是否已接入 PipelineRuntime(唯一事实源:stage-catalog.runtime)。 */
+export function isStageRuntimeExecutable(stageId: string): boolean {
+  return getStageDef(stageId)?.runtime === true
+}
+
+export function isNodeRuntimeExecutable(node: PipelineNode): boolean {
+  return isStageRuntimeExecutable(node.stageId)
+}
+
+/**
+ * 当前真正由 Runtime 执行的连续节点区间。
+ *
+ * Phase 2 只接入 truth 段(含 custom);区间从第一个可执行节点开始,
+ * 到连续可执行节点结束。前后都是状态机管理节点,作为不可跨越的锚点。
+ */
+export function getRuntimeStageRange(topology: PipelineTopology): RuntimeStageRange | null {
+  const startIndex = topology.nodes.findIndex((n) => isStageRuntimeExecutable(n.stageId))
+  if (startIndex < 0) return null
+  let endIndex = startIndex
+  while (endIndex + 1 < topology.nodes.length && isStageRuntimeExecutable(topology.nodes[endIndex + 1].stageId)) endIndex++
+  return {
+    startIndex,
+    endIndex,
+    nodeIds: topology.nodes.slice(startIndex, endIndex + 1).map((n) => n.id),
+  }
+}
+
+/** 只保留 Runtime 可执行的连续区间,供 PipelineRuntime 使用。 */
+export function getRuntimeSubTopology(topology: PipelineTopology): PipelineTopology | null {
+  const range = getRuntimeStageRange(topology)
+  if (!range) return null
+  return { version: 2, nodes: topology.nodes.slice(range.startIndex, range.endIndex + 1).map((n) => ({ ...n })) }
+}
+
+/** 节点是否位于可执行区间内(决定 UI 是否开放重排)。 */
+export function isNodeReorderable(topology: PipelineTopology, nodeId: string): boolean {
+  const range = getRuntimeStageRange(topology)
+  return !!range && range.nodeIds.includes(nodeId)
+}
+
+/** delta=-1/1;目标仍在可执行区间内才允许。 */
+export function canMovePipelineNode(topology: PipelineTopology, nodeId: string, delta: number): boolean {
+  const range = getRuntimeStageRange(topology)
+  if (!range || delta === 0) return false
+  const idx = topology.nodes.findIndex((n) => n.id === nodeId)
+  if (idx < 0 || !range.nodeIds.includes(nodeId)) return false
+  const target = idx + delta
+  return target >= range.startIndex && target <= range.endIndex
+}
+
+/** 在可执行区间内上下移动;越界或状态机节点返回原拓扑。 */
+export function movePipelineNodeWithinRuntime(topology: PipelineTopology, nodeId: string, delta: number): PipelineTopology {
+  const range = getRuntimeStageRange(topology)
+  if (!range) return topology
+  const idx = topology.nodes.findIndex((n) => n.id === nodeId)
+  if (idx < 0 || !range.nodeIds.includes(nodeId)) return topology
+  const target = Math.max(range.startIndex, Math.min(range.endIndex, idx + delta))
+  if (target === idx) return topology
+  return movePipelineNodeTo(topology, nodeId, target)
+}
+
+/**
+ * 新增可执行阶段:只接受 runtime=true 的阶段类型,位置钳制在可执行区间内。
+ * afterNodeId 为空/不是可执行节点时插到区间末尾。
+ */
+export function addRuntimePipelineNode(topology: PipelineTopology, stageId: string, afterNodeId?: string): PipelineTopology {
+  const def = getStageDef(stageId)
+  if (!def?.runtime) return topology
+  const range = getRuntimeStageRange(topology)
+  if (!range) return addPipelineNode(topology, stageId, topology.nodes.length)
+  const afterIndex = afterNodeId ? topology.nodes.findIndex((n) => n.id === afterNodeId) : -1
+  const at = afterIndex >= 0 && range.nodeIds.includes(afterNodeId!)
+    ? Math.min(range.endIndex + 1, afterIndex + 1)
+    : range.endIndex + 1
+  return addPipelineNode(topology, stageId, at)
 }
 
 /* ---------------- 编辑操作(纯函数) ---------------- */
@@ -415,6 +526,37 @@ export function validatePipelineTopology(topology: PipelineTopology): PipelineIs
       }
     }
   }
+  // Runtime 执行范围:Phase 2 只有 truth 段(含 custom)可执行。
+  // 画布上的可执行节点必须落在同一个连续区间内,否则运行时会跳过/错序。
+  if (!topology.nodes.some((node) => node.stageId === 'truth_generate')) {
+    issues.push({ level: 'error', message: '流程缺少真相生成阶段(truth_generate),真相预生成无法启动' })
+  }
+  const runtimeRange = getRuntimeStageRange(topology)
+  if (!runtimeRange) {
+    issues.push({ level: 'error', message: '流程没有可执行阶段:至少需要一个已接入 PipelineRuntime 的真相阶段' })
+  } else {
+    for (const node of topology.nodes) {
+      if (isStageRuntimeExecutable(node.stageId) && !runtimeRange.nodeIds.includes(node.id)) {
+        issues.push({
+          level: 'error',
+          nodeId: node.id,
+          message: `阶段「${node.name ?? node.stageId}」不在可执行区间内:真相段必须连续,不能跨过状态机阶段`,
+        })
+      }
+      for (const branch of node.branches) {
+        if (!branch.target || branch.target === END_NODE) continue
+        const target = topology.nodes.find((n) => n.id === branch.target)
+        if (target && !isStageRuntimeExecutable(target.stageId)) {
+          issues.push({
+            level: 'error',
+            nodeId: node.id,
+            message: `分支目标「${target.name ?? target.stageId}」由游戏状态机管理,不能被 Runtime 分支直接跳转`,
+          })
+        }
+      }
+    }
+  }
+
   // 可达性:从第一个节点沿「顺序 + 分支」遍历
   if (topology.nodes.length > 0) {
     const reachable = new Set<string>()
@@ -471,6 +613,34 @@ export function resolvePipelineNodeConfig(node: PipelineNode): LlmConfig | null 
 /** 解析节点生成参数:阶段路由参数 ← 节点覆盖。 */
 export function resolvePipelineNodeParams(node: PipelineNode): LlmStageParams {
   return { ...getLlmStageParams(node.stageId), ...node.params }
+}
+
+/** 统一解析阶段绑定:prompt/model/参数一次取全,避免各调用方各写一套回退顺序。 */
+export interface ResolvedStageBinding {
+  promptId: string
+  model: LlmModelChoice | null
+  params: LlmStageParams
+  cfg: LlmConfig | null
+  node?: PipelineNode
+}
+
+/**
+ * 节点绑定统一解析:
+ * - promptId:节点绑定 → fallbackPromptId;
+ * - model:节点绑定 → 阶段路由 → 角色 → 全局选择;
+ * - params:阶段路由参数 ← 节点覆盖。
+ * 节点不存在时全部回退旧路由,保证默认行为不变。
+ */
+export function resolvePipelineStageBinding(node: PipelineNode | undefined, fallbackPromptId = ''): ResolvedStageBinding {
+  if (!node) return { promptId: fallbackPromptId, model: null, params: {}, cfg: null }
+  const model = resolvePipelineNodeChoice(node)
+  return {
+    promptId: pipelinePromptId(node, fallbackPromptId),
+    model,
+    params: resolvePipelineNodeParams(node),
+    cfg: resolvePipelineNodeConfig(node),
+    node,
+  }
 }
 
 /** 节点形状的轻量摘要(测试/调试用)。 */

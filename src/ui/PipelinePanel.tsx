@@ -16,10 +16,13 @@ import {
 } from '../governance/stage-catalog'
 import {
   END_NODE,
-  addPipelineNode,
+  addRuntimePipelineNode,
+  canMovePipelineNode,
   duplicatePipelineNode,
+  getRuntimeStageRange,
+  isNodeRuntimeExecutable,
   loadPipelineTopology,
-  movePipelineNode,
+  movePipelineNodeWithinRuntime,
   removePipelineNode,
   resetPipelineTopology,
   resolvePipelineNodeChoice,
@@ -33,6 +36,7 @@ import {
   type StageBranch,
   type StageCondition,
 } from '../governance/stage-registry'
+import { stageExecutorLabel } from '../governance/stage-executors'
 import { Icon, type IconName } from './Icon'
 
 interface PromptOverride {
@@ -177,8 +181,11 @@ function ConditionEditor({
 
 export function PipelinePanel() {
   const [topology, setTopology] = useState<PipelineTopology>(() => loadPipelineTopology())
-  const [selectedId, setSelectedId] = useState<string>(() => loadPipelineTopology().nodes[0]?.id ?? '')
-  const [addStageId, setAddStageId] = useState<string>(() => listStageCatalog()[0]?.id ?? 'truth_review')
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    const topology = loadPipelineTopology()
+    return getRuntimeStageRange(topology)?.nodeIds[0] ?? topology.nodes[0]?.id ?? ''
+  })
+  const [addStageId, setAddStageId] = useState<string>(() => listStageCatalog().find((s) => s.runtime)?.id ?? CUSTOM_STAGE_ID)
   const [, bump] = useState(0)
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 24, y: 12 })
@@ -204,7 +211,9 @@ export function PipelinePanel() {
 
   const selected = topology.nodes.find((n) => n.id === selectedId) ?? topology.nodes[0]
   const issues = useMemo(() => validatePipelineTopology(topology), [topology])
-  const catalog = useMemo(() => listStageCatalog(), [])
+  /** 只有已接入 PipelineRuntime 的阶段类型可以新增;状态机阶段固定,不能造第二份假节点 */
+  const catalog = useMemo(() => listStageCatalog().filter((s) => s.runtime), [])
+  const runtimeRange = useMemo(() => getRuntimeStageRange(topology), [topology])
 
   function commit(next: PipelineTopology, selectId?: string) {
     const saved = savePipelineTopology(next)
@@ -215,8 +224,8 @@ export function PipelinePanel() {
 
   function addStage() {
     const before = new Set(topology.nodes.map((n) => n.id))
-    const index = selected ? topology.nodes.findIndex((n) => n.id === selected.id) + 1 : topology.nodes.length
-    const next = addPipelineNode(topology, addStageId, index)
+    const afterId = selected && isNodeRuntimeExecutable(selected) ? selected.id : undefined
+    const next = addRuntimePipelineNode(topology, addStageId, afterId)
     const created = next.nodes.find((n) => !before.has(n.id))
     commit(next, created?.id)
   }
@@ -245,8 +254,11 @@ export function PipelinePanel() {
         <div className="mb-3">
           <h3 className="text-base font-semibold text-slate-200">流程拓扑</h3>
           <p className="mt-1 text-sm text-slate-500">
-            滚轮缩放、拖拽平移。阶段可新增/删除/上下重排;支持进入条件与执行后条件分支,每个阶段绑定提示词/模型/参数。
+            滚轮缩放、拖拽平移。只有已接入 PipelineRuntime 的阶段(真相段/自定义)可编辑、重排;其余节点由游戏状态机固定入口管理,只读展示。
           </p>
+          <div className="mt-1 text-[11px] text-slate-600">
+            可执行区间:{runtimeRange ? `第 ${runtimeRange.startIndex + 1}–${runtimeRange.endIndex + 1} 节点(${runtimeRange.nodeIds.length} 个)` : '无(全部由状态机管理)'}
+          </div>
         </div>
 
         <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/40 p-2">
@@ -259,7 +271,7 @@ export function PipelinePanel() {
               <option key={s.id} value={s.id}>{s.name}{s.id === CUSTOM_STAGE_ID ? '(绑定任意提示词)' : ''}</option>
             ))}
           </select>
-          <button onClick={addStage} className="rounded bg-violet-600 px-2 py-1 text-sm text-white hover:bg-violet-500">＋ 新增阶段</button>
+          <button onClick={addStage} className="rounded bg-violet-600 px-2 py-1 text-sm text-white hover:bg-violet-500">＋ 新增可执行阶段</button>
           <button
             onClick={() => { if (window.confirm('恢复默认流程?当前拓扑编辑会丢失。')) commit(resetPipelineTopology()) }}
             className="rounded border border-slate-700 px-2 py-1 text-sm text-slate-400 hover:text-slate-200"
@@ -371,6 +383,7 @@ export function PipelinePanel() {
               const def = getStageDef(node.stageId)
               const active = node.id === selected?.id
               const choice = resolvePipelineNodeChoice(node)
+              const editable = isNodeRuntimeExecutable(node)
               const y = 30 + i * 126
               return (
                 <div key={node.id} className={'group absolute ' + (node.enabled ? '' : 'opacity-50')} style={{ left: 56, top: y - 4, width: 340 }}>
@@ -381,28 +394,42 @@ export function PipelinePanel() {
                     onClick={() => setSelectedId(node.id)}
                     onPointerDown={(e) => e.stopPropagation()}
                     title={def?.description}
-                    className={'pointer-events-auto flex min-h-[72px] w-full flex-col items-start rounded-lg border px-3 py-1.5 text-left transition ' + (active ? 'border-violet-500/70 bg-violet-500/10 shadow-[0_0_0_1px_rgba(139,92,246,0.15)]' : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500')}
+                    className={'pointer-events-auto flex min-h-[72px] w-full flex-col items-start rounded-lg border px-3 py-1.5 text-left transition ' + (active ? 'border-violet-500/70 bg-violet-500/10 shadow-[0_0_0_1px_rgba(139,92,246,0.15)]' : editable ? 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500' : 'border-slate-800 bg-slate-950/70 hover:border-slate-700')}
                   >
                     <span className="flex w-full items-center gap-1.5 text-sm font-semibold text-slate-200">
                       <span className="text-[11px] text-slate-500">{i + 1}.</span>
                       <span className="truncate">{node.name ?? def?.name ?? node.stageId}</span>
-                      {!node.enabled && <span className="ml-auto rounded bg-slate-800 px-1 text-[10px] text-slate-500">停用</span>}
+                      {!editable && <span className="ml-auto rounded bg-slate-800 px-1 text-[10px] text-slate-400" title={stageExecutorLabel(node.stageId) + ' 尚未接入 PipelineRuntime'}>状态机管理</span>}
+                      {editable && !node.enabled && <span className="ml-auto rounded bg-slate-800 px-1 text-[10px] text-slate-500">停用</span>}
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
-                      <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="note" size={9} />{node.promptId || '程序执行'}</span>
-                      <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="brain" size={9} />{choice?.model || '未选择'}</span>
-                      {node.params.temperature !== undefined && <span className="rounded bg-slate-950/70 px-1 py-0.5">T={node.params.temperature}</span>}
-                      {node.params.maxTokens !== undefined && <span className="rounded bg-slate-950/70 px-1 py-0.5">max={node.params.maxTokens}</span>}
-                      {node.when && <span className="rounded bg-amber-500/10 px-1 py-0.5 text-amber-300/80">条件</span>}
-                      {node.branches.length > 0 && <span className="rounded bg-sky-500/10 px-1 py-0.5 text-sky-300/80">{node.branches.length} 分支</span>}
+                      {editable ? (
+                        <>
+                          <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="note" size={9} />{node.promptId || '程序执行'}</span>
+                          <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="brain" size={9} />{choice?.model || '未选择'}</span>
+                          {node.params.temperature !== undefined && <span className="rounded bg-slate-950/70 px-1 py-0.5">T={node.params.temperature}</span>}
+                          {node.params.maxTokens !== undefined && <span className="rounded bg-slate-950/70 px-1 py-0.5">max={node.params.maxTokens}</span>}
+                          {node.when && <span className="rounded bg-amber-500/10 px-1 py-0.5 text-amber-300/80">条件</span>}
+                          {node.branches.length > 0 && <span className="rounded bg-sky-500/10 px-1 py-0.5 text-sky-300/80">{node.branches.length} 分支</span>}
+                        </>
+                      ) : (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-slate-900 px-1 py-0.5 text-slate-500">
+                          <Icon name="cog" size={9} />由游戏状态机固定执行 · {stageExecutorLabel(node.stageId)}
+                        </span>
+                      )}
                     </span>
                   </button>
-                  <div className="pointer-events-auto absolute left-[348px] top-1 hidden shrink-0 items-center gap-0.5 group-hover:flex">
-                    <button onClick={() => commit(movePipelineNode(topology, node.id, -1))} disabled={i === 0} className="rounded px-1 text-[11px] text-slate-500 hover:text-slate-200 disabled:opacity-20" title="上移">↑</button>
-                    <button onClick={() => commit(movePipelineNode(topology, node.id, 1))} disabled={i === topology.nodes.length - 1} className="rounded px-1 text-[11px] text-slate-500 hover:text-slate-200 disabled:opacity-20" title="下移">↓</button>
-                    <button onClick={() => commit(duplicatePipelineNode(topology, node.id))} className="rounded px-1 text-[11px] text-slate-500 hover:text-slate-200" title="复制">⧉</button>
-                    <button onClick={() => commit(removePipelineNode(topology, node.id))} className="rounded px-1 text-[11px] text-slate-500 hover:text-red-300" title="删除">×</button>
-                  </div>
+                  {editable && (
+                    <div className="pointer-events-auto absolute left-[348px] top-1 hidden shrink-0 items-center gap-0.5 group-hover:flex">
+                      <button onClick={() => commit(movePipelineNodeWithinRuntime(topology, node.id, -1))} disabled={!canMovePipelineNode(topology, node.id, -1)} className="rounded px-1 text-[11px] text-slate-500 hover:text-slate-200 disabled:opacity-20" title="上移">↑</button>
+                      <button onClick={() => commit(movePipelineNodeWithinRuntime(topology, node.id, 1))} disabled={!canMovePipelineNode(topology, node.id, 1)} className="rounded px-1 text-[11px] text-slate-500 hover:text-slate-200 disabled:opacity-20" title="下移">↓</button>
+                      <button onClick={() => commit(duplicatePipelineNode(topology, node.id))} className="rounded px-1 text-[11px] text-slate-500 hover:text-slate-200" title="复制">⧉</button>
+                      <button onClick={() => commit(removePipelineNode(topology, node.id))} className="rounded px-1 text-[11px] text-slate-500 hover:text-red-300" title="删除">×</button>
+                    </div>
+                  )}
+                  {!editable && (
+                    <div className="pointer-events-none absolute left-[348px] top-2 hidden text-[10px] text-slate-600 group-hover:block">🔒 固定顺序</div>
+                  )}
                 </div>
               )
             })}
@@ -430,6 +457,34 @@ export function PipelinePanel() {
       <datalist id="pipeline-condition-vars">
         {CONDITION_VARIABLES.map((v) => <option key={v} value={v} />)}
       </datalist>
+    </div>
+  )
+}
+
+/* ---------------- 状态机阶段只读卡片 ---------------- */
+
+function StateMachineInspector({ node }: { node: PipelineNode }) {
+  const def = getStageDef(node.stageId)
+  return (
+    <div className="flex h-full flex-col text-sm">
+      <div className="mb-2 flex items-center gap-2">
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-800 text-slate-400"><Icon name={stageIcon(node.stageId)} size={14} /></span>
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold text-slate-200">{node.name ?? def?.name ?? node.stageId}</div>
+          <div className="text-[11px] text-slate-500">{stageLabel(node.stageId)} · {roleLabel(def?.role ?? 'state')} · 状态机</div>
+        </div>
+      </div>
+      <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-[12px] leading-relaxed text-slate-400">
+        <div className="mb-1 flex items-center gap-1 font-medium text-slate-300"><Icon name="cog" size={12} />由游戏状态机管理</div>
+        <p>该阶段的顺序与执行由游戏状态机固定入口驱动;Pipeline Runtime 尚未接入其执行器({stageExecutorLabel(node.stageId)})。</p>
+        <p className="mt-2 text-slate-500">因此这里不提供提示词 / 模型 / 条件 / 分支编辑,也不允许重排——避免画布顺序与真实执行不一致。</p>
+      </div>
+      <div className="mt-3 space-y-1 rounded-lg border border-slate-800 p-2 text-[11px] text-slate-500">
+        <div>阶段类型:{def?.id ?? node.stageId}</div>
+        <div>执行器:{stageExecutorLabel(node.stageId)}</div>
+        <div>流程段:{def?.segment ?? 'unknown'}</div>
+        <div>说明:{def?.description ?? '无'}</div>
+      </div>
     </div>
   )
 }
@@ -521,8 +576,9 @@ function StageInspector({
     onChange({ branches })
   }
   function addBranch() {
-    const idx = topology.nodes.findIndex((n) => n.id === node.id)
-    const next = topology.nodes[idx + 1]?.id ?? END_NODE
+    const range = getRuntimeStageRange(topology)
+    const at = range ? range.nodeIds.indexOf(node.id) : -1
+    const next = at >= 0 ? range?.nodeIds[at + 1] ?? END_NODE : END_NODE
     onChange({ branches: [...node.branches, { id: 'branch-' + Date.now().toString(36), target: next }] })
   }
   function removeBranch(index: number) {
@@ -530,6 +586,7 @@ function StageInspector({
   }
 
   const isLlm = def?.kind === 'llm' || node.stageId === CUSTOM_STAGE_ID
+  if (!isNodeRuntimeExecutable(node)) return <StateMachineInspector node={node} />
   return (
     <div className="flex h-full flex-col text-sm">
       <div className="mb-2 flex items-center gap-2">
@@ -653,7 +710,7 @@ function StageInspector({
                     className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-[11px] text-slate-300 outline-none"
                   >
                     <option value={END_NODE}>结束流程</option>
-                    {topology.nodes.map((n) => <option key={n.id} value={n.id}>{n.name ?? getStageDef(n.stageId)?.name ?? n.id}</option>)}
+                    {topology.nodes.filter((n) => isNodeRuntimeExecutable(n)).map((n) => <option key={n.id} value={n.id}>{n.name ?? getStageDef(n.stageId)?.name ?? n.id}</option>)}
                   </select>
                   <button onClick={() => removeBranch(i)} className="px-1 text-[11px] text-slate-600 hover:text-red-300">×</button>
                 </div>

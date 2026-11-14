@@ -8,21 +8,31 @@
  * 3. 条件表达式与条件分支选择
  * 4. orchestrator 顺序执行/条件跳过/失败分支/循环保护/human 暂停
  * 5. localStorage 持久化 + 旧 enabled 配置迁移 + 脏数据归一化
+ * 6. StageExecutor 八类档案 + Runtime 可执行区间 + 状态机节点只读
+ * 7. PipelineRuntime:顺序/条件/分支/循环保护/HumanGate/checkpoint/resume/retry
+ * 8. Game State Machine ↔ Runtime 暂停协议 + 真相段接入(Runtime 等价旧行为)
  */
 
 import {
   END_NODE,
   addPipelineNode,
+  addRuntimePipelineNode,
+  canMovePipelineNode,
   createDefaultPipeline,
   duplicatePipelineNode,
   getPipelineNode,
+  getRuntimeStageRange,
+  getRuntimeSubTopology,
+  isNodeRuntimeExecutable,
   loadPipelineTopology,
   movePipelineNode,
   movePipelineNodeTo,
+  movePipelineNodeWithinRuntime,
   normalizePipelineTopology,
   removePipelineNode,
   resetPipelineTopology,
   resolvePipelineNodeParams,
+  resolvePipelineStageBinding,
   savePipelineTopology,
   setPipelineNodeEnabled,
   summarizePipeline,
@@ -31,6 +41,20 @@ import {
   type PipelineNode,
   type PipelineTopology,
 } from '../src/governance/stage-registry'
+import {
+  STAGE_EXECUTOR_IDS,
+  STAGE_EXECUTOR_PROFILES,
+  StageExecutorRegistry,
+  isRuntimeExecutableStage,
+  stageExecutorIdOf,
+  type StageExecutor as StageExecutorDef,
+} from '../src/governance/stage-executors'
+import {
+  PipelineRuntime,
+  createMemoryCheckpointStore,
+  topologyFingerprint,
+} from '../src/governance/pipeline-runtime'
+import { GAME_PHASE_STAGE, stageForPhase, truthResumePhaseError } from '../src/engine/pipeline-protocol'
 import { STAGE_CATALOG } from '../src/governance/stage-catalog'
 import {
   chooseBranch,
@@ -214,6 +238,306 @@ async function main() {
   // 兼容层使用真实 localStorage;Node 下无 localStorage 时回退默认,这里只验证 API 形状
   check('旧 API 仍可调用', typeof isStageEnabled('truth_review') === 'boolean' && typeof loadPipelineConfig().enabled === 'object')
   savePipelineConfig({ enabled: { truth_review: false } })
+
+  // 6.5 Game State Machine ↔ Runtime 暂停/恢复协议
+  console.log('\n── 状态机/Runtime 暂停协议 ──')
+  check(
+    'GamePhase 映射到固定状态机阶段',
+    stageForPhase('difficulty-select') === 'truth' && stageForPhase('playing') === 'turn' && GAME_PHASE_STAGE.ended === 'accuse',
+    JSON.stringify(GAME_PHASE_STAGE),
+  )
+  check(
+    '真相暂停只在 difficulty-select 可恢复',
+    truthResumePhaseError('difficulty-select') === null && !!truthResumePhaseError('playing'),
+    String(truthResumePhaseError('playing')),
+  )
+
+  // 7. StageExecutor 接口 / 执行器目录 / 可执行区间
+  console.log('\n── StageExecutor 与可执行区间 ──')
+  check(
+    '八类 StageExecutor 完整',
+    STAGE_EXECUTOR_IDS.join(',') === 'scene,truth,opening,turn,reasoning,accuse,archive,custom',
+    STAGE_EXECUTOR_IDS.join(','),
+  )
+  check(
+    '八类执行器档案齐全且与阶段目录一致',
+    STAGE_EXECUTOR_IDS.every((id) => STAGE_EXECUTOR_PROFILES[id]?.id === id)
+      && Object.values(STAGE_EXECUTOR_PROFILES).every((p) => p.stages.every((stageId) => stageExecutorIdOf(stageId) === p.id)),
+    JSON.stringify(STAGE_EXECUTOR_PROFILES),
+  )
+  check(
+    '每个阶段类型都映射到执行器',
+    STAGE_CATALOG.every((stage) => stageExecutorIdOf(stage.id) === stage.executor && STAGE_EXECUTOR_IDS.includes(stage.executor)),
+    JSON.stringify(STAGE_CATALOG.map((s) => [s.id, s.executor])),
+  )
+  check(
+    'truth/custom 已接入 Runtime,其余为状态机管理',
+    ['truth_generate', 'truth_review', 'truth_revise', 'custom'].every(isRuntimeExecutableStage)
+      && ['scene_generate', 'scene_select', 'opening', 'turn', 'reasoning', 'accuse', 'archive'].every((id) => !isRuntimeExecutableStage(id)),
+    JSON.stringify(STAGE_CATALOG.map((s) => [s.id, s.runtime])),
+  )
+  const range = getRuntimeStageRange(def)
+  check(
+    '默认可执行区间 = truth_generate→truth_revise',
+    !!range && range.nodeIds.join(',') === 'truth_generate,truth_review,truth_revise',
+    range?.nodeIds.join(','),
+  )
+  check(
+    '真相段子拓扑只含可执行节点',
+    getRuntimeSubTopology(def)?.nodes.map((n) => n.stageId).join(',') === 'truth_generate,truth_review,truth_revise',
+    getRuntimeSubTopology(def)?.nodes.map((n) => n.stageId).join(','),
+  )
+  const inserted = addRuntimePipelineNode(def, 'custom', 'truth_generate')
+  check(
+    '新增自定义阶段落在真相段内',
+    inserted.nodes.map((n) => n.stageId).join(',').startsWith('scene_generate,scene_select,truth_generate,custom,truth_review'),
+    inserted.nodes.map((n) => n.stageId).join(','),
+  )
+  check(
+    '状态机节点不可上移/下移',
+    !canMovePipelineNode(def, 'opening', -1)
+      && movePipelineNodeWithinRuntime(def, 'opening', -1).nodes.map((n) => n.id).join(',') === def.nodes.map((n) => n.id).join(','),
+    'opening',
+  )
+  check(
+    '可执行节点可在区间内重排',
+    canMovePipelineNode(def, 'truth_review', -1)
+      && movePipelineNodeWithinRuntime(def, 'truth_review', -1).nodes.findIndex((n) => n.id === 'truth_review')
+        === def.nodes.findIndex((n) => n.id === 'truth_generate'),
+    'truth_review',
+  )
+  const messyTopology: PipelineTopology = {
+    version: 2,
+    nodes: ['opening', 'scene_generate', 'truth_generate', 'truth_review', 'truth_revise', 'scene_select', 'turn', 'reasoning', 'accuse', 'archive']
+      .map((id) => ({ ...getPipelineNode(def, id)! })),
+  }
+  const canonicalMessy = normalizePipelineTopology(JSON.parse(JSON.stringify(messyTopology)))
+  check(
+    '归一化恢复状态机阶段固定顺序',
+    canonicalMessy.nodes.map((n) => n.stageId).join(',') === def.nodes.map((n) => n.stageId).join(','),
+    canonicalMessy.nodes.map((n) => n.stageId).join(','),
+  )
+  const customAtEnd: PipelineTopology = {
+    version: 2,
+    nodes: [
+      ...def.nodes.map((n) => ({ ...n, branches: [...n.branches] })),
+      { id: 'custom-tail', stageId: 'custom', promptId: 'truth-protocol', model: null, params: {}, enabled: true, branches: [] },
+    ],
+  }
+  const canonicalCustom = normalizePipelineTopology(JSON.parse(JSON.stringify(customAtEnd)))
+  check(
+    '旧的尾部自定义阶段被归一化回真相段',
+    canonicalCustom.nodes.findIndex((n) => n.id === 'custom-tail') < canonicalCustom.nodes.findIndex((n) => n.stageId === 'opening'),
+    canonicalCustom.nodes.map((n) => n.stageId).join(','),
+  )
+  const noTruthGenerate: PipelineTopology = { version: 2, nodes: def.nodes.filter((n) => n.stageId !== 'truth_generate').map((n) => ({ ...n })) }
+  check(
+    '缺少 truth_generate 时拓扑校验报错',
+    validatePipelineTopology(noTruthGenerate).some((issue) => issue.level === 'error' && /truth_generate/.test(issue.message)),
+    JSON.stringify(validatePipelineTopology(noTruthGenerate)),
+  )
+  check(
+    '节点可编辑性:真相=true / 开场=false',
+    isNodeRuntimeExecutable(getPipelineNode(def, 'truth_generate')!)
+      && !isNodeRuntimeExecutable(getPipelineNode(def, 'opening')!),
+    'truth_generate/opening',
+  )
+  check(
+    '统一绑定解析返回 prompt/params',
+    (() => {
+      const node = getPipelineNode(bound, 'truth_generate')!
+      const resolved = resolvePipelineStageBinding(node, 'fallback')
+      return resolved.promptId === 'custom-director-prompt' && resolved.params.maxTokens === 4096
+    })(),
+    'resolvePipelineStageBinding',
+  )
+  check(
+    '节点缺失时绑定解析回退 fallback',
+    resolvePipelineStageBinding(undefined, 'fallback-prompt').promptId === 'fallback-prompt',
+    'fallback',
+  )
+
+  // 8. PipelineRuntime:顺序 / 条件 / 分支 / 循环
+  console.log('\n── PipelineRuntime ──')
+  function customNode(id: string, branches: PipelineNode['branches'] = []): PipelineNode {
+    return { id, stageId: 'custom', promptId: '', model: null, params: {}, enabled: true, branches }
+  }
+  const order: string[] = []
+  const sequenceExecutor: StageExecutorDef = {
+    id: 'custom',
+    name: '测试顺序执行器',
+    stages: ['custom'],
+    execute: (node) => {
+      order.push(node.id)
+      return { status: 'ok' }
+    },
+  }
+  const sequenceTopology: PipelineTopology = { version: 2, nodes: [customNode('a'), customNode('b')] }
+  const sequenceRuntime = new PipelineRuntime({ topology: sequenceTopology, executors: [sequenceExecutor], now: () => 1000 })
+  const sequenceRun = await sequenceRuntime.run()
+  check('按拓扑顺序执行', sequenceRun.status === 'completed' && order.join(',') === 'a,b', order.join(','))
+  check('RunManifest 记录节点与耗时', sequenceRun.manifest.nodes.length === 2 && sequenceRun.manifest.visited.join(',') === 'a,b', JSON.stringify(sequenceRun.manifest))
+
+  const movableTopology: PipelineTopology = { version: 2, nodes: [customNode('m1'), customNode('m2')] }
+  const movedTopology = movePipelineNodeWithinRuntime(movableTopology, 'm2', -1)
+  const movedOrder: string[] = []
+  const movedRuntime = new PipelineRuntime({
+    topology: movedTopology,
+    executors: [{
+      id: 'custom',
+      name: '重排执行器',
+      stages: ['custom'],
+      execute: (node) => {
+        movedOrder.push(node.id)
+        return { status: 'ok' }
+      },
+    }],
+    now: () => 1050,
+  })
+  const movedRun = await movedRuntime.run()
+  check('画布重排改变真实执行顺序', movedRun.status === 'completed' && movedOrder.join(',') === 'm2,m1', movedOrder.join(','))
+
+  const branchTopology: PipelineTopology = {
+    version: 2,
+    nodes: [
+      { ...customNode('start', [{ id: 'to-c', when: { variable: 'flag', operator: 'eq', value: true }, target: 'c' }]) },
+      customNode('b'),
+      customNode('c'),
+    ],
+  }
+  const branchExecutor: StageExecutorDef = {
+    id: 'custom',
+    name: '分支执行器',
+    stages: ['custom'],
+    execute: () => ({ status: 'ok' }),
+  }
+  const branchRun = await new PipelineRuntime({ topology: branchTopology, executors: [branchExecutor], now: () => 1100 }).run({ initialVars: { flag: true } })
+  check('条件分支命中后跳转', branchRun.visited.join(',') === 'start,c', branchRun.visited.join(','))
+  const skipTopology: PipelineTopology = {
+    version: 2,
+    nodes: [
+      { ...customNode('start'), when: { variable: 'flag', operator: 'eq', value: false } },
+      customNode('b'),
+    ],
+  }
+  const skipRun = await new PipelineRuntime({ topology: skipTopology, executors: [branchExecutor], now: () => 1200 }).run({ initialVars: { flag: true } })
+  check('进入条件不满足时跳过', skipRun.results.start?.status === 'skipped' && skipRun.visited.join(',') === 'start,b', JSON.stringify(skipRun.visited))
+
+  const loopTopology: PipelineTopology = { version: 2, nodes: [customNode('loop', [{ id: 'again', target: 'loop' }])] }
+  const loopRuntime = await new PipelineRuntime({ topology: loopTopology, executors: [branchExecutor], now: () => 1300 }).run({ maxSteps: 3 })
+  check('Runtime 循环保护', loopRuntime.status === 'loop', loopRuntime.status)
+
+  // 9. HumanGate + checkpoint/resume/retry
+  console.log('\n── HumanGate / checkpoint ──')
+  const gateTopology: PipelineTopology = { version: 2, nodes: [customNode('gate')] }
+  const gateExecutor: StageExecutorDef = {
+    id: 'custom',
+    name: '闸门执行器',
+    stages: ['custom'],
+    execute: (_node, ctx) => {
+      if (ctx.human?.action === 'submit') return { status: 'ok', vars: { choice: ctx.human.input } }
+      return {
+        status: 'waiting',
+        gate: {
+          title: '选择下一步',
+          input: 'choice',
+          options: [{ id: 'x', label: '调查 X' }, { id: 'y', label: '调查 Y' }],
+        },
+      }
+    },
+  }
+  const gateStore = createMemoryCheckpointStore()
+  const gateRuntime = new PipelineRuntime({ topology: gateTopology, executors: [gateExecutor], store: gateStore, now: () => 2000 })
+  const gateRun = await gateRuntime.run()
+  check(
+    'HumanGate 暂停并返回 gate',
+    gateRun.status === 'waiting' && gateRun.gate?.title === '选择下一步' && gateRun.gate?.options?.length === 2,
+    JSON.stringify(gateRun.gate),
+  )
+  check(
+    'checkpoint 保存等待节点',
+    gateRun.checkpoint?.status === 'waiting' && gateRun.checkpoint?.waitingAt === 'gate' && gateStore.load(gateRun.runId)?.runId === gateRun.runId,
+    JSON.stringify(gateRun.checkpoint),
+  )
+  const resumed = await gateRuntime.resume(gateRun.runId, { action: 'submit', input: 'y' })
+  check(
+    'resume 注入玩家决定并完成',
+    resumed.status === 'completed' && resumed.context.vars.choice === 'y',
+    JSON.stringify(resumed.context.vars),
+  )
+  check('完成后清理 checkpoint', gateStore.load(gateRun.runId) === null)
+
+  const humanOnlyTopology: PipelineTopology = { version: 2, nodes: [{ ...getPipelineNode(def, 'scene_select')! }] }
+  const humanOnlyRun = await new PipelineRuntime({ topology: humanOnlyTopology, executors: [], now: () => 2050 }).run()
+  check(
+    'human 阶段无执行器时生成默认 gate',
+    humanOnlyRun.status === 'waiting' && humanOnlyRun.gate?.input === 'none' && humanOnlyRun.gate?.stageId === 'scene_select',
+    JSON.stringify(humanOnlyRun.gate),
+  )
+
+  const crossStore = createMemoryCheckpointStore()
+  const runtimeA = new PipelineRuntime({ topology: gateTopology, executors: [gateExecutor], store: crossStore, now: () => 2100 })
+  const runA = await runtimeA.run()
+  const runtimeB = new PipelineRuntime({ topology: gateTopology, executors: [gateExecutor], store: crossStore, now: () => 2200 })
+  const runB = await runtimeB.resume(runA.runId, { action: 'submit', input: 'x' })
+  check('新 Runtime 实例可从持久化 checkpoint 恢复', runB.status === 'completed' && runB.context.vars.choice === 'x', JSON.stringify(runB.context.vars))
+
+  const mismatchStore = createMemoryCheckpointStore()
+  const mismatchRuntimeA = new PipelineRuntime({ topology: gateTopology, executors: [gateExecutor], store: mismatchStore, now: () => 2300 })
+  const mismatchRunA = await mismatchRuntimeA.run()
+  const changedTopology: PipelineTopology = { version: 2, nodes: [{ ...customNode('gate'), promptId: 'changed-prompt' }] }
+  const mismatchRuntimeB = new PipelineRuntime({ topology: changedTopology, executors: [gateExecutor], store: mismatchStore, now: () => 2400 })
+  const mismatchRun = await mismatchRuntimeB.resume(mismatchRunA.runId, { action: 'submit', input: 'x' })
+  check('拓扑变更后拒绝恢复 checkpoint', mismatchRun.status === 'failed' && /拓扑已变更/.test(mismatchRun.error ?? ''), mismatchRun.error)
+  check('拓扑指纹随节点绑定变化', topologyFingerprint(gateTopology) !== topologyFingerprint(changedTopology))
+
+  let attempts = 0
+  const flakyExecutor: StageExecutorDef = {
+    id: 'custom',
+    name: '可重试执行器',
+    stages: ['custom'],
+    execute: () => {
+      attempts++
+      if (attempts === 1) return { status: 'failed', message: '第一次失败' }
+      return { status: 'ok' }
+    },
+  }
+  const retryStore = createMemoryCheckpointStore()
+  const retryRuntime = new PipelineRuntime({ topology: gateTopology, executors: [flakyExecutor], store: retryStore, now: () => 2500 })
+  const retryFailedRun = await retryRuntime.run()
+  check(
+    '失败保存 failed checkpoint',
+    retryFailedRun.status === 'failed' && retryFailedRun.checkpoint?.status === 'failed' && retryFailedRun.checkpoint?.failedAt === 'gate',
+    JSON.stringify(retryFailedRun.checkpoint),
+  )
+  const retriedRun = await retryRuntime.retry(retryFailedRun.runId)
+  check('retry 重跑失败节点并完成', retriedRun.status === 'completed' && attempts === 2, `attempts=${attempts}`)
+
+  // 10. 默认真相段接入 Runtime(行为与旧编排器等价)
+  console.log('\n── 真相段 Runtime 接入 ──')
+  const truthSub = getRuntimeSubTopology(def)!
+  const truthRuntimeExecutors = (passReview: boolean): StageExecutorDef[] => [{
+    id: 'truth',
+    name: 'fake truth',
+    stages: ['truth_generate', 'truth_review', 'truth_revise'],
+    execute: (node) => {
+      if (node.stageId === 'truth_generate') return { status: 'ok', vars: { truth: { caseName: 'x' } } }
+      if (node.stageId === 'truth_review') return { status: 'ok', vars: { review: { pass: passReview, advice: passReview ? '' : '改一下' } } }
+      return { status: 'ok', vars: { review: { pass: true, advice: '' } } }
+    },
+  }]
+  const truthPass = await new PipelineRuntime({ topology: truthSub, executors: truthRuntimeExecutors(true), now: () => 3000 }).run({ initialVars: { review: { pass: true, advice: '' } } })
+  check('默认真相段 PASS 路径与旧行为一致', truthPass.status === 'completed' && truthPass.visited.join(',') === 'truth_generate,truth_review', truthPass.visited.join(','))
+  const truthFail = await new PipelineRuntime({ topology: truthSub, executors: truthRuntimeExecutors(false), now: () => 3100 }).run({ initialVars: { review: { pass: true, advice: '' } } })
+  check('默认真相段 FAIL → 修正路径与旧行为一致', truthFail.status === 'completed' && truthFail.visited.join(',') === 'truth_generate,truth_review,truth_revise', truthFail.visited.join(','))
+  check(
+    'Registry 按阶段类型解析执行器',
+    (() => {
+      const registry = new StageExecutorRegistry(truthRuntimeExecutors(true))
+      return registry.resolve('truth_generate')?.id === 'truth' && typeof registry.toExecutorMap().truth_review === 'function'
+    })(),
+    'registry',
+  )
 
   console.log(`\n========== 结果: ${pass} 通过 / ${fail} 失败 ==========`)
   if (fail > 0) process.exit(1)

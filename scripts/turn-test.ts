@@ -13,7 +13,7 @@
  * 8. 叙事备忘录不包含完整 truth,只给证据视图。
  */
 
-import { newSession, playerAction, accuse } from '../src/engine/game'
+import { newSession, playerAction, accuse, generateTruth, resumeGenerateTruth } from '../src/engine/game'
 import { applyTool, createInitialState } from '../src/engine/state'
 import { __setChatTransportForTest, type ChatResult } from '../src/engine/llm'
 import type { CaseTruth, GameState, ToolCall } from '../src/engine/types'
@@ -346,6 +346,58 @@ async function main() {
     check('叙事备忘录不含凶手/手法字段', !memo.includes('凶手') && !memo.includes('手法'))
     check('叙事备忘录只给证据标题,不含 pointsTo', !memo.includes('有人转动过透镜'))
     check('叙事备忘录保留核心人物', memo.includes('程砚') && memo.includes('老陈'))
+  }
+
+  // 9. Game 状态机入口真实接入 PipelineRuntime(truth 段)
+  console.log('')
+  console.log('── 9. 真相段 PipelineRuntime 接入 ──')
+  {
+    const session = newSession()
+    session.state = {
+      ...session.state,
+      phase: 'difficulty-select',
+      caseName: truth.caseName,
+      sceneName: truth.caseName,
+      sceneDesc: '雾港的旧灯塔立在礁石上。',
+      difficulty: '标准',
+    }
+    __setChatTransportForTest(async (_messages, _tools, opts) => {
+      if (opts.stage === 'truth_generate') return reply(null, [call('save_case_outline', { ...truth } as unknown as Record<string, unknown>, 'truth-1')])
+      if (opts.stage === 'truth_review') return reply('审查结论:PASS\n修改意见:', [])
+      return reply('意外阶段:' + opts.stage, [])
+    })
+    const generated = await generateTruth(session, '标准', '')
+    check('generateTruth 经 Runtime 返回真相', generated.caseName === truth.caseName, generated.caseName)
+    check('真相写入 state.caseTruth', session.state.caseTruth?.caseName === truth.caseName, String(session.state.caseTruth?.caseName))
+    check('导演阶段消息清理后不残留真相预生成提示', !session.messages.some((m) => String(m.content ?? '').includes('【真相预生成】')), String(session.messages.length))
+    check('成功后无流程暂停点', session.pipelinePause === undefined)
+    // FAIL → 修正路径:审查 FAIL 后 Runtime 进入 truth_revise,修正后直接接受
+    const revisedTruth: CaseTruth = { ...truth, premise: truth.premise + '(修正后)' }
+    const failSession = newSession()
+    failSession.state = {
+      ...failSession.state,
+      phase: 'difficulty-select',
+      caseName: truth.caseName,
+      sceneName: truth.caseName,
+      sceneDesc: '雾港的旧灯塔立在礁石上。',
+      difficulty: '标准',
+    }
+    __setChatTransportForTest(async (_messages, _tools, opts) => {
+      if (opts.stage === 'truth_generate') return reply(null, [call('save_case_outline', { ...truth } as unknown as Record<string, unknown>, 'fail-1')])
+      if (opts.stage === 'truth_review') return reply('审查结论:FAIL\n修改意见:请补充证据', [])
+      if (opts.stage === 'truth_revise') return reply(null, [call('save_case_outline', { ...revisedTruth } as unknown as Record<string, unknown>, 'fail-2')])
+      return reply('意外阶段:' + opts.stage, [])
+    })
+    const revised = await generateTruth(failSession, '标准', '')
+    check('审查 FAIL 后经 Runtime 修正并接受', revised.premise === revisedTruth.premise, revised.premise)
+
+    let resumeError = ''
+    try {
+      await resumeGenerateTruth(session, { action: 'submit', input: 'x' })
+    } catch (e) {
+      resumeError = e instanceof Error ? e.message : String(e)
+    }
+    check('无暂停点时拒绝恢复', /没有可恢复/.test(resumeError), resumeError)
   }
 
   __setChatTransportForTest(null)

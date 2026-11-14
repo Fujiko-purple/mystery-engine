@@ -15,37 +15,29 @@ import {
   type StageBranch,
   type StageCondition,
 } from './stage-registry'
+import {
+  createHumanGateRequest,
+  type HumanGateDecision,
+  type HumanGateRequestInit,
+  type OrchestratorContext,
+  type StageExecution,
+  type StageExecutorFn,
+  type StageRunRecord,
+} from './pipeline-types'
 
-export type StageStatus = 'ok' | 'failed' | 'skipped' | 'waiting'
+export type {
+  HumanGateDecision,
+  HumanGateRequest,
+  HumanGateRequestInit,
+  OrchestratorContext,
+  StageExecution,
+  StageExecutorFn,
+  StageRunRecord,
+  StageStatus,
+} from './pipeline-types'
 
-export interface StageRunRecord {
-  nodeId: string
-  stageId: string
-  name: string
-  status: StageStatus
-  message?: string
-  output?: unknown
-  /** 失败时的原始异常,便于生成 TruthError 等业务错误 */
-  error?: unknown
-  startedAt: number
-  durationMs: number
-}
-
-export interface StageExecution {
-  status: StageStatus
-  output?: unknown
-  message?: string
-  /** 合并进 OrchestratorContext.vars(可写 review.pass 等) */
-  vars?: Record<string, unknown>
-}
-
-export type StageExecutor = (node: PipelineNode, ctx: OrchestratorContext) => StageExecution | Promise<StageExecution>
-
-export interface OrchestratorContext {
-  vars: Record<string, unknown>
-  results: Record<string, StageRunRecord>
-  [key: string]: unknown
-}
+/** 旧名兼容:阶段执行函数(新代码请优先使用 StageExecutor 接口 + StageExecutorRegistry)。 */
+export type StageExecutor = StageExecutorFn
 
 export interface PipelineRunOptions {
   /** 从哪个节点开始(节点 id 或阶段类型 id);默认第一个节点 */
@@ -55,6 +47,12 @@ export interface PipelineRunOptions {
   /** 最大执行步数,防分支成环;默认 100 */
   maxSteps?: number
   initialVars?: Record<string, unknown>
+  /** 恢复执行时回填的节点结果(来自 checkpoint) */
+  initialResults?: Record<string, StageRunRecord>
+  /** 恢复执行时回填的访问轨迹(来自 checkpoint) */
+  initialVisited?: string[]
+  /** 恢复执行时注入的玩家决定(执行器通过 ctx.human 读取) */
+  human?: HumanGateDecision
   /** 执行器抛错且没有可用分支时,是否把异常继续抛出(默认 false,记录为 failed) */
   throwOnError?: boolean
 }
@@ -68,8 +66,12 @@ export interface PipelineRunResult {
   error?: string
 }
 
-export function createOrchestratorContext(initialVars: Record<string, unknown> = {}): OrchestratorContext {
-  return { vars: { ...initialVars }, results: {} }
+export function createOrchestratorContext(
+  initialVars: Record<string, unknown> = {},
+  initialResults: Record<string, StageRunRecord> = {},
+  human?: HumanGateDecision,
+): OrchestratorContext {
+  return { vars: { ...initialVars }, results: { ...initialResults }, human }
 }
 
 const OPERATORS: ConditionOperator[] = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'truthy', 'falsy', 'exists']
@@ -170,6 +172,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** 阶段等待记录:执行器没给 gate 时用默认标题;给了则补齐 nodeId/stageId。 */
+function waitingGate(node: PipelineNode, init?: HumanGateRequestInit) {
+  return createHumanGateRequest(node, init)
+}
+
 /**
  * 顺序执行拓扑。
  *
@@ -186,8 +193,8 @@ export async function runPipeline(
   executors: Record<string, StageExecutor>,
   options: PipelineRunOptions = {},
 ): Promise<PipelineRunResult> {
-  const ctx = createOrchestratorContext(options.initialVars)
-  const visited: string[] = []
+  const ctx = createOrchestratorContext(options.initialVars, options.initialResults, options.human)
+  const visited: string[] = [...(options.initialVisited ?? [])]
   const maxSteps = options.maxSteps ?? 100
   let idx = 0
   if (options.startAt) {
@@ -231,7 +238,7 @@ export async function runPipeline(
       if (getStageDef(node.stageId)?.kind === 'human') {
         ctx.results[node.id] = {
           nodeId: node.id, stageId: node.stageId, name: node.name ?? node.stageId,
-          status: 'waiting', message: '等待玩家操作', startedAt, durationMs: 0,
+          status: 'waiting', message: '等待玩家操作', gate: waitingGate(node), startedAt, durationMs: 0,
         }
         return { status: 'waiting', visited, results: ctx.results, context: ctx, waitingAt: node.id }
       }
@@ -274,6 +281,7 @@ export async function runPipeline(
       status: execution.status,
       message: execution.message,
       output: execution.output,
+      gate: execution.status === 'waiting' ? waitingGate(node, execution.gate) : undefined,
       startedAt,
       durationMs: Date.now() - startedAt,
     }

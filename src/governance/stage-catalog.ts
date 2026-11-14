@@ -10,6 +10,13 @@ import type { IconName } from '../ui/Icon'
 
 export type StageKind = 'llm' | 'human' | 'validate' | 'state' | 'archive'
 
+/**
+ * StageExecutor 类型 id:Pipeline Runtime 的八类执行器。
+ * 注意这不是阶段类型 id——多个阶段类型可以由同一个执行器处理
+ * (如 scene_generate / scene_select 都归 scene)。
+ */
+export type StageExecutorId = 'scene' | 'truth' | 'opening' | 'turn' | 'reasoning' | 'accuse' | 'archive' | 'custom'
+
 /** 阶段所属流程段:truth 段由真相编排器执行(生成/审查/修正)。 */
 export type StageSegment = 'setup' | 'truth' | 'play' | 'end'
 
@@ -25,6 +32,14 @@ export interface StageDef {
   kind: StageKind
   icon: IconName
   segment: StageSegment
+  /** 由哪个 StageExecutor 处理 */
+  executor: StageExecutorId
+  /**
+   * 是否已接入 PipelineRuntime:
+   * true = 节点顺序/条件/分支由运行时真实执行,可在治理中心编辑;
+   * false = 仍由游戏状态机固定入口驱动,治理中心只读展示。
+   */
+  runtime: boolean
   /** 是否允许在治理中心删除(核心入口阶段删除后流程无法启动) */
   removable?: boolean
 }
@@ -41,6 +56,8 @@ export const CUSTOM_STAGE_DEF: StageDef = {
   kind: 'llm',
   icon: 'sparkles',
   segment: 'truth',
+  executor: 'custom',
+  runtime: true,
 }
 
 /**
@@ -48,16 +65,16 @@ export const CUSTOM_STAGE_DEF: StageDef = {
  * 删除/重排只影响治理层拓扑,不会改变这里的默认值。
  */
 export const STAGE_CATALOG: StageDef[] = [
-  { id: 'scene_generate', name: '场景生成', promptId: 'scene-protocol', role: 'director', description: '生成 3 个场景/案件候选', kind: 'llm', icon: 'map', segment: 'setup' },
-  { id: 'scene_select', name: '玩家选场景 + 难度', promptId: '', role: 'human', description: '玩家选择前提与难度', kind: 'human', icon: 'users', segment: 'setup' },
-  { id: 'truth_generate', name: '真相生成', promptId: 'truth-protocol', role: 'director', description: '生成导演备忘录(结构校验最多 3 次)', kind: 'llm', icon: 'sparkles', segment: 'truth' },
-  { id: 'truth_review', name: '真相审查', promptId: 'truth-review', role: 'reviewer', description: '独立审查官 PASS/FAIL', kind: 'llm', icon: 'shield', segment: 'truth' },
-  { id: 'truth_revise', name: '真相修正', promptId: 'truth-protocol', role: 'director', description: '按审查意见修正,最多 2 次', kind: 'llm', icon: 'refresh', segment: 'truth' },
-  { id: 'opening', name: '开场正文', promptId: 'start-game-prompt', role: 'narrator', description: 'start_game + 开场', kind: 'llm', icon: 'play', segment: 'play' },
-  { id: 'turn', name: '行动回合', promptId: 'action-protocol', role: 'narrator', description: '正文 + 工具 + 选项(循环)', kind: 'llm', icon: 'message', segment: 'play' },
-  { id: 'reasoning', name: '推理复盘', promptId: 'reasoning-prompt', role: 'narrator', description: '自洽性反馈', kind: 'llm', icon: 'brain', segment: 'play' },
-  { id: 'accuse', name: '最终指控', promptId: 'accuse-prompt', role: 'judge', description: '终局判定 + 后日谈', kind: 'llm', icon: 'gavel', segment: 'end' },
-  { id: 'archive', name: '归档', promptId: '', role: 'state', description: 'case.json + images', kind: 'archive', icon: 'archive', segment: 'end' },
+  { id: 'scene_generate', name: '场景生成', promptId: 'scene-protocol', role: 'director', description: '生成 3 个场景/案件候选', kind: 'llm', icon: 'map', segment: 'setup', executor: 'scene', runtime: false },
+  { id: 'scene_select', name: '玩家选场景 + 难度', promptId: '', role: 'human', description: '玩家选择前提与难度', kind: 'human', icon: 'users', segment: 'setup', executor: 'scene', runtime: false },
+  { id: 'truth_generate', name: '真相生成', promptId: 'truth-protocol', role: 'director', description: '生成导演备忘录(结构校验最多 3 次)', kind: 'llm', icon: 'sparkles', segment: 'truth', executor: 'truth', runtime: true },
+  { id: 'truth_review', name: '真相审查', promptId: 'truth-review', role: 'reviewer', description: '独立审查官 PASS/FAIL', kind: 'llm', icon: 'shield', segment: 'truth', executor: 'truth', runtime: true },
+  { id: 'truth_revise', name: '真相修正', promptId: 'truth-protocol', role: 'director', description: '按审查意见修正,最多 2 次', kind: 'llm', icon: 'refresh', segment: 'truth', executor: 'truth', runtime: true },
+  { id: 'opening', name: '开场正文', promptId: 'start-game-prompt', role: 'narrator', description: 'start_game + 开场', kind: 'llm', icon: 'play', segment: 'play', executor: 'opening', runtime: false },
+  { id: 'turn', name: '行动回合', promptId: 'action-protocol', role: 'narrator', description: '正文 + 工具 + 选项(循环)', kind: 'llm', icon: 'message', segment: 'play', executor: 'turn', runtime: false },
+  { id: 'reasoning', name: '推理复盘', promptId: 'reasoning-prompt', role: 'narrator', description: '自洽性反馈', kind: 'llm', icon: 'brain', segment: 'play', executor: 'reasoning', runtime: false },
+  { id: 'accuse', name: '最终指控', promptId: 'accuse-prompt', role: 'judge', description: '终局判定 + 后日谈', kind: 'llm', icon: 'gavel', segment: 'end', executor: 'accuse', runtime: false },
+  { id: 'archive', name: '归档', promptId: '', role: 'state', description: 'case.json + images', kind: 'archive', icon: 'archive', segment: 'end', executor: 'archive', runtime: false },
 ]
 
 const BY_ID = new Map(STAGE_CATALOG.map((s) => [s.id, s]))
