@@ -46,7 +46,8 @@ export function evidenceTextSimilarity(a: string, b: string): number {
   if (!leftGrams.size || !rightGrams.size) return 0
   let overlap = 0
   for (const gram of leftGrams) if (rightGrams.has(gram)) overlap++
-  const coverage = overlap / rightGrams.size
+  // 线索通常比关键证据短:用较短串的 bigram 覆盖率,避免长证据被短线索"稀释"
+  const coverage = overlap / Math.min(leftGrams.size, rightGrams.size)
   const dice = (2 * overlap) / (leftGrams.size + rightGrams.size)
   return Math.max(coverage, dice)
 }
