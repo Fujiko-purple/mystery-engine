@@ -271,6 +271,7 @@ const STAGE_ROLE: Record<string, string> = {
   reasoning: 'narrator',
   accuse: 'judge',
   image: 'image',
+  clue_graph: 'director',
 }
 
 /** 读取模型路由(没有配置时返回空表) */

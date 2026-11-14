@@ -8,7 +8,7 @@
 
 1. `README.md`(项目全貌 / 运行 / 接手)
 2. `docs/经验与教训.md`(踩坑记录,改机制前必读)
-3. `docs/治理中心.md、docs/操作手册.md、docs/架构审查文档.md、docs/提示词全集.md`(设置/提示词/模型路由/Trace 的现状与数据格式)
+3. `docs/治理中心.md、docs/操作手册.md、docs/架构审查文档.md、docs/新架构.md、docs/参考项目研究.md、docs/提示词全集.md`(设置/提示词/模型路由/Trace 的现状与数据格式)
 
 ## 常用命令
 

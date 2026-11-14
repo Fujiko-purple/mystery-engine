@@ -105,6 +105,32 @@ export type CaseType = 'murder' | 'mystery' | 'daily'
  * 案件真相(真相预生成的结构化产出,GM 的导演本)
  * 结构校验是「最小完整集」:形态无关字段必填,数量零强制(轻推理一条关键证据也成立)
  */
+export interface CaseTruthEvidence {
+  /** 稳定证据 ID(领域层判定引用;缺省时 EvidenceRegistry 按序号生成 ev-1/ev-2…) */
+  id?: string
+  /** 线索原文/摘要 */
+  evidence: string
+  /** 这条线索如何指向真相 */
+  pointsTo: string
+  /** 证据别名(玩家表述/线索登记中的不同叫法) */
+  aliases?: string[]
+  /** 线索分类(缺省「关键发现」) */
+  category?: ClueCategory
+  /** 解锁条件(缺省=初始可发现;由 EvidenceRegistry 执行) */
+  unlock?: {
+    /** 必须先发现的证据 ID */
+    requiredEvidenceIds?: string[]
+    /** 必须先发现的线索 ID(现有 state.clues[].id) */
+    requiredClues?: string[]
+    /** 已完成的行动(自由文本,归一化后比较) */
+    requiredActions?: string[]
+    /** 必须处于的场景 */
+    requiredScene?: string
+    /** 必须已接触的 NPC */
+    requiredNpc?: string
+  }
+}
+
 export interface CaseTruth {
   /** 案件形态 */
   caseType: CaseType
@@ -115,7 +141,7 @@ export interface CaseTruth {
   /** 真相解释:完整自洽,能解释 premise 的一切异常 */
   truth: string
   /** 关键证据:≥1 条,每条 = 线索 + 它如何揭示真相 */
-  keyEvidence: Array<{ evidence: string; pointsTo: string }>
+  keyEvidence: CaseTruthEvidence[]
   /** 关键角色:≥1 个(一人分饰多角时 1 个也成立) */
   npcs: Array<{ name: string; identity: string; secret?: string }>
   /** 凶手与动机(仅 murder/mystery 形态) */
@@ -126,6 +152,18 @@ export interface CaseTruth {
   redHerrings?: string[]
   /** 剧情推进节点(轻推理 1-2 个,大案 3 阶段) */
   timeline?: Array<{ phase: string; goal: string; keyBeats: string[]; missPenalty?: string }>
+  /**
+   * 结构化终局目标别名(领域层;可选)。
+   * 提供时只按此表匹配指认对象;缺省时回退 murderer.identity + npcs[].name(兼容旧真相)。
+   */
+  targetAliases?: string[]
+  /** 结构化结论别名(领域层;可选;与 truth 文本共同参与结论匹配) */
+  conclusionAliases?: string[]
+  /**
+   * 必须发现的证据 ID(引用 keyEvidence[].id;领域层;可选)。
+   * 缺省时=全部 keyEvidence(兼容旧真相),且必须全部在终局指控中被引用。
+   */
+  requiredEvidenceIds?: string[]
 }
 
 /** 游戏结束结算信息 */

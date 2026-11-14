@@ -12,7 +12,7 @@ import { useGameStore, selectState } from '../store'
 import { Icon } from './Icon'
 import { renderAiText } from './renderText'
 import { StatusPanel } from './StatusPanel'
-import { ClueGraph } from './ClueGraph'
+import { ClueGraphPanel } from './ClueGraphPanel'
 import { ReasoningPanel } from './ReasoningPanel'
 import { HistoryModal } from './HistoryModal'
 import { SceneImage } from './SceneImage'
@@ -278,7 +278,7 @@ export function MainPlay() {
               </button>
             </div>
             <div ref={graphScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pr-1">
-              <ClueGraph />
+              <ClueGraphPanel />
             </div>
           </div>
         </div>

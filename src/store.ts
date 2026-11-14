@@ -92,6 +92,8 @@ interface GameStore {
   archived: boolean
   /** 结局卡片是否打开(ended 后默认打开;可关闭回到正文界面,再从主界面重新打开) */
   endingOpen: boolean
+  /** 界面模式:classic=现有 MainPlay(默认);v2=GameShell 三栏调查板。localStorage 持久化,可随时切回 */
+  uiMode: 'classic' | 'v2'
   /** 玩家上次选择的难度(真相生成失败时供「重试」按钮复用) */
   pendingDifficulty: Difficulty | null
   /** AI 思维链实时流(等待回复期间增量显示) */
@@ -168,6 +170,8 @@ interface GameStore {
   replayArchive(entry: ArchiveEntry): Promise<void>
   clearError(): void
   setEndingOpen(open: boolean): void
+  /** 切换界面模式(经典 / v2 调查板),写入 localStorage 供下次进入沿用 */
+  setUiMode(mode: 'classic' | 'v2'): void
 }
 
 /** 包装引擎调用:统一 busy/error 处理,成功回合后记录回放与游玩日志;结局时自动归档 */
@@ -339,6 +343,7 @@ export const useGameStore = create<GameStore>((set) => {
     archive: [], // 异步从本地文件加载(见 loadArchive)
     archived: false,
     endingOpen: false,
+    uiMode: localStorage.getItem('mystery-ui-mode') === 'classic' ? 'classic' : 'v2',
     pendingDifficulty: null,
     thinkingStream: '',
     streamText: '',
@@ -661,6 +666,11 @@ export const useGameStore = create<GameStore>((set) => {
 
     setEndingOpen(open: boolean) {
       set(() => ({ endingOpen: open }))
+    },
+    /** 切换界面模式:只影响渲染壳,不触碰引擎会话/回放/存档 */
+    setUiMode(mode: 'classic' | 'v2') {
+      localStorage.setItem('mystery-ui-mode', mode)
+      set(() => ({ uiMode: mode }))
     },
   }
 })

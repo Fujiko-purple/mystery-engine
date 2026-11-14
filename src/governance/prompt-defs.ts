@@ -13,6 +13,7 @@ import {
   TRUTH_PROTOCOL,
 } from '../engine/game'
 import { SKELETON } from '../engine/prompt'
+import { CLUE_GRAPH_PROMPT } from './clue-graph'
 import { STAGE_CATALOG, type StageDef } from './stage-catalog'
 import type { IconName } from '../ui/Icon'
 
@@ -28,6 +29,16 @@ export interface PromptDef {
 }
 
 export const PROMPT_DEFS: PromptDef[] = [
+  {
+    id: 'clue-graph',
+    name: '线索关系图',
+    stage: 'clue_graph',
+    role: 'director',
+    description: '独立 Graph Artist:只根据已发现线索输出 nodes/edges JSON,不写正文、不改状态。',
+    variables: [],
+    defaultText: CLUE_GRAPH_PROMPT,
+    icon: 'network',
+  },
   {
     id: 'engine-skeleton',
     name: '引擎骨架 / GM 人设',

@@ -11,7 +11,7 @@ import { ModelSwitcher } from './ModelSwitcher'
 import { SettingsModal } from './SettingsModal'
 
 /** 全局背景(渐变 + 暗角;可换用户壁纸,卡片透明度由外观设置控制) */
-export function GameBackground({ children }: { children: ReactNode }) {
+export function GameBackground({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   const wallpaperUrl = useGameStore((s) => s.wallpaper.activeUrl)
   const wallpaperDarkness = useGameStore((s) => s.wallpaper.darkness)
   const cardAlpha = useGameStore((s) => s.wallpaper.cardAlpha)
@@ -48,7 +48,7 @@ export function GameBackground({ children }: { children: ReactNode }) {
           <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(2,6,23,0.75))]" />
         </>
       )}
-      <div className="relative z-10 mx-auto max-w-6xl px-4 py-6">{children}</div>
+      <div className={wide ? 'relative z-10 mx-auto max-w-[92rem] px-4 py-5' : 'relative z-10 mx-auto max-w-6xl px-4 py-6'}>{children}</div>
     </div>
   )
 }
@@ -73,7 +73,10 @@ function DifficultyBadge({ difficulty }: { difficulty: string }) {
 export function Hud() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
+  const uiMode = useGameStore((s) => s.uiMode)
+  const setUiMode = useGameStore((s) => s.setUiMode)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const inGame = state.phase === 'playing' || state.phase === 'ended'
 
   return (
     <div className="sticky top-2 z-40 mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/60 bg-slate-950/85 px-4 py-2.5 shadow-lg backdrop-blur">
@@ -91,6 +94,21 @@ export function Hud() {
         {busy && <span className="animate-pulse text-xs text-violet-300">AI 思考中...</span>}
         {/* 游玩中切换模型(下一回合生效) */}
         <ModelSwitcher />
+        {/* 界面壳切换:经典 MainPlay ↔ v2 三栏调查板(只换渲染,不动游戏状态) */}
+        {inGame && (
+          <button
+            onClick={() => setUiMode(uiMode === 'v2' ? 'classic' : 'v2')}
+            className={`rounded-lg border px-3 py-1.5 text-xs transition ${
+              uiMode === 'v2'
+                ? 'border-amber-500/50 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                : 'border-slate-700 surface text-slate-400 hover:text-slate-200'
+            }`}
+            title="切换界面:经典 MainPlay / v2 三栏调查板"
+          >
+            <Icon name={uiMode === 'v2' ? 'scroll' : 'gamepad'} size={14} className="mr-1.5 inline-block" />
+            {uiMode === 'v2' ? '经典界面' : 'v2 调查板'}
+          </button>
+        )}
         {/* 设置 / 治理中心:模型、提示词、流程、运行记录、外观、档案库 */}
         <button
           onClick={() => setSettingsOpen(true)}
