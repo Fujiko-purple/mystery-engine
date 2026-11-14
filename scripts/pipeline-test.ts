@@ -205,6 +205,10 @@ async function main() {
   resetPipelineTopology({ storage })
   check('恢复默认清除持久化键', storage.getItem('mystery-pipeline-topology') === null)
 
+  // 5.5 默认拓扑可达性(顺序边不能被忽略)
+  const defaultIssues = validatePipelineTopology(createDefaultPipeline())
+  check('默认拓扑没有不可达/错误', defaultIssues.length === 0, JSON.stringify(defaultIssues))
+
   // 6. 旧 API 兼容
   const { isStageEnabled, loadPipelineConfig, savePipelineConfig } = await import('../src/governance/pipeline-config')
   // 兼容层使用真实 localStorage;Node 下无 localStorage 时回退默认,这里只验证 API 形状

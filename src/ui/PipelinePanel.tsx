@@ -308,57 +308,105 @@ export function PipelinePanel() {
             <span className="px-1 text-[10px] text-slate-600">{Math.round(zoom * 100)}%</span>
           </div>
           <div
-            className="pointer-events-none absolute left-0 top-0 w-[460px] will-change-transform"
-            style={{ transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px) scale(' + zoom + ')', transformOrigin: '0 0' }}
+            className="pointer-events-none absolute left-0 top-0 w-[540px] will-change-transform"
+            style={{ transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px) scale(' + zoom + ')' , transformOrigin: '0 0' }}
           >
-            <div className="flex flex-col px-5 py-5">
+            <svg width="540" height={topology.nodes.length * 110 + 50} className="absolute left-0 top-0">
+              <defs>
+                <marker id="flow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="rgb(100 116 139)" />
+                </marker>
+                <marker id="flow-arrow-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="rgb(167 139 250)" />
+                </marker>
+              </defs>
               {topology.nodes.map((node, i) => {
-                const def = getStageDef(node.stageId)
-                const active = node.id === selected?.id
-                const choice = resolvePipelineNodeChoice(node)
+                const y = 30 + i * 110
                 return (
-                  <div key={node.id} className={'relative pb-7 pl-12 last:pb-0 ' + (node.enabled ? '' : 'opacity-50')}>
+                  <g key={node.id}>
                     {i < topology.nodes.length - 1 && (
-                      <>
-                        <span className="absolute left-[17px] top-9 bottom-0 w-px bg-slate-700" />
-                        <span className="absolute bottom-1 left-[11px] text-[11px] text-slate-600">▾</span>
-                      </>
+                      <path d={'M32 ' + (y + 38) + ' L36 ' + (y + 102)} stroke="rgb(71 85 105)" strokeWidth="1" strokeDasharray="3 4" fill="none" markerEnd="url(#flow-arrow)" />
                     )}
-                    <div className={'absolute left-0 top-0 flex h-9 w-9 items-center justify-center rounded-full border ' + (active ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-600 bg-slate-900 text-slate-400')}>
-                      <Icon name={stageIcon(node.stageId)} size={15} />
-                    </div>
-                    <button
-                      onClick={() => setSelectedId(node.id)}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      className={'pointer-events-auto flex w-full max-w-[330px] flex-col items-start rounded-lg border px-3 py-1.5 text-left transition ' + (active ? 'border-violet-500/60 bg-violet-500/10' : 'border-slate-700/80 bg-slate-900/80 hover:border-slate-500')}
-                    >
-                      <span className="flex w-full items-center gap-1.5 text-xs font-semibold text-slate-200">
-                        <span className="text-[10px] text-slate-500">{i + 1}.</span>
-                        <span className="truncate">{node.name ?? def?.name ?? node.stageId}</span>
-                        {!node.enabled && <span className="ml-auto rounded bg-slate-800 px-1 text-[9px] text-slate-500">停用</span>}
-                      </span>
-                      <span className="mt-1 flex flex-wrap items-center gap-1 text-[9px] text-slate-500">
-                        <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="note" size={9} />{node.promptId || '程序执行'}</span>
-                        <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="brain" size={9} />{choice?.model || '未选择'}</span>
-                        {node.params.temperature !== undefined && <span className="rounded bg-slate-950/70 px-1 py-0.5">T={node.params.temperature}</span>}
-                        {node.params.maxTokens !== undefined && <span className="rounded bg-slate-950/70 px-1 py-0.5">max={node.params.maxTokens}</span>}
-                        {node.when && <span className="rounded bg-amber-500/10 px-1 py-0.5 text-amber-300/80">条件</span>}
-                        {node.branches.length > 0 && <span className="rounded bg-sky-500/10 px-1 py-0.5 text-sky-300/80">{node.branches.length} 分支</span>}
-                      </span>
-                    </button>
-                    <div className="pointer-events-auto mt-1 flex max-w-[330px] items-center gap-1">
-                      <span className="truncate text-[10px] leading-relaxed text-slate-500">{def?.description}</span>
-                      <span className="ml-auto flex shrink-0 items-center gap-0.5">
-                        <button onClick={() => commit(movePipelineNode(topology, node.id, -1))} disabled={i === 0} className="rounded px-1 text-[10px] text-slate-500 hover:text-slate-200 disabled:opacity-20" title="上移">↑</button>
-                        <button onClick={() => commit(movePipelineNode(topology, node.id, 1))} disabled={i === topology.nodes.length - 1} className="rounded px-1 text-[10px] text-slate-500 hover:text-slate-200 disabled:opacity-20" title="下移">↓</button>
-                        <button onClick={() => commit(duplicatePipelineNode(topology, node.id))} className="rounded px-1 text-[10px] text-slate-500 hover:text-slate-200" title="复制">⧉</button>
-                        <button onClick={() => commit(removePipelineNode(topology, node.id))} className="rounded px-1 text-[10px] text-slate-500 hover:text-red-300" title="删除">×</button>
-                      </span>
-                    </div>
-                  </div>
+                    {node.branches.map((branch, bi) => {
+                      if (!branch.target || branch.target === END_NODE) return null
+                      const ti = topology.nodes.findIndex((n) => n.id === branch.target)
+                      if (ti < 0) return null
+                      const ty = 30 + ti * 110
+                      return (
+                        <path key={branch.id + bi} d={'M356 ' + (y + 30) + ' C430 ' + (y + 30) + ' 430 ' + (ty + 30) + ' 356 ' + (ty + 30)} stroke="rgb(56 189 248 / 0.55)" strokeWidth="1.2" fill="none" strokeDasharray="4 3" markerEnd="url(#flow-arrow)" />
+                      )
+                    })}
+                  </g>
                 )
               })}
-            </div>
+              {(() => {
+                const turn = topology.nodes.find((n) => n.stageId === 'turn')
+                if (!turn) return null
+                const ti = topology.nodes.findIndex((n) => n.id === turn.id)
+                const y = 30 + ti * 110
+                return (
+                  <g>
+                    <path d={'M356 ' + (y + 22) + ' C424 ' + (y + 2) + ' 424 ' + (y + 82) + ' 356 ' + (y + 54)} stroke="rgb(167 139 250 / 0.8)" strokeWidth="1.3" fill="none" markerEnd="url(#flow-arrow-violet)" />
+                    <text x="372" y={y - 2} fill="rgb(196 181 253)" fontSize="8.5">正文/选项 ⇄ 玩家行动</text>
+                  </g>
+                )
+              })()}
+              {(() => {
+                const review = topology.nodes.find((n) => n.stageId === 'truth_review')
+                const revise = topology.nodes.find((n) => n.stageId === 'truth_revise')
+                if (!review || !revise) return null
+                const ri = topology.nodes.findIndex((n) => n.id === review.id)
+                const vi = topology.nodes.findIndex((n) => n.id === revise.id)
+                const ry = 30 + ri * 110
+                const vy = 30 + vi * 110
+                return (
+                  <g>
+                    <path d={'M356 ' + (vy + 30) + ' C430 ' + (vy + 30) + ' 430 ' + (ry + 30) + ' 356 ' + (ry + 30)} stroke="rgb(251 191 36 / 0.55)" strokeWidth="1.2" fill="none" strokeDasharray="4 3" markerEnd="url(#flow-arrow)" />
+                    <text x="370" y={(ry + vy) / 2} fill="rgb(252 211 77)" fontSize="8.5">审查 FAIL ⇄ 修正</text>
+                  </g>
+                )
+              })()}
+            </svg>
+            {topology.nodes.map((node, i) => {
+              const def = getStageDef(node.stageId)
+              const active = node.id === selected?.id
+              const choice = resolvePipelineNodeChoice(node)
+              const y = 30 + i * 110
+              return (
+                <div key={node.id} className={'group absolute ' + (node.enabled ? '' : 'opacity-50')} style={{ left: 56, top: y - 4, width: 300 }}>
+                  <div className={'absolute -left-10 top-0 flex h-8 w-8 items-center justify-center rounded-full border ' + (active ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-600 bg-slate-900 text-slate-400')}>
+                    <Icon name={stageIcon(node.stageId)} size={15} />
+                  </div>
+                  <button
+                    onClick={() => setSelectedId(node.id)}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    title={def?.description}
+                    className={'pointer-events-auto flex min-h-[62px] w-full flex-col items-start rounded-lg border px-3 py-1.5 text-left transition ' + (active ? 'border-violet-500/70 bg-violet-500/10 shadow-[0_0_0_1px_rgba(139,92,246,0.15)]' : 'border-slate-700/80 bg-slate-900/90 hover:border-slate-500')}
+                  >
+                    <span className="flex w-full items-center gap-1.5 text-xs font-semibold text-slate-200">
+                      <span className="text-[10px] text-slate-500">{i + 1}.</span>
+                      <span className="truncate">{node.name ?? def?.name ?? node.stageId}</span>
+                      {!node.enabled && <span className="ml-auto rounded bg-slate-800 px-1 text-[9px] text-slate-500">停用</span>}
+                    </span>
+                    <span className="mt-1 flex flex-wrap items-center gap-1 text-[9px] text-slate-500">
+                      <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="note" size={9} />{node.promptId || '程序执行'}</span>
+                      <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="brain" size={9} />{choice?.model || '未选择'}</span>
+                      {node.params.temperature !== undefined && <span className="rounded bg-slate-950/70 px-1 py-0.5">T={node.params.temperature}</span>}
+                      {node.params.maxTokens !== undefined && <span className="rounded bg-slate-950/70 px-1 py-0.5">max={node.params.maxTokens}</span>}
+                      {node.when && <span className="rounded bg-amber-500/10 px-1 py-0.5 text-amber-300/80">条件</span>}
+                      {node.branches.length > 0 && <span className="rounded bg-sky-500/10 px-1 py-0.5 text-sky-300/80">{node.branches.length} 分支</span>}
+                    </span>
+                  </button>
+                  <div className="pointer-events-auto absolute left-[308px] top-1 hidden shrink-0 items-center gap-0.5 group-hover:flex">
+                    <button onClick={() => commit(movePipelineNode(topology, node.id, -1))} disabled={i === 0} className="rounded px-1 text-[11px] text-slate-500 hover:text-slate-200 disabled:opacity-20" title="上移">↑</button>
+                    <button onClick={() => commit(movePipelineNode(topology, node.id, 1))} disabled={i === topology.nodes.length - 1} className="rounded px-1 text-[11px] text-slate-500 hover:text-slate-200 disabled:opacity-20" title="下移">↓</button>
+                    <button onClick={() => commit(duplicatePipelineNode(topology, node.id))} className="rounded px-1 text-[10px] text-slate-500 hover:text-slate-200" title="复制">⧉</button>
+                    <button onClick={() => commit(removePipelineNode(topology, node.id))} className="rounded px-1 text-[10px] text-slate-500 hover:text-red-300" title="删除">×</button>
+                  </div>
+                </div>
+              )
+            })}
+            <div className="absolute left-0 top-0 h-9 w-9 border-0" />
           </div>
         </div>
       </div>

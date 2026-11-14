@@ -425,6 +425,10 @@ export function validatePipelineTopology(topology: PipelineTopology): PipelineIs
       reachable.add(id)
       const node = topology.nodes.find((n) => n.id === id)
       if (!node) continue
+      // 顺序边:没有分支命中时进入下一个节点
+      const index = topology.nodes.findIndex((n) => n.id === id)
+      const next = topology.nodes[index + 1]
+      if (next) queue.push(next.id)
       for (const branch of node.branches) {
         if (branch.target && branch.target !== END_NODE) queue.push(branch.target)
       }
