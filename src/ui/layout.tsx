@@ -82,7 +82,10 @@ export function Hud() {
     <div className="sticky top-2 z-40 mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/60 bg-slate-950/85 px-4 py-2.5 shadow-lg backdrop-blur">
       <div className="flex items-center gap-3 text-sm text-slate-300">
         <Icon name="search" size={18} className="text-amber-400/70" />
-        <span className="font-semibold">{state.sceneName || '推理游戏引擎'}</span>
+        <span className="font-semibold">{state.caseName || state.sceneName || '推理游戏引擎'}</span>
+        {state.caseName && state.sceneName && state.sceneName !== state.caseName && (
+          <span className="text-xs text-slate-500">{state.sceneName}</span>
+        )}
         {state.difficulty && <DifficultyBadge difficulty={state.difficulty} />}
         {state.turnCount > 0 && <span className="text-xs text-slate-500">回合 {state.turnCount}</span>}
       </div>

@@ -8,7 +8,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "typecheck:all": "tsc --noEmit --project tsconfig.scripts.json"
+    "typecheck:all": "tsc --noEmit --project tsconfig.scripts.json",
+    "test": "tsx scripts/edge-test.ts"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

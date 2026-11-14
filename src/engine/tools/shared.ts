@@ -48,6 +48,7 @@ export function createInitialState(): GameState {
     phase: 'lobby',
     difficulty: null,
     sceneOptions: [],
+    caseName: '',
     sceneName: '',
     sceneDesc: '',
     ap: 5,

@@ -42,7 +42,7 @@ export function DifficultySelect() {
         <span className="h-px w-10 bg-gradient-to-l from-transparent to-slate-600" />
       </div>
       <p className="text-center text-sm text-slate-400">
-        已选案件:<span className="text-slate-200">《{state.sceneName}》</span>
+        已选案件:<span className="text-slate-200">《{state.caseName || state.sceneName}》</span>
       </p>
       <div className="mx-auto max-w-md space-y-3">
         {OPTIONS.map((o) => (

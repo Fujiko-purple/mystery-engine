@@ -27,6 +27,9 @@ export const start_game: ToolDef = {
     if (difficulty !== '简单' && difficulty !== '标准' && difficulty !== '困难') {
       return { state, result: { ok: false, error: '难度必须是 简单/标准/困难' } }
     }
+    // 案件名与地点分离:caseName 由选场景时冻结,start_game 只更新「当前地点」。
+    // 之前两者共用一个字段,玩家中途 set_scene 移动后,档案/重玩会把地点名当案件名。
+    const sceneName = String(args.sceneName ?? state.sceneName)
     return {
       state: {
         ...state,
@@ -34,7 +37,8 @@ export const start_game: ToolDef = {
         difficulty: difficulty as Difficulty,
         ap: 5,
         negativeImpacts: 0,
-        sceneName: String(args.sceneName ?? state.sceneName),
+        caseName: state.caseName || sceneName || '未命名案件',
+        sceneName,
         sceneDesc: String(args.sceneDesc ?? state.sceneDesc),
       },
       result: { ok: true },

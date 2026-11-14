@@ -6,7 +6,7 @@
  */
 
 import type { LlmTool } from './tools'
-import { getLlmConfig } from '../config'
+import { getLlmConfig, type LlmConfig, type LlmProtocol } from '../config'
 import { logChat } from '../log'
 
 /** OpenAI 兼容消息(引擎内部通用格式,Anthropic 转换以此为基准) */
@@ -61,6 +61,22 @@ export interface StreamCallbacks {
  */
 const REQUEST_TIMEOUT = 900_000
 
+/**
+ * 输出上限按模型给默认值:不同端点支持的 max_tokens 差异极大,
+ * 统一 131072 会被小上限端点直接 400。截断仍由引擎的正文重写兜底。
+ * 用户不需要在设置里填这一项。
+ */
+function defaultMaxTokens(model: string, protocol: LlmProtocol): number {
+  const m = model.toLowerCase()
+  if (protocol === 'anthropic' || m.includes('claude')) {
+    if (m.includes('claude-3')) return 8_192
+    return 64_000
+  }
+  if (m.includes('deepseek')) return 131_072
+  if (m.includes('gpt-5') || m.includes('o1') || m.includes('o3') || m.includes('o4')) return 32_768
+  return 16_384
+}
+
 /** 运行环境探测 */
 const g = globalThis as { process?: { env?: Record<string, string | undefined> } }
 
@@ -75,11 +91,11 @@ function buildOpenAiBody(messages: LlmMessage[], tools: LlmTool[], opts: ChatOpt
       ...(tool_calls ? { tool_calls } : {}),
       ...(tool_call_id ? { tool_call_id } : {}),
     })),
-    tools,
+    ...(tools.length ? { tools } : {}),
     temperature: opts.temperature ?? 0.7,
-    // 输出上限 128K(DeepSeek v4 实测支持,上限不是目标):
-    // thinking 与正文共享输出预算,设高只为给 AI 留足预算防截断;按实际生成计费,设高不增加成本
-    max_tokens: opts.maxTokens ?? 131_072,
+    // 输出上限按模型给默认值(见 defaultMaxTokens):thinking 与正文共享预算,
+    // 设高只为留足预算防截断;按实际生成计费,设高不增加成本
+    max_tokens: opts.maxTokens ?? 32_768,
   }
 }
 
@@ -148,7 +164,7 @@ function toAnthropic(messages: LlmMessage[], tools: LlmTool[], opts: ChatOptions
 
   return {
     model: undefined as string | undefined,
-    max_tokens: opts.maxTokens ?? 131_072,
+    max_tokens: opts.maxTokens ?? 64_000,
     temperature: opts.temperature ?? 0.7,
     ...(system ? { system } : {}),
     messages: out,
@@ -302,16 +318,17 @@ async function chatStreamOpenAi(
 }
 
 /** 获取当前 API 的可用模型列表(OpenAI 兼容 GET /models;Anthropic GET /v1/models) */
-export async function fetchModels(): Promise<string[]> {
-  const cfg = getLlmConfig()
-  const isAnthropic = cfg.provider === 'anthropic'
+export async function fetchModels(cfgOverride?: LlmConfig): Promise<string[]> {
+  const cfg = cfgOverride ?? getLlmConfig()
+  const isAnthropic = cfg.protocol === 'anthropic'
+  const base = isAnthropic ? cfg.baseUrl.replace(/\/v1$/i, '') : cfg.baseUrl
   const res = await fetch(isAnthropic ? '/api/anthropic/models' : '/api/models', {
     method: 'GET',
     headers: {
       'X-Api-Key': cfg.apiKey,
-      'X-Api-Base': cfg.baseUrl,
+      'X-Api-Base': base,
     },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+    signal: AbortSignal.timeout(30_000),
   })
   await ensureOk(res)
   const data = (await res.json()) as { data?: Array<{ id?: string }> }
@@ -388,17 +405,17 @@ export async function chatCompletion(
   tools: LlmTool[],
   opts: ChatOptions = {},
   callbacks: StreamCallbacks = {},
+  /** 覆盖本地配置(设置面板「测试连接」用,避免先保存才能测) */
+  cfgOverride?: LlmConfig,
 ): Promise<ChatResult> {
-  const cfg = getLlmConfig()
+  const cfg = cfgOverride ?? getLlmConfig()
   // Node 测试模式可用 LLM_MODEL 环境变量覆盖模型(浏览器无此环境变量,不受影响)
-  const model = g.process?.env?.LLM_MODEL || cfg.model || 'deepseek-v4-flash'
-  // OpenAI 兼容系默认输出上限按提供商适配:DeepSeek 系实测支持 128K;
-  // gpt-4o-mini/kimi/glm/qwen 等预设输出上限远低于此,统一 131072 会被端点 400 拒绝
-  const openAiMaxTokens = opts.maxTokens ?? (cfg.provider === 'deepseek' ? 131_072 : 16_384)
+  const model = g.process?.env?.LLM_MODEL || cfg.model || 'deepseek-flash'
+  const maxTokens = opts.maxTokens ?? defaultMaxTokens(model, cfg.protocol)
 
   // Node 直连模式(测试脚本):OpenAI 兼容协议非流式直连
   if (g.process?.env?.LLM_ENDPOINT) {
-    const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens: openAiMaxTokens }), model }
+    const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens }), model }
     try {
       const res = await fetch(g.process.env.LLM_ENDPOINT, {
         method: 'POST',
@@ -421,15 +438,16 @@ export async function chatCompletion(
   }
 
   // 浏览器:Anthropic 协议走专用路径(非流式)
-  if (cfg.provider === 'anthropic') {
-    const body = { ...toAnthropic(messages, tools, opts), model }
+  if (cfg.protocol === 'anthropic') {
+    const body = { ...toAnthropic(messages, tools, { ...opts, maxTokens }), model }
     try {
       const res = await fetch('/api/anthropic/messages', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-Api-Key': cfg.apiKey,
-          'X-Api-Base': cfg.baseUrl,
+          // Anthropic 代理会自动补 /v1:玩家填了 /v1 也不至于变成 /v1/v1/messages
+          'X-Api-Base': cfg.baseUrl.replace(/\/v1$/i, ''),
         },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT),
@@ -444,7 +462,7 @@ export async function chatCompletion(
   }
 
   // 浏览器:OpenAI 兼容协议 → 流式(Key/Base 经请求头传给本地代理)
-  const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens: openAiMaxTokens }), model }
+  const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens }), model }
   try {
     const result = await chatStreamOpenAi(
       '/api/chat/completions',

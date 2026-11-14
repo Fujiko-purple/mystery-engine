@@ -15,6 +15,7 @@
 import { applyTool, createInitialState, checkApExhausted } from '../src/engine/state'
 import type { GameState, ToolCall, CaseTruth } from '../src/engine/types'
 import { buildHistoryTopics, type ArchiveEntry } from '../src/archive'
+import { detectProtocol, normalizeBaseUrl } from '../src/config'
 
 let pass = 0
 let fail = 0
@@ -180,6 +181,55 @@ async function main() {
   // list 按新→旧排序,去重保留最新的(结局一在前),不是重玩局(结局二/三)
   check('去重取最新(非重玩局)', topics.includes('摘要-结局一') && !topics.includes('摘要-结局二'), topics.slice(0, 80))
   check('空列表不注入', buildHistoryTopics([]) === '', `topic=${buildHistoryTopics([])}`)
+
+  // 11. 案件名与地点分离(玩家中途 set_scene 不能改档案身份)
+  console.log('\n── 案件名 / 地点分离 ──')
+  const s11 = apply(
+    { ...createInitialState(), caseName: '零点洗衣店', sceneName: '零点洗衣店', phase: 'playing' as const },
+    'set_scene',
+    { name: 'みどり苑·中庭', desc: '中庭' },
+  )
+  check(
+    'set_scene 只改地点,案件名不变',
+    s11.state.sceneName === 'みどり苑·中庭' && s11.state.caseName === '零点洗衣店',
+    `case=${s11.state.caseName} scene=${s11.state.sceneName}`,
+  )
+  const s11b = apply(
+    { ...createInitialState(), caseName: '旧案', phase: 'scene-select' as const },
+    'start_game',
+    { difficulty: '标准', sceneName: '起点' },
+  )
+  check('start_game 保留案件名', s11b.state.caseName === '旧案' && s11b.state.sceneName === '起点', `case=${s11b.state.caseName}`)
+  const s11c = apply(
+    { ...createInitialState(), phase: 'scene-select' as const },
+    'start_game',
+    { difficulty: '标准', sceneName: '无名案' },
+  )
+  check('没有 caseName 时用开局场景名兜底', s11c.state.caseName === '无名案', `case=${s11c.state.caseName}`)
+
+  // 12. 自定义端点归一化 + 协议识别
+  console.log('\n── 自定义端点 ──')
+  check(
+    '粘贴完整 URL 剥回 base',
+    normalizeBaseUrl('https://api.deepseek.com/v1/chat/completions') === 'https://api.deepseek.com/v1',
+    normalizeBaseUrl('https://api.deepseek.com/v1/chat/completions'),
+  )
+  check('缺协议自动补 https', normalizeBaseUrl('api.deepseek.com/v1') === 'https://api.deepseek.com/v1', normalizeBaseUrl('api.deepseek.com/v1'))
+  check('末尾斜杠去掉', normalizeBaseUrl('https://x.com/v1/') === 'https://x.com/v1', normalizeBaseUrl('https://x.com/v1/'))
+  check('claude 模型识别 Anthropic', detectProtocol('https://x.com/v1', 'claude-sonnet-5') === 'anthropic')
+  check('anthropic 域名识别 Anthropic', detectProtocol('https://api.anthropic.com', 'any-model') === 'anthropic')
+  check('普通端点默认 OpenAI 兼容', detectProtocol('https://api.deepseek.com/v1', 'deepseek-flash') === 'openai')
+
+  // 13. 同案不同地点:历史摘要只注入一份(按案件名去重)
+  const mkCase = (caseName: string, sceneName: string, title: string): ArchiveEntry => ({
+    id: 'x', date: '', caseName, sceneName, difficulty: '标准', result: 'win', title,
+    summary: `摘要-${title}`, turns: 1, clues: 1, keyClues: 1, history: [],
+  })
+  const topics2 = buildHistoryTopics([
+    mkCase('零点洗衣店', 'みどり苑·中庭', '结局一'),
+    mkCase('零点洗衣店', '白洋舎', '结局二'),
+  ])
+  check('同案不同地点只注入一份', (topics2.match(/《零点洗衣店》/g) ?? []).length === 1, topics2.slice(0, 60))
 
   console.log(`\n========== 结果: ${pass} 通过 / ${fail} 失败 ==========`)
   if (fail > 0) process.exit(1)

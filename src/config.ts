@@ -1,69 +1,192 @@
 /**
- * LLM 接入配置:前端可实时切换的 API 提供商
- * 配置存 localStorage,每次请求时读取(改完即时生效,无需重启)。
- * 支持 OpenAI 兼容系(DeepSeek/GPT/Kimi/智谱/通义)与 Anthropic 系(Claude)。
+ * LLM 接入配置:支持多套「模型接入」档案(不同厂商/中转随意切换)。
+ * 每套档案 = 名称 + 地址 + Key + 模型;协议按地址/模型自动识别。
+ * 引擎只读取「当前启用」的那一套;档案列表存 localStorage。
  */
 
-export interface LlmConfig {
-  /** 提供商 id */
-  provider: string
+export type LlmProtocol = 'openai' | 'anthropic'
+
+/** 一套模型接入配置 */
+export interface LlmProfile {
+  /** 稳定 id(本地生成,用于列表增删改) */
+  id: string
+  /** 显示名(如 DeepSeek / 智谱 / 公司中转) */
+  name: string
+  /** API 基础地址:OpenAI 兼容填到 /v1 为止;Anthropic 填域名 */
+  baseUrl: string
+  /** API Key(留空 = 回退本地 .env 的默认 Key,仅 OpenAI 兼容路径可用) */
+  apiKey: string
   /** 模型名 */
   model: string
-  /** API Key(可为空,空时由本地代理用 .env 的默认 Key 兜底) */
-  apiKey: string
-  /** API 基础地址 */
-  baseUrl: string
+  /** 接口协议(由 detectProtocol 自动识别) */
+  protocol: LlmProtocol
 }
 
-/** 内置提供商预设 */
-export const PROVIDERS: Array<{ id: string; name: string; baseUrl: string; model: string; note: string }> = [
-  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', note: 'OpenAI 兼容协议' },
-  { id: 'openai', name: 'OpenAI (GPT)', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', note: '需海外网络' },
-  { id: 'kimi', name: 'Kimi (Moonshot)', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k', note: 'OpenAI 兼容协议' },
-  { id: 'zhipu', name: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash', note: 'OpenAI 兼容协议' },
-  { id: 'qwen', name: '通义千问', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus', note: 'OpenAI 兼容协议' },
-  { id: 'anthropic', name: 'Claude (Anthropic)', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-5', note: 'Anthropic 协议(需海外网络)' },
-]
+/** 引擎读取的当前配置(= 当前启用的档案) */
+export type LlmConfig = LlmProfile
 
-/** 默认配置:DeepSeek(与本地 .env 配合,Key 可为空走代理兜底) */
-const DEFAULT_CONFIG: LlmConfig = {
-  provider: 'deepseek',
-  model: 'deepseek-v4-flash',
-  apiKey: '',
-  baseUrl: 'https://api.deepseek.com',
+/** 全部档案 + 当前启用项 */
+export interface LlmProfilesState {
+  activeId: string
+  profiles: LlmProfile[]
 }
 
-const STORAGE_KEY = 'mystery-llm-config'
+const STORAGE_KEY = 'mystery-llm-profiles'
+/** 旧版单配置键:首次读取时自动迁移成一条档案 */
+const LEGACY_KEY = 'mystery-llm-config'
 
-/** 读取本地配置(带保护:Node 测试环境无 localStorage) */
-function readLocal(): string | null {
+/** 按地址/模型识别协议:Claude 走 Anthropic 原生协议,其余一律 OpenAI 兼容 */
+export function detectProtocol(baseUrl: string, model: string): LlmProtocol {
+  const url = String(baseUrl ?? '')
+  const m = String(model ?? '').trim()
+  return /anthropic/i.test(url) || /^claude/i.test(m) ? 'anthropic' : 'openai'
+}
+
+/**
+ * 地址归一化(容错玩家直接粘贴各种形态的 URL):
+ * - 自动补 https://
+ * - 去掉末尾斜杠
+ * - 粘贴完整端点(.../chat/completions、.../messages、.../completions)时剥回 base
+ */
+export function normalizeBaseUrl(input: string): string {
+  let url = String(input ?? '').trim()
+  if (!url) return 'https://api.deepseek.com/v1'
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`
+  url = url.replace(/\/+$/, '')
+  url = url.replace(/\/(chat\/completions|messages|completions)$/i, '')
+  return url
+}
+
+/** 从地址取一个友好显示名(用户没填名称时):常见厂商给中文名,其余用域名 */
+function hostName(baseUrl: string): string {
+  let host = ''
   try {
-    return typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null
+    host = new URL(normalizeBaseUrl(baseUrl)).hostname.replace(/^www\./i, '')
+  } catch {
+    return '自定义'
+  }
+  const rules: Array<[RegExp, string]> = [
+    [/deepseek/i, 'DeepSeek'],
+    [/openai/i, 'OpenAI'],
+    [/moonshot|kimi/i, 'Kimi'],
+    [/bigmodel|zhipu/i, '智谱'],
+    [/dashscope|aliyun/i, '通义'],
+    [/anthropic|claude/i, 'Anthropic'],
+  ]
+  for (const [re, name] of rules) if (re.test(host)) return name
+  return host || '自定义'
+}
+
+/** 生成稳定 id */
+function newId(): string {
+  return `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+}
+
+/** 完整归一化一套配置:地址/模型/名称/协议 */
+export function normalizeLlmProfile(profile: LlmProfile): LlmProfile {
+  const baseUrl = normalizeBaseUrl(profile.baseUrl)
+  const model = String(profile.model ?? '').trim()
+  return {
+    id: String(profile.id ?? '').trim() || newId(),
+    name: String(profile.name ?? '').trim() || hostName(baseUrl),
+    baseUrl,
+    apiKey: String(profile.apiKey ?? ''),
+    model,
+    protocol: detectProtocol(baseUrl, model),
+  }
+}
+
+/** 新建一套配置(用于「添加模型提供商」) */
+export function createLlmProfile(partial: Partial<LlmProfile> = {}): LlmProfile {
+  return normalizeLlmProfile({
+    id: newId(),
+    name: '新配置',
+    baseUrl: 'https://api.deepseek.com/v1',
+    apiKey: '',
+    model: 'deepseek-flash',
+    protocol: 'openai',
+    ...partial,
+  })
+}
+
+const DEFAULT_PROFILE = createLlmProfile({ name: 'DeepSeek' })
+
+/** 读取本地字符串(Node 测试环境无 localStorage 时返回 null) */
+function readLocal(key: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null
   } catch {
     return null
   }
 }
 
-/** 获取当前 LLM 配置 */
-export function getLlmConfig(): LlmConfig {
-  const raw = readLocal()
+/** 读取全部配置;首次使用/旧版单配置时自动迁移成档案列表 */
+export function loadLlmProfiles(): LlmProfilesState {
+  const raw = readLocal(STORAGE_KEY)
   if (raw) {
     try {
-      return { ...DEFAULT_CONFIG, ...JSON.parse(raw) }
+      const parsed = JSON.parse(raw) as Partial<LlmProfilesState>
+      const profiles = (Array.isArray(parsed.profiles) ? parsed.profiles : [])
+        .map((p) => normalizeLlmProfile(p as LlmProfile))
+        .filter((p) => !!p.baseUrl && !!p.model)
+      if (profiles.length > 0) {
+        const activeId = profiles.some((p) => p.id === parsed.activeId) ? String(parsed.activeId) : profiles[0].id
+        return { activeId, profiles }
+      }
     } catch {
-      /* 配置损坏时回退默认 */
+      /* 配置损坏:走迁移/默认 */
     }
   }
-  return { ...DEFAULT_CONFIG }
+
+  // 旧版单配置({provider,baseUrl,apiKey,model})→ 一条档案
+  const legacy = readLocal(LEGACY_KEY)
+  if (legacy) {
+    try {
+      const old = JSON.parse(legacy) as {
+        baseUrl?: string
+        apiKey?: string
+        model?: string
+        provider?: string
+        protocol?: string
+      }
+      const migrated = normalizeLlmProfile({
+        id: newId(),
+        name: hostName(old.baseUrl ?? ''),
+        baseUrl: old.baseUrl ?? DEFAULT_PROFILE.baseUrl,
+        apiKey: old.apiKey ?? '',
+        model: old.model ?? DEFAULT_PROFILE.model,
+        protocol: old.provider === 'anthropic' || old.protocol === 'anthropic' ? 'anthropic' : 'openai',
+      })
+      const state: LlmProfilesState = { activeId: migrated.id, profiles: [migrated] }
+      saveLlmProfiles(state)
+      try {
+        localStorage.removeItem(LEGACY_KEY)
+      } catch {
+        /* 忽略 */
+      }
+      return state
+    } catch {
+      /* 旧配置损坏:用默认 */
+    }
+  }
+  return { activeId: DEFAULT_PROFILE.id, profiles: [DEFAULT_PROFILE] }
 }
 
-/** 保存 LLM 配置 */
-export function saveLlmConfig(cfg: LlmConfig): void {
+/** 保存全部配置(自动归一化 id/协议) */
+export function saveLlmProfiles(state: LlmProfilesState): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg))
+    const profiles = state.profiles.map((p) => normalizeLlmProfile(p))
+    const activeId = profiles.some((p) => p.id === state.activeId) ? state.activeId : profiles[0]?.id ?? ''
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ activeId, profiles }))
   } catch {
     /* 存储不可用时静默失败 */
   }
+}
+
+/** 引擎读取当前启用的档案 */
+export function getLlmConfig(): LlmConfig {
+  const state = loadLlmProfiles()
+  return state.profiles.find((p) => p.id === state.activeId) ?? state.profiles[0] ?? DEFAULT_PROFILE
 }
 
 /* ---------------- 游戏规则文件读写(前端编辑器) ---------------- */
@@ -82,5 +205,5 @@ export async function savePromptFile(content: string): Promise<void> {
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
     body: content,
   })
-  if (!res.ok) throw new Error(`保存失败 (${res.status}): ${await res.text()}`)
+  if (!res.ok) throw new Error(`保存失败 (${res.status}):${await res.text()}`)
 }

@@ -20,7 +20,9 @@ export interface ArchiveEntry {
   id: string
   /** 归档日期 */
   date: string
-  /** 案件名 */
+  /** 案件名(新档案必填;旧档案缺失时回退 sceneName) */
+  caseName?: string
+  /** 结局发生时的地点(旧档案里也当案件名用过) */
   sceneName: string
   /** 场景描述(开局引言条;结局归档时存,供同案重玩复用) */
   sceneDesc?: string
@@ -46,7 +48,8 @@ export interface ArchiveEntry {
 const STORAGE_KEY = 'mystery-archive'
 
 /** 读取全部档案(新的在前)。读取失败返回 [] */
-export async function getArchive(): Promise<ArchiveEntry[]> {  try {
+export async function getArchive(): Promise<ArchiveEntry[]> {
+  try {
     const res = await fetch('/api/cases')
     if (!res.ok) return []
     const list = (await res.json()) as ArchiveEntry[]
@@ -114,13 +117,14 @@ export function buildHistoryTopics(list: ArchiveEntry[]): string {
   // 重复提示同案多局,反而混乱。list 已按新→旧排序,去重保留最新
   const seen = new Set<string>()
   const dedup = list.filter((a) => {
-    if (!a.sceneName || seen.has(a.sceneName)) return false
-    seen.add(a.sceneName)
+    const name = a.caseName || a.sceneName
+    if (!name || seen.has(name)) return false
+    seen.add(name)
     return true
   })
   const items = dedup
     .slice(0, 10)
-    .map((a) => `《${a.sceneName}》(${a.difficulty}·${a.title}):${(a.summary ?? '').slice(0, 500)}`)
+    .map((a) => `《${a.caseName || a.sceneName}》(${a.difficulty}·${a.title}):${(a.summary ?? '').slice(0, 500)}`)
     .join('\n')
   return `【历史案件摘要】(以下剧情你都已主持过,新案件的诡计/核心人物/设定不得与其雷同,务必创新;允许变体,但手法机制与核心人物必须变化):\n${items}`
 }
@@ -134,7 +138,7 @@ export function buildEasterEggs(list: ArchiveEntry[]): string {
   const pool: Array<{ name: string; origin: string }> = []
   for (const a of list) {
     for (const n of a.truth?.npcs ?? []) {
-      if (n?.name?.trim()) pool.push({ name: n.name.trim(), origin: a.sceneName || '旧案' })
+      if (n?.name?.trim()) pool.push({ name: n.name.trim(), origin: a.caseName || a.sceneName || '旧案' })
     }
   }
   if (pool.length === 0) return ''

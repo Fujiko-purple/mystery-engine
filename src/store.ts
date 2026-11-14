@@ -209,6 +209,7 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         ts: new Date().toISOString(),
         phase: st.phase,
         turn: st.turnCount,
+        case: st.caseName,
         scene: st.sceneName,
         difficulty: st.difficulty,
         action: st.lastAction,
@@ -223,10 +224,14 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     if (st.phase === 'ended' && st.ending) {
       const cur = useGameStore.getState()
       if (!cur.archived) {
+        // 档案身份 = 案件名(开局冻结),不是当前地点——玩家中途 set_scene 移动
+        // 不会再把档案/重玩/防同质化提示改名成「某个房间」。
+        const caseName = st.caseName || st.sceneName || '未命名案件'
         const entry: ArchiveEntry = {
-          id: sanitizeId(st.sceneName) || `game-${Date.now()}`,
+          id: sanitizeId(caseName) || `game-${Date.now()}`,
           date: new Date().toLocaleString('zh-CN'),
-          sceneName: st.sceneName || '未命名案件',
+          caseName,
+          sceneName: st.sceneName || caseName,
           sceneDesc: st.sceneDesc,
           difficulty: st.difficulty ?? '标准',
           result: st.ending.result,
@@ -497,7 +502,7 @@ export const useGameStore = create<GameStore>((set) => {
       if (s.busy) return
       const scene = s.session.state.sceneOptions[index - 1]
       if (scene) {
-        s.session.state = { ...s.session.state, sceneName: scene.name, sceneDesc: scene.desc }
+        s.session.state = { ...s.session.state, caseName: scene.name, sceneName: scene.name, sceneDesc: scene.desc }
       }
       // 选新剧情=新局准备:清掉上一局的场景图与本局图缓存(避免开局正文顶部残留旧图)
       set(() => ({
@@ -594,6 +599,7 @@ export const useGameStore = create<GameStore>((set) => {
       sess.state = {
         ...sess.state,
         phase: 'playing' as const,
+        caseName: entry.caseName ?? entry.sceneName,
         sceneName: entry.sceneName,
         sceneDesc: entry.sceneDesc ?? '',
         difficulty: entry.difficulty as Difficulty,

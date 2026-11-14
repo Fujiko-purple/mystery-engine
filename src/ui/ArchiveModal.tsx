@@ -13,9 +13,14 @@ import { ModalFrame } from './ModalFrame'
 import { useSmoothScroll } from './useSmoothScroll'
 import type { ArchiveEntry } from '../archive'
 
+/** 案件名:新档案用 caseName,旧档案回退 sceneName */
+function caseTitle(a: ArchiveEntry): string {
+  return a.caseName || a.sceneName || '未命名'
+}
+
 /** 重玩局(id 带 -2/-3 后缀)显示区分,否则原名——未来之信 vs 未来之信-2 */
 function displayName(a: ArchiveEntry): string {
-  const base = a.sceneName || '未命名'
+  const base = caseTitle(a)
   if (a.id && a.id.startsWith(base) && a.id.length > base.length) return a.id
   return base
 }
@@ -31,7 +36,7 @@ const RESULT_STYLE: Record<string, { icon: IconName; color: string }> = {
 /** 档案 → Markdown 全文(含完整剧情回放,可直接交给 AI 分析) */
 function entryToMarkdown(a: ArchiveEntry): string {
   const lines = [
-    `# 《${a.sceneName}》 — ${a.title}`,
+    `# 《${caseTitle(a)}》 — ${a.title}`,
     '',
     `- 日期:${a.date}`,
     `- 难度:${a.difficulty}`,
@@ -153,12 +158,12 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
 
   /** 导出 Markdown 全文 */
   function exportEntry(a: ArchiveEntry): void {
-    download(`${safeFilename(a.sceneName)}-${a.date.replace(/[/:]/g, '-')}.md`, entryToMarkdown(a), 'text/markdown;charset=utf-8')
+    download(`${safeFilename(caseTitle(a))}-${a.date.replace(/[/:]/g, '-')}.md`, entryToMarkdown(a), 'text/markdown;charset=utf-8')
   }
 
   /** 删除(需确认;本地文件删除成功后列表才刷新) */
   function deleteEntry(a: ArchiveEntry): void {
-    if (!window.confirm(`确定删除《${a.sceneName}》的档案吗?删除后无法恢复。`)) return
+    if (!window.confirm(`确定删除《${caseTitle(a)}》的档案吗?删除后无法恢复。`)) return
     removeArchiveEntry(a.id)
     if (selected?.id === a.id) setSelected(null)
   }
@@ -223,7 +228,7 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
                 <Icon name={RESULT_STYLE[selected.result]?.icon ?? 'scroll'} size={30} />
               </span>
               <div>
-                <div className="text-lg font-bold text-slate-100">《{selected.sceneName}》</div>
+                <div className="text-lg font-bold text-slate-100">《{caseTitle(selected)}》</div>
                 <div className="text-xs text-slate-500">
                   {selected.date} · {selected.difficulty} · {selected.turns} 回合 · 线索 {selected.clues}(关键 {selected.keyClues})
                 </div>
@@ -314,7 +319,7 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
                   <div className="flex shrink-0 flex-col justify-center gap-1.5">
                     <button
                       onClick={() => {
-                        if (window.confirm(`确定重玩《${a.sceneName}》吗?将复用该案真相重新开局,原档案保留。`)) void replayArchive(a)
+                        if (window.confirm(`确定重玩《${caseTitle(a)}》吗?将复用该案真相重新开局,原档案保留。`)) void replayArchive(a)
                       }}
                       disabled={!a.truth}
                       title={a.truth ? '同案重玩:复用真相,重新演绎这桩案子' : '此档案无真相,无法重玩'}

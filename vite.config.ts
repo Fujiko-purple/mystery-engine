@@ -148,9 +148,14 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
         if (rawPath === '/cases') {
           const method = (req.method ?? 'GET').toUpperCase()
           const q = (k: string) => new URL(req.url ?? '', 'http://localhost').searchParams.get(k) ?? ''
-          /** 目录名清理:去非法文件名字符,空则回退 */
+          /** 目录名清理:去非法文件名字符与 ..(防路径穿越),空则回退 */
           const sanitizeDir = (name: string): string =>
-            String(name ?? '').replace(/[\/:*?"<>|\u0000-\u001f]/g, '').trim().slice(0, 60) || 'game'
+            String(name ?? '')
+              .replace(/[\/:*?"<>|\u0000-\u001f]/g, '')
+              .replace(/\.{2,}/g, '')
+              .replace(/^\.+|\.+$/g, '')
+              .trim()
+              .slice(0, 60) || 'game'
           /** dataURL 的图片扩展名 */
           const mimeExt = (dataUrl: string): string => {
             const m = /^data:image\/(png|jpe?g|webp);/.exec(dataUrl)
@@ -241,8 +246,9 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
               const body = JSON.parse(await readBody(req))
               const entry = (body?.entry ?? {}) as Record<string, unknown>
               const images = (body?.images ?? []) as Array<{ scene: string; data: string }>
-              const sceneName = String(entry.sceneName ?? '未命名案件')
-              // 目录名 = 清理后的案件名;重名(同名案件玩多次)自动加 -2/-3 后缀
+              // 目录名 = 案件名(不是当前地点):中途移动场景不会把档案改成「某个房间」
+              const sceneName = String(entry.caseName ?? entry.sceneName ?? '未命名案件')
+              // 重名(同名案件玩多次)自动加 -2/-3 后缀
               const base = sanitizeDir(sceneName)
               let dir = base
               let n = 1

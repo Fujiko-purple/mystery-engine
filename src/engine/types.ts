@@ -152,6 +152,9 @@ export interface GameState {
   phase: GamePhase
   difficulty: Difficulty | null
   sceneOptions: SceneOption[]
+  /** 案件名:开局选定后固定,档案/重玩/防同质化以此为准(不随地点移动变化) */
+  caseName: string
+  /** 当前地点:set_scene 会随剧情移动更新 */
   sceneName: string
   sceneDesc: string
 

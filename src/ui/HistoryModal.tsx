@@ -14,7 +14,7 @@ import { renderAiText } from './renderText'
 
 export function HistoryModal({ onClose }: { onClose: () => void }) {
   const history = useGameStore((s) => s.history)
-  const sceneName = useGameStore((s) => s.session.state.sceneName)
+  const caseName = useGameStore((s) => s.session.state.caseName || s.session.state.sceneName)
   const sceneDesc = useGameStore((s) => s.session.state.sceneDesc)
   const scrollRef = useRef<HTMLDivElement>(null)
   const scrollLenis = useSmoothScroll(scrollRef)
@@ -62,7 +62,7 @@ export function HistoryModal({ onClose }: { onClose: () => void }) {
                   ) : (
                     <>
                       <Icon name="sunrise" size={11} />
-                      开场{sceneName ? `:《${sceneName}》` : ''}
+                      开场{caseName ? `:《${caseName}》` : ''}
                     </>
                   )}
                 </span>
