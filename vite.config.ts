@@ -14,6 +14,15 @@ const GAME_LOG_FILE = join(LOG_DIR, 'latest-game.jsonl')
 const ARCHIVE_DIR = fileURLToPath(new URL('./saves/cases', import.meta.url))
 /** 写入长度上限,防止异常数据撑爆文件 */
 const MAX_RULES_SIZE = 50_000
+/** Prompt 覆盖文件:治理中心编辑的阶段提示词(为空则使用代码内置默认值) */
+const PROMPT_OVERRIDES_FILE = fileURLToPath(new URL('./config/prompt-overrides.json', import.meta.url))
+/** Prompt 版本历史(每次保存追加,便于追溯/回滚) */
+const PROMPT_VERSIONS_FILE = join(LOG_DIR, 'prompt-versions.jsonl')
+/** 治理中心的结构化调用记录 */
+const TRACE_FILE = join(LOG_DIR, 'trace.jsonl')
+/** 单份提示词长度上限 */
+const MAX_PROMPT_SIZE = 200_000
+
 
 /**
  * 项目配置文件
@@ -60,6 +69,93 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           res.end('跨源请求被拒绝')
           return
         }
+        // 阶段提示词覆盖:GET 全部 / POST {id,text} / DELETE?id 恢复默认
+        if (rawPath === '/prompts') {
+          const method = (req.method ?? 'GET').toUpperCase()
+          const q = (k: string) => new URL(req.url ?? '', 'http://localhost').searchParams.get(k) ?? ''
+          const readOverrides = (): Record<string, { text: string; version: number; updatedAt: string }> => {
+            try {
+              return JSON.parse(readFileSync(PROMPT_OVERRIDES_FILE, 'utf-8'))
+            } catch {
+              return {}
+            }
+          }
+          const writeOverrides = (data: unknown) => {
+            mkdirSync(fileURLToPath(new URL('./config', import.meta.url)), { recursive: true })
+            writeFileSync(PROMPT_OVERRIDES_FILE, JSON.stringify(data, null, 2), 'utf-8')
+          }
+          if (method === 'GET') {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify({ overrides: readOverrides() }))
+            return
+          }
+          if (method === 'POST') {
+            try {
+              const body = JSON.parse(await readBody(req)) as { id?: string; text?: string }
+              const id = String(body.id ?? '')
+              const text = String(body.text ?? '')
+              if (!/^[a-z0-9-]+$/.test(id)) {
+                res.statusCode = 400
+                res.end('prompt id 非法')
+                return
+              }
+              if (text.length > MAX_PROMPT_SIZE) {
+                res.statusCode = 413
+                res.end('提示词过长')
+                return
+              }
+              const all = readOverrides()
+              const version = (all[id]?.version ?? 0) + 1
+              all[id] = { text, version, updatedAt: new Date().toISOString() }
+              writeOverrides(all)
+              mkdirSync(LOG_DIR, { recursive: true })
+              appendFileSync(PROMPT_VERSIONS_FILE, JSON.stringify({ ts: new Date().toISOString(), id, version, text }) + '\n', 'utf-8')
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ ok: true, id, version }))
+            } catch (e) {
+              res.statusCode = 500
+              res.end('保存失败: ' + (e instanceof Error ? e.message : String(e)))
+            }
+            return
+          }
+          if (method === 'DELETE') {
+            const id = q('id')
+            if (!/^[a-z0-9-]+$/.test(id)) {
+              res.statusCode = 400
+              res.end('prompt id 非法')
+              return
+            }
+            const all = readOverrides()
+            delete all[id]
+            writeOverrides(all)
+            res.end(JSON.stringify({ ok: true }))
+            return
+          }
+          res.statusCode = 405
+          res.end('仅支持 GET/POST/DELETE')
+          return
+        }
+
+        // 结构化调用记录:GET 最近 500 条
+        if (rawPath === '/trace') {
+          try {
+            const lines = readFileSync(TRACE_FILE, 'utf-8').split('\n').filter(Boolean).slice(-500)
+            const entries = lines.map((l) => {
+              try {
+                return JSON.parse(l)
+              } catch {
+                return null
+              }
+            }).filter(Boolean)
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify(entries))
+          } catch {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end('[]')
+          }
+          return
+        }
+
         if (rawPath === '/config/system-prompt') {
           const method = (req.method ?? 'GET').toUpperCase()
           if (method === 'GET') {
@@ -118,6 +214,7 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
                 writeFileSync(GAME_LOG_FILE, '', 'utf-8')
                 writeFileSync(PROMPT_LOG_FILE, '', 'utf-8') // 开局同时清空上下文记录
                 writeFileSync(CHAT_LOG_FILE, '', 'utf-8')
+                writeFileSync(TRACE_FILE, '', 'utf-8')
               } else if (body.action === 'append' && body.entry) {
                 appendFileSync(GAME_LOG_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
               } else if (body.action === 'append-prompt' && body.entry) {
@@ -126,6 +223,9 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
               } else if (body.action === 'append-chat' && body.entry) {
                 mkdirSync(join(LOG_DIR, 'prompts'), { recursive: true })
                 appendFileSync(CHAT_LOG_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
+              } else if (body.action === 'append-trace' && body.entry) {
+                mkdirSync(LOG_DIR, { recursive: true })
+                appendFileSync(TRACE_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
               } else if (body.action === 'append-failed' && body.entry) {
                 // 失败请求完整上下文(调试用:400/5xx 时 recordPrompt 不触发,这里独立落盘)
                 mkdirSync(join(LOG_DIR, 'prompts'), { recursive: true })

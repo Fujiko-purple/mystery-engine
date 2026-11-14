@@ -9,6 +9,7 @@
  */
 
 import type { CaseTruth } from './types'
+import { loadPrompt } from './prompt-loader'
 
 /** 案件真相 → 导演备忘录(system 尾部注入,每回合全量重发,不受历史裁剪影响) */
 export function formatTruthMemo(truth: CaseTruth): string {
@@ -59,7 +60,7 @@ async function loadUserRules(): Promise<string> {
 }
 
 /** 引擎骨架:契约与机制(不可改) */
-const SKELETON = `你是一名推理游戏主持人(Game Master)。根据玩家行动,生成沉浸、逻辑严谨、氛围浓厚的推理游戏内容。
+export const SKELETON = `你是一名推理游戏主持人(Game Master)。根据玩家行动,生成沉浸、逻辑严谨、氛围浓厚的推理游戏内容。
 
 # 权威数据源
 - 游戏状态(行动点/线索/疑点/选项/场景)由「当前游戏状态」快照提供,是唯一权威,只读。
@@ -108,8 +109,9 @@ const SKELETON = `你是一名推理游戏主持人(Game Master)。根据玩家�
 
 /** 组装完整系统提示词:骨架 + 用户可编辑规则 */
 export async function buildSystemPrompt(): Promise<string> {
-  const userRules = await loadUserRules()
-  return `${SKELETON}
+  const skeleton = await loadPrompt('engine-skeleton', SKELETON)
+  const userRules = await loadPrompt('gm-rules', await loadUserRules())
+  return `${skeleton}
 
 # 游戏规则(用户可编辑,见 config/system-prompt.md)
 ${userRules.trim()}`

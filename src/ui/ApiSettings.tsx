@@ -37,7 +37,7 @@ export function ApiSettings() {
   )
 }
 
-function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [state, setState] = useState<LlmProfilesState>(() => loadLlmProfiles())
   const [editing, setEditing] = useState<LlmProfile | null>(null)
   const isNew = !!editing && !state.profiles.some((p) => p.id === editing.id)

@@ -51,12 +51,16 @@ mystery-engine/
 ├── tsconfig.json           # TS 严格模式配置(仅 src;已开 noUnusedLocals/noUnusedParameters)
 ├── tsconfig.scripts.json   # 测试脚本类型检查配置(src + scripts,见「运行与测试」)
 ├── docs/
-│   └── 经验与教训.md        # ★ 踩坑记录(72 条经验,按主题分类;改机制前必读)
+│   ├── 经验与教训.md        # ★ 踩坑记录(72 条经验,按主题分类;改机制前必读)
+│   └── 治理中心.md          # ★ 设置/提示词覆盖/模型路由/Trace 的数据格式与现状
 ├── .env                    # DEEPSEEK_API_KEY(已被 .gitignore 排除,绝不入库)
 ├── config/
-│   └── system-prompt.md    # ★ 游戏风味规则(用户可编辑,前端编辑器读写)
+│   ├── system-prompt.md    # ★ 游戏风味规则(用户可编辑,前端编辑器读写)
+│   └── prompt-overrides.json # 治理中心的阶段提示词覆盖(空=用代码默认值)
 ├── logs/
 │   ├── latest-game.jsonl   # 游玩记录(每回合自动追加,新开局清空,排查剧情问题)
+│   ├── trace.jsonl         # 治理中心:每次 LLM 调用的结构化记录
+│   ├── prompt-versions.jsonl # 治理中心:提示词每次保存的版本历史
 │   └── prompts/            # 调试记录(新开局清空)
 │       ├── latest.jsonl   # 全量快照:每次 LLM 请求的完整上下文(精确复现)
 │       ├── chat.jsonl     # 增量对话流:每条消息只记一次+思维链(像聊天记录,无冗余)
@@ -84,17 +88,21 @@ mystery-engine/
     ├── store.ts            # Zustand store:持有 GameSession,包装引擎调用(busy/error/回放/归档/游玩日志/同案重玩)+ 外观壁纸/生图状态(开关/风格/服务配置/图缓存)
     ├── config.ts           # LLM 提供商配置 + config/system-prompt.md 规则文件读写(loadPromptFile/savePromptFile,供规则编辑器)
     ├── archive.ts          # 结局归档(saves/cases/ 本地文件,经 /api/cases 读写)+ 防同质化(历史摘要同名去重)+ 剧情彩蛋候选池
-    ├── log.ts              # 游玩记录写入(调用 /api/log)
+    ├── log.ts              # 游玩记录写入(调用 /api/log)+ traceAppend
+    ├── governance/
+    │   └── prompt-defs.ts  # 阶段提示词目录 + 流程阶段元数据(治理中心用)
     ├── engine/             # ★ 引擎核心(纯逻辑,零 React 依赖,可独立测试)
     │   ├── types.ts        # 所有类型定义(Clue/Suspicion/GameState/ToolCall...)
     │   ├── state.ts        # 状态机入口:applyTool(查注册表)+ 硬规则/收尾检查
     │   ├── tool-def.ts     # 工具插件化类型(ToolDef: schema+executor+limit+元数据)
     │   ├── tools/          # 15 个工具插件(每个一个文件)+ index.ts 注册表 + shared.ts 共享函数
     │   ├── llm.ts          # LLM 封装:OpenAI 兼容流式 + Anthropic 转换 + 截断检测
-    │   ├── prompt.ts       # 系统提示词(引擎骨架,不可改)+ 动态加载 config/system-prompt.md
+    │   ├── prompt.ts       # 系统提示词(引擎骨架默认值)+ 动态加载 config/system-prompt.md
+    │   ├── prompt-loader.ts # 阶段提示词覆盖层:loadPrompt(id, fallback)
     │   └── game.ts         # 回合控制器:消息组装/工具循环/历史裁剪/正文质量保障 + 真相预生成/推理提交/指控/场景切换入口
     └── ui/                 # 界面组件
-        ├── layout.tsx      # 背景氛围 + HUD(场景/难度/回合 + 外观/档案库/规则/API 按钮)+ 思考指示器
+        ├── layout.tsx      # 背景氛围 + HUD(场景/难度/回合 + 模型切换 + 设置)+ 思考指示器
+        ├── SettingsModal.tsx # 设置/治理中心:概览/流程/提示词/模型路由/运行记录/数据
         ├── Lobby.tsx       # 游戏大厅(点击开始才请求场景,启动不自动生成)
         ├── SceneSelect.tsx # 场景选择(三卡片)
         ├── DifficultySelect.tsx  # 难度选择(可返回重选剧情)
@@ -107,7 +115,7 @@ mystery-engine/
         ├── AppearanceModal.tsx   # 外观设置弹窗(壁纸库/背景明暗/卡片透明度/生图开关/风格前缀/生图服务配置)
         ├── ArchiveModal.tsx      # 结局档案库(已完结案件,含完整回放/同案重玩)
         ├── ApiSettings.tsx       # AI 接入面板(多套配置:编辑/删除;模型目录改名/删除/排序;协议自动识别)
-        ├── PromptEditor.tsx      # 游戏规则编辑器(读写 config/system-prompt.md)
+        ├── PromptEditor.tsx      # 旧版单文件规则编辑器(已被设置→提示词取代,保留兼容)
         ├── ModalFrame.tsx        # 弹窗通用外壳(开合动画/点击外关闭/半透明玻璃/延迟卸载)
         ├── useSmoothScroll.ts    # lenis 惯性滚动 hook(各滚动容器/弹窗挂平滑滚动)
         ├── Ending.tsx      # 结局结算 + 后日谈(真相揭示/未破解收尾)
@@ -363,6 +371,7 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
 - ✅ 前端 AI 接入:多套自定义配置(编辑/删除/添加),模型目录支持获取/改名/删除/排序,协议自动识别
 - ✅ 游玩中切换模型:顶部模型按钮列出所有配置的模型目录,点一下切到「配置 + 模型」(下一回合生效;配置里不保存当前模型)
 - ✅ 前端规则编辑器:读写 config/system-prompt.md(角色卡式体验)
+- ✅ 治理中心:统一设置壳;9 份阶段提示词可覆盖/版本/恢复;全局/角色/阶段模型路由;每次 LLM 调用的 stage/promptId/model/请求/响应/耗时 Trace;只读流程图
 - ✅ 游玩记录自动落盘:logs/latest-game.jsonl 每回合追加
 - ✅ 硬规则:负面 3 次社交失败、AP=0 开放指控,引擎保证
 - ✅ 正文质量保障:占位/总结-指导/重复开头/选项列表/截断检测 + 强制重写
@@ -394,7 +403,7 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
 
 ## 十、接手指南(给下一个 AI/开发者)
 
-1. **先读本 README**(尤其第七章,以及 [`docs/经验与教训.md`](docs/经验与教训.md) —— 那里记录了 72 个踩过的坑与解法),再读 `src/engine/` 六个文件 + `tools/`(按 types → state → tools → llm → game 顺序),最后看 UI 与 store。
+1. **先读本 README**(尤其第七章,以及 [`docs/经验与教训.md`](docs/经验与教训.md) 与 [`docs/治理中心.md`](docs/治理中心.md)),再读 `src/engine/` 六个文件 + `tools/`(按 types → state → tools → llm → game 顺序),最后看 UI 与 store。
 2. **改游戏机制**:改工具定义在 `tools/<name>.ts`(schema+executor+limit),改硬规则/流程在 `state.ts`/`game.ts`,规则描述在 `prompt.ts`/回合协议。
 3. **新增工具**:新建 `src/engine/tools/<name>.ts` 导出 `ToolDef`(schema+executor+可选 limit/singleton/isOptionsTool/isSceneChange/truthOnly),在 `tools/index.ts` 的 `TOOL_DEFS` 注册即可。核心循环零改动,无需动 UI(UI 从状态数据渲染)。
 4. **改 AI 行为**:优先改「回合协议」(game.ts)和系统提示词(prompt.ts),实测比改工具描述更有效;行为问题优先用「引擎检测 + 回弹」机制兜底,不要只押提示词。

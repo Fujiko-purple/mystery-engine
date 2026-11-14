@@ -6,6 +6,7 @@
 
 import { applyTool, createInitialState, checkApExhausted } from './state'
 import { buildSystemPrompt, formatTruthMemo } from './prompt'
+import { loadPrompt } from './prompt-loader'
 import { TOOLS, ROUND_LIMITS, TOOL_BY_NAME } from './tools'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
 import { logChat } from '../log'
@@ -132,7 +133,7 @@ const SCENE_IMAGE_HINT =
   '**仅当进入新的场景/关键地点或出现值得配图的重大画面(案发现场/关键物证/环境剧变/重要发现)时,调用 add_scene_image 用一句画面描述登记(地点/光线/氛围/关键物证,30-80字,贴合正文细节)。不要只配开局一张,关键物证与重要场景都要配;也不要每回合都配——普通调查/对话推进不配图,一局 2-4 张。**'
 
 /** 常规回合协议:注入到每条玩家行动消息末尾,约束模型行为 */
-const ACTION_PROTOCOL = `
+export const ACTION_PROTOCOL = `
 
 【本回合协议】(引擎强制,必须逐条遵守)
 1. 正文:最终回复必须包含完整正文,**以玩家本回合行动开头转述过程**——「你到了 X 之后…」「你推开 X 的门…」「你俯下身检查…」,先写行动过程,再写发现与结果:玩家翻开了什么、看到了什么细节、NPC 说了什么原话(用引号)、环境发生了什么变化。严禁跳过过程直接给结果(如「配电房之行结束,你手里多了一张纸条」)、严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形")。严禁只写氛围过渡句(如"他的话在空气中落下")、严禁输出"已生成回应完毕""等待玩家下一步行动""请做出你的选择"之类的占位文本。**严禁用"已登记…""正文已在上一段呈现""接下来…由你决定""请继续调查"等总结-指导式文本代替叙事——玩家必须经历调查的过程(翻开、看到、听到、环境变化),不是收取结果。** 正文应描绘什么内容见系统规则中的「正文内容标准」(按故事风格可调整);不要刻意凑字数,把内容写完整、写具体即可。正文是玩家唯一看到的叙事,玩家必须能从中知道到底发生了什么。
@@ -143,7 +144,7 @@ const ACTION_PROTOCOL = `
 6. 结案时机:仅当本回合剧情里,真相以「玩家眼前可见的关键揭示动作」当面揭示——凶手当面承认、人赃并获、铁证当众出示——时,正文完整描写揭示过程后,直接调用 accuse 结算(result=success),不要等玩家再指认。玩家「调查充分、线索已齐全」**不等于**「真相已当面揭示」:只要关键揭示动作还没在玩家眼前发生,就不得主动 accuse,应等玩家自行发起指认。`
 
 /** 真相预生成协议:单独一次「导演环节」,禁止正文,只准提交真相 */
-const TRUTH_PROTOCOL = `
+export const TRUTH_PROTOCOL = `
 
 【真相预生成协议】(引擎强制,必须遵守)
 1. 本回合唯一目标:构思完整案件真相,通过 save_case_outline 一次性提交。禁止输出正文,禁止调用其他工具。
@@ -194,7 +195,7 @@ function classifyError(e: unknown): TruthError {
 }
 
 /** 场景选择回合协议 */
-const SCENE_PROTOCOL = `
+export const SCENE_PROTOCOL = `
 
 【本回合协议】(引擎强制)
 1. 正文:只输出 50-100 字的「开局导语」——以主持人口吻渲染氛围与期待(如「灯下,三份卷宗摊开在旧木桌上…」),**严禁展开任何具体剧情、人物对话或案件细节**。具体案件设定全部交给 set_scene_options 的场景描述。
@@ -214,9 +215,10 @@ async function runTurn(
   session: GameSession,
   userContent: string,
   countTurn = false,
-  protocol = ACTION_PROTOCOL,
+  protocol?: string,
   callbacks: StreamCallbacks = {},
   preserveLastText = false,
+  stage = 'turn',
 ): Promise<GameState> {
   const stateBefore = session.state
   // 必须拷贝数组:buildMessages 里的 trimHistory 会整体替换 session.messages,
@@ -224,7 +226,7 @@ async function runTurn(
   const messagesBefore = session.messages.slice()
   const msgLoggedBefore = session.msgLogged ?? 0
   try {
-    return await runTurnInner(session, userContent, countTurn, protocol, callbacks, preserveLastText)
+    return await runTurnInner(session, userContent, countTurn, protocol, callbacks, preserveLastText, stage)
   } catch (e) {
     session.state = stateBefore
     session.messages = messagesBefore
@@ -238,12 +240,14 @@ async function runTurnInner(
   session: GameSession,
   userContent: string,
   countTurn = false,
-  protocol = ACTION_PROTOCOL,
+  protocol?: string,
   callbacks: StreamCallbacks = {},
   preserveLastText = false,
+  stage = 'turn',
 ): Promise<GameState> {
   // 生图开关关闭:协议里的 add_scene_image 引导替换为空(AI 完全不知道配图功能)
-  const proto = protocol.replace('__SCENE_IMAGE_HINT__', session.sceneImageTool === false ? '' : SCENE_IMAGE_HINT)
+  const protocolSource = protocol ?? (await loadPrompt('action-protocol', ACTION_PROTOCOL))
+  const proto = protocolSource.replace('__SCENE_IMAGE_HINT__', session.sceneImageTool === false ? '' : SCENE_IMAGE_HINT)
   // 推理/指控回合(protocol 为空):不需要选项兜底,正文序号(推理梳理)不按选项列表误判
   const noOptionsRound = protocol === ''
   session.messages.push({ role: 'user', content: userContent + proto })
@@ -278,7 +282,7 @@ async function runTurnInner(
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     // 终局守卫:工具已把 phase 置为 ended(accuse/负面满→社交失败)后,不再发起新的 AI 请求
     if (session.state.phase === 'ended') break
-    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), gameTools(session), {}, callbacks)
+    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), gameTools(session), { stage, promptId: ({ turn: 'action-protocol', opening: 'start-game-prompt', scene_generate: 'scene-protocol', reasoning: 'reasoning-prompt', accuse: 'accuse-prompt' } as Record<string, string>)[stage] }, callbacks)
     truncated = truncated || !!isTruncated
     // 记录思维链(取最后一次回复的,供前端诊断查看)
     if (reasoning) finalReasoning = reasoning
@@ -368,11 +372,11 @@ async function runTurnInner(
       finalText = mergeBodyText(finalText, content.trim(), sceneSwitched)
     }
     // 正文质量保障(空/占位/夹带选项/截断/重复开头 → 回弹重写)
-    const quality = await ensureQualityText(session, finalText, finalReasoning, { truncated, noOptionsRound }, callbacks)
+    const quality = await ensureQualityText(session, finalText, finalReasoning, { truncated, noOptionsRound }, callbacks, stage)
     finalText = quality.text
     finalReasoning = quality.reasoning
     // 推理/指控回合无需选项兜底(指控漏调 accuse 时不该被带偏成普通回合)
-    if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks)
+    if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks, stage)
     // 回合收尾:最终 AP 归零才开放终局判定(中途扣费又被奖励恢复不误触发)
     session.state = checkApExhausted(session.state)
     session.messages.push({ role: 'assistant', content: finalText })
@@ -383,10 +387,10 @@ async function runTurnInner(
   //    终局(accuse/社交失败)后不再重写正文/补选项——胜负已定,避免额外 AI 请求污染历史
   if (session.state.phase !== 'ended') {
     // 正文质量保障(空/占位/夹带选项/截断/重复开头 → 回弹重写)
-    const quality = await ensureQualityText(session, finalText, finalReasoning, { truncated, noOptionsRound }, callbacks)
+    const quality = await ensureQualityText(session, finalText, finalReasoning, { truncated, noOptionsRound }, callbacks, stage)
     finalText = quality.text
     finalReasoning = quality.reasoning
-    if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks)
+    if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks, stage)
   }
   session.state = checkApExhausted(session.state)
   // 终局(指控/社交失败)回合:保留上一回合剧情正文(否则 phase 置 ended 后这里把 lastText 覆盖为空,主正文区被清空)
@@ -406,6 +410,7 @@ async function ensureQualityText(
   finalReasoning: string | null,
   opts: { truncated: boolean; noOptionsRound: boolean },
   callbacks: StreamCallbacks,
+  stage = 'turn',
 ): Promise<{ text: string; reasoning: string | null }> {
   const needsRewrite =
     opts.truncated ||
@@ -413,7 +418,7 @@ async function ensureQualityText(
     (!opts.noOptionsRound && hasOptionList(finalText)) ||
     hasRepeatPrefix(finalText, session.state.lastText)
   if (!needsRewrite) return { text: finalText, reasoning: finalReasoning }
-  const rewrite = await forceRewrite(session, callbacks)
+  const rewrite = await forceRewrite(session, callbacks, stage)
   return { text: rewrite.text, reasoning: rewrite.reasoning ?? finalReasoning }
 }
 
@@ -421,13 +426,14 @@ async function ensureQualityText(
 async function forceRewrite(
   session: GameSession,
   callbacks: StreamCallbacks,
+  stage = 'turn',
 ): Promise<{ text: string; reasoning: string | null }> {
   session.messages.push({
     role: 'user',
     content:
       '【引擎强制】你的正文为空、只是占位话、夹带了选项列表、被截断、过短、或与上一回合重复开头!请立即输出有效的正文:第一段直接描写玩家刚才行动的直接结果——被问的 NPC 如何回应(原话)、看到了什么细节、现场发生了什么。严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形");严禁用"已登记…""正文已在上一段呈现""接下来…由你决定""请继续调查"等总结-指导式文本代替叙事——必须让玩家经历调查过程(翻开了什么、看到了什么、环境如何);严禁复制上一回合的句子开头。禁止输出"已生成回应完毕""等待玩家下一步行动"等占位文本;严禁在正文中列出选项(禁止「选项:」和 "1. 2. 3." 这类序号,选项由引擎生成)。本轮不允许调用任何工具,只输出正文。',
   })
-  const retry = await chatCompletion(await buildMessages(session), [], {}, callbacks)
+  const retry = await chatCompletion(await buildMessages(session), [], { stage, promptId: stage === 'turn' ? 'action-protocol' : undefined }, callbacks)
   const text = retry.content?.trim() ?? ''
   return {
     text: retry.truncated || isPlaceholderText(text) ? '(AI 未产生有效回复,请重试)' : text,
@@ -459,9 +465,9 @@ function autoChargeAp(session: GameSession, userContent: string): void {
  * 用于「AI 漏调必需工具」的补调场景(漏调 set_options / 漏调 start_game)。
  * 注意:此路径不经过 runTurn 的 singleton / ROUND_LIMITS 守卫——它是引擎自己发起的补调。
  */
-async function retryWithTools(session: GameSession, instruction: string, callbacks: StreamCallbacks): Promise<void> {
+async function retryWithTools(session: GameSession, instruction: string, callbacks: StreamCallbacks, stage = 'turn'): Promise<void> {
   session.messages.push({ role: 'user', content: instruction })
-  const retry = await chatCompletion(await buildMessages(session), gameTools(session), {}, callbacks)
+  const retry = await chatCompletion(await buildMessages(session), gameTools(session), { stage }, callbacks)
   if (retry.toolCalls.length > 0) {
     session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
     for (const call of retry.toolCalls) {
@@ -483,6 +489,7 @@ async function ensureOptions(
   countTurn: boolean,
   hasSetOptions: boolean,
   callbacks: StreamCallbacks,
+  stage = 'turn',
 ): Promise<void> {
   if (!countTurn || hasSetOptions || session.state.phase === 'ended') return
   const optionsTool = Object.values(TOOL_BY_NAME).find((d) => d.isOptionsTool)?.name ?? 'set_options'
@@ -490,6 +497,7 @@ async function ensureOptions(
     session,
     `【引擎】你还没有调用 ${optionsTool} 提供下一轮的行动选项!请立即调用 ${optionsTool} 提供 1-4 个选项,不需要输出正文。`,
     callbacks,
+    stage,
   )
 }
 
@@ -629,19 +637,47 @@ function finishTurn(
   return session.state
 }
 
+/** 真相审查官 prompt(治理中心可编辑;{{truthJson}} 会被替换) */
+export const REVIEW_TRUTH_PROMPT = `【真相审查】请扮演独立的逻辑审查官(不是生成者本人),按清单严格审查以下案件真相 JSON:
+{{truthJson}}
+审查清单:
+1. 按 caseType 检查形态结构:murder/mystery 查凶手动机与手法是否成立;daily 查谜题机制是否自洽、玩家能否通过关键证据自然推理出来。
+2. truth 能否解释 premise 的一切异常?有无无法解释的遗漏?
+3. keyEvidence 每条是否「线索→结论」闭环,且结论唯一指向真相?有无牵强联想?是否过度依赖物证(玩家无法直观理解的专业物件/长篇细节)?关键证据是否以对话/证词矛盾/人物关系为主?
+4. 误导(若有)是否基于事实、有解除方法?按难度核对强度:难度越高误导越深(标准=查深可识破;困难=误导链在可查范围内站得住、只留细节暗门);误导必须「能支撑错误结论」(否则玩家不会信、没有反转)又「留有一两处细节暗门供查深识破」(否则玩家无从洗清)。
+5. 整体有无逻辑矛盾?玩家按 keyEvidence 调查,能否以当前难度合理地解出真相?
+输出固定格式,禁止输出其他内容:
+审查结论:PASS 或 FAIL
+修改意见:(FAIL 时给出具体问题清单供修正;PASS 时留空)`
+
+/** 推理复盘 prompt(治理中心可编辑;{{hypothesis}} 会被替换) */
+export const REASONING_PROMPT = `【推理复盘】玩家向主人公陈述了推理:{{hypothesis}}。
+正文:以主人公的视角**自然转述**这次推理——不是机械复述玩家原文,而是把推理融入当下的剧情语境:主人公是在什么情境下想到这些、以怎样的心理活动把线索串联起来,用符合他性格/口吻/文风的方式表达(「我认为凶手是X,因为…」的动机/手法/证据融入叙事)。然后辩证自洽性:引用的线索能否支撑结论、内部有无矛盾。若自洽,主人公确信这是真相(即使真相可能不同,主人公无从得知);若有明显矛盾,主人公自己发现。用 💭 内心描写,不直接说出真凶身份。
+反馈:调用 feedback_mind_palace 验证推理「自洽性」——判断玩家推理在已发现线索下是否说得通,不对照案件真相(真相取决于关键线索,由终局判定揭晓)。本回合无需提供选项。`
+
+/** 最终指控 prompt(治理中心可编辑;{{accusation}} 会被替换) */
+export const ACCUSE_PROMPT = `【最终指控】玩家指认:{{accusation}}。按凶手/手法/决定性证据三要素判定,调用 accuse 结算。
+本回合必须先输出正文,再调用 accuse——正文完整写出「真相揭示 + 事后收尾(后日谈)」:凶案:主角与凶手(如有)的对话、其他 NPC 的反应、主角与 NPC 的后续交流;无凶手的谜案:揭示真相的余韵(当事人的如释重负/遗憾/释然);指认错误:被冤枉者的反应与主角的愧疚。若想为后日谈配一张画面(如对峙/揭示真相的时刻),可调用 add_scene_image 描述。本回合无需提供选项。`
+
+/** 开局 prompt(治理中心可编辑) */
+export const START_GAME_PROMPT = `【开局】玩家选择了场景《{{caseName}}》{{sceneDescPart}},难度:{{difficulty}}。请调用 start_game 开始游戏,并生成完整开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点、第一组行动选项。`
+
 /* ---------------- 对外入口 ---------------- */
 
 /** 开局:请求三个场景选项(historyTopics 为历史案件列表,用于防同质化) */
-export function requestSceneOptions(session: GameSession, historyTopics = '', callbacks: StreamCallbacks = {}): Promise<GameState> {
+export async function requestSceneOptions(session: GameSession, historyTopics = '', callbacks: StreamCallbacks = {}): Promise<GameState> {
   const historyNote = historyTopics
     ? `\n【历史案件】(你已主持过以下案件,新案件的主题/谜题/设定不得与它们雷同,务必创新):${historyTopics}`
     : ''
+  const protocol = await loadPrompt('scene-protocol', SCENE_PROTOCOL)
   return runTurn(
     session,
     `【开局】游戏开始,请提供三个场景选项。${historyNote}`,
     false,
-    SCENE_PROTOCOL,
+    protocol,
     callbacks,
+    false,
+    'scene_generate',
   )
 }
 
@@ -665,13 +701,12 @@ export async function startGame(
 ): Promise<GameState> {
   const caseName = session.state.caseName || session.state.sceneName || '未命名案件'
   const sceneDesc = session.state.sceneDesc
-  await runTurn(
-    session,
-    `【开局】玩家选择了场景《${caseName}》${sceneDesc ? `(${sceneDesc})` : ''},难度:${difficulty}。请调用 start_game 开始游戏,并生成完整开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点、第一组行动选项。`,
-    false,
-    ACTION_PROTOCOL,
-    callbacks,
-  )
+  const template = await loadPrompt('start-game-prompt', START_GAME_PROMPT)
+  const content = template
+    .replace('{{caseName}}', caseName)
+    .replace('{{sceneDescPart}}', sceneDesc ? `(${sceneDesc})` : '')
+    .replace('{{difficulty}}', difficulty)
+  await runTurn(session, content, false, undefined, callbacks, false, 'opening')
 
   // 兜底:AI 漏调 start_game 时强制回弹补调(否则阶段不切换,界面停留在难度选择)
   if (session.state.phase !== 'playing') {
@@ -679,6 +714,7 @@ export async function startGame(
       session,
       '【引擎】你还没有调用 start_game 工具!请立即调用 start_game(难度已确定),本回合无需重复输出正文,直接开始游戏。',
       callbacks,
+      'opening',
     )
   }
   // 回放动作覆盖:开局消息是引擎指令(「玩家选择了场景…请调用 start_game」),
@@ -694,7 +730,7 @@ export function playerAction(session: GameSession, actionText: string, callbacks
     session.state = { ...session.state, lastWarning: '行动点已耗尽——这是最后机会:提交推理或发起最终指控。' }
     return Promise.resolve(session.state)
   }
-  return runTurn(session, `【行动】玩家:${actionText}`, true, ACTION_PROTOCOL, callbacks)
+  return runTurn(session, `【行动】玩家:${actionText}`, true, undefined, callbacks, false, 'turn')
 }
 
 /**
@@ -704,38 +740,37 @@ export function playerAction(session: GameSession, actionText: string, callbacks
  * - 反馈:feedback_mind_palace 引导式——引用线索让主人公自己发现矛盾,不直接说真凶
  * - preserveLastText=false:正文显示本次推理梳理(原 #9 保留旧剧情,改为协议引导叙事)
  */
-export function mindPalaceSubmit(session: GameSession, hypothesis: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
-  return runTurn(
+export async function mindPalaceSubmit(session: GameSession, hypothesis: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
+  const template = await loadPrompt('reasoning-prompt', REASONING_PROMPT)
+  const state = await runTurn(
     session,
-    `【推理复盘】玩家向主人公陈述了推理:${hypothesis}。
-正文:以主人公的视角**自然转述**这次推理——不是机械复述玩家原文,而是把推理融入当下的剧情语境:主人公是在什么情境下想到这些、以怎样的心理活动把线索串联起来,用符合他性格/口吻/文风的方式表达(「我认为凶手是X,因为…」的动机/手法/证据融入叙事)。然后辩证自洽性:引用的线索能否支撑结论、内部有无矛盾。若自洽,主人公确信这是真相(即使真相可能不同,主人公无从得知);若有明显矛盾,主人公自己发现。用 💭 内心描写,不直接说出真凶身份。
-反馈:调用 feedback_mind_palace 验证推理「自洽性」——判断玩家推理在已发现线索下是否说得通,不对照案件真相(真相取决于关键线索,由终局判定揭晓)。本回合无需提供选项。`,
+    template.replace('{{hypothesis}}', hypothesis),
     false,
     '',
     callbacks,
     false,
-  ).then((state) => {
-    // 推理全文不放「行动」行(太长且玩家刚提交过),显示简短动作
-    session.state = { ...state, lastAction: '提交推理' }
-    return session.state
-  })
+    'reasoning',
+  )
+  // 推理全文不放「行动」行(太长且玩家刚提交过),显示简短动作
+  session.state = { ...state, lastAction: '提交推理' }
+  return session.state
 }
 
 /** 最终指控 */
-export function accuse(session: GameSession, accusation: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
-  return runTurn(
+export async function accuse(session: GameSession, accusation: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
+  const template = await loadPrompt('accuse-prompt', ACCUSE_PROMPT)
+  const state = await runTurn(
     session,
-    `【最终指控】玩家指认:${accusation}。按凶手/手法/决定性证据三要素判定,调用 accuse 结算。
-本回合必须先输出正文,再调用 accuse——正文完整写出「真相揭示 + 事后收尾(后日谈)」:凶案:主角与凶手(如有)的对话、其他 NPC 的反应、主角与 NPC 的后续交流;无凶手的谜案:揭示真相的余韵(当事人的如释重负/遗憾/释然);指认错误:被冤枉者的反应与主角的愧疚。若想为后日谈配一张画面(如对峙/揭示真相的时刻),可调用 add_scene_image 描述。本回合无需提供选项。`,
+    template.replace('{{accusation}}', accusation),
     true,
     '',
     callbacks,
-    false, // 正文显示「真相揭示+后日谈」(不再保留旧剧情;#9 由协议引导叙事而非覆盖)
-  ).then((state) => {
-    // 「行动」行只显示简短动作,不把引擎协议全文(「正文:判定结算后…」)回显成行动
-    session.state = { ...state, lastAction: '最终指控' }
-    return session.state
-  })
+    false,
+    'accuse',
+  )
+  // 「行动」行只显示简短动作,不把引擎协议全文(「正文:判定结算后…」)回显成行动
+  session.state = { ...state, lastAction: '最终指控' }
+  return session.state
 }
 
 /**
@@ -757,10 +792,11 @@ export async function generateTruth(
   // 结束后整体清除——否则审查文本(「审查结论:PASS」)会残留进开局上下文,
   // AI 可能把它复制进正文(实测开局正文以「审查结论:PASS」开头)
   const truthStart = session.messages.length
+  const truthProtocol = await loadPrompt('truth-protocol', TRUTH_PROTOCOL)
   try {
     session.messages.push({
       role: 'user',
-      content: `【真相预生成】玩家选择了场景《${caseName}》,难度:${difficulty}。请构思本局完整真相,调用 ${truthToolName} 提交。${historyNote}` + TRUTH_PROTOCOL,
+      content: `【真相预生成】玩家选择了场景《${caseName}》,难度:${difficulty}。请构思本局完整真相,调用 ${truthToolName} 提交。${historyNote}` + truthProtocol,
     })
 
     // 阶段一:生成 + 结构校验(失败带缺失清单回弹,最多 3 次)
@@ -768,7 +804,7 @@ export async function generateTruth(
     let lastError = ''
     for (let attempt = 0; attempt < 3 && !truth; attempt++) {
       try {
-        const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), {}, callbacks)
+        const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), { stage: 'truth_generate', promptId: 'truth-protocol' }, callbacks)
         const call = toolCalls.find((t) => t.name === truthToolName)
         if (!call) {
           // 没调/调错工具:补齐消息链后回弹
@@ -813,7 +849,7 @@ export async function generateTruth(
         content: `【审查未通过】审查意见:\n${review.advice}\n请根据意见修正真相,重新调用 ${truthToolName} 提交修正后的完整真相。`,
       })
       try {
-        const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), {}, callbacks)
+        const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), { stage: 'truth_revise', promptId: 'truth-protocol' }, callbacks)
         const call = toolCalls.find((t) => t.name === truthToolName)
         if (!call) {
           pushRawTools(session, toolCalls, `本回合只能调用 ${truthToolName} 提交修正后的真相`)
@@ -870,19 +906,12 @@ async function reviewTruth(
   truth: CaseTruth,
   callbacks: StreamCallbacks,
 ): Promise<{ pass: boolean; advice: string }> {
+  const reviewTemplate = await loadPrompt('truth-review', REVIEW_TRUTH_PROMPT)
   session.messages.push({
     role: 'user',
-    content:
-      '【真相审查】请扮演独立的逻辑审查官(不是生成者本人),按清单严格审查以下案件真相 JSON:\n' +
-      JSON.stringify(truth, null, 1) +
-      '\n审查清单:\n1. 按 caseType 检查形态结构:murder/mystery 查凶手动机与手法是否成立;daily 查谜题机制是否自洽、玩家能否通过关键证据自然推理出来。\n' +
-      '2. truth 能否解释 premise 的一切异常?有无无法解释的遗漏?\n' +
-      '3. keyEvidence 每条是否「线索→结论」闭环,且结论唯一指向真相?有无牵强联想?是否过度依赖物证(玩家无法直观理解的专业物件/长篇细节)?关键证据是否以对话/证词矛盾/人物关系为主?\n' +
-      '4. 误导(若有)是否基于事实、有解除方法?按难度核对强度:难度越高误导越深(标准=查深可识破;困难=误导链在可查范围内站得住、只留细节暗门);误导必须「能支撑错误结论」(否则玩家不会信、没有反转)又「留有一两处细节暗门供查深识破」(否则玩家无从洗清)。\n' +
-      '5. 整体有无逻辑矛盾?玩家按 keyEvidence 调查,能否以当前难度合理地解出真相?\n' +
-      '输出固定格式,禁止输出其他内容:\n审查结论:PASS 或 FAIL\n修改意见:(FAIL 时给出具体问题清单供修正;PASS 时留空)',
+    content: reviewTemplate.replace('{{truthJson}}', JSON.stringify(truth, null, 1)),
   })
-  const retry = await chatCompletion(await buildMessages(session), [], {}, callbacks)
+  const retry = await chatCompletion(await buildMessages(session), [], { stage: 'truth_review', promptId: 'truth-review' }, callbacks)
   const text = retry.content ?? ''
   const pass = /审查结论\s*[:：]\s*PASS/i.test(text)
   const m = text.match(/修改意见\s*[:：]\s*([\s\S]*)/)
@@ -890,12 +919,15 @@ async function reviewTruth(
 }
 
 /** 切换场景 */
-export function switchScene(session: GameSession, callbacks: StreamCallbacks = {}): Promise<GameState> {
+export async function switchScene(session: GameSession, callbacks: StreamCallbacks = {}): Promise<GameState> {
+  const protocol = await loadPrompt('scene-protocol', SCENE_PROTOCOL)
   return runTurn(
     session,
     '【切换场景】玩家请求切换场景(游戏状态将自动重置)。',
     false,
-    SCENE_PROTOCOL,
+    protocol,
     callbacks,
+    false,
+    'scene_generate',
   )
 }

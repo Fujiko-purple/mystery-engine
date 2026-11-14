@@ -30,6 +30,18 @@ export interface LlmProfile {
   protocol: LlmProtocol
 }
 
+/** 某个阶段/角色使用的模型选择 */
+export interface LlmModelChoice {
+  profileId: string
+  model: string
+}
+
+/** 治理中心:全局/角色/阶段模型路由(stage > role > selection) */
+export interface LlmRouting {
+  roles: Record<string, LlmModelChoice>
+  stages: Record<string, LlmModelChoice>
+}
+
 /** 引擎读取的当前配置:档案 + 游玩时选中的模型 */
 export type LlmConfig = LlmProfile & { model: string }
 
@@ -240,12 +252,67 @@ export function selectLlmModel(profileId: string, model: string): void {
   saveLlmProfiles({ ...state, selection: { profileId, model } })
 }
 
+const ROUTING_KEY = 'mystery-llm-routing'
+
+/** 阶段 → 默认角色(用于角色级模型路由) */
+const STAGE_ROLE: Record<string, string> = {
+  scene_generate: 'director',
+  truth_generate: 'director',
+  truth_revise: 'director',
+  truth_review: 'reviewer',
+  opening: 'narrator',
+  turn: 'narrator',
+  reasoning: 'narrator',
+  accuse: 'judge',
+  image: 'image',
+}
+
+/** 读取模型路由(没有配置时返回空表) */
+export function loadLlmRouting(): LlmRouting {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ROUTING_KEY) : null
+    if (!raw) return { roles: {}, stages: {} }
+    const parsed = JSON.parse(raw) as Partial<LlmRouting>
+    return { roles: parsed.roles ?? {}, stages: parsed.stages ?? {} }
+  } catch {
+    return { roles: {}, stages: {} }
+  }
+}
+
+/** 保存模型路由并通知 UI */
+export function saveLlmRouting(routing: LlmRouting): void {
+  try {
+    localStorage.setItem(ROUTING_KEY, JSON.stringify(routing))
+    notifyProfilesChanged()
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 解析实际生效选择:stage > role > 顶部当前选择 */
+export function resolveLlmChoice(stage?: string): LlmModelChoice | null {
+  const state = loadLlmProfiles()
+  const routing = loadLlmRouting()
+  const role = stage ? STAGE_ROLE[stage] : undefined
+  const choice = (stage ? routing.stages[stage] : undefined) ?? (role ? routing.roles[role] : undefined) ?? state.selection
+  if (!choice) return null
+  const profile = state.profiles.find((p) => p.id === choice.profileId)
+  if (!profile || !profile.models.some((m) => m.id === choice.model)) return null
+  return { profileId: choice.profileId, model: choice.model }
+}
+
+/** 阶段默认角色(UI 展示用) */
+export function stageRole(stage: string): string {
+  return STAGE_ROLE[stage] ?? 'narrator'
+}
+
 /** 引擎读取当前选中的「档案 + 模型」;未选择时返回空配置 */
-export function getLlmConfig(): LlmConfig {
-  const { profiles, selection } = loadLlmProfiles()
-  const profile = selection ? profiles.find((p) => p.id === selection.profileId) : undefined
-  if (!profile || !selection) return { ...EMPTY_PROFILE, model: '' }
-  return { ...profile, model: selection.model }
+export function getLlmConfig(stage?: string): LlmConfig {
+  const { profiles } = loadLlmProfiles()
+  const choice = resolveLlmChoice(stage)
+  const profile = choice ? profiles.find((p) => p.id === choice.profileId) : undefined
+  if (!profile || !choice) return { ...EMPTY_PROFILE, model: '' }
+  return { ...profile, model: choice.model }
 }
 
 /* ---------------- 游戏规则文件读写(前端编辑器) ---------------- */

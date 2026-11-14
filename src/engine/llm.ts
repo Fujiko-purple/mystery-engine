@@ -7,7 +7,8 @@
 
 import type { LlmTool } from './tools'
 import { getLlmConfig, type LlmConfig, type LlmProfile } from '../config'
-import { logChat } from '../log'
+import { logChat, traceAppend } from '../log'
+import { getPromptVersion } from './prompt-loader'
 
 /** OpenAI 兼容消息(引擎内部通用格式,Anthropic 转换以此为基准) */
 export interface LlmMessage {
@@ -43,6 +44,10 @@ interface ChatResult {
 interface ChatOptions {
   temperature?: number
   maxTokens?: number
+  /** 治理中心:阶段 id(如 turn / truth_generate) */
+  stage?: string
+  /** 治理中心:提示词 id(如 action-protocol) */
+  promptId?: string
 }
 
 /** 流式增量回调:前端可实时展示思维链/正文,不用等全部生成完 */
@@ -438,6 +443,34 @@ async function dumpFailed(messages: LlmMessage[], tools: LlmTool[], model: strin
   }
 }
 
+/** 治理中心:把一次成功调用写入 logs/trace.jsonl(失败由 dumpFailed 另存) */
+async function recordTrace(
+  result: ChatResult,
+  messages: LlmMessage[],
+  tools: LlmTool[],
+  model: string,
+  opts: ChatOptions,
+  startedAt: number,
+): Promise<void> {
+  const promptVersion = opts.promptId ? await getPromptVersion(opts.promptId) : null
+  void traceAppend({
+    ts: new Date().toISOString(),
+    stage: opts.stage ?? 'unknown',
+    promptId: opts.promptId ?? null,
+    promptVersion,
+    model,
+    tools: tools.map((t) => t.function.name),
+    request: { messages },
+    response: {
+      content: result.content,
+      reasoning: result.reasoning,
+      toolCalls: result.toolCalls.map((t) => ({ name: t.name, args: t.args })),
+    },
+    durationMs: Date.now() - startedAt,
+    ok: true,
+  })
+}
+
 /** 调用 LLM(自动分派;OpenAI 兼容系走流式,Anthropic/Node 测试走非流式) */
 export async function chatCompletion(
   messages: LlmMessage[],
@@ -447,7 +480,8 @@ export async function chatCompletion(
   /** 覆盖本地配置(设置面板「测试连接」用,避免先保存才能测) */
   cfgOverride?: LlmConfig,
 ): Promise<ChatResult> {
-  const cfg = cfgOverride ?? getLlmConfig()
+  const cfg = cfgOverride ?? getLlmConfig(opts.stage)
+  const startedAt = Date.now()
   // Node 测试模式可用 LLM_MODEL 环境变量覆盖模型(浏览器无此环境变量,不受影响)
   const model = g.process?.env?.LLM_MODEL || cfg.model || cfg.models?.[0]?.id || ''
   if (!model) throw new Error('未配置模型:请在「API」设置里填写或选择模型')
@@ -472,6 +506,7 @@ export async function chatCompletion(
         })
         const result = await handleResponse(res, false)
         void recordPrompt(messages, tools, model, result.reasoning)
+        recordTrace(result, messages, tools, model, opts, startedAt)
         return result
       } catch (e) {
         // 必须 await:Node 测试脚本的失败处理标准写法是 catch 后立刻 process.exit(1),
@@ -501,6 +536,7 @@ export async function chatCompletion(
         })
         const result = await handleResponse(res, true)
         void recordPrompt(messages, tools, model, result.reasoning)
+        recordTrace(result, messages, tools, model, opts, startedAt)
         return result
       } catch (e) {
         void dumpFailed(messages, tools, model, e)
@@ -524,6 +560,7 @@ export async function chatCompletion(
         callbacks,
       )
       void recordPrompt(messages, tools, model, result.reasoning)
+      recordTrace(result, messages, tools, model, opts, startedAt)
       return result
     } catch (e) {
       void dumpFailed(messages, tools, model, e)

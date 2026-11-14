@@ -45,3 +45,29 @@ export async function logChat(entry: Record<string, unknown>): Promise<void> {
     /* 记录失败不影响游戏 */
   }
 }
+
+/** 治理中心:追加一条结构化调用记录 */
+export async function traceAppend(entry: Record<string, unknown>): Promise<void> {
+  try {
+    await fetch('/api/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'append-trace', entry }),
+    })
+  } catch {
+    /* 记录失败不影响游戏 */
+  }
+}
+
+/** 治理中心:清空调用记录(新开局面时由 logClear 一起清) */
+export async function traceClear(): Promise<void> {
+  try {
+    await fetch('/api/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'clear' }),
+    })
+  } catch {
+    /* 忽略 */
+  }
+}

@@ -7,9 +7,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useGameStore, selectState } from '../store'
 import { Icon } from './Icon'
-import { ApiSettings } from './ApiSettings'
+import { ApiSettingsModal } from './ApiSettings'
 import { ModelSwitcher } from './ModelSwitcher'
-import { PromptEditor } from './PromptEditor'
+import { SettingsModal } from './SettingsModal'
 import { AppearanceModal } from './AppearanceModal'
 import { ArchiveModal } from './ArchiveModal'
 
@@ -78,6 +78,8 @@ export function Hud() {
   const busy = useGameStore((s) => s.busy)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [wallpaperOpen, setWallpaperOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [apiOpen, setApiOpen] = useState(false)
 
   return (
     <div className="sticky top-2 z-40 mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/60 bg-slate-950/85 px-4 py-2.5 shadow-lg backdrop-blur">
@@ -93,32 +95,27 @@ export function Hud() {
 
       <div className="flex items-center gap-4">
         {busy && <span className="animate-pulse text-xs text-violet-300">AI 思考中...</span>}
-        {/* 外观设置入口(壁纸库 + 卡片透明度) */}
-        <button
-          onClick={() => setWallpaperOpen(true)}
-          className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
-          title="壁纸库与界面外观(卡片透明度/背景明暗)"
-        >
-          <Icon name="picture" size={14} className="mr-1.5 inline-block" />
-          外观
-        </button>
-        {/* 档案库入口 */}
-        <button
-          onClick={() => setArchiveOpen(true)}
-          className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
-          title="查看已归档的完结案件"
-        >
-          <Icon name="book" size={14} className="mr-1.5 inline-block" />
-          档案库
-        </button>
-        {/* 游戏规则编辑入口 */}
-        <PromptEditor />
         {/* 游玩中切换模型(下一回合生效) */}
         <ModelSwitcher />
-        {/* API 设置入口 */}
-        <ApiSettings />
+        {/* 设置 / 治理中心:模型、提示词、流程、运行记录、外观、档案库 */}
+        <button
+          onClick={() => setSettingsOpen(true)}
+          className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+          title="设置 / 治理中心"
+        >
+          <Icon name="cog" size={14} className="mr-1.5 inline-block" />
+          设置
+        </button>
       </div>
 
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onOpenAppearance={() => { setSettingsOpen(false); setWallpaperOpen(true) }}
+        onOpenArchive={() => { setSettingsOpen(false); setArchiveOpen(true) }}
+        onOpenApi={() => { setSettingsOpen(false); setApiOpen(true) }}
+      />
+      <ApiSettingsModal open={apiOpen} onClose={() => setApiOpen(false)} />
       {/* 档案库弹窗(受控 open,ModalFrame 负责开合动画) */}
       <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
       {/* 外观设置弹窗 */}
