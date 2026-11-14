@@ -25,6 +25,38 @@ import { ModalFrame } from './ModalFrame'
 
 type TabId = 'overview' | 'pipeline' | 'prompts' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive'
 
+const ROLE_LABELS: Record<string, string> = {
+  director: '导演',
+  narrator: '叙述者',
+  reviewer: '审查官',
+  judge: '裁判',
+  human: '玩家操作',
+  state: '程序状态',
+}
+
+const STAGE_LABELS: Record<string, string> = {
+  system: '系统提示',
+  scene_generate: '场景生成',
+  scene_select: '玩家选择',
+  truth_generate: '真相生成',
+  truth_review: '真相审查',
+  truth_revise: '真相修正',
+  opening: '开场正文',
+  turn: '行动回合',
+  reasoning: '推理复盘',
+  accuse: '最终指控',
+  archive: '归档',
+  unknown: '未标记',
+}
+
+function roleLabel(role: string): string {
+  return ROLE_LABELS[role] ?? role
+}
+
+function stageLabel(stage: string | undefined): string {
+  return stage ? STAGE_LABELS[stage] ?? stage : '未标记'
+}
+
 interface PromptOverride {
   text: string
   version: number
@@ -325,7 +357,7 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
         <span className="flex h-7 w-7 items-center justify-center rounded-full bg-violet-500/15 text-violet-200"><Icon name={stage.icon} size={14} /></span>
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold text-slate-200">{stage.name}</div>
-          <div className="text-[10px] text-slate-500">{stage.id} · {stage.role}</div>
+          <div className="text-[10px] text-slate-500">{stageLabel(stage.id)} · {roleLabel(stage.role)}</div>
           <div className="mt-0.5 text-[10px] leading-relaxed text-slate-600">{stage.description}</div>
         </div>
       </div>
@@ -352,13 +384,13 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
       )}
       {def && (
       <div className="mt-3 border-t border-slate-800 pt-2">
-        <div className="mb-1 text-slate-500">阶段模型(覆盖角色/{stageRole(stage.id)})</div>
+        <div className="mb-1 text-slate-500">阶段模型(覆盖角色/{roleLabel(stageRole(stage.id))})</div>
         <select
           value={choice ? choice.profileId + '|' + choice.model : ''}
           onChange={(e) => setStageModel(e.target.value)}
           className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300 outline-none"
         >
-          <option value="">继承角色({stageRole(stage.id)})</option>
+          <option value="">继承角色({roleLabel(stageRole(stage.id))})</option>
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
         <div className="mt-2 grid grid-cols-2 gap-2">
@@ -516,7 +548,7 @@ function PromptPanel({ focusId }: { focusId: string | null }) {
               <Icon name={p.icon} size={13} className="shrink-0 text-violet-300/80" />
               <div className="min-w-0">
                 <div className="truncate font-medium">{p.name}</div>
-                <div className="truncate text-[10px] text-slate-600">{p.stage} · {p.id}</div>
+                <div className="truncate text-[10px] text-slate-600">{stageLabel(p.stage)} · {p.id}</div>
               </div>
             </div>
           </button>
@@ -653,7 +685,7 @@ function ModelRoutingPanel({ onOpenApi }: { onOpenApi: () => void }) {
               const choice = routing.roles[role]
               return (
                 <div key={role} className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/30 p-2">
-                  <span className="flex w-20 shrink-0 items-center gap-1.5 text-xs text-slate-400"><Icon name={roleIcon(role)} size={12} />{role}</span>
+                  <span className="flex w-20 shrink-0 items-center gap-1.5 text-xs text-slate-400"><Icon name={roleIcon(role)} size={12} />{roleLabel(role)}</span>
                   <select
                     value={choice ? choice.profileId + '|' + choice.model : ''}
                     onChange={(e) => updateRole(role, e.target.value)}
@@ -680,7 +712,7 @@ function ModelRoutingPanel({ onOpenApi }: { onOpenApi: () => void }) {
                     onChange={(e) => updateStage(stage.id, e.target.value)}
                     className="min-w-0 flex-1 rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none"
                   >
-                    <option value="">继承角色({stageRole(stage.id)})</option>
+                    <option value="">继承角色({roleLabel(stageRole(stage.id))})</option>
                     {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </div>
@@ -805,7 +837,7 @@ function TracePanel() {
                   }
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium text-slate-300">{e.stage || 'unknown'}</span>
+                    <span className="truncate font-medium text-slate-300">{stageLabel(e.stage)}</span>
                     <span className="shrink-0 text-[10px] text-slate-600">{e.durationMs ? Math.round(e.durationMs) + 'ms' : ''}</span>
                   </div>
                   <div className="truncate text-[10px] text-slate-500">{e.promptId || '无 promptId'}{e.promptVersion ? ' v' + e.promptVersion : ''} · {e.model || '?'}</div>
