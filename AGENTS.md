@@ -38,6 +38,7 @@ npm run build
 - 输出 Schema:`src/governance/tool-schema.ts`(校验)、`src/governance/tool-schema-registry.ts`(默认目录/覆盖/版本);UI `src/ui/ToolSchemaPanel.tsx`
 - Run 聚合/搜索/导出:`src/governance/trace.ts` + 治理中心「运行记录」Run 视图
 - 模型路由:`src/config.ts` 的 `LlmRouting` / `resolveLlmChoice`
+- 治理 Agent:`src/governance/operator-agent.ts`(只读工具/dry-run/确认/版本/审计)、`operator-host.ts`(浏览器端口)、`src/ui/OperatorAgentPanel.tsx`(设置入口);审计 `logs/operator-audit.jsonl`、版本 `logs/operator-versions.jsonl`;禁止读 `.env`/Key
 
 ## 约定
 

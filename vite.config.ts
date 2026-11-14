@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { TOOL_DEFS } from './src/engine/tools'
 import { validateToolSchemaInput } from './src/governance/tool-schema'
 import { buildRuns, createRunExport } from './src/governance/trace'
+import { assertOperatorJournalSafe, normalizeOperatorAuditEntry, normalizeOperatorVersion } from './src/governance/operator-agent'
 
 /** 用户可编辑的游戏规则文件(前端编辑器读写目标) */
 const USER_RULES_FILE = fileURLToPath(new URL('./config/system-prompt.md', import.meta.url))
@@ -33,6 +34,12 @@ const TOOL_SCHEMA_OVERRIDES_FILE = fileURLToPath(new URL('./config/tool-schema-o
 const TOOL_SCHEMA_VERSIONS_FILE = join(LOG_DIR, 'tool-schema-versions.jsonl')
 /** 单份输出 schema 长度上限 */
 const MAX_TOOL_SCHEMA_SIZE = 100_000
+/** 治理 Agent 版本历史(每次确认写入追加;回滚也生成新版本) */
+const OPERATOR_VERSIONS_FILE = join(LOG_DIR, 'operator-versions.jsonl')
+/** 治理 Agent 审计日志(计划/读取/写入/回滚/失败) */
+const OPERATOR_AUDIT_FILE = join(LOG_DIR, 'operator-audit.jsonl')
+/** 单条版本/审计记录上限 */
+const MAX_OPERATOR_RECORD_SIZE = 512_000
 
 
 /**
@@ -202,6 +209,67 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           }
           res.statusCode = 405
           res.end('仅支持 GET/POST/DELETE')
+          return
+        }
+
+
+        // 治理 Agent 版本/审计日志:GET 最近 200 条 / POST 追加一条。
+        // 浏览器 localStorage 是兜底,这里是长期审计文件;不接收任何 Key 字段。
+        if (rawPath === '/operator/versions' || rawPath === '/operator/audit') {
+          const kind = rawPath === '/operator/versions' ? 'versions' : 'audit'
+          const file = kind === 'versions' ? OPERATOR_VERSIONS_FILE : OPERATOR_AUDIT_FILE
+          const method = (req.method ?? 'GET').toUpperCase()
+          if (method === 'GET') {
+            try {
+              const rows = readFileSync(file, 'utf-8')
+                .split('\n')
+                .filter(Boolean)
+                .slice(-200)
+                .map((line) => {
+                  try {
+                    const parsed = JSON.parse(line) as unknown
+                    return kind === 'versions' ? normalizeOperatorVersion(parsed) : normalizeOperatorAuditEntry(parsed)
+                  } catch {
+                    return null
+                  }
+                })
+                .filter((row) => row !== null)
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end(JSON.stringify(rows))
+            } catch {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end('[]')
+            }
+            return
+          }
+          if (method === 'POST') {
+            try {
+              const raw = await readBody(req)
+              if (raw.length > MAX_OPERATOR_RECORD_SIZE) {
+                res.statusCode = 413
+                res.end('记录过大')
+                return
+              }
+              const parsed = JSON.parse(raw) as unknown
+              assertOperatorJournalSafe(parsed)
+              const record = kind === 'versions' ? normalizeOperatorVersion(parsed) : normalizeOperatorAuditEntry(parsed)
+              if (!record) {
+                res.statusCode = 400
+                res.end('版本/审计记录格式不合法')
+                return
+              }
+              mkdirSync(LOG_DIR, { recursive: true })
+              appendFileSync(file, JSON.stringify(record) + '\n', 'utf-8')
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ ok: true, id: record.id }))
+            } catch (e) {
+              res.statusCode = 400
+              res.end('写入失败: ' + (e instanceof Error ? e.message : String(e)))
+            }
+            return
+          }
+          res.statusCode = 405
+          res.end('仅支持 GET/POST')
           return
         }
 

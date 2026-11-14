@@ -39,7 +39,7 @@
 | 状态管理 | Zustand v5 | 单一 store 持有引擎会话 |
 | LLM API | 任意 OpenAI 兼容 / Anthropic 端点 | 多套配置(地址/Key/模型目录)随时切换,不预设厂商;模型目录可改名/删除/排序,弹窗支持搜索/全选/更新列表;协议按地址与模型自动识别 |
 | 流式输出 | SSE 逐块转发 | 思维链(reasoning_content)与正文均实时增量显示 |
-| 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/schema-trace-test.ts`(输出 schema / state diff / Run 导出搜索)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测)、`scripts/stress-play.ts`(多策略压力试玩)、`scripts/stress-misleading.ts`(误导反转专项)、`scripts/truth-live-test.ts`(真实预生成案件验证)、`scripts/focused-misleading.ts`(聚焦误导专项) |
+| 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/schema-trace-test.ts`(输出 schema / state diff / Run 导出搜索)、`scripts/operator-test.ts`(治理 Agent 只读/安全/dry-run/回滚/审计)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测)、`scripts/stress-play.ts`(多策略压力试玩)、`scripts/stress-misleading.ts`(误导反转专项)、`scripts/truth-live-test.ts`(真实预生成案件验证)、`scripts/focused-misleading.ts`(聚焦误导专项) |
 | 版本管理 | git(本地 + GitHub 私有远程) | 每阶段完成即提交 + push 备份,可随时回退 |
 
 ## 三、目录结构
@@ -69,6 +69,8 @@ mystery-engine/
 │   ├── turns.jsonl         # 治理中心:每回合玩家行动/AP/线索变化
 │   ├── prompt-versions.jsonl # 治理中心:提示词每次保存的版本历史
 │   ├── tool-schema-versions.jsonl # 治理中心:工具 schema 每次保存的版本历史
+│   ├── operator-versions.jsonl # 治理 Agent:每次确认写入的版本(可回滚)
+│   ├── operator-audit.jsonl # 治理 Agent:读取/计划/写入/回滚/失败审计
 │   └── prompts/            # 调试记录(新开局清空)
 │       ├── latest.jsonl   # 全量快照:每次 LLM 请求的完整上下文(精确复现)
 │       ├── chat.jsonl     # 增量对话流:每条消息只记一次+思维链(像聊天记录,无冗余)
@@ -102,6 +104,8 @@ mystery-engine/
     │   ├── prompt-defs.ts  # 阶段提示词目录 + 流程阶段元数据(治理中心用)
     │   ├── tool-schema.ts  # 工具 schema 结构校验(前后端共用)
     │   ├── tool-schema-registry.ts # 工具 schema 默认目录/覆盖/版本
+    │   ├── operator-agent.ts # 受控治理 Agent:只读工具/dry-run/确认写入/版本回滚/审计
+    │   ├── operator-host.ts  # 治理 Agent 浏览器端口(localStorage + /api)
     │   └── trace.ts        # state diff / Run 聚合 / 搜索 / 导出
     ├── engine/             # ★ 引擎核心(纯逻辑,零 React 依赖,可独立测试)
     │   ├── types.ts        # 所有类型定义(Clue/Suspicion/GameState/ToolCall...)
@@ -114,7 +118,8 @@ mystery-engine/
     │   └── game.ts         # 回合控制器:消息组装/工具循环/历史裁剪/正文质量保障 + 真相预生成/推理提交/指控/场景切换入口
     └── ui/                 # 界面组件
         ├── layout.tsx      # 背景氛围 + HUD(场景/难度/回合 + 模型切换 + 设置)+ 思考指示器
-        ├── SettingsModal.tsx # 设置/治理中心:概览/流程/提示词/输出 Schema/模型路由/运行记录/数据/提供商/外观/档案库
+        ├── SettingsModal.tsx # 设置/治理中心:概览/流程/治理 Agent/提示词/输出 Schema/模型路由/运行记录/数据/提供商/外观/档案库
+        ├── OperatorAgentPanel.tsx # 治理 Agent:只读快照/dry-run diff/确认写入/版本回滚/审计
         ├── ToolSchemaPanel.tsx # 工具 schema 编辑/校验/版本
         ├── PipelinePanel.tsx # 流程画布(阶段拓扑)
         ├── Lobby.tsx       # 游戏大厅(点击开始才请求场景,启动不自动生成)
