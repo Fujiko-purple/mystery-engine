@@ -209,7 +209,7 @@ export const TRUTH_PROTOCOL = `
 
 【真相预生成协议】(引擎强制,必须遵守)
 1. 本回合唯一目标:构思完整案件真相,通过 save_case_outline 一次性提交。禁止输出正文,禁止调用其他工具。
-2. 真相必须自洽:truth 能解释 premise 的一切异常;keyEvidence 每条都指向真相,线索→结论唯一闭环。**证据以对话/证词矛盾/人物关系为主**(关键证据至少大半是「谁说了什么、和谁对不上」类),物证少而精、仅作辅助印证,且必须是玩家生活常识内能理解的东西(严禁把核心推理建立在专业物件上)。
+2. 真相必须自洽:truth 能解释 premise 的一切异常,并且必须严格贴合玩家看到的场景描述(sceneDesc)、NPC 和物件;不能只按案件名另起一套人物/地点。keyEvidence 每条都指向真相,线索→结论唯一闭环。**证据以对话/证词矛盾/人物关系为主**(关键证据至少大半是「谁说了什么、和谁对不上」类),物证少而精、仅作辅助印证,且必须是玩家生活常识内能理解的东西(严禁把核心推理建立在专业物件上)。
 3. 按故事形态自选 caseType:murder=凶案 / mystery=悬疑谜案 / daily=日常轻推理。日常轻推理不需要凶手和手法——一个角色、一条关键证据也成立;不要为了凑结构硬编多余角色或证据。
 4. 套路规避:结合【历史案件套路】提示,新案件的诡计/核心人物/设定不得与已玩案件雷同;允许变体,但手法机制与核心人物必须变化。若剧情只容纳一个角色,该角色就是核心,不必强行加人。
 5. 严格遵守难度与误导强度(误导是反转体验的核心,强度按难度分级):
@@ -763,7 +763,8 @@ export const ACCUSE_PROMPT = `【最终指控】玩家指认:{{accusation}}。�
 本回合必须先输出正文,再调用 accuse——正文完整写出「真相揭示 + 事后收尾(后日谈)」:凶案:主角与凶手(如有)的对话、其他 NPC 的反应、主角与 NPC 的后续交流;无凶手的谜案:揭示真相的余韵(当事人的如释重负/遗憾/释然);指认错误:被冤枉者的反应与主角的愧疚。若想为后日谈配一张画面(如对峙/揭示真相的时刻),可调用 add_scene_image 描述。本回合无需提供选项。`
 
 /** 开局 prompt(治理中心可编辑) */
-export const START_GAME_PROMPT = `【开局】玩家选择了场景《{{caseName}}》{{sceneDescPart}},难度:{{difficulty}}。请调用 start_game 开始游戏,并生成完整开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点;然后必须调用 set_options 提供第一组行动选项(1-4 个,cost 0/1)。`
+export const START_GAME_PROMPT = `【开局】玩家选择了场景《{{caseName}}》{{sceneDescPart}},难度:{{difficulty}}。请调用 start_game 开始游戏,并生成完整开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点;然后必须调用 set_options 提供第一组行动选项(1-4 个,cost 0/1)。
+【一致性】必须严格使用导演备忘录(caseTruth)中的核心人物、NPC 姓名、关键物件与真相;场景描述只用于环境/地点描写,严禁另起一套人物或改名。`
 
 /* ---------------- 对外入口 ---------------- */
 
@@ -895,6 +896,7 @@ export async function generateTruth(
   callbacks: StreamCallbacks = {},
 ): Promise<CaseTruth> {
   const caseName = session.state.caseName || session.state.sceneName || '未命名案件'
+  const sceneDesc = session.state.sceneDesc || ''
   const historyNote = historyTopics ? `\n${historyTopics}` : ''
   // 真相工具名从注册表取(truthOnly 元数据)——兑现插件化:新增 truthOnly 工具无需改本流程
   const truthToolName = Object.values(TOOL_BY_NAME).find((d) => d.truthOnly)?.name ?? 'save_case_outline'
@@ -930,9 +932,10 @@ export async function generateTruth(
     const notes = typeof ctx.vars.directorNotes === 'string' && ctx.vars.directorNotes.trim()
       ? `\n【流程补充上下文】${ctx.vars.directorNotes}`
       : ''
+    const sceneLine = sceneDesc ? `\n【玩家看到的场景描述】${sceneDesc}` : ''
     session.messages.push({
       role: 'user',
-      content: `【真相预生成】玩家选择了场景《${caseName}》,难度:${difficulty}。请构思本局完整真相,调用 ${truthToolName} 提交。${historyNote}` + defaultTruthProtocol + notes,
+      content: `【真相预生成】玩家选择了场景《${caseName}》,难度:${difficulty}。请构思本局完整真相,调用 ${truthToolName} 提交。${sceneLine}${historyNote}` + defaultTruthProtocol + notes,
     })
   }
 
