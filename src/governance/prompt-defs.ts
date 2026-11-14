@@ -13,6 +13,7 @@ import {
   TRUTH_PROTOCOL,
 } from '../engine/game'
 import { SKELETON } from '../engine/prompt'
+import { STAGE_CATALOG, type StageDef } from './stage-catalog'
 import type { IconName } from '../ui/Icon'
 
 export interface PromptDef {
@@ -119,25 +120,10 @@ export const PROMPT_DEFS: PromptDef[] = [
   },
 ]
 
-export interface PipelineStageDef {
-  id: string
-  name: string
-  promptId: string
-  role: string
-  description: string
-  kind: 'llm' | 'human' | 'validate' | 'state' | 'archive'
-  icon: IconName
-}
+export type PipelineStageDef = StageDef
 
-export const PIPELINE_STAGES: PipelineStageDef[] = [
-  { id: 'scene_generate', name: '场景生成', promptId: 'scene-protocol', role: 'director', description: '生成 3 个场景/案件候选', kind: 'llm', icon: 'map' },
-  { id: 'scene_select', name: '玩家选场景 + 难度', promptId: '', role: 'human', description: '玩家选择前提与难度', kind: 'human', icon: 'users' },
-  { id: 'truth_generate', name: '真相生成', promptId: 'truth-protocol', role: 'director', description: '生成导演备忘录', kind: 'llm', icon: 'sparkles' },
-  { id: 'truth_review', name: '真相审查', promptId: 'truth-review', role: 'reviewer', description: '独立审查官 PASS/FAIL', kind: 'llm', icon: 'shield' },
-  { id: 'truth_revise', name: '真相修正', promptId: 'truth-protocol', role: 'director', description: '按审查意见修正,最多 2 次', kind: 'llm', icon: 'refresh' },
-  { id: 'opening', name: '开场正文', promptId: 'start-game-prompt', role: 'narrator', description: 'start_game + 开场', kind: 'llm', icon: 'play' },
-  { id: 'turn', name: '行动回合', promptId: 'action-protocol', role: 'narrator', description: '正文 + 工具 + 选项(循环)', kind: 'llm', icon: 'message' },
-  { id: 'reasoning', name: '推理复盘', promptId: 'reasoning-prompt', role: 'narrator', description: '自洽性反馈', kind: 'llm', icon: 'brain' },
-  { id: 'accuse', name: '最终指控', promptId: 'accuse-prompt', role: 'judge', description: '终局判定 + 后日谈', kind: 'llm', icon: 'gavel' },
-  { id: 'archive', name: '归档', promptId: '', role: 'state', description: 'case.json + images', kind: 'archive', icon: 'archive' },
-]
+/**
+ * 兼容导出:治理中心的阶段目录(内置阶段类型)。
+ * 用户可编辑的流程实例在 stage-registry 的 PipelineTopology 中。
+ */
+export const PIPELINE_STAGES: PipelineStageDef[] = STAGE_CATALOG

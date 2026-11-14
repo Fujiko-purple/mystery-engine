@@ -336,6 +336,15 @@ export function getLlmConfig(stage?: string): LlmConfig {
   return { ...profile, model: choice.model }
 }
 
+/** 解析显式「档案 + 模型」选择(阶段节点绑定用);无效选择返回空配置 */
+export function getLlmConfigForChoice(choice: LlmModelChoice | null | undefined): LlmConfig {
+  if (!choice) return { ...EMPTY_PROFILE, model: '' }
+  const { profiles } = loadLlmProfiles()
+  const profile = profiles.find((p) => p.id === choice.profileId)
+  if (!profile || !profile.models.some((m) => m.id === choice.model)) return { ...EMPTY_PROFILE, model: '' }
+  return { ...profile, model: choice.model }
+}
+
 /* ---------------- 游戏规则文件读写(前端编辑器) ---------------- */
 
 /** 读取 config/system-prompt.md(经本地 dev server) */

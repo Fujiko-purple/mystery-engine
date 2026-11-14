@@ -39,7 +39,7 @@
 | 状态管理 | Zustand v5 | 单一 store 持有引擎会话 |
 | LLM API | 任意 OpenAI 兼容 / Anthropic 端点 | 多套配置(地址/Key/模型目录)随时切换,不预设厂商;模型目录可改名/删除/排序,弹窗支持搜索/全选/更新列表;协议按地址与模型自动识别 |
 | 流式输出 | SSE 逐块转发 | 思维链(reasoning_content)与正文均实时增量显示 |
-| 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测)、`scripts/stress-play.ts`(多策略压力试玩)、`scripts/stress-misleading.ts`(误导反转专项)、`scripts/truth-live-test.ts`(真实预生成案件验证)、`scripts/focused-misleading.ts`(聚焦误导专项) |
+| 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/schema-trace-test.ts`(输出 schema / state diff / Run 导出搜索)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测)、`scripts/stress-play.ts`(多策略压力试玩)、`scripts/stress-misleading.ts`(误导反转专项)、`scripts/truth-live-test.ts`(真实预生成案件验证)、`scripts/focused-misleading.ts`(聚焦误导专项) |
 | 版本管理 | git(本地 + GitHub 私有远程) | 每阶段完成即提交 + push 备份,可随时回退 |
 
 ## 三、目录结构
@@ -56,12 +56,14 @@ mystery-engine/
 ├── .env                    # DEEPSEEK_API_KEY(已被 .gitignore 排除,绝不入库)
 ├── config/
 │   ├── system-prompt.md    # ★ 游戏风味规则(用户可编辑,前端编辑器读写)
-│   └── prompt-overrides.json # 治理中心的阶段提示词覆盖(空=用代码默认值)
+│   ├── prompt-overrides.json # 治理中心的阶段提示词覆盖(空=用代码默认值)
+│   └── tool-schema-overrides.json # 工具 description/parameters 覆盖(空=用代码默认值)
 ├── logs/
 │   ├── latest-game.jsonl   # 游玩记录(每回合自动追加,新开局清空,排查剧情问题)
 │   ├── trace.jsonl         # 治理中心:每次 LLM 调用的结构化记录
 │   ├── turns.jsonl         # 治理中心:每回合玩家行动/AP/线索变化
 │   ├── prompt-versions.jsonl # 治理中心:提示词每次保存的版本历史
+│   ├── tool-schema-versions.jsonl # 治理中心:工具 schema 每次保存的版本历史
 │   └── prompts/            # 调试记录(新开局清空)
 │       ├── latest.jsonl   # 全量快照:每次 LLM 请求的完整上下文(精确复现)
 │       ├── chat.jsonl     # 增量对话流:每条消息只记一次+思维链(像聊天记录,无冗余)
@@ -78,6 +80,7 @@ mystery-engine/
 │   ├── win-test.ts         # win 路径验证:深入调查后正确指控 → 真相大白
 │   ├── truth-test.ts       # 真相预生成单测:结构校验/审查/导演备忘录/套路提示
 │   ├── edge-test.ts        # 边界回归:纯逻辑覆盖引擎边界(终局守卫/null 元素/NaN 兜底/真相校验等,秒级不调 API)
+│   ├── schema-trace-test.ts # 输出 schema 校验/版本 + state diff + Run 搜索/导出
 │   ├── stress-play.ts      # 压力试玩:10+ 种玩家策略(正常/不严谨推理/快速指控/重复调查/口头指控/AP 耗尽/多归因扫描等),参数化指定轮次
 │   ├── stress-misleading.ts # 误导专项:手工注入含误导真相,验证「误导→complete→指控→fail」反转闭环
 │   ├── truth-live-test.ts  # 真实预生成案件验证:AI 生成真相,验证误导强度/披露纪律/反转在真实案件下是否稳定(可带难度参数)
@@ -91,7 +94,10 @@ mystery-engine/
     ├── archive.ts          # 结局归档(saves/cases/ 本地文件,经 /api/cases 读写)+ 防同质化(历史摘要同名去重)+ 剧情彩蛋候选池
     ├── log.ts              # 游玩记录写入(调用 /api/log)+ traceAppend
     ├── governance/
-    │   └── prompt-defs.ts  # 阶段提示词目录 + 流程阶段元数据(治理中心用)
+    │   ├── prompt-defs.ts  # 阶段提示词目录 + 流程阶段元数据(治理中心用)
+    │   ├── tool-schema.ts  # 工具 schema 结构校验(前后端共用)
+    │   ├── tool-schema-registry.ts # 工具 schema 默认目录/覆盖/版本
+    │   └── trace.ts        # state diff / Run 聚合 / 搜索 / 导出
     ├── engine/             # ★ 引擎核心(纯逻辑,零 React 依赖,可独立测试)
     │   ├── types.ts        # 所有类型定义(Clue/Suspicion/GameState/ToolCall...)
     │   ├── state.ts        # 状态机入口:applyTool(查注册表)+ 硬规则/收尾检查
@@ -103,7 +109,9 @@ mystery-engine/
     │   └── game.ts         # 回合控制器:消息组装/工具循环/历史裁剪/正文质量保障 + 真相预生成/推理提交/指控/场景切换入口
     └── ui/                 # 界面组件
         ├── layout.tsx      # 背景氛围 + HUD(场景/难度/回合 + 模型切换 + 设置)+ 思考指示器
-        ├── SettingsModal.tsx # 设置/治理中心:概览/流程/提示词/模型路由/运行记录/数据/提供商/外观/档案库
+        ├── SettingsModal.tsx # 设置/治理中心:概览/流程/提示词/输出 Schema/模型路由/运行记录/数据/提供商/外观/档案库
+        ├── ToolSchemaPanel.tsx # 工具 schema 编辑/校验/版本
+        ├── PipelinePanel.tsx # 流程画布(阶段拓扑)
         ├── Lobby.tsx       # 游戏大厅(点击开始才请求场景,启动不自动生成)
         ├── SceneSelect.tsx # 场景选择(三卡片)
         ├── DifficultySelect.tsx  # 难度选择(可返回重选剧情)
@@ -297,7 +305,7 @@ npx tsx scripts/playtest.ts
 npx tsx scripts/truth-test.ts
 
 # 边界回归测试(纯逻辑,不调 API,秒级:终局守卫/null 元素/NaN 兜底/真相校验/模型列表归一化等)
-npm test   # = npx tsx scripts/edge-test.ts
+npm test   # = pipeline-test + edge-test + schema-trace-test(纯逻辑,不调 API)
 
 # 模型由「API」面板的模型目录 + 顶部模型切换器选择,可用 LLM_MODEL 覆盖
 # 压力试玩(多策略,指定轮次)/误导反转专项/真实预生成验证(同样带上面 smoke 的环境变量)
@@ -372,7 +380,7 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
 - ✅ 前端 AI 接入:多套自定义配置(编辑/删除/添加),模型目录支持获取/改名/删除/排序,协议自动识别
 - ✅ 游玩中切换模型:顶部模型按钮列出所有配置的模型目录,点一下切到「配置 + 模型」(下一回合生效;配置里不保存当前模型)
 - ✅ 前端规则编辑器:读写 config/system-prompt.md(角色卡式体验)
-- ✅ 治理中心:统一设置壳(提供商/外观/档案库内嵌);9 份阶段提示词可覆盖/版本/diff/恢复;全局/角色/阶段模型路由 + 阶段温度/maxTokens;调用级 + 回合级 Trace;可缩放流程画布(节点图标 + 右侧提示词/模型编辑)
+- ✅ 治理中心:统一设置壳(提供商/外观/档案库内嵌);9 份阶段提示词可覆盖/版本/diff/恢复;16 个工具的输出 schema 可编辑/校验/版本;全局/角色/阶段模型路由 + 阶段温度/maxTokens;调用级 + 回合级 Trace(完整 state diff、Run 搜索/JSON 导出);可缩放流程画布
 - ✅ `submit_turn`:普通回合工具白名单只暴露它(+可选配图、accuse、彩蛋),一次原子提交正文+选项+线索/疑点/关系+AP/负面/场景变化;成功后 history 压缩为「玩家行动 → 正文」两条
 - ✅ 游玩记录自动落盘:logs/latest-game.jsonl 每回合追加
 - ✅ 硬规则:负面 3 次社交失败、AP=0 开放指控,引擎保证

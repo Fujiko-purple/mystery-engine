@@ -33,6 +33,7 @@ import {
 } from './archive'
 import { logAppend, logClear, turnAppend } from './log'
 import { getLlmConfig } from './config'
+import { cloneGameState, diffGameState } from './governance/trace'
 
 /** 场景配图默认风格(贴合二次元壁纸 + 悬疑氛围;玩家可在外观设置覆盖,存 localStorage) */
 const DEFAULT_IMAGE_STYLE = '日系二次元插画,电影级光影,悬疑推理氛围,细腻场景描绘,高细节'
@@ -174,12 +175,14 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
   set(() => ({ busy: true, error: null, thinkingStream: '', streamText: '', turnTools: [] }))
   try {
     const s = useGameStore.getState()
-    // 回合前快照:治理中心 Turn 记录用
+    // 回合前快照:治理中心 Turn 记录用。stateBefore 必须是深拷贝——
+    // 引擎在回合内会原地改 lastReward 等字段，浅引用会让「之前」也变成之后。
+    const stateBefore = cloneGameState(s.session.state)
     const turnBefore = {
-      ap: s.session.state.ap,
-      clues: s.session.state.clues.length,
-      suspicions: s.session.state.suspicions.length,
-      options: s.session.state.options.map((o) => o.text),
+      ap: stateBefore.ap,
+      clues: stateBefore.clues.length,
+      suspicions: stateBefore.suspicions.length,
+      options: stateBefore.options.map((o) => o.text),
     }
     // 生图开关同步给引擎:关闭时隐藏 add_scene_image 工具与协议引导(AI 完全不知道配图)
     s.session.sceneImageTool = useGameStore.getState().sceneImage.enabled
@@ -192,6 +195,8 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     // 记录剧情回放(仅游戏内回合 playing/ended;场景选择/切换场景的 AI 文案不进回放)
     const { session, history } = useGameStore.getState()
     const st = session.state
+    const stateAfter = cloneGameState(st)
+    const stateDiff = diffGameState(stateBefore, stateAfter)
     if (
       st.lastText &&
       (st.phase === 'playing' || st.phase === 'ended') &&
@@ -230,6 +235,7 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     }
     // 治理中心:回合级记录(玩家选择/选项/AP/线索变化)
     if (st.lastText && (st.phase === 'playing' || st.phase === 'ended')) {
+      const cur = useGameStore.getState()
       void turnAppend({
         ts: new Date().toISOString(),
         runId: session.runId,
@@ -237,6 +243,9 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         phase: st.phase,
         action: st.lastAction,
         options: turnBefore.options,
+        caseName: st.caseName,
+        sceneName: st.sceneName,
+        difficulty: st.difficulty,
         apBefore: turnBefore.ap,
         apAfter: st.ap,
         cluesBefore: turnBefore.clues,
@@ -245,6 +254,10 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         suspicionsAfter: st.suspicions.length,
         model: getLlmConfig('turn').model,
         ending: st.ending?.result ?? null,
+        tools: cur.turnTools,
+        stateBefore,
+        stateAfter,
+        stateDiff,
       })
     }
     // 走到结局 → 自动归档(仅一次:写入本地文件成功后更新 UI 状态)

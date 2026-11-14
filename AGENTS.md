@@ -26,7 +26,7 @@ npm run build
 - `runTurn` 异常必须回滚 state 与 messages。
 - 新工具:实现 `ToolDef`,在 `src/engine/tools/index.ts` 注册;不要改核心循环。
 - 新阶段提示词:默认常量 + `loadPrompt(id, fallback)` + `PROMPT_DEFS` + `PIPELINE_STAGES` + trace 的 `{ stage, promptId }`。
-- 涉及故事质量/走向的提示词应可被治理中心覆盖;工具 schema / 校验规则保持代码锁定。
+- 涉及故事质量/走向的提示词应可被治理中心覆盖;工具 schema 可通过治理中心覆盖,但必须经过结构校验且不得删除默认必填字段;executor/上限/状态规则保持代码锁定。
 
 ## 治理中心
 
@@ -34,7 +34,9 @@ npm run build
 - 提示词加载:`src/engine/prompt-loader.ts`
 - 提示词目录/流程:`src/governance/prompt-defs.ts`
 - 覆盖:`config/prompt-overrides.json`;版本:`logs/prompt-versions.jsonl`
-- Trace:`logs/trace.jsonl`;接口 `/api/prompts`、`/api/trace`
+- Trace:`logs/trace.jsonl`(调用)、`logs/turns.jsonl`(回合,含完整 stateBefore/stateAfter/stateDiff);接口 `/api/prompts`、`/api/tool-schemas`、`/api/trace`、`/api/turns`
+- 输出 Schema:`src/governance/tool-schema.ts`(校验)、`src/governance/tool-schema-registry.ts`(默认目录/覆盖/版本);UI `src/ui/ToolSchemaPanel.tsx`
+- Run 聚合/搜索/导出:`src/governance/trace.ts` + 治理中心「运行记录」Run 视图
 - 模型路由:`src/config.ts` 的 `LlmRouting` / `resolveLlmChoice`
 
 ## 约定

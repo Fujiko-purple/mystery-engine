@@ -5,26 +5,27 @@
  * - 提示词覆盖写 config/prompt-overrides.json;每次保存追加版本记录
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   getLlmConfig,
   loadLlmProfiles,
   loadLlmRouting,
-  resolveLlmChoice,
   saveLlmRouting,
   stageRole,
   type LlmProfilesState,
 } from '../config'
 import { PIPELINE_STAGES, PROMPT_DEFS } from '../governance/prompt-defs'
-import { loadPipelineConfig, savePipelineConfig } from '../governance/pipeline-config'
 import { ApiSettingsPanel } from './ApiSettings'
 import { AppearancePanel } from './AppearanceModal'
 import { ArchivePanel } from './ArchiveModal'
 import { useGameStore, selectState } from '../store'
 import { Icon, type IconName } from './Icon'
 import { ModalFrame } from './ModalFrame'
+import { PipelinePanel } from './PipelinePanel'
+import { ToolSchemaPanel } from './ToolSchemaPanel'
+import { buildRuns, createRunExport, runExportFilename, searchRuns, type RunSummary, type TraceCall, type TraceTurn } from '../governance/trace'
 
-type TabId = 'overview' | 'pipeline' | 'prompts' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive'
+type TabId = 'overview' | 'pipeline' | 'prompts' | 'schemas' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive'
 
 const ROLE_LABELS: Record<string, string> = {
   director: '导演',
@@ -71,6 +72,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
     { id: 'overview', label: '概览', icon: 'gamepad' },
     { id: 'pipeline', label: '流程', icon: 'network' },
     { id: 'prompts', label: '提示词', icon: 'note' },
+    { id: 'schemas', label: '输出 Schema', icon: 'shield' },
     { id: 'models', label: '模型路由', icon: 'brain' },
     { id: 'trace', label: '运行记录', icon: 'scroll' },
     { id: 'data', label: '数据', icon: 'book' },
@@ -119,6 +121,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
           {tab === 'overview' && <OverviewPanel onOpenTrace={() => setTab('trace')} />}
           {tab === 'pipeline' && <PipelinePanel />}
           {tab === 'prompts' && <PromptPanel focusId={null} />}
+          {tab === 'schemas' && <ToolSchemaPanel />}
           {tab === 'models' && <ModelRoutingPanel onOpenApi={() => setTab('providers')} />}
           {tab === 'trace' && <TracePanel />}
           {tab === 'data' && <DataPanel />}
@@ -143,12 +146,14 @@ function SectionTitle({ title, desc }: { title: string; desc?: string }) {
 function OverviewPanel({ onOpenTrace }: { onOpenTrace: () => void }) {
   const state = useGameStore(selectState)
   const [prompts, setPrompts] = useState<Record<string, PromptOverride>>({})
+  const [schemaCount, setSchemaCount] = useState<number | null>(null)
   const [traceCount, setTraceCount] = useState<number | null>(null)
   const profiles = loadLlmProfiles()
   const active = getLlmConfig()
 
   useEffect(() => {
     void fetch('/api/prompts').then((r) => r.json()).then((d: { overrides?: Record<string, PromptOverride> }) => setPrompts(d.overrides ?? {})).catch(() => {})
+    void fetch('/api/tool-schemas').then((r) => r.json()).then((d: { overrides?: Record<string, unknown> }) => setSchemaCount(Object.keys(d.overrides ?? {}).length)).catch(() => setSchemaCount(0))
     void fetch('/api/trace?count=1').then((r) => r.json()).then((d: { count?: number }) => setTraceCount(Number(d?.count ?? 0))).catch(() => setTraceCount(0))
   }, [])
 
@@ -173,7 +178,7 @@ function OverviewPanel({ onOpenTrace }: { onOpenTrace: () => void }) {
         <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
           <div className="text-xs text-slate-500">提示词覆盖</div>
           <div className="mt-1 text-lg font-semibold text-slate-200">{Object.keys(prompts).length} / {PROMPT_DEFS.length}</div>
-          <div className="mt-2 text-xs text-slate-500">未覆盖的提示词使用代码内置默认值</div>
+          <div className="mt-2 text-xs text-slate-500">输出 Schema 覆盖 {schemaCount ?? '—'} 个；未覆盖项使用代码默认值</div>
         </div>
         <button onClick={onOpenTrace} className="rounded-xl border border-slate-800 bg-slate-950/40 p-4 text-left transition hover:border-violet-500/40">
           <div className="text-xs text-slate-500">最近调用记录</div>
@@ -181,268 +186,6 @@ function OverviewPanel({ onOpenTrace }: { onOpenTrace: () => void }) {
           <div className="mt-2 text-xs text-violet-300">点击查看运行记录 →</div>
         </button>
       </div>
-    </div>
-  )
-}
-
-function PipelinePanel() {
-  const [zoom, setZoom] = useState(1)
-  const [pan, setPan] = useState({ x: 24, y: 12 })
-  const [selectedId, setSelectedId] = useState<string>(PIPELINE_STAGES[0]?.id ?? '')
-  const [, forceRefresh] = useState(0)
-  const viewportRef = useRef<HTMLDivElement>(null)
-  const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
-
-  useEffect(() => {
-    const refresh = () => forceRefresh((v) => v + 1)
-    window.addEventListener('llm-profiles-changed', refresh)
-    return () => window.removeEventListener('llm-profiles-changed', refresh)
-  }, [])
-
-  const selected = PIPELINE_STAGES.find((s) => s.id === selectedId) ?? PIPELINE_STAGES[0]
-
-  function zoomAt(next: number, clientX?: number, clientY?: number) {
-    const z = Math.min(1.6, Math.max(0.55, next))
-    const rect = viewportRef.current?.getBoundingClientRect()
-    if (!rect) { setZoom(z); return }
-    const x = (clientX ?? rect.left + rect.width / 2) - rect.left
-    const y = (clientY ?? rect.top + rect.height / 2) - rect.top
-    setPan((p) => ({ x: x - ((x - p.x) * z) / zoom, y: y - ((y - p.y) * z) / zoom }))
-    setZoom(z)
-  }
-
-  return (
-    <div className="flex h-full min-h-0 gap-3">
-      <div className="min-w-0 flex-1">
-        <SectionTitle title="流程" desc="滚轮缩放、拖拽空白平移;点击节点在右侧改提示词和模型。" />
-        <div
-          ref={viewportRef}
-          className="relative h-[58vh] touch-none select-none overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60 cursor-grab active:cursor-grabbing"
-          style={{ backgroundImage: 'radial-gradient(circle, rgba(148,163,184,0.16) 1px, transparent 1px)', backgroundSize: '18px 18px' }}
-          onWheel={(e) => {
-            e.preventDefault()
-            zoomAt(zoom - e.deltaY * 0.0012, e.clientX, e.clientY)
-          }}
-          onPointerDown={(e) => {
-            if ((e.target as HTMLElement).closest('button')) return
-            dragRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y }
-            e.currentTarget.setPointerCapture(e.pointerId)
-          }}
-          onPointerMove={(e) => {
-            const d = dragRef.current
-            if (!d) return
-            setPan({ x: d.panX + e.clientX - d.x, y: d.panY + e.clientY - d.y })
-          }}
-          onPointerUp={(e) => {
-            dragRef.current = null
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
-          }}
-          onPointerCancel={() => { dragRef.current = null }}
-        >
-          <div className="absolute left-3 top-3 z-20 flex items-center gap-1">
-            <button onClick={() => zoomAt(zoom + 0.1)} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">＋</button>
-            <button onClick={() => zoomAt(zoom - 0.1)} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">－</button>
-            <button onClick={() => { setZoom(1); setPan({ x: 24, y: 12 }) }} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-[10px] text-slate-400">重置</button>
-            <span className="px-1 text-[10px] text-slate-600">{Math.round(zoom * 100)}%</span>
-          </div>
-          <div
-            className="pointer-events-none absolute left-0 top-0 w-[430px] will-change-transform"
-            style={{ transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px) scale(' + zoom + ')' , transformOrigin: '0 0' }}
-          >
-            <div className="flex flex-col px-5 py-5">
-              {PIPELINE_STAGES.map((stage, i) => {
-                const def = PROMPT_DEFS.find((p) => p.id === stage.promptId)
-                const model = stage.promptId ? getLlmConfig(stage.id).model : '程序执行'
-                const active = selectedId === stage.id
-                return (
-                  <div key={stage.id} className="relative pb-7 pl-11 last:pb-0">
-                    {i < PIPELINE_STAGES.length - 1 && (
-                      <>
-                        <span className="absolute left-[15px] top-8 bottom-0 w-px bg-slate-700" />
-                        <span className="absolute bottom-1 left-[9px] text-[11px] text-slate-600">▾</span>
-                      </>
-                    )}
-                    <div className={'absolute left-0 top-0 flex h-8 w-8 items-center justify-center rounded-full border ' + (active ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-600 bg-slate-900 text-slate-400')}>
-                      <Icon name={stage.icon} size={15} />
-                    </div>
-                    <button
-                      onClick={() => setSelectedId(stage.id)}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      className={'pointer-events-auto inline-flex max-w-[300px] flex-col items-start rounded-lg border px-3 py-1.5 text-left transition ' + (active ? 'border-violet-500/60 bg-violet-500/10' : 'border-slate-700/80 bg-slate-900/80 hover:border-slate-500')}
-                    >
-                      <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                        <span className="text-[10px] text-slate-500">{i + 1}.</span>
-                        {stage.name}
-                      </span>
-                      <span className="mt-1 flex flex-wrap items-center gap-1 text-[9px] text-slate-500">
-                        <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name={def?.icon ?? 'note'} size={9} />{def?.id ?? '程序执行'}</span>
-                        <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="brain" size={9} />{model || '未选择'}</span>
-                        <span className="rounded bg-slate-950/70 px-1 py-0.5">{stage.kind}</span>
-                      </span>
-                    </button>
-                    <div className="mt-1 max-w-[300px] text-[10px] leading-relaxed text-slate-500">{stage.description}</div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="flex w-[330px] shrink-0 flex-col overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/40 p-3">
-        {selected && <StageInspector stage={selected} key={selected.id} />}
-      </div>
-    </div>
-  )
-}
-
-function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) {
-  const [overrides, setOverrides] = useState<Record<string, PromptOverride>>({})
-  const [draft, setDraft] = useState('')
-  const [msg, setMsg] = useState('')
-  const [profiles] = useState<LlmProfilesState>(() => loadLlmProfiles())
-  const [routing, setRouting] = useState(() => loadLlmRouting())
-  const [enabled, setEnabled] = useState(() => loadPipelineConfig().enabled[stage.id] !== false)
-  const def = PROMPT_DEFS.find((p) => p.id === stage.promptId)
-  const options = useMemo(() => choiceOptions(profiles), [profiles])
-  const choice = resolveLlmChoice(stage.id)
-  const stageChoice = routing.stages[stage.id]
-  const stageParams = routing.params[stage.id] ?? {}
-
-  async function loadOverrides() {
-    const d = (await (await fetch('/api/prompts')).json()) as { overrides?: Record<string, PromptOverride> }
-    setOverrides(d.overrides ?? {})
-  }
-  useEffect(() => { void loadOverrides() }, [])
-  useEffect(() => {
-    if (def) setDraft(overrides[def.id]?.text ?? def.defaultText)
-    setMsg('')
-  }, [def?.id, overrides])
-
-  async function savePrompt() {
-    if (!def) return
-    const res = await fetch('/api/prompts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: def.id, text: draft }) })
-    if (!res.ok) { setMsg('✗ ' + await res.text()); return }
-    window.dispatchEvent(new Event('prompts-changed'))
-    await loadOverrides()
-    setMsg('✓ 已保存')
-  }
-  async function resetPrompt() {
-    if (!def) return
-    try {
-      const res = await fetch('/api/prompts?id=' + encodeURIComponent(def.id), { method: 'DELETE' })
-      if (!res.ok) throw new Error(await res.text())
-      window.dispatchEvent(new Event('prompts-changed'))
-      await loadOverrides()
-      setMsg('✓ 已恢复默认')
-    } catch (e) {
-      setMsg('✗ ' + (e instanceof Error ? e.message : String(e)))
-    }
-  }
-  function toggleEnabled(next: boolean) {
-    setEnabled(next)
-    const config = loadPipelineConfig()
-    config.enabled[stage.id] = next
-    savePipelineConfig(config)
-  }
-  function setStageModel(value: string) {
-    const [profileId, model] = value.split('|')
-    const next = { ...routing, stages: { ...routing.stages } }
-    if (value) next.stages[stage.id] = { profileId, model }
-    else delete next.stages[stage.id]
-    setRouting(next)
-    saveLlmRouting(next)
-  }
-  function setStageParam(key: 'temperature' | 'maxTokens', raw: string) {
-    const value = raw === '' ? undefined : Number(raw)
-    if (value !== undefined && (!Number.isFinite(value) || value < 0)) return
-    const next = { ...routing, params: { ...routing.params } }
-    const current = { ...(next.params[stage.id] ?? {}) }
-    if (value === undefined) delete current[key]
-    else current[key] = value
-    if (Object.keys(current).length) next.params[stage.id] = current
-    else delete next.params[stage.id]
-    setRouting(next)
-    saveLlmRouting(next)
-  }
-
-  return (
-    <div className="flex h-full flex-col text-xs">
-      <div className="mb-2 flex items-center gap-2">
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-violet-500/15 text-violet-200"><Icon name={stage.icon} size={14} /></span>
-        <div className="min-w-0">
-          <div className="truncate text-sm font-semibold text-slate-200">{stage.name}</div>
-          <div className="text-[10px] text-slate-500">{stageLabel(stage.id)} · {roleLabel(stage.role)}</div>
-          <div className="mt-0.5 text-[10px] leading-relaxed text-slate-600">{stage.description}</div>
-        </div>
-      </div>
-      {(stage.id === 'truth_review' || stage.id === 'truth_revise') && (
-        <label className="mb-2 flex items-center justify-between rounded-lg border border-slate-800 px-2 py-1.5 text-[11px] text-slate-400">
-          启用此阶段(拓扑)
-          <input type="checkbox" checked={enabled} onChange={(e) => toggleEnabled(e.target.checked)} className="accent-violet-500" />
-        </label>
-      )}
-      {def ? (
-        <>
-          <div className="mb-1 flex items-center justify-between text-slate-500">
-            <span className="inline-flex items-center gap-1"><Icon name={def.icon} size={12} />{def.id}</span>
-            <span>{overrides[def.id] ? 'v' + overrides[def.id].version : '默认'}</span>
-          </div>
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            spellCheck={false}
-            className="min-h-[180px] flex-1 resize-none rounded-lg border border-slate-700 bg-slate-950 p-2 font-mono text-[11px] leading-relaxed text-slate-300 outline-none focus:border-violet-500"
-          />
-          <div className="mt-1 flex gap-1.5">
-            <button onClick={() => void savePrompt()} className="rounded bg-violet-600 px-2 py-1 text-[11px] text-white hover:bg-violet-500">保存提示词</button>
-            <button onClick={() => void resetPrompt()} className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-400 hover:text-slate-200">恢复默认</button>
-            <span className={msg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400'}>{msg}</span>
-          </div>
-        </>
-      ) : (
-        <div className="rounded-lg border border-dashed border-slate-700 p-3 text-slate-500">该阶段由程序直接执行,没有提示词。</div>
-      )}
-      {def && (
-      <div className="mt-3 border-t border-slate-800 pt-2">
-        <div className="mb-1 text-slate-500">阶段模型(覆盖角色/{roleLabel(stageRole(stage.id))})</div>
-        <select
-          value={stageChoice ? stageChoice.profileId + '|' + stageChoice.model : ''}
-          onChange={(e) => setStageModel(e.target.value)}
-          className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300 outline-none"
-        >
-          <option value="">继承角色({roleLabel(stageRole(stage.id))})</option>
-          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-        <div className="mt-1 text-[10px] text-slate-600">实际生效:{choice ? choice.model : '未解析到模型'}</div>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <label className="text-[10px] text-slate-500">
-            温度
-            <input
-              type="number"
-              step="0.1"
-              min="0"
-              max="2"
-              value={stageParams.temperature ?? ''}
-              onChange={(e) => setStageParam('temperature', e.target.value)}
-              placeholder="默认"
-              className="mt-0.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none"
-            />
-          </label>
-          <label className="text-[10px] text-slate-500">
-            最大 tokens
-            <input
-              type="number"
-              step="1024"
-              min="256"
-              value={stageParams.maxTokens ?? ''}
-              onChange={(e) => setStageParam('maxTokens', e.target.value)}
-              placeholder="自动"
-              className="mt-0.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none"
-            />
-          </label>
-        </div>
-      </div>
-      )}
     </div>
   )
 }
@@ -746,42 +489,142 @@ function ModelRoutingPanel({ onOpenApi }: { onOpenApi: () => void }) {
   )
 }
 
-interface TraceEntry {
-  ts?: string
-  runId?: string | null
-  turn?: number | null
-  stage?: string
-  promptId?: string | null
-  promptVersion?: number | null
-  model?: string
-  durationMs?: number
-  ok?: boolean
-  tools?: string[]
-  request?: { messages?: unknown[] }
-  response?: { content?: string | null; reasoning?: string | null; toolCalls?: unknown[] }
+type TraceMode = 'runs' | 'calls' | 'turns'
+
+function traceMatch(haystack: string, query: string): boolean {
+  return !query || haystack.toLowerCase().includes(query.trim().toLowerCase())
 }
 
-interface TurnEntry {
-  ts?: string
-  runId?: string
-  turn?: number
-  phase?: string
-  action?: string
-  options?: string[]
-  apBefore?: number
-  apAfter?: number
-  cluesBefore?: number
-  cluesAfter?: number
-  suspicionsBefore?: number
-  suspicionsAfter?: number
-  model?: string
-  ending?: string | null
+function traceValue(value: unknown): string {
+  if (value === undefined) return 'undefined'
+  try {
+    const text = JSON.stringify(value)
+    return text === undefined ? String(value) : text
+  } catch {
+    return String(value)
+  }
+}
+
+function downloadJson(filename: string, value: unknown) {
+  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
+function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void }) {
+  return (
+    <div className="space-y-3">
+      <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-semibold text-slate-200">{run.caseName || '未命名案件'} <span className="font-mono text-[10px] text-slate-500">{run.runId}</span></div>
+            <div className="mt-1 text-[10px] text-slate-500">
+              {run.sceneName || '—'} · {run.difficulty || '—'} · {run.startTs ? run.startTs.slice(0, 19).replace('T', ' ') : '—'}
+            </div>
+          </div>
+          <button onClick={onExport} className="inline-flex items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-500">
+            <Icon name="download" size={12} />导出 Run
+          </button>
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            ['回合', String(run.turns.length)],
+            ['调用', String(run.calls.length)],
+            ['模型', run.models.join(' / ') || '—'],
+            ['耗时', run.totalDurationMs ? Math.round(run.totalDurationMs) + 'ms' : '—'],
+          ].map(([k, v]) => (
+            <div key={k} className="rounded-lg bg-slate-900/70 px-2 py-1.5">
+              <div className="text-[9px] text-slate-600">{k}</div>
+              <div className="truncate text-[11px] text-slate-300">{v}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+        <div className="mb-2 text-xs font-semibold text-slate-400">回合状态流水（完整 state diff）</div>
+        {run.turns.length === 0 ? (
+          <div className="text-[11px] text-slate-600">本 Run 没有回合记录。</div>
+        ) : (
+          <div className="space-y-2">
+            {run.turns.map((turn, i) => (
+              <details key={(turn.ts ?? '') + i} className="rounded-lg border border-slate-800 bg-slate-900/40">
+                <summary className="cursor-pointer list-none px-2 py-1.5 text-[11px] text-slate-300">
+                  <span className="font-medium">回合 {turn.turn ?? '—'}</span>
+                  <span className="ml-2 text-slate-500">{turn.action || '无行动'}</span>
+                  <span className="ml-2 rounded bg-slate-800 px-1 text-[9px] text-slate-500">{turn.stateDiff?.length ?? 0} 项变化</span>
+                </summary>
+                <div className="border-t border-slate-800 px-2 py-2">
+                  <div className="mb-2 flex flex-wrap gap-3 text-[10px] text-slate-500">
+                    <span>AP {turn.apBefore}→{turn.apAfter}</span>
+                    <span>线索 {turn.cluesBefore}→{turn.cluesAfter}</span>
+                    <span>疑点 {turn.suspicionsBefore}→{turn.suspicionsAfter}</span>
+                    <span>工具：{(turn.tools ?? []).join(', ') || '—'}</span>
+                  </div>
+                  {(turn.stateDiff?.length ?? 0) > 0 ? (
+                    <div className="max-h-72 overflow-auto rounded border border-slate-800 bg-slate-950/70">
+                      {turn.stateDiff?.map((d, j) => (
+                        <div key={d.path + j} className="grid grid-cols-[minmax(120px,0.8fr)_1fr] gap-2 border-b border-slate-900 px-2 py-1 font-mono text-[10px] last:border-0">
+                          <span className={d.kind === 'added' ? 'text-emerald-400' : d.kind === 'removed' ? 'text-red-400' : 'text-amber-300'}>
+                            {d.kind === 'added' ? '+' : d.kind === 'removed' ? '-' : '~'} {d.path}
+                          </span>
+                          <span className="break-all text-slate-400">
+                            {d.kind !== 'added' && <span className="text-red-300">{traceValue(d.before)}</span>}
+                            {d.kind === 'changed' && <span className="px-1 text-slate-600">→</span>}
+                            {d.kind !== 'removed' && <span className="text-emerald-300">{traceValue(d.after)}</span>}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : <div className="text-[10px] text-slate-600">无状态变化。</div>}
+                  <div className="mt-2 grid gap-1.5">
+                    <details>
+                      <summary className="cursor-pointer text-[10px] text-slate-500">完整 stateBefore</summary>
+                      <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-2 text-[10px] text-slate-400">{JSON.stringify(turn.stateBefore ?? null, null, 2)}</pre>
+                    </details>
+                    <details>
+                      <summary className="cursor-pointer text-[10px] text-slate-500">完整 stateAfter</summary>
+                      <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-2 text-[10px] text-slate-400">{JSON.stringify(turn.stateAfter ?? null, null, 2)}</pre>
+                    </details>
+                  </div>
+                </div>
+              </details>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+        <div className="mb-2 text-xs font-semibold text-slate-400">LLM 调用（{run.calls.length}）</div>
+        <div className="space-y-1.5">
+          {run.calls.map((call, i) => (
+            <details key={(call.ts ?? '') + i} className="rounded-lg border border-slate-800 bg-slate-900/40">
+              <summary className="cursor-pointer list-none px-2 py-1.5 text-[11px] text-slate-300">
+                <span className="font-medium">{stageLabel(call.stage)}</span>
+                <span className="ml-2 text-slate-500">{call.promptId || '—'}{call.promptVersion ? ' v' + call.promptVersion : ''}</span>
+                <span className="ml-2 text-slate-600">{call.model || '—'} · {call.durationMs ? Math.round(call.durationMs) + 'ms' : '—'}</span>
+              </summary>
+              <pre className="max-h-80 overflow-auto whitespace-pre-wrap border-t border-slate-800 p-2 font-mono text-[10px] leading-relaxed text-slate-400">{JSON.stringify(call, null, 2)}</pre>
+            </details>
+          ))}
+          {run.calls.length === 0 && <div className="text-[11px] text-slate-600">本 Run 没有调用记录。</div>}
+        </div>
+      </div>
+    </div>
+  )
 }
 
 function TracePanel() {
-  const [mode, setMode] = useState<'calls' | 'turns'>('calls')
-  const [calls, setCalls] = useState<TraceEntry[]>([])
-  const [turns, setTurns] = useState<TurnEntry[]>([])
+  const [mode, setMode] = useState<TraceMode>('runs')
+  const [calls, setCalls] = useState<TraceCall[]>([])
+  const [turns, setTurns] = useState<TraceTurn[]>([])
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [filter, setFilter] = useState('')
   const [loading, setLoading] = useState(false)
@@ -793,70 +636,124 @@ function TracePanel() {
         fetch('/api/trace').then((r) => r.json()).catch(() => []),
         fetch('/api/turns').then((r) => r.json()).catch(() => []),
       ])
-      setCalls(Array.isArray(callData) ? (callData as TraceEntry[]).reverse() : [])
-      setTurns(Array.isArray(turnData) ? (turnData as TurnEntry[]).reverse() : [])
+      setCalls(Array.isArray(callData) ? (callData as TraceCall[]) : [])
+      setTurns(Array.isArray(turnData) ? (turnData as TraceTurn[]) : [])
     } finally {
       setLoading(false)
     }
   }
   useEffect(() => { void load() }, [])
 
-  const visibleCalls = calls.filter((e) => !filter || (e.stage ?? '').includes(filter) || (e.promptId ?? '').includes(filter) || stageLabel(e.stage).includes(filter) || (e.model ?? '').includes(filter))
-  const visibleTurns = turns.filter((e) => !filter || (e.action ?? '').includes(filter) || (e.phase ?? '').includes(filter) || stageLabel(e.phase).includes(filter))
-  useEffect(() => { setSelected(null) }, [filter])
+  const runs = useMemo(() => searchRuns(buildRuns(calls, turns), filter), [calls, turns, filter])
+  const visibleCalls = useMemo(() => {
+    return [...calls].reverse().filter((e) => traceMatch([
+      e.runId ?? '', e.stage ?? '', e.promptId ?? '', stageLabel(e.stage), e.model ?? '',
+      JSON.stringify(e.response?.content ?? ''), JSON.stringify(e.response?.toolCalls ?? []),
+    ].join('\n'), filter))
+  }, [calls, filter])
+  const visibleTurns = useMemo(() => {
+    return [...turns].reverse().filter((e) => traceMatch([
+      e.runId ?? '', e.action ?? '', e.phase ?? '', e.caseName ?? '', e.sceneName ?? '',
+      ...(e.tools ?? []), JSON.stringify(e.stateDiff ?? []),
+    ].join('\n'), filter))
+  }, [turns, filter])
 
-  function switchMode(next: 'calls' | 'turns') {
+  useEffect(() => {
+    setSelected(null)
+    if (selectedRunId && !runs.some((r) => r.runId === selectedRunId)) setSelectedRunId(null)
+  }, [filter, mode, runs, selectedRunId])
+
+  useEffect(() => {
+    if (mode === 'runs' && !selectedRunId && runs.length > 0) setSelectedRunId(runs[0].runId)
+  }, [mode, runs, selectedRunId])
+
+  function switchMode(next: TraceMode) {
     setMode(next)
     setSelected(null)
     setFilter('')
   }
 
+  const selectedRun = runs.find((r) => r.runId === selectedRunId) ?? null
+  const selectedCall = selected !== null ? visibleCalls[selected] : undefined
+  const selectedTurn = selected !== null ? visibleTurns[selected] : undefined
+
+  async function exportRun(run: RunSummary) {
+    try {
+      const res = await fetch('/api/runs/export?runId=' + encodeURIComponent(run.runId))
+      if (!res.ok) throw new Error(await res.text())
+      downloadJson(runExportFilename(run), await res.json())
+    } catch {
+      // 后端不可用时退回当前已加载的完整内存快照
+      downloadJson(runExportFilename(run), createRunExport(run))
+    }
+  }
+
+  async function exportAllRuns() {
+    try {
+      const res = await fetch('/api/runs/export')
+      if (!res.ok) throw new Error(await res.text())
+      downloadJson('mystery-runs-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.json', await res.json())
+    } catch {
+      const payload = { schemaVersion: 1, exportedAt: new Date().toISOString(), runs: runs.map((r) => createRunExport(r).run) }
+      downloadJson('mystery-runs-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.json', payload)
+    }
+  }
+
   return (
     <div>
       <div className="mb-3 flex items-center justify-between gap-2">
-        <SectionTitle title="运行记录" desc="按调用看每次 LLM 的完整请求/响应;按回合看玩家选择、AP 与线索变化。" />
-        <button onClick={() => void load()} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200">
-          {loading ? '加载中…' : '刷新'}
-        </button>
+        <SectionTitle title="运行记录" desc="Run 视图聚合同一局的调用与回合；回合内保存完整 stateBefore/stateAfter 与逐路径 diff。" />
+        <div className="flex shrink-0 gap-1.5">
+          {mode === 'runs' && (
+            <button
+              onClick={() => void exportAllRuns()}
+              disabled={runs.length === 0}
+              className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200 disabled:opacity-40"
+            >
+              导出全部
+            </button>
+          )}
+          <button onClick={() => void load()} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200">
+            {loading ? '加载中…' : '刷新'}
+          </button>
+        </div>
       </div>
-      <div className="mb-2 flex items-center gap-2">
-        <button
-          onClick={() => switchMode('calls')}
-          className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'calls' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}
-        >
-          调用记录 ({calls.length})
-        </button>
-        <button
-          onClick={() => switchMode('turns')}
-          className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'turns' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}
-        >
-          回合记录 ({turns.length})
-        </button>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <button onClick={() => switchMode('runs')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'runs' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>Run ({runs.length})</button>
+        <button onClick={() => switchMode('calls')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'calls' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>调用记录 ({calls.length})</button>
+        <button onClick={() => switchMode('turns')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'turns' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>回合记录 ({turns.length})</button>
         <input
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder="筛选阶段 / promptId / 行动"
-          className="ml-auto w-64 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-300 outline-none focus:border-violet-500"
+          placeholder="搜索 Run / 案件 / 阶段 / 模型 / 行动 / state diff"
+          className="ml-auto w-72 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-300 outline-none focus:border-violet-500"
         />
       </div>
       <div className="grid gap-3 lg:grid-cols-[320px_1fr]">
-        <div className="max-h-[52vh] space-y-1 overflow-y-auto pr-1">
+        <div className="max-h-[56vh] space-y-1 overflow-y-auto pr-1">
+          {mode === 'runs' && runs.map((run) => (
+            <button
+              key={run.runId}
+              onClick={() => setSelectedRunId(run.runId)}
+              className={'w-full rounded-lg border px-2 py-1.5 text-left text-xs transition ' + (selectedRunId === run.runId ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-800 bg-slate-950/40 hover:border-slate-600')}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate font-medium text-slate-300">{run.caseName || '未命名案件'}</span>
+                <span className="shrink-0 text-[10px] text-slate-600">{run.turns.length ? run.turns.length + ' 回合' : run.calls.length + ' 调用'}</span>
+              </div>
+              <div className="truncate text-[10px] text-slate-500">{run.runId} · {run.models.join(' / ') || '—'}</div>
+              <div className="truncate text-[10px] text-slate-600">{run.startTs?.slice(11, 19) || '—'} · {run.stages.map(stageLabel).join(' / ') || '无阶段'}</div>
+            </button>
+          ))}
           {mode === 'calls' && visibleCalls.map((e, i) => {
             const prev = visibleCalls[i - 1]
             const groupChanged = !prev || prev.runId !== e.runId || prev.turn !== e.turn
             return (
               <div key={i}>
-                {groupChanged && (
-                  <div className="mb-1 mt-2 px-1 text-[10px] text-slate-600">
-                    {e.runId || '当前局'} · 回合 {e.turn ?? '—'}
-                  </div>
-                )}
+                {groupChanged && <div className="mb-1 mt-2 px-1 text-[10px] text-slate-600">{e.runId || '当前局'} · 回合 {e.turn ?? '—'}</div>}
                 <button
                   onClick={() => setSelected(i)}
-                  className={
-                    'w-full rounded-lg border px-2 py-1.5 text-left text-xs transition ' +
-                    (selected === i ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-800 bg-slate-950/40 hover:border-slate-600')
-                  }
+                  className={'w-full rounded-lg border px-2 py-1.5 text-left text-xs transition ' + (selected === i ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-800 bg-slate-950/40 hover:border-slate-600')}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-medium text-slate-300">{stageLabel(e.stage)}</span>
@@ -872,30 +769,34 @@ function TracePanel() {
             <button
               key={i}
               onClick={() => setSelected(i)}
-              className={
-                'w-full rounded-lg border px-2 py-1.5 text-left text-xs transition ' +
-                (selected === i ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-800 bg-slate-950/40 hover:border-slate-600')
-              }
+              className={'w-full rounded-lg border px-2 py-1.5 text-left text-xs transition ' + (selected === i ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-800 bg-slate-950/40 hover:border-slate-600')}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate font-medium text-slate-300">回合 {e.turn ?? '—'} · {e.phase || ''}</span>
                 <span className="shrink-0 text-[10px] text-slate-600">AP {e.apBefore}→{e.apAfter}</span>
               </div>
               <div className="truncate text-[10px] text-slate-500">{e.action || '无行动'}</div>
-              <div className="truncate text-[10px] text-slate-600">线索 {e.cluesBefore}→{e.cluesAfter} · 疑点 {e.suspicionsBefore}→{e.suspicionsAfter}</div>
+              <div className="truncate text-[10px] text-slate-600">线索 {e.cluesBefore}→{e.cluesAfter} · 疑点 {e.suspicionsBefore}→{e.suspicionsAfter} · diff {e.stateDiff?.length ?? 0}</div>
             </button>
           ))}
-          {((mode === 'calls' && visibleCalls.length === 0) || (mode === 'turns' && visibleTurns.length === 0)) && (
+          {((mode === 'runs' && runs.length === 0) || (mode === 'calls' && visibleCalls.length === 0) || (mode === 'turns' && visibleTurns.length === 0)) && (
             <div className="rounded-lg border border-dashed border-slate-700 p-4 text-center text-xs text-slate-500">
-              {mode === 'calls' ? '还没有调用记录' : '还没有回合记录'}
+              {mode === 'runs' ? '还没有 Run 记录' : mode === 'calls' ? '还没有调用记录' : '还没有回合记录'}
             </div>
           )}
         </div>
-        <div className="min-h-[300px] overflow-auto rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-          {selected !== null && (mode === 'calls' ? visibleCalls[selected] : visibleTurns[selected]) ? (
-            <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-300">
-              {JSON.stringify(mode === 'calls' ? visibleCalls[selected] : visibleTurns[selected], null, 2)}
-            </pre>
+        <div className="min-h-[320px] overflow-auto rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+          {mode === 'runs' && selectedRun ? (
+            <RunDetail run={selectedRun} onExport={() => void exportRun(selectedRun)} />
+          ) : mode === 'runs' ? (
+            <div className="text-xs text-slate-500">选择左侧一个 Run 查看完整调用与状态差异；可导出为 JSON。</div>
+          ) : mode === 'calls' && selectedCall ? (
+            <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-300">{JSON.stringify(selectedCall, null, 2)}</pre>
+          ) : mode === 'turns' && selectedTurn ? (
+            <div>
+              <div className="mb-2 text-xs font-semibold text-slate-400">完整状态差异（{selectedTurn.stateDiff?.length ?? 0} 项）</div>
+              <pre className="max-h-[55vh] overflow-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-relaxed text-slate-300">{JSON.stringify(selectedTurn, null, 2)}</pre>
+            </div>
           ) : (
             <div className="text-xs text-slate-500">选择左侧一条记录查看详情。</div>
           )}
@@ -913,7 +814,7 @@ function DataPanel() {
   return (
     <div>
       <SectionTitle title="数据" desc="档案、提示词版本与运行记录都落在项目目录,可直接查看/备份。" />
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
           <div className="text-xs text-slate-500">已归档案件</div>
           <div className="mt-1 text-2xl font-semibold text-slate-200">{cases.length}</div>
@@ -925,9 +826,14 @@ function DataPanel() {
           <div className="mt-1 text-[11px] text-slate-500">版本历史:logs/prompt-versions.jsonl</div>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
-          <div className="text-xs text-slate-500">调用记录</div>
+          <div className="text-xs text-slate-500">输出 Schema</div>
+          <div className="mt-1 text-2xl font-semibold text-slate-200">config/tool-schema-overrides.json</div>
+          <div className="mt-1 text-[11px] text-slate-500">版本历史:logs/tool-schema-versions.jsonl</div>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+          <div className="text-xs text-slate-500">调用 / 回合记录</div>
           <div className="mt-1 text-2xl font-semibold text-slate-200">logs/trace.jsonl</div>
-          <div className="mt-1 text-[11px] text-slate-500">完整请求/响应/耗时</div>
+          <div className="mt-1 text-[11px] text-slate-500">完整请求/响应/耗时；turns.jsonl 含完整 state diff</div>
         </div>
       </div>
     </div>

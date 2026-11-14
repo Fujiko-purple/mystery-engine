@@ -4,6 +4,9 @@ import tailwindcss from '@tailwindcss/vite'
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, existsSync, rmSync, statSync, renameSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import { TOOL_DEFS } from './src/engine/tools'
+import { validateToolSchemaInput } from './src/governance/tool-schema'
+import { buildRuns, createRunExport } from './src/governance/trace'
 
 /** 用户可编辑的游戏规则文件(前端编辑器读写目标) */
 const USER_RULES_FILE = fileURLToPath(new URL('./config/system-prompt.md', import.meta.url))
@@ -24,6 +27,12 @@ const TRACE_FILE = join(LOG_DIR, 'trace.jsonl')
 const TURNS_FILE = join(LOG_DIR, 'turns.jsonl')
 /** 单份提示词长度上限 */
 const MAX_PROMPT_SIZE = 200_000
+/** 输出 schema 覆盖文件（工具 description/parameters；executor 永远在代码里） */
+const TOOL_SCHEMA_OVERRIDES_FILE = fileURLToPath(new URL('./config/tool-schema-overrides.json', import.meta.url))
+/** 输出 schema 版本历史 */
+const TOOL_SCHEMA_VERSIONS_FILE = join(LOG_DIR, 'tool-schema-versions.jsonl')
+/** 单份输出 schema 长度上限 */
+const MAX_TOOL_SCHEMA_SIZE = 100_000
 
 
 /**
@@ -71,6 +80,131 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           res.end('跨源请求被拒绝')
           return
         }
+        // 输出 schema：默认来自 ToolDef，覆盖只改 description/parameters。
+        // GET /tool-schemas -> { overrides }
+        // POST { name, description, parameters } -> 校验 + 版本 + 历史
+        // DELETE ?name=xxx -> 恢复默认
+        if (rawPath === '/tool-schemas' || rawPath === '/tool-schemas/versions') {
+          const method = (req.method ?? 'GET').toUpperCase()
+          const q = (k: string) => new URL(req.url ?? '', 'http://localhost').searchParams.get(k) ?? ''
+          const readSchemas = (): Record<string, { description: string; parameters: Record<string, unknown>; version: number; updatedAt?: string }> =>
+            JSON.parse(readFileSync(TOOL_SCHEMA_OVERRIDES_FILE, 'utf-8'))
+          const writeSchemas = (data: unknown) => {
+            const configDir = fileURLToPath(new URL('./config', import.meta.url))
+            mkdirSync(configDir, { recursive: true })
+            const tmp = TOOL_SCHEMA_OVERRIDES_FILE + '.tmp'
+            writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8')
+            renameSync(tmp, TOOL_SCHEMA_OVERRIDES_FILE)
+          }
+          if (rawPath === '/tool-schemas/versions' && method === 'GET') {
+            const name = q('name')
+            try {
+              const entries = readFileSync(TOOL_SCHEMA_VERSIONS_FILE, 'utf-8')
+                .split('\n')
+                .filter(Boolean)
+                .map((l) => {
+                  try {
+                    return JSON.parse(l) as { ts: string; name: string; version: number; description: string; parameters: unknown }
+                  } catch {
+                    return null
+                  }
+                })
+                .filter((e): e is { ts: string; name: string; version: number; description: string; parameters: unknown } => !!e && e.name === name)
+                .reverse()
+                .slice(0, 50)
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end(JSON.stringify(entries))
+            } catch {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end('[]')
+            }
+            return
+          }
+          if (rawPath !== '/tool-schemas') {
+            res.statusCode = 404
+            res.end('未知端点')
+            return
+          }
+          if (method === 'GET') {
+            try {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end(JSON.stringify({ overrides: readSchemas() }))
+            } catch {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end(JSON.stringify({ overrides: {} }))
+            }
+            return
+          }
+          if (method === 'POST') {
+            try {
+              const body = JSON.parse(await readBody(req)) as { name?: string; description?: unknown; parameters?: unknown }
+              const name = String(body.name ?? '')
+              const base = TOOL_DEFS.find((d) => d.name === name)
+              if (!base) {
+                res.statusCode = 400
+                res.end('未知工具')
+                return
+              }
+              const checked = validateToolSchemaInput(base, { description: body.description, parameters: body.parameters })
+              if (!checked.ok || !checked.value) {
+                res.statusCode = 400
+                res.end('schema 校验失败：' + checked.errors.join('; '))
+                return
+              }
+              if (JSON.stringify(checked.value).length > MAX_TOOL_SCHEMA_SIZE) {
+                res.statusCode = 413
+                res.end('schema 过大')
+                return
+              }
+              const all = (() => {
+                try { return readSchemas() } catch { return {} }
+              })()
+              // 版本号取当前 + 历史最大值，恢复默认后不重复 v1
+              let version = (all[name]?.version ?? 0) + 1
+              try {
+                const history = readFileSync(TOOL_SCHEMA_VERSIONS_FILE, 'utf-8').split('\n').filter(Boolean)
+                for (const line of history) {
+                  try {
+                    const e = JSON.parse(line) as { name?: string; version?: number }
+                    if (e.name === name && Number(e.version) >= version) version = Number(e.version) + 1
+                  } catch {
+                    /* 忽略坏行 */
+                  }
+                }
+              } catch { /* 没有历史文件 */ }
+              all[name] = { ...checked.value, version, updatedAt: new Date().toISOString() }
+              writeSchemas(all)
+              mkdirSync(LOG_DIR, { recursive: true })
+              appendFileSync(TOOL_SCHEMA_VERSIONS_FILE, JSON.stringify({ ts: new Date().toISOString(), name, version, ...checked.value }) + '\n', 'utf-8')
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ ok: true, name, version }))
+            } catch (e) {
+              res.statusCode = 500
+              res.end('保存失败: ' + (e instanceof Error ? e.message : String(e)))
+            }
+            return
+          }
+          if (method === 'DELETE') {
+            const name = q('name')
+            if (!TOOL_DEFS.some((d) => d.name === name)) {
+              res.statusCode = 400
+              res.end('未知工具')
+              return
+            }
+            const all = (() => {
+              try { return readSchemas() } catch { return {} }
+            })()
+            delete all[name]
+            writeSchemas(all)
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ ok: true }))
+            return
+          }
+          res.statusCode = 405
+          res.end('仅支持 GET/POST/DELETE')
+          return
+        }
+
         // 提示词版本历史:GET /prompts/versions?id=...
         if (rawPath === '/prompts/versions') {
           const q = (k: string) => new URL(req.url ?? '', 'http://localhost').searchParams.get(k) ?? ''
@@ -185,6 +319,44 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           }
           res.statusCode = 405
           res.end('仅支持 GET/POST/DELETE')
+          return
+        }
+
+        // Run 完整导出：读取全量 trace/turns（不受 UI 最近 500 条限制）。
+        // GET /runs/export?runId=... -> 单个 Run；省略 runId -> 全部 Run。
+        if (rawPath === '/runs/export') {
+          try {
+            const runId = new URL(req.url ?? '', 'http://localhost').searchParams.get('runId') ?? ''
+            const readLines = (file: string): unknown[] => {
+              try {
+                return readFileSync(file, 'utf-8').split('\n').filter(Boolean).map((l) => {
+                  try { return JSON.parse(l) } catch { return null }
+                }).filter((x) => x !== null)
+              } catch { return [] }
+            }
+            const calls = readLines(TRACE_FILE) as Parameters<typeof buildRuns>[0]
+            const turns = readLines(TURNS_FILE) as Parameters<typeof buildRuns>[1]
+            const allRuns = buildRuns(calls, turns)
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            if (runId) {
+              const run = allRuns.find((r) => r.runId === runId)
+              if (!run) {
+                res.statusCode = 404
+                res.end(JSON.stringify({ error: 'Run 不存在' }))
+                return
+              }
+              res.end(JSON.stringify(createRunExport(run), null, 2))
+            } else {
+              res.end(JSON.stringify({
+                schemaVersion: 1,
+                exportedAt: new Date().toISOString(),
+                runs: allRuns.map((r) => createRunExport(r).run),
+              }, null, 2))
+            }
+          } catch (e) {
+            res.statusCode = 500
+            res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }))
+          }
           return
         }
 

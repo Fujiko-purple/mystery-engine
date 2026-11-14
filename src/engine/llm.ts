@@ -9,6 +9,7 @@ import type { LlmTool } from './tools'
 import { getLlmConfig, getLlmStageParams, type LlmConfig, type LlmProfile } from '../config'
 import { logChat, traceAppend } from '../log'
 import { getPromptVersion } from './prompt-loader'
+import { getCachedToolSchemaVersion } from '../governance/tool-schema-registry'
 
 /** OpenAI 兼容消息(引擎内部通用格式,Anthropic 转换以此为基准) */
 export interface LlmMessage {
@@ -470,6 +471,7 @@ async function recordTrace(
     model,
     params: { temperature: effectiveOpts.temperature ?? null, maxTokens: actualMaxTokens },
     tools: tools.map((t) => t.function.name),
+    toolSchemaVersions: tools.map((t) => ({ name: t.function.name, version: getCachedToolSchemaVersion(t.function.name) })),
     request: { messages },
     response: {
       content: result.content,

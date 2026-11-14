@@ -7,8 +7,19 @@
 import { applyTool, createInitialState, checkApExhausted } from './state'
 import { buildSystemPrompt, formatTruthMemo } from './prompt'
 import { loadPrompt } from './prompt-loader'
-import { isStageEnabled } from '../governance/pipeline-config'
-import { TOOLS, ROUND_LIMITS, TOOL_BY_NAME } from './tools'
+import {
+  getPipelineNode,
+  loadPipelineTopology,
+  pipelinePromptId,
+  resolvePipelineNodeConfig,
+  resolvePipelineNodeParams,
+  type PipelineNode,
+} from '../governance/stage-registry'
+import { runPipeline, type StageExecutor } from '../governance/orchestrator'
+import { getStageDef } from '../governance/stage-catalog'
+import type { LlmConfig } from '../config'
+import { ROUND_LIMITS, TOOL_BY_NAME } from './tools'
+import { getEffectiveTools } from '../governance/tool-schema-registry'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
 import { logChat } from '../log'
 import type { GameState, Difficulty, CaseTruth } from './types'
@@ -42,6 +53,52 @@ export interface GameSession {
 /** 新建会话 */
 export function newSession(): GameSession {
   return { state: createInitialState(), messages: [], msgLogged: 0, runId: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` }
+}
+
+/* ---------------- 流程拓扑绑定 ---------------- */
+
+/** 取当前拓扑中的阶段节点(同 stageId 多实例时取第一个)。 */
+function pipelineNode(stage: string): PipelineNode | undefined {
+  return getPipelineNode(loadPipelineTopology(), stage)
+}
+
+/** 阶段绑定的提示词 id(节点被删除/未配置时回退代码默认 id)。 */
+function stagePromptId(stage: string, fallback: string): string {
+  return pipelinePromptId(pipelineNode(stage), fallback)
+}
+
+/** 阶段绑定的提示词正文(治理中心覆盖优先,其次代码默认值)。 */
+async function stagePromptText(stage: string, fallbackId: string, fallbackText: string): Promise<string> {
+  const id = stagePromptId(stage, fallbackId)
+  // 绑定到其它 promptId 时不能拿当前阶段的默认文本充数(否则文本与 id 不一致)
+  return loadPrompt(id, id === fallbackId ? fallbackText : '')
+}
+
+interface StageBinding {
+  promptId: string
+  temperature?: number
+  maxTokens?: number
+  cfg?: LlmConfig
+}
+
+/**
+ * 解析阶段节点绑定的 prompt/model/参数:
+ * - promptId:节点绑定 → fallback;
+ * - model:节点绑定 → 阶段路由 → 角色 → 全局选择;
+ * - params:阶段路由 ← 节点覆盖。
+ * 节点被删除时全部回退旧路由,保证默认流程行为不变。
+ */
+function stageBinding(stage: string, fallbackPromptId: string): StageBinding {
+  const node = pipelineNode(stage)
+  if (!node) return { promptId: fallbackPromptId }
+  const params = resolvePipelineNodeParams(node)
+  const cfg = resolvePipelineNodeConfig(node)
+  return {
+    promptId: pipelinePromptId(node, fallbackPromptId),
+    temperature: params.temperature,
+    maxTokens: params.maxTokens,
+    cfg: cfg ?? undefined,
+  }
 }
 
 /**
@@ -162,16 +219,17 @@ export const TRUTH_PROTOCOL = `
 6. 先想清楚再提交,不要重复调用 save_case_outline 提交多份真相。`
 
 /** 真相生成专用工具列表:只暴露 truthOnly 工具(save_case_outline) */
-function truthTools() {
-  return TOOLS.filter((t) => TOOL_BY_NAME[t.function.name]?.truthOnly)
+async function truthTools() {
+  return (await getEffectiveTools()).filter((t) => TOOL_BY_NAME[t.function.name]?.truthOnly)
 }
 
-/** 游戏回合可用工具:排除 truthOnly 工具(真相生成专用,开局/回合中不暴露——
- * 实测 AI 在开局会重复调 save_case_outline,虽无害但污染回合工具日志) */
-const GAME_TOOLS = TOOLS.filter((t) => !TOOL_BY_NAME[t.function.name]?.truthOnly)
-
 /** 游戏回合工具:生图开关关闭时剔除 add_scene_image——AI 完全不知道配图功能(省 token/不白调) */
-function gameTools(session: GameSession, stage = 'turn') {
+async function gameTools(session: GameSession, stage = 'turn') {
+  // 工具 schema 从 registry 读取（description/parameters 可被治理中心覆盖，executor 不变）
+  const allTools = await getEffectiveTools()
+  // 游戏回合可用工具:排除 truthOnly 工具(真相生成专用,开局/回合中不暴露——
+  // 实测 AI 在开局会重复调 save_case_outline,虽无害但污染回合工具日志)
+  const GAME_TOOLS = allTools.filter((t) => !TOOL_BY_NAME[t.function.name]?.truthOnly)
   // 阶段白名单:普通回合只给 submit_turn(一次提交),推理只给反馈工具,终局只给 accuse
   const allowed: Record<string, string[]> = {
     turn: ['submit_turn', 'add_scene_image', 'accuse', 'add_easter_egg'],
@@ -274,7 +332,7 @@ async function runTurnInner(
   // 工具调用/工具结果只留在 logs/trace,不再污染下一轮上下文。
   const historyBefore = session.messages.slice()
   // 生图开关关闭:协议里的 add_scene_image 引导替换为空(AI 完全不知道配图功能)
-  const protocolSource = protocol ?? (await loadPrompt('action-protocol', ACTION_PROTOCOL))
+  const protocolSource = protocol ?? (await stagePromptText('turn', 'action-protocol', ACTION_PROTOCOL))
   const proto = protocolSource.replaceAll('__SCENE_IMAGE_HINT__', session.sceneImageTool === false ? '' : SCENE_IMAGE_HINT)
   // 推理/指控回合(protocol 为空):不需要选项兜底,正文序号(推理梳理)不按选项列表误判
   const noOptionsRound = protocol === ''
@@ -312,7 +370,8 @@ async function runTurnInner(
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     // 终局守卫:工具已把 phase 置为 ended(accuse/负面满→社交失败)后,不再发起新的 AI 请求
     if (session.state.phase === 'ended') break
-    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), gameTools(session, stage), { stage, promptId: ({ turn: 'action-protocol', opening: 'start-game-prompt', scene_generate: 'scene-protocol', reasoning: 'reasoning-prompt', accuse: 'accuse-prompt' } as Record<string, string>)[stage], runId: session.runId, turn: session.state.turnCount }, callbacks)
+    const binding = stageBinding(stage, ({ turn: 'action-protocol', opening: 'start-game-prompt', scene_generate: 'scene-protocol', reasoning: 'reasoning-prompt', accuse: 'accuse-prompt' } as Record<string, string>)[stage] ?? '')
+    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), await gameTools(session, stage), { stage, promptId: binding.promptId, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
     truncated = truncated || !!isTruncated
     // 记录思维链(取最后一次回复的,供前端诊断查看)
     if (reasoning) finalReasoning = reasoning
@@ -471,7 +530,8 @@ async function forceRewrite(
     content:
       '【引擎强制】你的正文为空、只是占位话、夹带了选项列表、被截断、过短、或与上一回合重复开头!请立即输出有效的正文:第一段直接描写玩家刚才行动的直接结果——被问的 NPC 如何回应(原话)、看到了什么细节、现场发生了什么。严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形");严禁用"已登记…""正文已在上一段呈现""接下来…由你决定""请继续调查"等总结-指导式文本代替叙事——必须让玩家经历调查过程(翻开了什么、看到了什么、环境如何);严禁复制上一回合的句子开头。禁止输出"已生成回应完毕""等待玩家下一步行动"等占位文本;严禁在正文中列出选项(禁止「选项:」和 "1. 2. 3." 这类序号,选项由引擎生成)。本轮不允许调用任何工具,只输出正文。',
   })
-  const retry = await chatCompletion(await buildMessages(session), [], { stage, promptId: stage === 'turn' ? 'action-protocol' : undefined, runId: session.runId, turn: session.state.turnCount }, callbacks)
+  const binding = stageBinding(stage, stage === 'turn' ? 'action-protocol' : '')
+  const retry = await chatCompletion(await buildMessages(session), [], { stage, promptId: binding.promptId || undefined, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
   const text = retry.content?.trim() ?? ''
   return {
     text: retry.truncated || isPlaceholderText(text) ? '(AI 未产生有效回复,请重试)' : text,
@@ -505,7 +565,8 @@ function autoChargeAp(session: GameSession, userContent: string): void {
  */
 async function retryWithTools(session: GameSession, instruction: string, callbacks: StreamCallbacks, stage = 'turn'): Promise<void> {
   session.messages.push({ role: 'user', content: instruction })
-  const retry = await chatCompletion(await buildMessages(session), gameTools(session, stage), { stage, runId: session.runId, turn: session.state.turnCount }, callbacks)
+  const binding = stageBinding(stage, '')
+  const retry = await chatCompletion(await buildMessages(session), await gameTools(session, stage), { stage, promptId: binding.promptId || undefined, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
   if (retry.toolCalls.length > 0) {
     session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
     for (const call of retry.toolCalls) {
@@ -530,7 +591,7 @@ async function ensureOptions(
   stage = 'turn',
 ): Promise<void> {
   if (!countTurn || hasSetOptions || session.state.phase === 'ended') return
-  const optionsTool = gameTools(session, stage).find((t) => TOOL_BY_NAME[t.function.name]?.isOptionsTool)?.function.name ?? 'set_options'
+  const optionsTool = (await gameTools(session, stage)).find((t) => TOOL_BY_NAME[t.function.name]?.isOptionsTool)?.function.name ?? 'set_options'
   await retryWithTools(
     session,
     optionsTool === 'submit_turn'
@@ -709,7 +770,7 @@ export async function requestSceneOptions(session: GameSession, historyTopics = 
   const historyNote = historyTopics
     ? `\n【历史案件】(你已主持过以下案件,新案件的主题/谜题/设定不得与它们雷同,务必创新):${historyTopics}`
     : ''
-  const protocol = await loadPrompt('scene-protocol', SCENE_PROTOCOL)
+  const protocol = await stagePromptText('scene_generate', 'scene-protocol', SCENE_PROTOCOL)
   return runTurn(
     session,
     `【开局】游戏开始,请提供三个场景选项。${historyNote}`,
@@ -741,7 +802,7 @@ export async function startGame(
 ): Promise<GameState> {
   const caseName = session.state.caseName || session.state.sceneName || '未命名案件'
   const sceneDesc = session.state.sceneDesc
-  const template = await loadPrompt('start-game-prompt', START_GAME_PROMPT)
+  const template = await stagePromptText('opening', 'start-game-prompt', START_GAME_PROMPT)
   const content = template
     .replace('{{caseName}}', caseName)
     .replace('{{sceneDescPart}}', sceneDesc ? `(${sceneDesc})` : '')
@@ -781,7 +842,7 @@ export function playerAction(session: GameSession, actionText: string, callbacks
  * - preserveLastText=false:正文显示本次推理梳理(原 #9 保留旧剧情,改为协议引导叙事)
  */
 export async function mindPalaceSubmit(session: GameSession, hypothesis: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
-  const template = await loadPrompt('reasoning-prompt', REASONING_PROMPT)
+  const template = await stagePromptText('reasoning', 'reasoning-prompt', REASONING_PROMPT)
   const state = await runTurn(
     session,
     template.replace('{{hypothesis}}', hypothesis),
@@ -798,7 +859,7 @@ export async function mindPalaceSubmit(session: GameSession, hypothesis: string,
 
 /** 最终指控 */
 export async function accuse(session: GameSession, accusation: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
-  const template = await loadPrompt('accuse-prompt', ACCUSE_PROMPT)
+  const template = await stagePromptText('accuse', 'accuse-prompt', ACCUSE_PROMPT)
   const state = await runTurn(
     session,
     template.replace('{{accusation}}', accusation),
@@ -815,8 +876,11 @@ export async function accuse(session: GameSession, accusation: string, callbacks
 
 /**
  * 真相预生成:选完难度后单独调用(导演环节,不进回合循环)
- * 流程:生成 → 结构校验回弹(最多3次)→ 独立审查官 → 修正轮(最多2次,修正后直接接受)
- * 失败:抛 TruthError(分类 network/api/content),绝不静默降级开局
+ * 流程由治理中心的流程拓扑编排:
+ *   truth_generate(结构校验最多 3 次) → truth_review(FAIL → truth_revise;PASS → 结束)
+ *   → truth_revise(按审查意见修正,最多 2 次)
+ * 默认拓扑与旧行为完全一致;阶段可停用/删除/重排/加条件分支。
+ * 失败:抛 TruthError(分类 network/api/content),绝不静默降级开局。
  */
 export async function generateTruth(
   session: GameSession,
@@ -832,106 +896,226 @@ export async function generateTruth(
   // 结束后整体清除——否则审查文本(「审查结论:PASS」)会残留进开局上下文,
   // AI 可能把它复制进正文(实测开局正文以「审查结论:PASS」开头)
   const truthStart = session.messages.length
-  const truthProtocol = await loadPrompt('truth-protocol', TRUTH_PROTOCOL)
-  try {
+  const defaultTruthProtocol = await loadPrompt('truth-protocol', TRUTH_PROTOCOL)
+
+  let truth: CaseTruth | null = null
+  let review: { pass: boolean; advice: string } = { pass: true, advice: '' }
+  let lastError = ''
+  let truthAttempts = 0
+  let reviseAttempts = 0
+
+  /** 节点级 chat 选项:prompt/model/参数都按节点绑定解析。 */
+  function nodeChatOptions(node: PipelineNode, fallbackPromptId: string) {
+    const params = resolvePipelineNodeParams(node)
+    return {
+      promptId: pipelinePromptId(node, fallbackPromptId),
+      temperature: params.temperature,
+      maxTokens: params.maxTokens,
+      cfg: resolvePipelineNodeConfig(node) ?? undefined,
+    }
+  }
+
+  /** 真相阶段消息只在第一次进入 truth_generate 时注入(允许多个阶段插在前面)。 */
+  function ensureTruthProtocolMessage(ctx: { vars: Record<string, unknown> }) {
+    const already = session.messages.some(
+      (m) => m.role === 'user' && String(m.content ?? '').startsWith('【真相预生成】'),
+    )
+    if (already) return
+    const notes = typeof ctx.vars.directorNotes === 'string' && ctx.vars.directorNotes.trim()
+      ? `\n【流程补充上下文】${ctx.vars.directorNotes}`
+      : ''
     session.messages.push({
       role: 'user',
-      content: `【真相预生成】玩家选择了场景《${caseName}》,难度:${difficulty}。请构思本局完整真相,调用 ${truthToolName} 提交。${historyNote}` + truthProtocol,
+      content: `【真相预生成】玩家选择了场景《${caseName}》,难度:${difficulty}。请构思本局完整真相,调用 ${truthToolName} 提交。${historyNote}` + defaultTruthProtocol + notes,
     })
+  }
 
+  const executors: Record<string, StageExecutor> = {
     // 阶段一:生成 + 结构校验(失败带缺失清单回弹,最多 3 次)
-    let truth: CaseTruth | null = null
-    let lastError = ''
-    for (let attempt = 0; attempt < 3 && !truth; attempt++) {
-      try {
-        const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), { stage: 'truth_generate', promptId: 'truth-protocol', runId: session.runId, turn: session.state.turnCount }, callbacks)
-        const call = toolCalls.find((t) => t.name === truthToolName)
-        if (!call) {
-          // 没调/调错工具:补齐消息链后回弹
-          pushRawTools(session, toolCalls, `本回合只能调用 ${truthToolName} 提交真相`)
+    truth_generate: async (node, ctx) => {
+      ensureTruthProtocolMessage(ctx)
+      for (let attempt = 0; attempt < 3 && !truth; attempt++) {
+        truthAttempts++
+        try {
+          const opts = nodeChatOptions(node, 'truth-protocol')
+          const { toolCalls } = await chatCompletion(
+            await buildMessages(session),
+            await truthTools(),
+            { stage: 'truth_generate', promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount },
+            callbacks,
+            opts.cfg,
+          )
+          const call = toolCalls.find((t) => t.name === truthToolName)
+          if (!call) {
+            // 没调/调错工具:补齐消息链后回弹
+            pushRawTools(session, toolCalls, `本回合只能调用 ${truthToolName} 提交真相`)
+            session.messages.push({
+              role: 'user',
+              content: `【引擎】你还没有通过 ${truthToolName} 提交真相!请立即构思并提交,本轮不需要输出正文。`,
+            })
+            continue
+          }
+          session.messages.push({ role: 'assistant', content: null, tool_calls: [call.raw] })
+          const { state, result } = applyTool(session.state, call)
+          session.state = state
           session.messages.push({
-            role: 'user',
-            content: `【引擎】你还没有通过 ${truthToolName} 提交真相!请立即构思并提交,本轮不需要输出正文。`,
+            role: 'tool',
+            tool_call_id: call.id,
+            content: result.ok ? '真相已接收。' : `执行失败: ${result.error}`,
           })
-          continue
+          if (result.ok && state.caseTruth) {
+            truth = state.caseTruth
+          } else {
+            lastError = result.ok ? '真相未写入状态' : result.error
+          }
+        } catch (e) {
+          throw classifyError(e)
         }
-        session.messages.push({ role: 'assistant', content: null, tool_calls: [call.raw] })
-        const { state, result } = applyTool(session.state, call)
-        session.state = state
-        session.messages.push({
-          role: 'tool',
-          tool_call_id: call.id,
-          content: result.ok ? '真相已接收。' : `执行失败: ${result.error}`,
-        })
-        if (result.ok && state.caseTruth) {
-          truth = state.caseTruth
-        } else {
-          lastError = result.ok ? '真相未写入状态' : result.error
-        }
-      } catch (e) {
-        throw classifyError(e)
       }
-    }
-    if (!truth) throw new TruthError('content', `真相结构校验多次未通过: ${lastError || 'AI 未提交真相'}`)
+      if (!truth) {
+        return { status: 'failed', message: `真相结构校验多次未通过: ${lastError || 'AI 未提交真相'}` }
+      }
+      return { status: 'ok', output: truth, vars: { truth, review } }
+    },
 
-    // 阶段二:独立审查官(可在治理中心停用;停用则直接接受结构校验通过的真相)
-    let review: { pass: boolean; advice: string } = { pass: true, advice: '' }
-    if (isStageEnabled('truth_review')) {
+    // 阶段二:独立审查官(输出 PASS/FAIL;停用节点则跳过,review 保持 pass=true)
+    truth_review: async (node, ctx) => {
+      if (!truth) return { status: 'failed', message: '真相尚未生成,无法审查' }
       try {
-        review = await reviewTruth(session, truth, callbacks)
+        review = await reviewTruth(session, truth, callbacks, node)
       } catch (e) {
         throw classifyError(e)
       }
-    }
+      ctx.vars.review = review
+      return { status: 'ok', output: review, vars: { review } }
+    },
 
     // 阶段三:修正轮(审查意见回传重新提交,最多 2 次;修正后结构校验通过即接受)
-    if (!review.pass && !isStageEnabled('truth_revise')) {
-      throw new TruthError('content', '真相审查未通过,且治理中心已停用真相修正阶段')
-    }
-    for (let attempt = 0; attempt < 2 && !review.pass; attempt++) {
-      session.messages.push({
-        role: 'user',
-        content: `【审查未通过】审查意见:\n${review.advice}\n请根据意见修正真相,重新调用 ${truthToolName} 提交修正后的完整真相。`,
-      })
-      try {
-        const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), { stage: 'truth_revise', promptId: 'truth-protocol', runId: session.runId, turn: session.state.turnCount }, callbacks)
-        const call = toolCalls.find((t) => t.name === truthToolName)
-        if (!call) {
-          pushRawTools(session, toolCalls, `本回合只能调用 ${truthToolName} 提交修正后的真相`)
-          session.messages.push({
-            role: 'user',
-            content: `【引擎】请根据审查意见调用 ${truthToolName} 提交修正后的完整真相。`,
-          })
-          continue
-        }
-        session.messages.push({ role: 'assistant', content: null, tool_calls: [call.raw] })
-        const { state, result } = applyTool(session.state, call)
-        session.state = state
+    truth_revise: async (node, ctx) => {
+      if (!truth) return { status: 'failed', message: '真相尚未生成,无法修正' }
+      for (let attempt = 0; attempt < 2 && !review.pass; attempt++) {
+        reviseAttempts++
         session.messages.push({
-          role: 'tool',
-          tool_call_id: call.id,
-          content: result.ok ? '修正后的真相已接收。' : `执行失败: ${result.error}`,
+          role: 'user',
+          content: `【审查未通过】审查意见:\n${review.advice}\n请根据意见修正真相,重新调用 ${truthToolName} 提交修正后的完整真相。`,
         })
-        if (result.ok && state.caseTruth) {
-          truth = state.caseTruth
-          review = { pass: true, advice: '' } // 修正后仅结构校验,直接接受
+        try {
+          const opts = nodeChatOptions(node, 'truth-protocol')
+          const { toolCalls } = await chatCompletion(
+            await buildMessages(session),
+            await truthTools(),
+            { stage: 'truth_revise', promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount },
+            callbacks,
+            opts.cfg,
+          )
+          const call = toolCalls.find((t) => t.name === truthToolName)
+          if (!call) {
+            pushRawTools(session, toolCalls, `本回合只能调用 ${truthToolName} 提交修正后的真相`)
+            session.messages.push({
+              role: 'user',
+              content: `【引擎】请根据审查意见调用 ${truthToolName} 提交修正后的完整真相。`,
+            })
+            continue
+          }
+          session.messages.push({ role: 'assistant', content: null, tool_calls: [call.raw] })
+          const { state, result } = applyTool(session.state, call)
+          session.state = state
+          session.messages.push({
+            role: 'tool',
+            tool_call_id: call.id,
+            content: result.ok ? '修正后的真相已接收。' : `执行失败: ${result.error}`,
+          })
+          if (result.ok && state.caseTruth) {
+            truth = state.caseTruth
+            review = { pass: true, advice: '' } // 修正后仅结构校验,直接接受
+          }
+        } catch (e) {
+          throw classifyError(e)
         }
-      } catch (e) {
-        throw classifyError(e)
       }
-    }
-    if (!truth || !review.pass) throw new TruthError('content', `真相审查未通过且修正失败: ${review.advice.slice(0, 200)}`)
+      ctx.vars.review = review
+      ctx.vars.truth = truth
+      if (!review.pass) {
+        return { status: 'failed', message: `真相审查未通过且修正失败: ${review.advice.slice(0, 200)}` }
+      }
+      return { status: 'ok', output: truth, vars: { review, truth } }
+    },
 
+    // 自定义 LLM 阶段:绑定任意阶段提示词,输出作为导演补充上下文(不直接改游戏状态)
+    custom: async (node, ctx) => {
+      if (!node.promptId) return { status: 'skipped', message: '自定义阶段未选择提示词' }
+      const prompt = await loadPrompt(node.promptId, '')
+      if (!prompt.trim()) return { status: 'skipped', message: `提示词 ${node.promptId} 为空` }
+      const opts = nodeChatOptions(node, node.promptId)
+      const content = `【流程阶段·${node.name ?? node.stageId}】\n${prompt}`
+      session.messages.push({ role: 'user', content })
+      const result = await chatCompletion(
+        await buildMessages(session),
+        [],
+        { stage: node.stageId, promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount },
+        callbacks,
+        opts.cfg,
+      )
+      const text = result.content?.trim() ?? ''
+      session.messages.push({ role: 'assistant', content: text })
+      const prev = typeof ctx.vars.directorNotes === 'string' ? ctx.vars.directorNotes : ''
+      const directorNotes = [prev, text].filter(Boolean).join('\n')
+      return { status: 'ok', output: text, vars: { directorNotes } }
+    },
+  }
+
+  try {
+    const topology = loadPipelineTopology()
+    // 从流程段为 truth 的第一个节点开始:允许用户在 truth_generate 前插入自定义阶段。
+    const startNode = topology.nodes.find((n) => getStageDef(n.stageId)?.segment === 'truth')
+    const run = await runPipeline(topology, executors, {
+      startAt: startNode?.id ?? 'truth_generate',
+      stopBefore: ['opening'],
+      initialVars: {
+        review,
+        truth: null,
+        state: {
+          phase: session.state.phase,
+          turnCount: session.state.turnCount,
+          ap: session.state.ap,
+          difficulty,
+        },
+        run: { runId: session.runId, caseName },
+        metrics: { truthAttempts: 0, reviseAttempts: 0 },
+      },
+    })
+
+    const failed = Object.values(run.results).find((r) => r.status === 'failed')
+    if (failed?.error instanceof TruthError) throw failed.error
+    if (run.status === 'failed') {
+      throw new TruthError('content', run.error || failed?.message || '真相流程执行失败')
+    }
+    if (!truth) throw new TruthError('content', `真相结构校验多次未通过: ${lastError || 'AI 未提交真相'}`)
+    if (!review.pass) {
+      const reviseNode = getPipelineNode(topology, 'truth_revise')
+      if (!reviseNode || !reviseNode.enabled) {
+        throw new TruthError('content', '真相审查未通过,且治理中心已停用真相修正阶段')
+      }
+      throw new TruthError('content', `真相审查未通过且修正失败: ${review.advice.slice(0, 200)}`)
+    }
+    // 暴露编排统计给 trace/调试(不参与游戏状态)
+    void truthAttempts
+    void reviseAttempts
     return truth
   } finally {
     // 清除导演环节消息(真相已存 state.caseTruth,导演备忘录由 system 注入,不依赖历史)
     // 成功/失败都清:失败后点「重试」时,messages 里若残留真相协议/审查意见,
     // 会污染下一次生成甚至开局正文(实测开局正文以「审查结论:PASS」开头)。
-    // 按内容定位【真相预生成】协议消息(trimHistory 裁剪后 truthStart 索引会失效)。
-    const protoIdx = session.messages.findIndex(
-      (m) => m.role === 'user' && String(m.content ?? '').startsWith('【真相预生成】'),
-    )
-    session.messages = session.messages.slice(0, protoIdx >= 0 ? protoIdx : truthStart)
+    // 按内容定位整个导演环节的起点(trimHistory 裁剪后 truthStart 索引会失效)。
+    const markers = ['【真相预生成】', '【流程阶段·', '【真相审查】', '【审查未通过】']
+    let cut = truthStart
+    for (let i = 0; i < session.messages.length; i++) {
+      const m = session.messages[i]
+      if (m.role === 'user' && markers.some((prefix) => String(m.content ?? '').startsWith(prefix))) {
+        cut = Math.min(cut, i)
+      }
+    }
+    session.messages = session.messages.slice(0, cut)
   }
 }
 
@@ -950,13 +1134,17 @@ async function reviewTruth(
   session: GameSession,
   truth: CaseTruth,
   callbacks: StreamCallbacks,
+  node?: PipelineNode,
 ): Promise<{ pass: boolean; advice: string }> {
-  const reviewTemplate = await loadPrompt('truth-review', REVIEW_TRUTH_PROMPT)
+  const promptId = pipelinePromptId(node, 'truth-review')
+  const reviewTemplate = await loadPrompt(promptId, promptId === 'truth-review' ? REVIEW_TRUTH_PROMPT : '')
   session.messages.push({
     role: 'user',
     content: reviewTemplate.replace('{{truthJson}}', JSON.stringify(truth, null, 1)),
   })
-  const retry = await chatCompletion(await buildMessages(session), [], { stage: 'truth_review', promptId: 'truth-review', runId: session.runId, turn: session.state.turnCount }, callbacks)
+  const params = node ? resolvePipelineNodeParams(node) : {}
+  const cfg = node ? resolvePipelineNodeConfig(node) : null
+  const retry = await chatCompletion(await buildMessages(session), [], { stage: 'truth_review', promptId, temperature: params.temperature, maxTokens: params.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, cfg ?? undefined)
   const text = retry.content ?? ''
   const pass = /审查结论\s*[:：]\s*PASS/i.test(text)
   const m = text.match(/修改意见\s*[:：]\s*([\s\S]*)/)
@@ -965,7 +1153,7 @@ async function reviewTruth(
 
 /** 切换场景 */
 export async function switchScene(session: GameSession, callbacks: StreamCallbacks = {}): Promise<GameState> {
-  const protocol = await loadPrompt('scene-protocol', SCENE_PROTOCOL)
+  const protocol = await stagePromptText('scene_generate', 'scene-protocol', SCENE_PROTOCOL)
   return runTurn(
     session,
     '【切换场景】玩家请求切换场景(游戏状态将自动重置)。',
