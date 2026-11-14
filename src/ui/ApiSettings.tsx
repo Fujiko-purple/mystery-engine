@@ -4,7 +4,7 @@
  * 列表交互参考 DSH 的模型设置:启用 / 编辑 / 删除 / 添加。
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   createLlmProfile,
   detectProtocol,
@@ -149,7 +149,9 @@ function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => voi
                         )}
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-slate-500">
-                        {p.model || '未填模型'} · {p.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}
+                        {p.model || '未填模型'}
+                        {p.models.length > 1 ? ' · ' + p.models.length + ' 个模型' : ''} ·{' '}
+                        {p.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}
                       </span>
                     </span>
                   </button>
@@ -202,9 +204,7 @@ function ProfileEditor({
   const [cfg, setCfg] = useState<LlmProfile>(initial)
   const [showKey, setShowKey] = useState(false)
   const [test, setTest] = useState<{ busy: boolean; ok?: boolean; msg: string }>({ busy: false, msg: '' })
-  const [models, setModels] = useState<string[]>([])
-  const [modelsBusy, setModelsBusy] = useState(false)
-  const [modelsMsg, setModelsMsg] = useState('')
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   const protocol = detectProtocol(cfg.baseUrl, cfg.model)
   const ready = cfg.baseUrl.trim() !== '' && cfg.model.trim() !== ''
@@ -218,22 +218,6 @@ function ProfileEditor({
   /** 表单 → 归一化配置(测试/拉模型共用,不写 localStorage) */
   function current(): LlmProfile {
     return normalizeLlmProfile({ ...cfg, model: cfg.model.trim() })
-  }
-
-  async function loadModels() {
-    if (modelsBusy || !ready) return
-    setModelsBusy(true)
-    setModelsMsg('拉取中…')
-    try {
-      const list = await fetchModels(current())
-      setModels(list)
-      setModelsMsg(list.length ? '✓ 已获取 ' + list.length + ' 个模型,点击可填入' : '✓ 接口连通,但未返回模型列表(可手输)')
-    } catch (e) {
-      setModels([])
-      setModelsMsg('✗ ' + (e instanceof Error ? e.message : String(e)))
-    } finally {
-      setModelsBusy(false)
-    }
   }
 
   async function runTest() {
@@ -306,7 +290,7 @@ function ProfileEditor({
         </div>
       </div>
 
-      {/* 模型 */}
+      {/* 模型:可手输,也可点「选择模型」搜索并勾选(DSH 式) */}
       <div>
         <label className="mb-1 block text-xs text-slate-500">模型</label>
         <div className="flex gap-2">
@@ -319,36 +303,34 @@ function ProfileEditor({
             className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
           />
           <button
-            onClick={() => void loadModels()}
-            disabled={modelsBusy || !ready}
+            onClick={() => setPickerOpen(true)}
+            disabled={!cfg.baseUrl.trim()}
             className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs text-slate-300 transition hover:border-violet-500 disabled:opacity-40"
-            title="从当前接口获取模型列表"
+            title="搜索并勾选可用模型"
           >
-            <Icon name="refresh" size={12} className="mr-1 inline-block" />
-            {modelsBusy ? '获取中' : '获取'}
+            <Icon name="search" size={12} className="mr-1 inline-block" />
+            选择模型
           </button>
         </div>
-        {models.length > 0 && (
-          <div className="mt-1.5 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
-            {models.map((m) => (
-              <button
-                key={m}
-                onClick={() => update({ model: m })}
-                className={
-                  'rounded px-2 py-0.5 text-xs transition ' +
-                  (cfg.model === m ? 'bg-violet-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-slate-200')
-                }
-              >
-                {m}
-              </button>
-            ))}
+        {cfg.models.length > 1 && (
+          <div className="mt-2 flex items-center gap-2">
+            <span className="shrink-0 text-xs text-slate-500">当前使用</span>
+            <select
+              value={cfg.model}
+              onChange={(e) => update({ model: e.target.value })}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 p-1.5 text-xs text-slate-300 outline-none focus:border-violet-500"
+            >
+              {cfg.models.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
           </div>
         )}
-        {modelsMsg && (
-          <div className={'mt-1 text-xs ' + (modelsMsg.startsWith('✗') ? 'text-red-400' : 'text-slate-500')}>
-            {modelsMsg}
-          </div>
-        )}
+        <p className="mt-1 text-xs text-slate-500">
+          {cfg.models.length > 1 ? '已启用 ' + cfg.models.length + ' 个模型,可随时切换' : '点「选择模型」可搜索、全选并勾选多个模型'}
+        </p>
       </div>
 
       {/* 状态提示 */}
@@ -390,6 +372,168 @@ function ProfileEditor({
       <p className="text-xs leading-relaxed text-slate-400">
         保存后只有「使用中」的那套配置生效;其余配置保留在列表里,随时点一下切换。
       </p>
+
+      <ModelPicker
+        open={pickerOpen}
+        profile={cfg}
+        onClose={() => setPickerOpen(false)}
+        onApply={(models) => {
+          update({ models, model: models.includes(cfg.model) ? cfg.model : models[0] })
+          setPickerOpen(false)
+        }}
+      />
     </div>
+  )
+}
+
+/** 模型选择弹窗:搜索 + 勾选(DSH 式),勾选结果即该配置的模型列表 */
+function ModelPicker({
+  open,
+  profile,
+  onClose,
+  onApply,
+}: {
+  open: boolean
+  profile: LlmProfile
+  onClose: () => void
+  onApply: (models: string[]) => void
+}) {
+  const [list, setList] = useState<string[]>([])
+  const [selected, setSelected] = useState<string[]>(profile.models)
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const loadedKeyRef = useRef('')
+
+  /** 从当前接口拉模型列表(失败保留旧列表,只提示错误) */
+  async function refresh() {
+    if (busy) return
+    setBusy(true)
+    setMsg('拉取中…')
+    try {
+      const models = await fetchModels(normalizeLlmProfile(profile))
+      setList(models)
+      setMsg(models.length ? '共 ' + models.length + ' 个模型' : '接口未返回模型列表,可直接手输模型名')
+    } catch (e) {
+      setMsg('✗ ' + (e instanceof Error ? e.message : String(e)))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // 每次打开 / 地址或 Key 变化时自动拉一次;其余时候用「更新列表」手动刷新
+  useEffect(() => {
+    if (!open) return
+    setSelected(profile.models)
+    setQuery('')
+    const key = profile.baseUrl + '|' + profile.apiKey + '|' + profile.protocol
+    if (loadedKeyRef.current !== key) {
+      loadedKeyRef.current = key
+      void refresh()
+    }
+  }, [open, profile.baseUrl, profile.apiKey, profile.protocol, profile.models])
+
+  const keyword = query.trim().toLowerCase()
+  const filtered = keyword ? list.filter((m) => m.toLowerCase().includes(keyword)) : list
+  const allSelected = filtered.length > 0 && filtered.every((m) => selected.includes(m))
+
+  function toggle(model: string) {
+    setSelected((s) => (s.includes(model) ? s.filter((x) => x !== model) : [...s, model]))
+  }
+
+  function toggleAll() {
+    setSelected((s) => {
+      const everyVisibleSelected = filtered.length > 0 && filtered.every((m) => s.includes(m))
+      return everyVisibleSelected ? s.filter((m) => !filtered.includes(m)) : [...new Set([...s, ...filtered])]
+    })
+  }
+
+  return (
+    <ModalFrame
+      open={open}
+      onClose={onClose}
+      zClass="z-[60]"
+      cardClass="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
+    >
+      <div className="mb-3 flex items-start justify-between">
+        <div>
+          <h3 className="font-semibold text-slate-200">选择模型</h3>
+          <p className="mt-1 text-xs text-slate-500">勾选的模型会加入当前配置;可搜索、全选。</p>
+        </div>
+        <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+
+      <div className="flex gap-2">
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="搜索模型"
+          spellCheck={false}
+          autoComplete="off"
+          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none focus:border-violet-500"
+        />
+        <button
+          onClick={toggleAll}
+          disabled={filtered.length === 0}
+          className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs text-slate-300 transition hover:border-violet-500 disabled:opacity-40"
+        >
+          {allSelected ? '取消全选' : '全选'}
+        </button>
+      </div>
+
+      <div className="mt-2 max-h-72 space-y-0.5 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/60 p-1">
+        {filtered.map((model) => (
+          <label
+            key={model}
+            className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs transition hover:bg-slate-800/70"
+          >
+            <input
+              type="checkbox"
+              checked={selected.includes(model)}
+              onChange={() => toggle(model)}
+              className="h-3.5 w-3.5 accent-violet-500"
+            />
+            <span className="truncate font-mono text-slate-300">{model}</span>
+          </label>
+        ))}
+        {filtered.length === 0 && (
+          <div className="px-2 py-8 text-center text-xs text-slate-500">
+            {busy ? '拉取中…' : list.length === 0 ? '暂无模型,点「更新列表」从接口拉取' : '没有匹配的模型'}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
+        <span className={msg.startsWith('✗') ? 'truncate text-red-400' : 'truncate'}>{msg}</span>
+        <span className="shrink-0">已选 {selected.length} 个</span>
+      </div>
+
+      <div className="mt-3 flex gap-2">
+        <button
+          onClick={onClose}
+          className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm text-slate-400 transition hover:text-slate-200"
+        >
+          取消
+        </button>
+        <button
+          onClick={() => void refresh()}
+          disabled={busy}
+          className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm text-slate-300 transition hover:border-violet-500 disabled:opacity-50"
+        >
+          {busy ? '更新中…' : '更新列表'}
+        </button>
+        <button
+          onClick={() => {
+            if (selected.length > 0) onApply(selected)
+          }}
+          disabled={selected.length === 0}
+          className="flex-1 rounded-lg bg-violet-600 p-2.5 font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+        >
+          应用
+        </button>
+      </div>
+    </ModalFrame>
   )
 }

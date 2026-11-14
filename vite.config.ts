@@ -529,14 +529,15 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
 
         try {
           // 1. 读取前端配置头
-          // SSRF/Key 泄露防护:只有调用方显式提供自己的 API Key 时才允许自定义 base 地址;
-          // 否则(回退 .env 默认 key 场景)强制用默认 base——防止本地恶意进程把
-          // X-Api-Base 指向攻击者服务器、诱使代理把 .env 的真实 key 转发出去
-          const hasOwnKey = String(req.headers['x-api-key'] ?? '').trim() !== ''
-          const apiKey = hasOwnKey ? String(req.headers['x-api-key']).trim() : defaultKey
-          const apiBase = hasOwnKey
-            ? String(req.headers['x-api-base'] ?? 'https://api.deepseek.com').trim()
-            : 'https://api.deepseek.com'
+          // 通用性:自定义端点(中转 / 本地 Ollama / LM Studio)即使不填 Key 也允许使用;
+          // Key 泄露防护:.env 里的默认 Key 只在「默认端点」生效,绝不转发到任意 base。
+          const headerKey = String(req.headers['x-api-key'] ?? '').trim()
+          const rawBase = String(req.headers['x-api-base'] ?? '').trim().replace(/\/+$/, '')
+          const headerBase = /^https?:\/\//i.test(rawBase) ? rawBase : ''
+          const apiBase = headerBase || 'https://api.deepseek.com'
+          // 默认端点(带不带 /v1 都算)才回退 .env Key;其余自定义地址一律不转发默认 Key
+          const isDefaultEndpoint = /^https:\/\/api\.deepseek\.com(\/v1)?$/i.test(apiBase)
+          const apiKey = headerKey || (isDefaultEndpoint ? defaultKey : '')
           const method = (req.method ?? 'POST').toUpperCase()
           const body = method === 'GET' ? '' : await readBody(req)
 
@@ -549,10 +550,11 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
 
           // 3. 构造转发头(按协议类型注入鉴权)
           const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+          // 无 Key 的自定义端点(本地模型)不发送空 Authorization
           if (path.startsWith('/v1/')) {
-            headers['x-api-key'] = apiKey
+            if (apiKey) headers['x-api-key'] = apiKey
             headers['anthropic-version'] = '2023-06-01'
-          } else {
+          } else if (apiKey) {
             headers.Authorization = `Bearer ${apiKey}`
           }
 
@@ -610,7 +612,8 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      llmProxyPlugin(env.DEEPSEEK_API_KEY ?? '', {
+      // 兼容通用命名:LLM_API_KEY 优先,其次旧的 DEEPSEEK_API_KEY
+      llmProxyPlugin(env.LLM_API_KEY ?? env.DEEPSEEK_API_KEY ?? '', {
         dashscopeKey: env.DASHSCOPE_API_KEY ?? '',
         provider: env.IMAGE_GEN_PROVIDER ?? 'dashscope',
         model: env.IMAGE_GEN_MODEL ?? 'qwen-image-3.0-pro',

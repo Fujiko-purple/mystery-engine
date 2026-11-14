@@ -12,6 +12,7 @@ export function ModalFrame({
   cardClass,
   onClose,
   children,
+  zClass = 'z-50',
 }: {
   /** 是否显示(受控);true→弹出,false→收回动画后卸载 */
   open: boolean
@@ -20,6 +21,8 @@ export function ModalFrame({
   /** 点击卡片外区域(backdrop)关闭 */
   onClose: () => void
   children: React.ReactNode
+  /** 层级(嵌套弹窗用):默认 z-50 */
+  zClass?: string
 }) {
   const [rendered, setRendered] = useState(open)
   const [closing, setClosing] = useState(false)
@@ -41,7 +44,7 @@ export function ModalFrame({
   if (!rendered) return null
   return createPortal(
     <div
-      className={`modal-bg ${closing ? 'modal-bg-out' : ''} fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm`}
+      className={`modal-bg ${closing ? 'modal-bg-out' : ''} fixed inset-0 ${zClass} flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm`}
       onClick={onClose}
       title="点击外部关闭"
     >

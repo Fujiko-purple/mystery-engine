@@ -37,7 +37,7 @@
 | 前端框架 | React 19 + Vite 8 + TypeScript 6 | 严格模式全开 |
 | 样式 | Tailwind CSS v4 | 暗色氛围(slate-950 + violet/amber 点缀) |
 | 状态管理 | Zustand v5 | 单一 store 持有引擎会话 |
-| LLM API | 任意 OpenAI 兼容 / Anthropic 端点 | 多套配置(地址/Key/模型)随时切换,不预设厂商;协议按地址与模型自动识别 |
+| LLM API | 任意 OpenAI 兼容 / Anthropic 端点 | 多套配置(地址/Key/模型列表)随时切换,不预设厂商;模型弹窗支持搜索/全选/更新列表;协议按地址与模型自动识别 |
 | 流式输出 | SSE 逐块转发 | 思维链(reasoning_content)与正文均实时增量显示 |
 | 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测)、`scripts/stress-play.ts`(多策略压力试玩)、`scripts/stress-misleading.ts`(误导反转专项)、`scripts/truth-live-test.ts`(真实预生成案件验证)、`scripts/focused-misleading.ts`(聚焦误导专项) |
 | 版本管理 | git(本地 + GitHub 私有远程) | 每阶段完成即提交 + push 备份,可随时回退 |
@@ -51,7 +51,7 @@ mystery-engine/
 ├── tsconfig.json           # TS 严格模式配置(仅 src;已开 noUnusedLocals/noUnusedParameters)
 ├── tsconfig.scripts.json   # 测试脚本类型检查配置(src + scripts,见「运行与测试」)
 ├── docs/
-│   └── 经验与教训.md        # ★ 踩坑记录(70 条经验,按主题分类;改机制前必读)
+│   └── 经验与教训.md        # ★ 踩坑记录(72 条经验,按主题分类;改机制前必读)
 ├── .env                    # DEEPSEEK_API_KEY(已被 .gitignore 排除,绝不入库)
 ├── config/
 │   └── system-prompt.md    # ★ 游戏风味规则(用户可编辑,前端编辑器读写)
@@ -106,7 +106,7 @@ mystery-engine/
         ├── SceneImage.tsx        # 场景配图(生图)三态组件:成功图卡/加载占位/失败重试
         ├── AppearanceModal.tsx   # 外观设置弹窗(壁纸库/背景明暗/卡片透明度/生图开关/风格前缀/生图服务配置)
         ├── ArchiveModal.tsx      # 结局档案库(已完结案件,含完整回放/同案重玩)
-        ├── ApiSettings.tsx       # AI 接入面板(多套配置:启用/编辑/删除,协议自动识别)
+        ├── ApiSettings.tsx       # AI 接入面板(多套配置:启用/编辑/删除;模型搜索/全选;协议自动识别)
         ├── PromptEditor.tsx      # 游戏规则编辑器(读写 config/system-prompt.md)
         ├── ModalFrame.tsx        # 弹窗通用外壳(开合动画/点击外关闭/半透明玻璃/延迟卸载)
         ├── useSmoothScroll.ts    # lenis 惯性滚动 hook(各滚动容器/弹窗挂平滑滚动)
@@ -177,7 +177,7 @@ mystery-engine/
    - **生成截断**:`finish_reason=length`(推理思考挤占输出预算导致正文被硬截断)
    - **工具空转**:连续 2 轮「无正文+纯 set_options」提前结束;同回合重复 set_options 不再执行
 4. **引擎兜底**:AP 由引擎自动扣除(确定性,无 spend_ap 工具);忘调 `set_options` 回弹强制补调;漏调 `start_game` 回弹补调(否则界面停留在难度选择)。
-5. **max_tokens 按模型取默认值**:thinking 与正文共享输出预算,8192 会被长思考占满截断(实测复现)。默认 DeepSeek 128K / Claude 64K(3.x 为 8K)/ 其他 16K——上限不是目标,按实际生成计费,设高不增加成本;截断由正文重写兜底。请求超时 15 分钟与之匹配。
+5. **max_tokens 自适应阶梯**:thinking 与正文共享输出预算,固定 8192 会被长思考占满截断(实测复现),但写死厂商/模型上限也不通用。改为 65K→16K→8K→4K 阶梯:只有错误明确是「上限过大」时才降级重试,成功值按「端点+模型」缓存;上限不是目标,按实际生成计费。请求超时 15 分钟与之匹配。
 
 ### 4.4.1 推理与指控(头脑风暴 vs 终局)
 
@@ -277,7 +277,7 @@ npx vite build       # 生产构建
 
 # 冒烟测试(直连 API,不经浏览器;Windows PowerShell 下先设置环境变量)
 $env:LLM_ENDPOINT="https://api.deepseek.com/chat/completions"
-$env:DEEPSEEK_API_KEY="sk-xxx"
+$env:DEEPSEEK_API_KEY="sk-xxx"   # 通用名 LLM_API_KEY 也支持(优先)
 npx tsx scripts/smoke.ts
 
 # 自动试玩(真相预生成 + 观察 AI 行为)
@@ -287,8 +287,8 @@ npx tsx scripts/playtest.ts
 # 真相预生成单测(结构校验/审查/导演备忘录/套路提示)
 npx tsx scripts/truth-test.ts
 
-# 边界回归测试(纯逻辑,不调 API,秒级:终局守卫/null 元素/NaN 兜底/真相校验等)
-npx tsx scripts/edge-test.ts
+# 边界回归测试(纯逻辑,不调 API,秒级:终局守卫/null 元素/NaN 兜底/真相校验/模型列表归一化等)
+npm test   # = npx tsx scripts/edge-test.ts
 
 # 模型默认取 config.ts 的 deepseek-flash,可用 LLM_MODEL 覆盖
 # 压力试玩(多策略,指定轮次)/误导反转专项/真实预生成验证(同样带上面 smoke 的环境变量)
@@ -306,7 +306,7 @@ npx tsx scripts/focused-misleading.ts [难度] # 聚焦误导:真实预生成+�
 # 免费档 429 限流频繁(实测 3/4 次限流)、单张 30-100 秒——引擎自动重试一次,仍失败图卡显示「点击重试」
 ```
 
-API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注入,前端代码零密钥、无 CORS 问题。前端「⚙️ API」面板可保存多套配置(地址 / Key / 模型),点一下切换当前使用的一套(不预设厂商,协议按地址与模型自动识别;Key 存 localStorage,可为空时回退 .env 默认)。
+API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注入,前端代码零密钥、无 CORS 问题。前端「⚙️ API」面板可保存多套配置(地址 / Key / 模型列表),点一下切换当前使用的一套;模型用弹窗搜索/全选/更新列表(不预设厂商,协议按地址与模型自动识别;Key 存 localStorage)。Key 留空时只有默认端点会用 .env 的 DEEPSEEK_API_KEY;自定义端点(含本地 Ollama)无 Key 也能连。
 
 游玩排查看 `logs/latest-game.jsonl`:每回合一行,含时间/阶段/回合/动作/工具调用名/AP/线索数/正文前 2000 字(回合级摘要;系统报错在 dev server 控制台)。
 调试记录在 `logs/prompts/`:`latest.jsonl` = 每次 LLM 请求的全量上下文(精确复现 AI 看到的一切);`chat.jsonl` = 增量对话流(每条消息一次+思维链,像聊天记录,看 AI 思考轨迹)。排查「AI 为什么这么写」时把这两个文件交给开发者。
@@ -314,7 +314,7 @@ API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注�
 
 ## 七、经验与教训(必读)
 
-**完整踩坑记录见 [`docs/经验与教训.md`](docs/经验与教训.md)** —— 70 条经验,按 8 个主题分类:
+**完整踩坑记录见 [`docs/经验与教训.md`](docs/经验与教训.md)** —— 72 条经验,按 8 个主题分类:
 AI 输出质量与提示词 / 工具协议与回合循环 / 推理判定与反转体验 / 真相预生成与案件结构 /
 UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链。
 
@@ -360,7 +360,7 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
   父级受控 open)、点击卡片外关闭、半透明玻璃背景(bg-slate-900/60 + backdrop-blur-md 透壁纸,遮罩 bg-black/40);
   档案详情滑动浮现返回图标(absolute 不占流防抽搐);说明性辅助文案提亮(slate-300/400);外观卡片 max-w-2xl
 - ✅ 主界面视口内自适应:整页固定高度,三栏内部滚动,底部输入区贴底——页面永不滚动
-- ✅ 前端 AI 接入:多套自定义配置(启用/编辑/删除/添加,协议自动识别),实时切换
+- ✅ 前端 AI 接入:多套自定义配置(启用/编辑/删除/添加),模型弹窗搜索/全选/更新列表,协议自动识别,实时切换
 - ✅ 前端规则编辑器:读写 config/system-prompt.md(角色卡式体验)
 - ✅ 游玩记录自动落盘:logs/latest-game.jsonl 每回合追加
 - ✅ 硬规则:负面 3 次社交失败、AP=0 开放指控,引擎保证
@@ -393,7 +393,7 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
 
 ## 十、接手指南(给下一个 AI/开发者)
 
-1. **先读本 README**(尤其第七章,以及 [`docs/经验与教训.md`](docs/经验与教训.md) —— 那里记录了 70 个踩过的坑与解法),再读 `src/engine/` 六个文件 + `tools/`(按 types → state → tools → llm → game 顺序),最后看 UI 与 store。
+1. **先读本 README**(尤其第七章,以及 [`docs/经验与教训.md`](docs/经验与教训.md) —— 那里记录了 72 个踩过的坑与解法),再读 `src/engine/` 六个文件 + `tools/`(按 types → state → tools → llm → game 顺序),最后看 UI 与 store。
 2. **改游戏机制**:改工具定义在 `tools/<name>.ts`(schema+executor+limit),改硬规则/流程在 `state.ts`/`game.ts`,规则描述在 `prompt.ts`/回合协议。
 3. **新增工具**:新建 `src/engine/tools/<name>.ts` 导出 `ToolDef`(schema+executor+可选 limit/singleton/isOptionsTool/isSceneChange/truthOnly),在 `tools/index.ts` 的 `TOOL_DEFS` 注册即可。核心循环零改动,无需动 UI(UI 从状态数据渲染)。
 4. **改 AI 行为**:优先改「回合协议」(game.ts)和系统提示词(prompt.ts),实测比改工具描述更有效;行为问题优先用「引擎检测 + 回弹」机制兜底,不要只押提示词。

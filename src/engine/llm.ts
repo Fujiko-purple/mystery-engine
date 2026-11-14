@@ -6,7 +6,7 @@
  */
 
 import type { LlmTool } from './tools'
-import { getLlmConfig, type LlmConfig, type LlmProtocol } from '../config'
+import { getLlmConfig, type LlmConfig } from '../config'
 import { logChat } from '../log'
 
 /** OpenAI 兼容消息(引擎内部通用格式,Anthropic 转换以此为基准) */
@@ -62,19 +62,45 @@ export interface StreamCallbacks {
 const REQUEST_TIMEOUT = 900_000
 
 /**
- * 输出上限按模型给默认值:不同端点支持的 max_tokens 差异极大,
- * 统一 131072 会被小上限端点直接 400。截断仍由引擎的正文重写兜底。
- * 用户不需要在设置里填这一项。
+ * 输出上限的候选阶梯:不同端点支持的 max_tokens 差异极大(4K/8K/16K/64K/128K 都有),
+ * 按厂商或模型名写死既不准也不通用。策略:从高到低尝试,只有错误信息明确是
+ * 「上限过大」时才降级重试;成功的值按「端点+模型」缓存在内存,后续请求直接用。
  */
-function defaultMaxTokens(model: string, protocol: LlmProtocol): number {
-  const m = model.toLowerCase()
-  if (protocol === 'anthropic' || m.includes('claude')) {
-    if (m.includes('claude-3')) return 8_192
-    return 64_000
+const MAX_TOKEN_STEPS = [65_536, 16_384, 8_192, 4_096]
+const learnedMaxTokens = new Map<string, number>()
+
+/** 判断是否为「max_tokens 超过端点上限」类错误(各家文案不同,用宽松特征) */
+function isMaxTokensError(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : String(e)
+  return /max[_ ]?tokens|maximum.*token|too many tokens|context length|output tokens?/i.test(msg)
+}
+
+/** 按阶梯执行;显式指定 maxTokens 时只用该值,不做降级 */
+async function withTokenFallback<T>(
+  explicit: number | undefined,
+  cacheKey: string,
+  run: (maxTokens: number) => Promise<T>,
+): Promise<T> {
+  const learned = explicit === undefined ? learnedMaxTokens.get(cacheKey) : undefined
+  const steps =
+    explicit !== undefined
+      ? [explicit]
+      : learned !== undefined
+        ? [learned, ...MAX_TOKEN_STEPS.filter((n) => n < learned)]
+        : [...MAX_TOKEN_STEPS]
+  let lastError: unknown
+  for (let i = 0; i < steps.length; i++) {
+    try {
+      const result = await run(steps[i])
+      if (explicit === undefined) learnedMaxTokens.set(cacheKey, steps[i])
+      return result
+    } catch (e) {
+      lastError = e
+      const retry = explicit === undefined && isMaxTokensError(e) && i < steps.length - 1
+      if (!retry) throw e
+    }
   }
-  if (m.includes('deepseek')) return 131_072
-  if (m.includes('gpt-5') || m.includes('o1') || m.includes('o3') || m.includes('o4')) return 32_768
-  return 16_384
+  throw lastError
 }
 
 /** 运行环境探测 */
@@ -331,8 +357,21 @@ export async function fetchModels(cfgOverride?: LlmConfig): Promise<string[]> {
     signal: AbortSignal.timeout(30_000),
   })
   await ensureOk(res)
-  const data = (await res.json()) as { data?: Array<{ id?: string }> }
-  return (data?.data ?? []).map((m) => m.id ?? '').filter(Boolean)
+  // 各家返回结构不完全一致:OpenAI 兼容是 {data:[{id}]},有的中转直接给数组,
+  // 也有 {models:[...]} / 字符串数组。这里做宽松解析 + 去重,不绑定某一家。
+  const data = (await res.json()) as unknown
+  const raw = Array.isArray(data)
+    ? data
+    : Array.isArray((data as { data?: unknown[] })?.data)
+      ? (data as { data: unknown[] }).data
+      : Array.isArray((data as { models?: unknown[] })?.models)
+        ? (data as { models: unknown[] }).models
+        : []
+  const ids = raw
+    .map((m) => (typeof m === 'string' ? m : String((m as { id?: string; name?: string })?.id ?? (m as { name?: string })?.name ?? '')))
+    .map((m) => m.trim())
+    .filter(Boolean)
+  return [...new Set(ids)]
 }
 
 /**
@@ -410,76 +449,87 @@ export async function chatCompletion(
 ): Promise<ChatResult> {
   const cfg = cfgOverride ?? getLlmConfig()
   // Node 测试模式可用 LLM_MODEL 环境变量覆盖模型(浏览器无此环境变量,不受影响)
-  const model = g.process?.env?.LLM_MODEL || cfg.model || 'deepseek-flash'
-  const maxTokens = opts.maxTokens ?? defaultMaxTokens(model, cfg.protocol)
+  const model = g.process?.env?.LLM_MODEL || cfg.model || cfg.models?.[0] || ''
+  if (!model) throw new Error('未配置模型:请在「API」设置里填写或选择模型')
+  /** 同一端点+模型共享学习到的输出上限 */
+  const cacheKey = `${cfg.baseUrl}|${model}`
+  const call = <T,>(run: (maxTokens: number) => Promise<T>) => withTokenFallback(opts.maxTokens, cacheKey, run)
 
   // Node 直连模式(测试脚本):OpenAI 兼容协议非流式直连
-  if (g.process?.env?.LLM_ENDPOINT) {
-    const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens }), model }
-    try {
-      const res = await fetch(g.process.env.LLM_ENDPOINT, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${g.process.env.DEEPSEEK_API_KEY ?? ''}`,
-        },
-        body: JSON.stringify(body),
-      })
-      const result = await handleResponse(res, false)
-      void recordPrompt(messages, tools, model, result.reasoning)
-      return result
-    } catch (e) {
-      // 必须 await:Node 测试脚本的失败处理标准写法是 catch 后立刻 process.exit(1),
-      // 不 await 的话这个异步写盘(内部 await import('node:fs'))永远完不成,
-      // failed.jsonl 恰好丢掉最需要的那次失败上下文(实测 401 请求零落盘)。
-      await dumpFailed(messages, tools, model, e)
-      throw e
-    }
+  const nodeEndpoint = g.process?.env?.LLM_ENDPOINT
+  if (nodeEndpoint) {
+    const nodeKey = g.process?.env?.LLM_API_KEY ?? g.process?.env?.DEEPSEEK_API_KEY ?? ''
+    return call(async (maxTokens): Promise<ChatResult> => {
+      const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens }), model }
+      try {
+        const res = await fetch(nodeEndpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${nodeKey}`,
+          },
+          body: JSON.stringify(body),
+        })
+        const result = await handleResponse(res, false)
+        void recordPrompt(messages, tools, model, result.reasoning)
+        return result
+      } catch (e) {
+        // 必须 await:Node 测试脚本的失败处理标准写法是 catch 后立刻 process.exit(1),
+        // 不 await 的话这个异步写盘(内部 await import('node:fs'))永远完不成,
+        // failed.jsonl 恰好丢掉最需要的那次失败上下文(实测 401 请求零落盘)。
+        await dumpFailed(messages, tools, model, e)
+        throw e
+      }
+    })
   }
 
   // 浏览器:Anthropic 协议走专用路径(非流式)
   if (cfg.protocol === 'anthropic') {
-    const body = { ...toAnthropic(messages, tools, { ...opts, maxTokens }), model }
+    return call(async (maxTokens): Promise<ChatResult> => {
+      const body = { ...toAnthropic(messages, tools, { ...opts, maxTokens }), model }
+      try {
+        const res = await fetch('/api/anthropic/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Api-Key': cfg.apiKey,
+            // Anthropic 代理会自动补 /v1:玩家填了 /v1 也不至于变成 /v1/v1/messages
+            'X-Api-Base': cfg.baseUrl.replace(/\/v1$/i, ''),
+          },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+        })
+        const result = await handleResponse(res, true)
+        void recordPrompt(messages, tools, model, result.reasoning)
+        return result
+      } catch (e) {
+        void dumpFailed(messages, tools, model, e)
+        throw e
+      }
+    })
+  }
+
+  // 浏览器:OpenAI 兼容协议 → 流式(Key/Base 经请求头传给本地代理)
+  return call(async (maxTokens): Promise<ChatResult> => {
+    const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens }), model }
     try {
-      const res = await fetch('/api/anthropic/messages', {
-        method: 'POST',
-        headers: {
+      const result = await chatStreamOpenAi(
+        '/api/chat/completions',
+        {
           'Content-Type': 'application/json',
           'X-Api-Key': cfg.apiKey,
-          // Anthropic 代理会自动补 /v1:玩家填了 /v1 也不至于变成 /v1/v1/messages
-          'X-Api-Base': cfg.baseUrl.replace(/\/v1$/i, ''),
+          'X-Api-Base': cfg.baseUrl,
         },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT),
-      })
-      const result = await handleResponse(res, true)
+        body,
+        callbacks,
+      )
       void recordPrompt(messages, tools, model, result.reasoning)
       return result
     } catch (e) {
       void dumpFailed(messages, tools, model, e)
       throw e
     }
-  }
-
-  // 浏览器:OpenAI 兼容协议 → 流式(Key/Base 经请求头传给本地代理)
-  const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens }), model }
-  try {
-    const result = await chatStreamOpenAi(
-      '/api/chat/completions',
-      {
-        'Content-Type': 'application/json',
-        'X-Api-Key': cfg.apiKey,
-        'X-Api-Base': cfg.baseUrl,
-      },
-      body,
-      callbacks,
-    )
-    void recordPrompt(messages, tools, model, result.reasoning)
-    return result
-  } catch (e) {
-    void dumpFailed(messages, tools, model, e)
-    throw e
-  }
+  })
 }
 
 /** 解析 JSON 参数(容错:解析失败给空对象,让引擎报错回传 AI 修正) */

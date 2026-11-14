@@ -15,7 +15,7 @@
 import { applyTool, createInitialState, checkApExhausted } from '../src/engine/state'
 import type { GameState, ToolCall, CaseTruth } from '../src/engine/types'
 import { buildHistoryTopics, type ArchiveEntry } from '../src/archive'
-import { detectProtocol, normalizeBaseUrl } from '../src/config'
+import { detectProtocol, normalizeBaseUrl, normalizeLlmProfile } from '../src/config'
 
 let pass = 0
 let fail = 0
@@ -220,7 +220,18 @@ async function main() {
   check('anthropic 域名识别 Anthropic', detectProtocol('https://api.anthropic.com', 'any-model') === 'anthropic')
   check('普通端点默认 OpenAI 兼容', detectProtocol('https://api.deepseek.com/v1', 'deepseek-flash') === 'openai')
 
-  // 13. 同案不同地点:历史摘要只注入一份(按案件名去重)
+  // 13. 模型列表归一化(旧档案没有 models / 手输的 model 自动并入)
+  console.log('\n── 模型列表归一化 ──')
+  const prof1 = normalizeLlmProfile({
+    id: 'p1', name: '', baseUrl: 'api.example.com/v1', apiKey: '', model: 'm1', models: [], protocol: 'openai',
+  })
+  check('旧数据无 models 时自动补当前 model', prof1.models.length === 1 && prof1.models[0] === 'm1', JSON.stringify(prof1.models))
+  const prof2 = normalizeLlmProfile({
+    id: 'p2', name: 'x', baseUrl: 'https://api.example.com/v1', apiKey: '', model: 'm2', models: ['m1', 'm3'], protocol: 'openai',
+  })
+  check('手输的新 model 自动并入 models', prof2.models.includes('m2') && prof2.models.length === 3, JSON.stringify(prof2.models))
+
+  // 14. 同案不同地点:历史摘要只注入一份(按案件名去重)
   const mkCase = (caseName: string, sceneName: string, title: string): ArchiveEntry => ({
     id: 'x', date: '', caseName, sceneName, difficulty: '标准', result: 'win', title,
     summary: `摘要-${title}`, turns: 1, clues: 1, keyClues: 1, history: [],

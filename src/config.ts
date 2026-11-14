@@ -16,8 +16,10 @@ export interface LlmProfile {
   baseUrl: string
   /** API Key(留空 = 回退本地 .env 的默认 Key,仅 OpenAI 兼容路径可用) */
   apiKey: string
-  /** 模型名 */
+  /** 当前使用的模型 */
   model: string
+  /** 该接入已启用的模型列表(「选择模型」里勾选的;至少包含 model) */
+  models: string[]
   /** 接口协议(由 detectProtocol 自动识别) */
   protocol: LlmProtocol
 }
@@ -57,24 +59,13 @@ export function normalizeBaseUrl(input: string): string {
   return url
 }
 
-/** 从地址取一个友好显示名(用户没填名称时):常见厂商给中文名,其余用域名 */
+/** 从地址取一个默认显示名(用户没填名称时):只取域名,不绑定任何厂商 */
 function hostName(baseUrl: string): string {
-  let host = ''
   try {
-    host = new URL(normalizeBaseUrl(baseUrl)).hostname.replace(/^www\./i, '')
+    return new URL(normalizeBaseUrl(baseUrl)).hostname.replace(/^www\./i, '') || '自定义'
   } catch {
     return '自定义'
   }
-  const rules: Array<[RegExp, string]> = [
-    [/deepseek/i, 'DeepSeek'],
-    [/openai/i, 'OpenAI'],
-    [/moonshot|kimi/i, 'Kimi'],
-    [/bigmodel|zhipu/i, '智谱'],
-    [/dashscope|aliyun/i, '通义'],
-    [/anthropic|claude/i, 'Anthropic'],
-  ]
-  for (const [re, name] of rules) if (re.test(host)) return name
-  return host || '自定义'
 }
 
 /** 生成稳定 id */
@@ -82,16 +73,21 @@ function newId(): string {
   return `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
 
-/** 完整归一化一套配置:地址/模型/名称/协议 */
+/** 完整归一化一套配置:地址/名称/模型列表/协议 */
 export function normalizeLlmProfile(profile: LlmProfile): LlmProfile {
   const baseUrl = normalizeBaseUrl(profile.baseUrl)
-  const model = String(profile.model ?? '').trim()
+  const rawList = Array.isArray(profile.models) ? profile.models : []
+  const list = [...new Set([...rawList, profile.model].map((m) => String(m ?? '').trim()).filter(Boolean))]
+  // model 必须落在 models 里:旧数据没有 models 时用 model 补一条
+  const model = String(profile.model ?? '').trim() || list[0] || ''
+  const models = model && !list.includes(model) ? [model, ...list] : list
   return {
     id: String(profile.id ?? '').trim() || newId(),
     name: String(profile.name ?? '').trim() || hostName(baseUrl),
     baseUrl,
     apiKey: String(profile.apiKey ?? ''),
     model,
+    models,
     protocol: detectProtocol(baseUrl, model),
   }
 }
@@ -104,6 +100,7 @@ export function createLlmProfile(partial: Partial<LlmProfile> = {}): LlmProfile 
     baseUrl: 'https://api.deepseek.com/v1',
     apiKey: '',
     model: 'deepseek-flash',
+    models: ['deepseek-flash'],
     protocol: 'openai',
     ...partial,
   })
@@ -155,6 +152,7 @@ export function loadLlmProfiles(): LlmProfilesState {
         baseUrl: old.baseUrl ?? DEFAULT_PROFILE.baseUrl,
         apiKey: old.apiKey ?? '',
         model: old.model ?? DEFAULT_PROFILE.model,
+        models: [old.model ?? DEFAULT_PROFILE.model],
         protocol: old.provider === 'anthropic' || old.protocol === 'anthropic' ? 'anthropic' : 'openai',
       })
       const state: LlmProfilesState = { activeId: migrated.id, profiles: [migrated] }
