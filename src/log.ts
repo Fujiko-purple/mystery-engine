@@ -71,3 +71,16 @@ export async function traceClear(): Promise<void> {
     /* 忽略 */
   }
 }
+
+/** 治理中心:追加一条回合记录(玩家行动/选项/AP/线索变化) */
+export async function turnAppend(entry: Record<string, unknown>): Promise<void> {
+  try {
+    await fetch('/api/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'append-turn', entry }),
+    })
+  } catch {
+    /* 记录失败不影响游戏 */
+  }
+}

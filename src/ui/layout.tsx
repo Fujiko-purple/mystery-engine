@@ -7,11 +7,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useGameStore, selectState } from '../store'
 import { Icon } from './Icon'
-import { ApiSettingsModal } from './ApiSettings'
 import { ModelSwitcher } from './ModelSwitcher'
 import { SettingsModal } from './SettingsModal'
-import { AppearanceModal } from './AppearanceModal'
-import { ArchiveModal } from './ArchiveModal'
 
 /** 全局背景(渐变 + 暗角;可换用户壁纸,卡片透明度由外观设置控制) */
 export function GameBackground({ children }: { children: ReactNode }) {
@@ -76,10 +73,7 @@ function DifficultyBadge({ difficulty }: { difficulty: string }) {
 export function Hud() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
-  const [archiveOpen, setArchiveOpen] = useState(false)
-  const [wallpaperOpen, setWallpaperOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [apiOpen, setApiOpen] = useState(false)
 
   return (
     <div className="sticky top-2 z-40 mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/60 bg-slate-950/85 px-4 py-2.5 shadow-lg backdrop-blur">
@@ -108,18 +102,7 @@ export function Hud() {
         </button>
       </div>
 
-      <SettingsModal
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onOpenAppearance={() => { setSettingsOpen(false); setWallpaperOpen(true) }}
-        onOpenArchive={() => { setSettingsOpen(false); setArchiveOpen(true) }}
-        onOpenApi={() => { setSettingsOpen(false); setApiOpen(true) }}
-      />
-      <ApiSettingsModal open={apiOpen} onClose={() => setApiOpen(false)} />
-      {/* 档案库弹窗(受控 open,ModalFrame 负责开合动画) */}
-      <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
-      {/* 外观设置弹窗 */}
-      <AppearanceModal open={wallpaperOpen} onClose={() => setWallpaperOpen(false)} />
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   )
 }

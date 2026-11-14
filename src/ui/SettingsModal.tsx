@@ -15,11 +15,14 @@ import {
   type LlmProfilesState,
 } from '../config'
 import { PIPELINE_STAGES, PROMPT_DEFS } from '../governance/prompt-defs'
+import { ApiSettingsPanel } from './ApiSettings'
+import { AppearancePanel } from './AppearanceModal'
+import { ArchivePanel } from './ArchiveModal'
 import { useGameStore, selectState } from '../store'
 import { Icon, type IconName } from './Icon'
 import { ModalFrame } from './ModalFrame'
 
-type TabId = 'overview' | 'pipeline' | 'prompts' | 'models' | 'trace' | 'data'
+type TabId = 'overview' | 'pipeline' | 'prompts' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive'
 
 interface PromptOverride {
   text: string
@@ -27,19 +30,7 @@ interface PromptOverride {
   updatedAt?: string
 }
 
-export function SettingsModal({
-  open,
-  onClose,
-  onOpenAppearance,
-  onOpenArchive,
-  onOpenApi,
-}: {
-  open: boolean
-  onClose: () => void
-  onOpenAppearance: () => void
-  onOpenArchive: () => void
-  onOpenApi: () => void
-}) {
+export function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [tab, setTab] = useState<TabId>('overview')
   const [promptFocus, setPromptFocus] = useState<string | null>(null)
 
@@ -50,6 +41,9 @@ export function SettingsModal({
     { id: 'models', label: '模型路由', icon: 'brain' },
     { id: 'trace', label: '运行记录', icon: 'scroll' },
     { id: 'data', label: '数据', icon: 'book' },
+    { id: 'providers', label: '提供商 / 模型目录', icon: 'key' },
+    { id: 'appearance', label: '外观', icon: 'picture' },
+    { id: 'archive', label: '档案库', icon: 'book' },
   ]
 
   function openPrompt(id: string) {
@@ -90,29 +84,19 @@ export function SettingsModal({
               </button>
             ))}
           </nav>
-          <div className="mt-auto space-y-1 border-t border-slate-800 pt-3">
-            <button onClick={onOpenApi} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-slate-400 hover:bg-slate-800/60 hover:text-slate-200">
-              <Icon name="key" size={14} />
-              提供商 / 模型目录
-            </button>
-            <button onClick={onOpenAppearance} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-slate-400 hover:bg-slate-800/60 hover:text-slate-200">
-              <Icon name="picture" size={14} />
-              外观
-            </button>
-            <button onClick={onOpenArchive} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-slate-400 hover:bg-slate-800/60 hover:text-slate-200">
-              <Icon name="book" size={14} />
-              档案库
-            </button>
-          </div>
+
         </aside>
 
-        <section className="min-w-0 flex-1 overflow-y-auto p-5">
+        <section className="h-full min-w-0 flex-1 overflow-y-auto p-5">
           {tab === 'overview' && <OverviewPanel onOpenTrace={() => setTab('trace')} />}
           {tab === 'pipeline' && <PipelinePanel onSelectPrompt={openPrompt} />}
           {tab === 'prompts' && <PromptPanel focusId={promptFocus} />}
-          {tab === 'models' && <ModelRoutingPanel onOpenApi={onOpenApi} />}
+          {tab === 'models' && <ModelRoutingPanel onOpenApi={() => setTab('providers')} />}
           {tab === 'trace' && <TracePanel />}
           {tab === 'data' && <DataPanel />}
+          {tab === 'providers' && <ApiSettingsPanel />}
+          {tab === 'appearance' && <AppearancePanel />}
+          {tab === 'archive' && <ArchivePanel />}
         </section>
       </div>
     </ModalFrame>
@@ -181,35 +165,85 @@ function PipelinePanel({ onSelectPrompt }: { onSelectPrompt: (id: string) => voi
 
   return (
     <div>
-      <SectionTitle title="流程" desc="阶段 → 提示词 → 实际模型。点击阶段可跳到对应提示词。" />
-      <div className="grid gap-3 md:grid-cols-2">
+      <SectionTitle title="流程" desc="从上到下是数据流向:阶段 → 提示词 → 实际模型。点阶段跳到对应提示词。" />
+      <div className="relative">
         {PIPELINE_STAGES.map((stage, i) => {
           const def = PROMPT_DEFS.find((p) => p.id === stage.promptId)
           const model = stage.promptId ? getLlmConfig(stage.id).model : '程序执行'
           const version = stage.promptId && overrides[stage.promptId] ? 'v' + overrides[stage.promptId].version : '默认'
           return (
-            <button
-              key={stage.id}
-              onClick={() => stage.promptId && onSelectPrompt(stage.promptId)}
-              className="rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-left transition hover:border-violet-500/40"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-slate-200">{i + 1}. {stage.name}</span>
-                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">{stage.kind}</span>
+            <div key={stage.id} className="relative flex gap-3 pb-3 last:pb-0">
+              {/* 竖向流向线 */}
+              {i < PIPELINE_STAGES.length - 1 && (
+                <span className="absolute bottom-0 left-[15px] top-9 w-px bg-slate-700" aria-hidden="true" />
+              )}
+              <div className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-violet-500/40 bg-slate-900 text-violet-300">
+                <Icon name={stage.icon} size={15} />
               </div>
-              <div className="mt-1 text-xs text-slate-500">{stage.description}</div>
-              <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-500">
-                <span className="rounded bg-slate-900 px-1.5 py-0.5">{def?.id ?? '无提示词'}</span>
-                <span className="rounded bg-slate-900 px-1.5 py-0.5">{version}</span>
-                <span className="rounded bg-slate-900 px-1.5 py-0.5">{model || '未选择模型'}</span>
-                <span className="rounded bg-slate-900 px-1.5 py-0.5">role: {stage.role}</span>
-              </div>
-            </button>
+              <button
+                onClick={() => stage.promptId && onSelectPrompt(stage.promptId)}
+                className="min-w-0 flex-1 rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-left transition hover:border-violet-500/40"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-slate-200">{i + 1}. {stage.name}</span>
+                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">{stage.kind}</span>
+                </div>
+                <div className="mt-1 text-xs text-slate-500">{stage.description}</div>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                  <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5">
+                    <Icon name={def?.icon ?? 'note'} size={11} />
+                    {def?.id ?? '无提示词'}
+                  </span>
+                  <span className="rounded bg-slate-900 px-1.5 py-0.5">{version}</span>
+                  <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5">
+                    <Icon name="brain" size={11} />
+                    {model || '未选择模型'}
+                  </span>
+                  <span className="rounded bg-slate-900 px-1.5 py-0.5">role: {stage.role}</span>
+                </div>
+              </button>
+            </div>
           )
         })}
       </div>
     </div>
   )
+}
+
+interface PromptVersion {
+  ts: string
+  id: string
+  version: number
+  text: string
+}
+
+/** 极简行级 diff:用于提示词版本对比 */
+function diffLines(a: string, b: string): Array<{ kind: 'same' | 'add' | 'del'; text: string }> {
+  const A = a.split('\n')
+  const B = b.split('\n')
+  const dp = Array.from({ length: A.length + 1 }, () => new Array<number>(B.length + 1).fill(0))
+  for (let i = A.length - 1; i >= 0; i--) {
+    for (let j = B.length - 1; j >= 0; j--) {
+      dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
+    }
+  }
+  const out: Array<{ kind: 'same' | 'add' | 'del'; text: string }> = []
+  let i = 0
+  let j = 0
+  while (i < A.length && j < B.length) {
+    if (A[i] === B[j]) {
+      out.push({ kind: 'same', text: A[i] })
+      i++
+      j++
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      out.push({ kind: 'del', text: A[i++] })
+    } else {
+      out.push({ kind: 'add', text: B[j++] })
+    }
+  }
+  while (i < A.length) out.push({ kind: 'del', text: A[i++] })
+  while (j < B.length) out.push({ kind: 'add', text: B[j++] })
+  return out
 }
 
 function PromptPanel({ focusId }: { focusId: string | null }) {
@@ -218,6 +252,8 @@ function PromptPanel({ focusId }: { focusId: string | null }) {
   const [draft, setDraft] = useState('')
   const [gmRules, setGmRules] = useState('')
   const [msg, setMsg] = useState('')
+  const [versions, setVersions] = useState<PromptVersion[]>([])
+  const [compare, setCompare] = useState<PromptVersion | null>(null)
 
   const def = PROMPT_DEFS.find((p) => p.id === selected) ?? PROMPT_DEFS[0]
 
@@ -230,6 +266,15 @@ function PromptPanel({ focusId }: { focusId: string | null }) {
     }
   }
 
+  async function loadVersions(id: string) {
+    try {
+      const d = (await (await fetch('/api/prompts/versions?id=' + encodeURIComponent(id))).json()) as PromptVersion[]
+      setVersions(Array.isArray(d) ? d : [])
+    } catch {
+      setVersions([])
+    }
+  }
+
   useEffect(() => {
     void loadOverrides()
     void fetch('/api/config/system-prompt').then((r) => (r.ok ? r.text() : '')).then(setGmRules).catch(() => {})
@@ -238,7 +283,9 @@ function PromptPanel({ focusId }: { focusId: string | null }) {
   useEffect(() => {
     if (!def) return
     setDraft(overrides[def.id]?.text ?? (def.id === 'gm-rules' ? gmRules : def.defaultText))
+    setCompare(null)
     setMsg('')
+    void loadVersions(def.id)
   }, [def?.id, overrides, gmRules])
 
   async function save() {
@@ -252,6 +299,7 @@ function PromptPanel({ focusId }: { focusId: string | null }) {
       if (!res.ok) throw new Error(await res.text())
       window.dispatchEvent(new Event('prompts-changed'))
       await loadOverrides()
+      await loadVersions(def.id)
       setMsg('✓ 已保存;下一轮调用生效')
     } catch (e) {
       setMsg('✗ ' + (e instanceof Error ? e.message : String(e)))
@@ -263,6 +311,8 @@ function PromptPanel({ focusId }: { focusId: string | null }) {
     await fetch('/api/prompts?id=' + encodeURIComponent(def.id), { method: 'DELETE' })
     window.dispatchEvent(new Event('prompts-changed'))
     await loadOverrides()
+    await loadVersions(def.id)
+    setCompare(null)
     setMsg('✓ 已恢复默认')
   }
 
@@ -278,8 +328,13 @@ function PromptPanel({ focusId }: { focusId: string | null }) {
               (selected === p.id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:bg-slate-800/60')
             }
           >
-            <div className="truncate font-medium">{p.name}</div>
-            <div className="truncate text-[10px] text-slate-600">{p.stage} · {p.id}</div>
+            <div className="flex items-center gap-2">
+              <Icon name={p.icon} size={13} className="shrink-0 text-violet-300/80" />
+              <div className="min-w-0">
+                <div className="truncate font-medium">{p.name}</div>
+                <div className="truncate text-[10px] text-slate-600">{p.stage} · {p.id}</div>
+              </div>
+            </div>
           </button>
         ))}
       </div>
@@ -288,7 +343,7 @@ function PromptPanel({ focusId }: { focusId: string | null }) {
           <>
             <div className="mb-2 flex items-start justify-between gap-2">
               <div>
-                <div className="text-sm font-semibold text-slate-200">{def.name}</div>
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name={def.icon} size={14} className="text-violet-300" />{def.name}</div>
                 <div className="mt-0.5 text-xs text-slate-500">{def.description}</div>
               </div>
               <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
@@ -309,6 +364,34 @@ function PromptPanel({ focusId }: { focusId: string | null }) {
               spellCheck={false}
               className="min-h-[320px] flex-1 resize-none rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-300 outline-none focus:border-violet-500"
             />
+            {versions.length > 0 && (
+              <div className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+                <div className="mb-1 flex items-center justify-between text-[10px] text-slate-500">
+                  <span>版本历史（点击对比当前草稿）</span>
+                  {compare && <button onClick={() => setCompare(null)} className="text-violet-300">关闭对比</button>}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {versions.map((v) => (
+                    <button
+                      key={v.ts + v.version}
+                      onClick={() => setCompare(v)}
+                      className={'rounded px-1.5 py-0.5 text-[10px] ' + (compare?.version === v.version ? 'bg-violet-500/20 text-violet-200' : 'bg-slate-800 text-slate-400 hover:text-slate-200')}
+                    >
+                      v{v.version} · {v.ts.slice(5, 16).replace('T', ' ')}
+                    </button>
+                  ))}
+                </div>
+                {compare && (
+                  <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-relaxed">
+                    {diffLines(compare.text, draft).map((d, i) => (
+                      <div key={i} className={d.kind === 'add' ? 'text-emerald-400' : d.kind === 'del' ? 'text-red-400' : 'text-slate-500'}>
+                        {d.kind === 'add' ? '+' : d.kind === 'del' ? '-' : ' '} {d.text}
+                      </div>
+                    ))}
+                  </pre>
+                )}
+              </div>
+            )}
             <div className="mt-2 flex items-center gap-2">
               <button onClick={() => void save()} className="rounded-lg bg-violet-600 px-3 py-2 text-sm font-semibold text-white hover:bg-violet-500">
                 保存覆盖
@@ -416,6 +499,8 @@ function ModelRoutingPanel({ onOpenApi }: { onOpenApi: () => void }) {
 
 interface TraceEntry {
   ts?: string
+  runId?: string | null
+  turn?: number | null
   stage?: string
   promptId?: string | null
   promptVersion?: number | null
@@ -427,8 +512,27 @@ interface TraceEntry {
   response?: { content?: string | null; reasoning?: string | null; toolCalls?: unknown[] }
 }
 
+interface TurnEntry {
+  ts?: string
+  runId?: string
+  turn?: number
+  phase?: string
+  action?: string
+  options?: string[]
+  apBefore?: number
+  apAfter?: number
+  cluesBefore?: number
+  cluesAfter?: number
+  suspicionsBefore?: number
+  suspicionsAfter?: number
+  model?: string
+  ending?: string | null
+}
+
 function TracePanel() {
-  const [entries, setEntries] = useState<TraceEntry[]>([])
+  const [mode, setMode] = useState<'calls' | 'turns'>('calls')
+  const [calls, setCalls] = useState<TraceEntry[]>([])
+  const [turns, setTurns] = useState<TurnEntry[]>([])
   const [selected, setSelected] = useState<number | null>(null)
   const [filter, setFilter] = useState('')
   const [loading, setLoading] = useState(false)
@@ -436,39 +540,85 @@ function TracePanel() {
   async function load() {
     setLoading(true)
     try {
-      const d = (await (await fetch('/api/trace')).json()) as TraceEntry[]
-      setEntries(Array.isArray(d) ? d.reverse() : [])
-    } catch {
-      setEntries([])
+      const [callData, turnData] = await Promise.all([
+        fetch('/api/trace').then((r) => r.json()).catch(() => []),
+        fetch('/api/turns').then((r) => r.json()).catch(() => []),
+      ])
+      setCalls(Array.isArray(callData) ? (callData as TraceEntry[]).reverse() : [])
+      setTurns(Array.isArray(turnData) ? (turnData as TurnEntry[]).reverse() : [])
     } finally {
       setLoading(false)
     }
   }
   useEffect(() => { void load() }, [])
 
-  const visible = entries.filter((e) => !filter || (e.stage ?? '').includes(filter) || (e.promptId ?? '').includes(filter))
-  const current = selected !== null ? visible[selected] : null
+  const visibleCalls = calls.filter((e) => !filter || (e.stage ?? '').includes(filter) || (e.promptId ?? '').includes(filter))
+  const visibleTurns = turns.filter((e) => !filter || (e.action ?? '').includes(filter) || (e.phase ?? '').includes(filter))
+
+  function switchMode(next: 'calls' | 'turns') {
+    setMode(next)
+    setSelected(null)
+    setFilter('')
+  }
 
   return (
     <div>
       <div className="mb-3 flex items-center justify-between gap-2">
-        <SectionTitle title="运行记录" desc="每次 LLM 调用的阶段、提示词、模型、耗时和完整请求/响应。" />
+        <SectionTitle title="运行记录" desc="按调用看每次 LLM 的完整请求/响应;按回合看玩家选择、AP 与线索变化。" />
         <button onClick={() => void load()} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200">
           {loading ? '加载中…' : '刷新'}
         </button>
       </div>
-      <div className="mb-2 flex gap-2">
+      <div className="mb-2 flex items-center gap-2">
+        <button
+          onClick={() => switchMode('calls')}
+          className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'calls' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}
+        >
+          调用记录 ({calls.length})
+        </button>
+        <button
+          onClick={() => switchMode('turns')}
+          className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'turns' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}
+        >
+          回合记录 ({turns.length})
+        </button>
         <input
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder="筛选阶段 / promptId"
-          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-300 outline-none focus:border-violet-500"
+          placeholder="筛选阶段 / promptId / 行动"
+          className="ml-auto w-64 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-300 outline-none focus:border-violet-500"
         />
       </div>
       <div className="grid gap-3 lg:grid-cols-[320px_1fr]">
         <div className="max-h-[52vh] space-y-1 overflow-y-auto pr-1">
-          {visible.length === 0 && <div className="rounded-lg border border-dashed border-slate-700 p-4 text-center text-xs text-slate-500">还没有调用记录</div>}
-          {visible.map((e, i) => (
+          {mode === 'calls' && visibleCalls.map((e, i) => {
+            const prev = visibleCalls[i - 1]
+            const groupChanged = !prev || prev.runId !== e.runId || prev.turn !== e.turn
+            return (
+              <div key={i}>
+                {groupChanged && (
+                  <div className="mb-1 mt-2 px-1 text-[10px] text-slate-600">
+                    {e.runId || '当前局'} · 回合 {e.turn ?? '—'}
+                  </div>
+                )}
+                <button
+                  onClick={() => setSelected(i)}
+                  className={
+                    'w-full rounded-lg border px-2 py-1.5 text-left text-xs transition ' +
+                    (selected === i ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-800 bg-slate-950/40 hover:border-slate-600')
+                  }
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-medium text-slate-300">{e.stage || 'unknown'}</span>
+                    <span className="shrink-0 text-[10px] text-slate-600">{e.durationMs ? Math.round(e.durationMs) + 'ms' : ''}</span>
+                  </div>
+                  <div className="truncate text-[10px] text-slate-500">{e.promptId || '无 promptId'}{e.promptVersion ? ' v' + e.promptVersion : ''} · {e.model || '?'}</div>
+                  <div className="truncate text-[10px] text-slate-600">{e.ts?.slice(11, 19)}</div>
+                </button>
+              </div>
+            )
+          })}
+          {mode === 'turns' && visibleTurns.map((e, i) => (
             <button
               key={i}
               onClick={() => setSelected(i)}
@@ -478,21 +628,26 @@ function TracePanel() {
               }
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium text-slate-300">{e.stage || 'unknown'}</span>
-                <span className="shrink-0 text-[10px] text-slate-600">{e.durationMs ? Math.round(e.durationMs) + 'ms' : ''}</span>
+                <span className="truncate font-medium text-slate-300">回合 {e.turn ?? '—'} · {e.phase || ''}</span>
+                <span className="shrink-0 text-[10px] text-slate-600">AP {e.apBefore}→{e.apAfter}</span>
               </div>
-              <div className="truncate text-[10px] text-slate-500">{e.promptId || '无 promptId'}{e.promptVersion ? ' v' + e.promptVersion : ''} · {e.model || '?'}</div>
-              <div className="truncate text-[10px] text-slate-600">{e.ts?.slice(11, 19)}</div>
+              <div className="truncate text-[10px] text-slate-500">{e.action || '无行动'}</div>
+              <div className="truncate text-[10px] text-slate-600">线索 {e.cluesBefore}→{e.cluesAfter} · 疑点 {e.suspicionsBefore}→{e.suspicionsAfter}</div>
             </button>
           ))}
+          {((mode === 'calls' && visibleCalls.length === 0) || (mode === 'turns' && visibleTurns.length === 0)) && (
+            <div className="rounded-lg border border-dashed border-slate-700 p-4 text-center text-xs text-slate-500">
+              {mode === 'calls' ? '还没有调用记录' : '还没有回合记录'}
+            </div>
+          )}
         </div>
         <div className="min-h-[300px] overflow-auto rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-          {current ? (
+          {selected !== null && (mode === 'calls' ? visibleCalls[selected] : visibleTurns[selected]) ? (
             <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-300">
-              {JSON.stringify(current, null, 2)}
+              {JSON.stringify(mode === 'calls' ? visibleCalls[selected] : visibleTurns[selected], null, 2)}
             </pre>
           ) : (
-            <div className="text-xs text-slate-500">选择左侧一条记录查看完整请求/响应。</div>
+            <div className="text-xs text-slate-500">选择左侧一条记录查看详情。</div>
           )}
         </div>
       </div>

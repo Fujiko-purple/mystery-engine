@@ -20,6 +20,8 @@ const PROMPT_OVERRIDES_FILE = fileURLToPath(new URL('./config/prompt-overrides.j
 const PROMPT_VERSIONS_FILE = join(LOG_DIR, 'prompt-versions.jsonl')
 /** 治理中心的结构化调用记录 */
 const TRACE_FILE = join(LOG_DIR, 'trace.jsonl')
+/** 治理中心:回合级记录(玩家行动/选项/AP/线索变化) */
+const TURNS_FILE = join(LOG_DIR, 'turns.jsonl')
 /** 单份提示词长度上限 */
 const MAX_PROMPT_SIZE = 200_000
 
@@ -69,6 +71,33 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           res.end('跨源请求被拒绝')
           return
         }
+        // 提示词版本历史:GET /prompts/versions?id=...
+        if (rawPath === '/prompts/versions') {
+          const q = (k: string) => new URL(req.url ?? '', 'http://localhost').searchParams.get(k) ?? ''
+          const id = q('id')
+          try {
+            const entries = readFileSync(PROMPT_VERSIONS_FILE, 'utf-8')
+              .split('\n')
+              .filter(Boolean)
+              .map((l) => {
+                try {
+                  return JSON.parse(l) as { ts: string; id: string; version: number; text: string }
+                } catch {
+                  return null
+                }
+              })
+              .filter((e): e is { ts: string; id: string; version: number; text: string } => !!e && e.id === id)
+              .reverse()
+              .slice(0, 50)
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify(entries))
+          } catch {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end('[]')
+          }
+          return
+        }
+
         // 阶段提示词覆盖:GET 全部 / POST {id,text} / DELETE?id 恢复默认
         if (rawPath === '/prompts') {
           const method = (req.method ?? 'GET').toUpperCase()
@@ -133,6 +162,26 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           }
           res.statusCode = 405
           res.end('仅支持 GET/POST/DELETE')
+          return
+        }
+
+        // 回合级记录:GET 最近 500 条
+        if (rawPath === '/turns') {
+          try {
+            const lines = readFileSync(TURNS_FILE, 'utf-8').split('\n').filter(Boolean).slice(-500)
+            const entries = lines.map((l) => {
+              try {
+                return JSON.parse(l)
+              } catch {
+                return null
+              }
+            }).filter(Boolean)
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify(entries))
+          } catch {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end('[]')
+          }
           return
         }
 
@@ -215,6 +264,7 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
                 writeFileSync(PROMPT_LOG_FILE, '', 'utf-8') // 开局同时清空上下文记录
                 writeFileSync(CHAT_LOG_FILE, '', 'utf-8')
                 writeFileSync(TRACE_FILE, '', 'utf-8')
+                writeFileSync(TURNS_FILE, '', 'utf-8')
               } else if (body.action === 'append' && body.entry) {
                 appendFileSync(GAME_LOG_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
               } else if (body.action === 'append-prompt' && body.entry) {
@@ -223,6 +273,9 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
               } else if (body.action === 'append-chat' && body.entry) {
                 mkdirSync(join(LOG_DIR, 'prompts'), { recursive: true })
                 appendFileSync(CHAT_LOG_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
+              } else if (body.action === 'append-turn' && body.entry) {
+                mkdirSync(LOG_DIR, { recursive: true })
+                appendFileSync(TURNS_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
               } else if (body.action === 'append-trace' && body.entry) {
                 mkdirSync(LOG_DIR, { recursive: true })
                 appendFileSync(TRACE_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')

@@ -31,7 +31,8 @@ import {
   type TurnEntry,
   type ArchiveEntry,
 } from './archive'
-import { logAppend, logClear } from './log'
+import { logAppend, logClear, turnAppend } from './log'
+import { getLlmConfig } from './config'
 
 /** 场景配图默认风格(贴合二次元壁纸 + 悬疑氛围;玩家可在外观设置覆盖,存 localStorage) */
 const DEFAULT_IMAGE_STYLE = '日系二次元插画,电影级光影,悬疑推理氛围,细腻场景描绘,高细节'
@@ -173,6 +174,13 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
   set(() => ({ busy: true, error: null, thinkingStream: '', streamText: '', turnTools: [] }))
   try {
     const s = useGameStore.getState()
+    // 回合前快照:治理中心 Turn 记录用
+    const turnBefore = {
+      ap: s.session.state.ap,
+      clues: s.session.state.clues.length,
+      suspicions: s.session.state.suspicions.length,
+      options: s.session.state.options.map((o) => o.text),
+    }
     // 生图开关同步给引擎:关闭时隐藏 add_scene_image 工具与协议引导(AI 完全不知道配图)
     s.session.sceneImageTool = useGameStore.getState().sceneImage.enabled
     // 上回合的奖励/警告通知已写入回放历史,新回合开始前清除(不再重复显示)
@@ -218,6 +226,25 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         clues: st.clues.length,
         suspicions: st.suspicions.length,
         text: st.lastText.slice(0, 2000),
+      })
+    }
+    // 治理中心:回合级记录(玩家选择/选项/AP/线索变化)
+    if (st.lastText && (st.phase === 'playing' || st.phase === 'ended')) {
+      void turnAppend({
+        ts: new Date().toISOString(),
+        runId: session.runId,
+        turn: st.turnCount,
+        phase: st.phase,
+        action: st.lastAction,
+        options: turnBefore.options,
+        apBefore: turnBefore.ap,
+        apAfter: st.ap,
+        cluesBefore: turnBefore.clues,
+        cluesAfter: st.clues.length,
+        suspicionsBefore: turnBefore.suspicions,
+        suspicionsAfter: st.suspicions.length,
+        model: getLlmConfig('turn').model,
+        ending: st.ending?.result ?? null,
       })
     }
     // 走到结局 → 自动归档(仅一次:写入本地文件成功后更新 UI 状态)

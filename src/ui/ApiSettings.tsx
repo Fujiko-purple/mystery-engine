@@ -37,20 +37,20 @@ export function ApiSettings() {
   )
 }
 
-export function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
   const [state, setState] = useState<LlmProfilesState>(() => loadLlmProfiles())
   const [editing, setEditing] = useState<LlmProfile | null>(null)
   const isNew = !!editing && !state.profiles.some((p) => p.id === editing.id)
 
-  // 每次打开重新读一遍(别处改过配置 / 旧数据迁移后不会显示过期列表)
+  // 挂载时重新读一遍(别处改过配置 / 旧数据迁移后不会显示过期列表)
   useEffect(() => {
-    if (open) setState(loadLlmProfiles())
-  }, [open])
+    setState(loadLlmProfiles())
+  }, [])
 
-  /** 关闭时退出编辑态,下次打开回到列表 */
+  /** 关闭时退出编辑态(嵌入设置页时没有关闭按钮) */
   function close() {
     setEditing(null)
-    onClose()
+    onClose?.()
   }
 
   /** 统一持久化入口:落盘后重新读取(拿到归一化后的 id / 协议 / selection) */
@@ -78,11 +78,7 @@ export function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: ()
   }
 
   return (
-    <ModalFrame
-      open={open}
-      onClose={close}
-      cardClass="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900/60 p-6 backdrop-blur-md"
-    >
+    <>
       <div className="mb-4 flex items-start justify-between">
         <div className="flex items-start gap-2">
           {editing && (
@@ -104,9 +100,11 @@ export function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: ()
             </p>
           </div>
         </div>
-        <button onClick={close} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
-          <Icon name="x" size={14} />
-        </button>
+        {onClose && (
+          <button onClick={close} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
+            <Icon name="x" size={14} />
+          </button>
+        )}
       </div>
 
       {editing ? (
@@ -184,7 +182,7 @@ export function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: ()
           </p>
         </>
       )}
-    </ModalFrame>
+    </>
   )
 }
 
@@ -599,6 +597,18 @@ function ModelPicker({
           应用
         </button>
       </div>
+    </ModalFrame>
+  )
+}
+
+export function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <ModalFrame
+      open={open}
+      onClose={onClose}
+      cardClass="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900/60 p-6 backdrop-blur-md"
+    >
+      <ApiSettingsPanel onClose={onClose} />
     </ModalFrame>
   )
 }

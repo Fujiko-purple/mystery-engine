@@ -35,7 +35,7 @@ async function compressImage(file: File, maxSide: number): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.8)
 }
 
-export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AppearancePanel({ onClose }: { onClose?: () => void }) {
   const wallpaper = useGameStore((s) => s.wallpaper)
   const uploadWallpaper = useGameStore((s) => s.uploadWallpaper)
   const setActiveWallpaper = useGameStore((s) => s.setActiveWallpaper)
@@ -126,16 +126,18 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
   const alphaPct = Math.round(wallpaper.cardAlpha * 100)
 
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900/60 p-5 backdrop-blur-md">
+    <>
       <div className="mb-4 flex items-center justify-between">
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
             <Icon name="picture" size={15} />
             外观设置
           </h3>
-          <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
-            <Icon name="x" size={14} className="mr-1 inline-block" />
-            关闭
-          </button>
+          {onClose && (
+            <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
+              <Icon name="x" size={14} className="mr-1 inline-block" />
+              关闭
+            </button>
+          )}
         </div>
 
         {/* 壁纸库 */}
@@ -297,6 +299,14 @@ export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () 
         </div>
 
         {msg && <p className={`mt-3 text-xs ${msg.startsWith('✓') ? 'text-green-400' : 'text-red-400'}`}>{msg}</p>}
+    </>
+  )
+}
+
+export function AppearanceModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <ModalFrame open={open} onClose={onClose} cardClass="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900/60 p-5 backdrop-blur-md">
+      <AppearancePanel onClose={onClose} />
     </ModalFrame>
   )
 }

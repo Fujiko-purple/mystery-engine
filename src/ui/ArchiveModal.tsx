@@ -139,7 +139,7 @@ function ArchiveImages({ entry }: { entry: ArchiveEntry }) {
   )
 }
 
-export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ArchivePanel({ onClose }: { onClose?: () => void }) {
   const archive = useGameStore((s) => s.archive)
   const removeArchiveEntry = useGameStore((s) => s.removeArchiveEntry)
   const replayArchive = useGameStore((s) => s.replayArchive)
@@ -148,8 +148,8 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
   // 弹窗关闭时滚动区不在 DOM,open 变化才触发 effect 重跑,否则首次打开列表 lenis 未初始化)
   const detailRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  useSmoothScroll(detailRef, { allowNestedScroll: true, active: open && !!selected })
-  useSmoothScroll(listRef, { allowNestedScroll: true, active: open && !selected })
+  useSmoothScroll(detailRef, { allowNestedScroll: true, active: !!selected })
+  useSmoothScroll(listRef, { allowNestedScroll: true, active: !selected })
   /** 详情滑下去后浮现返回图标(顶部操作行已滚走,需快捷返回) */
   const [showBack, setShowBack] = useState(false)
   const onDetailScroll = () => {
@@ -169,21 +169,19 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
   }
 
   return (
-    <ModalFrame
-      open={open}
-      onClose={onClose}
-      cardClass="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900/60 shadow-2xl backdrop-blur-md"
-    >
+    <div className="flex h-full min-h-0 flex-col">
         {/* 头部 */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
             <Icon name="book" size={16} />
             档案库({archive.length} 个完结案件)
           </h3>
-          <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
-            <Icon name="x" size={14} className="mr-1 inline-block" />
-            关闭
-          </button>
+          {onClose && (
+            <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
+              <Icon name="x" size={14} className="mr-1 inline-block" />
+              关闭
+            </button>
+          )}
         </div>
 
         {selected ? (
@@ -350,6 +348,18 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
             ))}
           </div>
         )}
+    </div>
+  )
+}
+
+export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <ModalFrame
+      open={open}
+      onClose={onClose}
+      cardClass="flex h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-700 bg-slate-900/60 shadow-2xl backdrop-blur-md"
+    >
+      <ArchivePanel onClose={onClose} />
     </ModalFrame>
   )
 }

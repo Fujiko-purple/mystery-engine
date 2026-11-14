@@ -48,6 +48,9 @@ interface ChatOptions {
   stage?: string
   /** 治理中心:提示词 id(如 action-protocol) */
   promptId?: string
+  /** 治理中心:本局 id / 回合号 */
+  runId?: string
+  turn?: number
 }
 
 /** 流式增量回调:前端可实时展示思维链/正文,不用等全部生成完 */
@@ -455,6 +458,8 @@ async function recordTrace(
   const promptVersion = opts.promptId ? await getPromptVersion(opts.promptId) : null
   void traceAppend({
     ts: new Date().toISOString(),
+    runId: opts.runId ?? null,
+    turn: opts.turn ?? null,
     stage: opts.stage ?? 'unknown',
     promptId: opts.promptId ?? null,
     promptVersion,

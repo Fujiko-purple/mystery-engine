@@ -28,6 +28,8 @@ if (g.process?.env?.DEBUG_TOOLS) {
 export interface GameSession {
   state: GameState
   messages: LlmMessage[]
+  /** 本局 id:Trace / Turn 记录按此分组 */
+  runId: string
   /** 增量对话流:已记录的消息数(用于聊天式日志去重;裁剪后自动校正) */
   msgLogged?: number
   /** 剧情彩蛋候选池(注入游戏回合 system,让 AI 在正文中让旧案人物客串;不进入真相结构) */
@@ -38,7 +40,7 @@ export interface GameSession {
 
 /** 新建会话 */
 export function newSession(): GameSession {
-  return { state: createInitialState(), messages: [], msgLogged: 0 }
+  return { state: createInitialState(), messages: [], msgLogged: 0, runId: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` }
 }
 
 /**
@@ -282,7 +284,7 @@ async function runTurnInner(
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     // 终局守卫:工具已把 phase 置为 ended(accuse/负面满→社交失败)后,不再发起新的 AI 请求
     if (session.state.phase === 'ended') break
-    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), gameTools(session), { stage, promptId: ({ turn: 'action-protocol', opening: 'start-game-prompt', scene_generate: 'scene-protocol', reasoning: 'reasoning-prompt', accuse: 'accuse-prompt' } as Record<string, string>)[stage] }, callbacks)
+    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), gameTools(session), { stage, promptId: ({ turn: 'action-protocol', opening: 'start-game-prompt', scene_generate: 'scene-protocol', reasoning: 'reasoning-prompt', accuse: 'accuse-prompt' } as Record<string, string>)[stage], runId: session.runId, turn: session.state.turnCount }, callbacks)
     truncated = truncated || !!isTruncated
     // 记录思维链(取最后一次回复的,供前端诊断查看)
     if (reasoning) finalReasoning = reasoning
@@ -433,7 +435,7 @@ async function forceRewrite(
     content:
       '【引擎强制】你的正文为空、只是占位话、夹带了选项列表、被截断、过短、或与上一回合重复开头!请立即输出有效的正文:第一段直接描写玩家刚才行动的直接结果——被问的 NPC 如何回应(原话)、看到了什么细节、现场发生了什么。严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形");严禁用"已登记…""正文已在上一段呈现""接下来…由你决定""请继续调查"等总结-指导式文本代替叙事——必须让玩家经历调查过程(翻开了什么、看到了什么、环境如何);严禁复制上一回合的句子开头。禁止输出"已生成回应完毕""等待玩家下一步行动"等占位文本;严禁在正文中列出选项(禁止「选项:」和 "1. 2. 3." 这类序号,选项由引擎生成)。本轮不允许调用任何工具,只输出正文。',
   })
-  const retry = await chatCompletion(await buildMessages(session), [], { stage, promptId: stage === 'turn' ? 'action-protocol' : undefined }, callbacks)
+  const retry = await chatCompletion(await buildMessages(session), [], { stage, promptId: stage === 'turn' ? 'action-protocol' : undefined, runId: session.runId, turn: session.state.turnCount }, callbacks)
   const text = retry.content?.trim() ?? ''
   return {
     text: retry.truncated || isPlaceholderText(text) ? '(AI 未产生有效回复,请重试)' : text,
@@ -467,7 +469,7 @@ function autoChargeAp(session: GameSession, userContent: string): void {
  */
 async function retryWithTools(session: GameSession, instruction: string, callbacks: StreamCallbacks, stage = 'turn'): Promise<void> {
   session.messages.push({ role: 'user', content: instruction })
-  const retry = await chatCompletion(await buildMessages(session), gameTools(session), { stage }, callbacks)
+  const retry = await chatCompletion(await buildMessages(session), gameTools(session), { stage, runId: session.runId, turn: session.state.turnCount }, callbacks)
   if (retry.toolCalls.length > 0) {
     session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
     for (const call of retry.toolCalls) {
@@ -804,7 +806,7 @@ export async function generateTruth(
     let lastError = ''
     for (let attempt = 0; attempt < 3 && !truth; attempt++) {
       try {
-        const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), { stage: 'truth_generate', promptId: 'truth-protocol' }, callbacks)
+        const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), { stage: 'truth_generate', promptId: 'truth-protocol', runId: session.runId, turn: session.state.turnCount }, callbacks)
         const call = toolCalls.find((t) => t.name === truthToolName)
         if (!call) {
           // 没调/调错工具:补齐消息链后回弹
@@ -849,7 +851,7 @@ export async function generateTruth(
         content: `【审查未通过】审查意见:\n${review.advice}\n请根据意见修正真相,重新调用 ${truthToolName} 提交修正后的完整真相。`,
       })
       try {
-        const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), { stage: 'truth_revise', promptId: 'truth-protocol' }, callbacks)
+        const { toolCalls } = await chatCompletion(await buildMessages(session), truthTools(), { stage: 'truth_revise', promptId: 'truth-protocol', runId: session.runId, turn: session.state.turnCount }, callbacks)
         const call = toolCalls.find((t) => t.name === truthToolName)
         if (!call) {
           pushRawTools(session, toolCalls, `本回合只能调用 ${truthToolName} 提交修正后的真相`)
@@ -911,7 +913,7 @@ async function reviewTruth(
     role: 'user',
     content: reviewTemplate.replace('{{truthJson}}', JSON.stringify(truth, null, 1)),
   })
-  const retry = await chatCompletion(await buildMessages(session), [], { stage: 'truth_review', promptId: 'truth-review' }, callbacks)
+  const retry = await chatCompletion(await buildMessages(session), [], { stage: 'truth_review', promptId: 'truth-review', runId: session.runId, turn: session.state.turnCount }, callbacks)
   const text = retry.content ?? ''
   const pass = /审查结论\s*[:：]\s*PASS/i.test(text)
   const m = text.match(/修改意见\s*[:：]\s*([\s\S]*)/)
