@@ -167,8 +167,6 @@ function PipelinePanel() {
   }, [])
 
   const selected = PIPELINE_STAGES.find((s) => s.id === selectedId) ?? PIPELINE_STAGES[0]
-  const nodeH = 104
-  const contentH = PIPELINE_STAGES.length * nodeH + 24
 
   function zoomAt(next: number, clientX?: number, clientY?: number) {
     const z = Math.min(1.6, Math.max(0.55, next))
@@ -183,10 +181,11 @@ function PipelinePanel() {
   return (
     <div className="flex h-full min-h-0 gap-3">
       <div className="min-w-0 flex-1">
-        <SectionTitle title="流程" desc="滚轮缩放、拖拽空白处平移;点击节点在右侧直接改提示词和模型。" />
+        <SectionTitle title="流程" desc="滚轮缩放、拖拽空白平移;点击节点在右侧改提示词和模型。" />
         <div
           ref={viewportRef}
           className="relative h-[58vh] touch-none select-none overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60 cursor-grab active:cursor-grabbing"
+          style={{ backgroundImage: 'radial-gradient(circle, rgba(148,163,184,0.16) 1px, transparent 1px)', backgroundSize: '18px 18px' }}
           onWheel={(e) => {
             e.preventDefault()
             zoomAt(zoom - e.deltaY * 0.0012, e.clientX, e.clientY)
@@ -207,46 +206,52 @@ function PipelinePanel() {
           }}
           onPointerCancel={() => { dragRef.current = null }}
         >
-          <div className="absolute left-2 top-2 z-20 flex gap-1">
+          <div className="absolute left-3 top-3 z-20 flex items-center gap-1">
             <button onClick={() => zoomAt(zoom + 0.1)} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">＋</button>
             <button onClick={() => zoomAt(zoom - 0.1)} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">－</button>
             <button onClick={() => { setZoom(1); setPan({ x: 24, y: 12 }) }} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-[10px] text-slate-400">重置</button>
-            <span className="self-center px-1 text-[10px] text-slate-600">{Math.round(zoom * 100)}%</span>
+            <span className="px-1 text-[10px] text-slate-600">{Math.round(zoom * 100)}%</span>
           </div>
           <div
-            className="pointer-events-none absolute left-0 top-0 will-change-transform"
+            className="pointer-events-none absolute left-0 top-0 w-[430px] will-change-transform"
             style={{ transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px) scale(' + zoom + ')' , transformOrigin: '0 0' }}
           >
-            <svg width="480" height={contentH} className="absolute left-0 top-0">
-              <line x1="36" y1="40" x2="36" y2={contentH - 20} stroke="rgb(71 85 105)" strokeWidth="1" strokeDasharray="3 4" />
-            </svg>
-            {PIPELINE_STAGES.map((stage, i) => {
-              const def = PROMPT_DEFS.find((p) => p.id === stage.promptId)
-              const model = stage.promptId ? getLlmConfig(stage.id).model : '程序执行'
-              const active = selectedId === stage.id
-              return (
-                <div key={stage.id} className="pointer-events-auto absolute flex items-start gap-3" style={{ left: 12, top: 18 + i * nodeH }}>
-                  <div className={'mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border ' + (active ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-600 bg-slate-900 text-slate-400')}>
-                    <Icon name={stage.icon} size={15} />
+            <div className="flex flex-col px-5 py-5">
+              {PIPELINE_STAGES.map((stage, i) => {
+                const def = PROMPT_DEFS.find((p) => p.id === stage.promptId)
+                const model = stage.promptId ? getLlmConfig(stage.id).model : '程序执行'
+                const active = selectedId === stage.id
+                return (
+                  <div key={stage.id} className="relative pb-7 pl-11 last:pb-0">
+                    {i < PIPELINE_STAGES.length - 1 && (
+                      <>
+                        <span className="absolute left-[15px] top-8 bottom-0 w-px bg-slate-700" />
+                        <span className="absolute bottom-1 left-[9px] text-[11px] text-slate-600">▾</span>
+                      </>
+                    )}
+                    <div className={'absolute left-0 top-0 flex h-8 w-8 items-center justify-center rounded-full border ' + (active ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-600 bg-slate-900 text-slate-400')}>
+                      <Icon name={stage.icon} size={15} />
+                    </div>
+                    <button
+                      onClick={() => setSelectedId(stage.id)}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className={'pointer-events-auto inline-flex max-w-[300px] flex-col items-start rounded-lg border px-3 py-1.5 text-left transition ' + (active ? 'border-violet-500/60 bg-violet-500/10' : 'border-slate-700/80 bg-slate-900/80 hover:border-slate-500')}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                        <span className="text-[10px] text-slate-500">{i + 1}.</span>
+                        {stage.name}
+                      </span>
+                      <span className="mt-1 flex flex-wrap items-center gap-1 text-[9px] text-slate-500">
+                        <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name={def?.icon ?? 'note'} size={9} />{def?.id ?? '程序执行'}</span>
+                        <span className="inline-flex items-center gap-0.5 rounded bg-slate-950/70 px-1 py-0.5"><Icon name="brain" size={9} />{model || '未选择'}</span>
+                        <span className="rounded bg-slate-950/70 px-1 py-0.5">{stage.kind}</span>
+                      </span>
+                    </button>
+                    <div className="mt-1 max-w-[300px] text-[10px] leading-relaxed text-slate-500">{stage.description}</div>
                   </div>
-                  <button
-                    onClick={() => setSelectedId(stage.id)}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className={'w-[360px] rounded-lg border px-3 py-2 text-left transition ' + (active ? 'border-violet-500/60 bg-violet-500/10' : 'border-slate-800 bg-slate-950/80 hover:border-slate-600')}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-slate-200">{i + 1}. {stage.name}</span>
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-500">{stage.kind}</span>
-                    </div>
-                    <div className="mt-0.5 truncate text-[11px] text-slate-500">{stage.description}</div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
-                      <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5"><Icon name={def?.icon ?? 'note'} size={10} />{def?.id ?? '无提示词'}</span>
-                      <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5"><Icon name="brain" size={10} />{model || '未选择'}</span>
-                    </div>
-                  </button>
-                </div>
-              )
-            })}
+                )
+              })}
+            </div>
           </div>
         </div>
       </div>
@@ -321,6 +326,7 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold text-slate-200">{stage.name}</div>
           <div className="text-[10px] text-slate-500">{stage.id} · {stage.role}</div>
+          <div className="mt-0.5 text-[10px] leading-relaxed text-slate-600">{stage.description}</div>
         </div>
       </div>
       {def ? (
