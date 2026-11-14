@@ -37,9 +37,15 @@ export interface LlmModelChoice {
 }
 
 /** 治理中心:全局/角色/阶段模型路由(stage > role > selection) */
+export interface LlmStageParams {
+  temperature?: number
+  maxTokens?: number
+}
+
 export interface LlmRouting {
   roles: Record<string, LlmModelChoice>
   stages: Record<string, LlmModelChoice>
+  params: Record<string, LlmStageParams>
 }
 
 /** 引擎读取的当前配置:档案 + 游玩时选中的模型 */
@@ -271,11 +277,11 @@ const STAGE_ROLE: Record<string, string> = {
 export function loadLlmRouting(): LlmRouting {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ROUTING_KEY) : null
-    if (!raw) return { roles: {}, stages: {} }
+    if (!raw) return { roles: {}, stages: {}, params: {} }
     const parsed = JSON.parse(raw) as Partial<LlmRouting>
-    return { roles: parsed.roles ?? {}, stages: parsed.stages ?? {} }
+    return { roles: parsed.roles ?? {}, stages: parsed.stages ?? {}, params: parsed.params ?? {} }
   } catch {
-    return { roles: {}, stages: {} }
+    return { roles: {}, stages: {}, params: {} }
   }
 }
 
@@ -304,6 +310,12 @@ export function resolveLlmChoice(stage?: string): LlmModelChoice | null {
 /** 阶段默认角色(UI 展示用) */
 export function stageRole(stage: string): string {
   return STAGE_ROLE[stage] ?? 'narrator'
+}
+
+/** 阶段级生成参数(可选):temperature / maxTokens */
+export function getLlmStageParams(stage?: string): LlmStageParams {
+  if (!stage) return {}
+  return loadLlmRouting().params[stage] ?? {}
 }
 
 /** 引擎读取当前选中的「档案 + 模型」;未选择时返回空配置 */

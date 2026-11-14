@@ -6,7 +6,7 @@
  */
 
 import type { LlmTool } from './tools'
-import { getLlmConfig, type LlmConfig, type LlmProfile } from '../config'
+import { getLlmConfig, getLlmStageParams, type LlmConfig, type LlmProfile } from '../config'
 import { logChat, traceAppend } from '../log'
 import { getPromptVersion } from './prompt-loader'
 
@@ -486,20 +486,26 @@ export async function chatCompletion(
   cfgOverride?: LlmConfig,
 ): Promise<ChatResult> {
   const cfg = cfgOverride ?? getLlmConfig(opts.stage)
+  const stageParams = getLlmStageParams(opts.stage)
+  const effectiveOpts = {
+    ...opts,
+    temperature: opts.temperature ?? stageParams.temperature,
+    maxTokens: opts.maxTokens ?? stageParams.maxTokens,
+  }
   const startedAt = Date.now()
   // Node 测试模式可用 LLM_MODEL 环境变量覆盖模型(浏览器无此环境变量,不受影响)
   const model = g.process?.env?.LLM_MODEL || cfg.model || cfg.models?.[0]?.id || ''
   if (!model) throw new Error('未配置模型:请在「API」设置里填写或选择模型')
   /** 同一端点+模型共享学习到的输出上限 */
   const cacheKey = `${cfg.baseUrl}|${model}`
-  const call = <T,>(run: (maxTokens: number) => Promise<T>) => withTokenFallback(opts.maxTokens, cacheKey, run)
+  const call = <T,>(run: (maxTokens: number) => Promise<T>) => withTokenFallback(effectiveOpts.maxTokens, cacheKey, run)
 
   // Node 直连模式(测试脚本):OpenAI 兼容协议非流式直连
   const nodeEndpoint = g.process?.env?.LLM_ENDPOINT
   if (nodeEndpoint) {
     const nodeKey = g.process?.env?.LLM_API_KEY ?? g.process?.env?.DEEPSEEK_API_KEY ?? ''
     return call(async (maxTokens): Promise<ChatResult> => {
-      const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens }), model }
+      const body = { ...buildOpenAiBody(messages, tools, { ...effectiveOpts, maxTokens }), model }
       try {
         const res = await fetch(nodeEndpoint, {
           method: 'POST',
@@ -526,7 +532,7 @@ export async function chatCompletion(
   // 浏览器:Anthropic 协议走专用路径(非流式)
   if (cfg.protocol === 'anthropic') {
     return call(async (maxTokens): Promise<ChatResult> => {
-      const body = { ...toAnthropic(messages, tools, { ...opts, maxTokens }), model }
+      const body = { ...toAnthropic(messages, tools, { ...effectiveOpts, maxTokens }), model }
       try {
         const res = await fetch('/api/anthropic/messages', {
           method: 'POST',
@@ -552,7 +558,7 @@ export async function chatCompletion(
 
   // 浏览器:OpenAI 兼容协议 → 流式(Key/Base 经请求头传给本地代理)
   return call(async (maxTokens): Promise<ChatResult> => {
-    const body = { ...buildOpenAiBody(messages, tools, { ...opts, maxTokens }), model }
+    const body = { ...buildOpenAiBody(messages, tools, { ...effectiveOpts, maxTokens }), model }
     try {
       const result = await chatStreamOpenAi(
         '/api/chat/completions',

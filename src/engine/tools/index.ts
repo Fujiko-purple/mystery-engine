@@ -24,6 +24,7 @@ import { save_case_outline } from './save-case-outline'
 import { accuse } from './accuse'
 import { add_easter_egg } from './easter-egg'
 import { add_scene_image } from './add-scene-image'
+import { submit_turn } from './submit-turn'
 
 /** 全部工具定义(顺序保持 tools.ts 现状) */
 export const TOOL_DEFS: ToolDef[] = [
@@ -42,6 +43,7 @@ export const TOOL_DEFS: ToolDef[] = [
   accuse,
   add_easter_egg,
   add_scene_image,
+  submit_turn,
 ]
 
 // 构建时校验:重名 / 缺 schema → throw,防止静默覆盖

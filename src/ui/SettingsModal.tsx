@@ -154,12 +154,12 @@ function OverviewPanel({ onOpenTrace }: { onOpenTrace: () => void }) {
 
 function PipelinePanel() {
   const [zoom, setZoom] = useState(1)
-  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [pan, setPan] = useState({ x: 24, y: 12 })
   const [selectedId, setSelectedId] = useState<string>(PIPELINE_STAGES[0]?.id ?? '')
   const [, forceRefresh] = useState(0)
+  const viewportRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
 
-  // 模型路由变更后刷新节点上的「实际生效模型」
   useEffect(() => {
     const refresh = () => forceRefresh((v) => v + 1)
     window.addEventListener('llm-profiles-changed', refresh)
@@ -167,18 +167,29 @@ function PipelinePanel() {
   }, [])
 
   const selected = PIPELINE_STAGES.find((s) => s.id === selectedId) ?? PIPELINE_STAGES[0]
-  const nodeH = 118
-  const contentH = PIPELINE_STAGES.length * nodeH + 40
+  const nodeH = 104
+  const contentH = PIPELINE_STAGES.length * nodeH + 24
+
+  function zoomAt(next: number, clientX?: number, clientY?: number) {
+    const z = Math.min(1.6, Math.max(0.55, next))
+    const rect = viewportRef.current?.getBoundingClientRect()
+    if (!rect) { setZoom(z); return }
+    const x = (clientX ?? rect.left + rect.width / 2) - rect.left
+    const y = (clientY ?? rect.top + rect.height / 2) - rect.top
+    setPan((p) => ({ x: x - ((x - p.x) * z) / zoom, y: y - ((y - p.y) * z) / zoom }))
+    setZoom(z)
+  }
 
   return (
     <div className="flex h-full min-h-0 gap-3">
       <div className="min-w-0 flex-1">
-        <SectionTitle title="流程" desc="可缩放/拖拽的数据流画布;点击节点在右侧直接编辑提示词与模型。" />
+        <SectionTitle title="流程" desc="滚轮缩放、拖拽空白处平移;点击节点在右侧直接改提示词和模型。" />
         <div
-          className="relative h-[58vh] overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60"
+          ref={viewportRef}
+          className="relative h-[58vh] touch-none select-none overflow-hidden rounded-xl border border-slate-800 bg-slate-950/60 cursor-grab active:cursor-grabbing"
           onWheel={(e) => {
             e.preventDefault()
-            setZoom((z) => Math.min(1.6, Math.max(0.55, z - e.deltaY * 0.001)))
+            zoomAt(zoom - e.deltaY * 0.0012, e.clientX, e.clientY)
           }}
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest('button')) return
@@ -192,41 +203,45 @@ function PipelinePanel() {
           }}
           onPointerUp={(e) => {
             dragRef.current = null
-            e.currentTarget.releasePointerCapture(e.pointerId)
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
           }}
+          onPointerCancel={() => { dragRef.current = null }}
         >
-          <div className="absolute left-3 top-3 z-20 flex gap-1">
-            <button onClick={() => setZoom((z) => Math.min(1.6, z + 0.1))} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">＋</button>
-            <button onClick={() => setZoom((z) => Math.max(0.55, z - 0.1))} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">－</button>
-            <button onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-[10px] text-slate-400">重置</button>
+          <div className="absolute left-2 top-2 z-20 flex gap-1">
+            <button onClick={() => zoomAt(zoom + 0.1)} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">＋</button>
+            <button onClick={() => zoomAt(zoom - 0.1)} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">－</button>
+            <button onClick={() => { setZoom(1); setPan({ x: 24, y: 12 }) }} className="rounded border border-slate-700 bg-slate-900/90 px-2 py-1 text-[10px] text-slate-400">重置</button>
+            <span className="self-center px-1 text-[10px] text-slate-600">{Math.round(zoom * 100)}%</span>
           </div>
           <div
-            className="absolute left-0 top-0"
+            className="pointer-events-none absolute left-0 top-0 will-change-transform"
             style={{ transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px) scale(' + zoom + ')' , transformOrigin: '0 0' }}
           >
-            <svg width="640" height={contentH} className="absolute left-0 top-0">
-              <line x1="56" y1="56" x2="56" y2={contentH - 36} stroke="rgb(71 85 105)" strokeWidth="1" strokeDasharray="3 4" />
+            <svg width="480" height={contentH} className="absolute left-0 top-0">
+              <line x1="36" y1="40" x2="36" y2={contentH - 20} stroke="rgb(71 85 105)" strokeWidth="1" strokeDasharray="3 4" />
             </svg>
             {PIPELINE_STAGES.map((stage, i) => {
               const def = PROMPT_DEFS.find((p) => p.id === stage.promptId)
               const model = stage.promptId ? getLlmConfig(stage.id).model : '程序执行'
+              const active = selectedId === stage.id
               return (
-                <div key={stage.id} className="absolute flex items-center gap-3" style={{ left: 28, top: 32 + i * nodeH }}>
-                  <div className={'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ' + (selectedId === stage.id ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-600 bg-slate-900 text-slate-400')}>
-                    <Icon name={stage.icon} size={16} />
+                <div key={stage.id} className="pointer-events-auto absolute flex items-start gap-3" style={{ left: 12, top: 18 + i * nodeH }}>
+                  <div className={'mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border ' + (active ? 'border-violet-400 bg-violet-500/20 text-violet-200' : 'border-slate-600 bg-slate-900 text-slate-400')}>
+                    <Icon name={stage.icon} size={15} />
                   </div>
                   <button
                     onClick={() => setSelectedId(stage.id)}
-                    className={'w-[500px] rounded-xl border p-3 text-left transition ' + (selectedId === stage.id ? 'border-violet-500/60 bg-violet-500/10' : 'border-slate-800 bg-slate-950/80 hover:border-slate-600')}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className={'w-[360px] rounded-lg border px-3 py-2 text-left transition ' + (active ? 'border-violet-500/60 bg-violet-500/10' : 'border-slate-800 bg-slate-950/80 hover:border-slate-600')}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold text-slate-200">{i + 1}. {stage.name}</span>
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">{stage.kind}</span>
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-500">{stage.kind}</span>
                     </div>
-                    <div className="mt-1 text-xs text-slate-500">{stage.description}</div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                      <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5"><Icon name={def?.icon ?? 'note'} size={11} />{def?.id ?? '无提示词'}</span>
-                      <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5"><Icon name="brain" size={11} />{model || '未选择模型'}</span>
+                    <div className="mt-0.5 truncate text-[11px] text-slate-500">{stage.description}</div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                      <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5"><Icon name={def?.icon ?? 'note'} size={10} />{def?.id ?? '无提示词'}</span>
+                      <span className="inline-flex items-center gap-1 rounded bg-slate-900 px-1.5 py-0.5"><Icon name="brain" size={10} />{model || '未选择'}</span>
                     </div>
                   </button>
                 </div>
@@ -235,7 +250,7 @@ function PipelinePanel() {
           </div>
         </div>
       </div>
-      <div className="w-[360px] shrink-0 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+      <div className="flex w-[330px] shrink-0 flex-col overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/40 p-3">
         {selected && <StageInspector stage={selected} key={selected.id} />}
       </div>
     </div>
@@ -251,14 +266,13 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
   const def = PROMPT_DEFS.find((p) => p.id === stage.promptId)
   const options = useMemo(() => choiceOptions(profiles), [profiles])
   const choice = resolveLlmChoice(stage.id)
+  const stageParams = routing.params[stage.id] ?? {}
 
   async function loadOverrides() {
     const d = (await (await fetch('/api/prompts')).json()) as { overrides?: Record<string, PromptOverride> }
     setOverrides(d.overrides ?? {})
   }
-  useEffect(() => {
-    void loadOverrides()
-  }, [])
+  useEffect(() => { void loadOverrides() }, [])
   useEffect(() => {
     if (def) setDraft(overrides[def.id]?.text ?? def.defaultText)
     setMsg('')
@@ -270,7 +284,7 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
     if (!res.ok) { setMsg('✗ ' + await res.text()); return }
     window.dispatchEvent(new Event('prompts-changed'))
     await loadOverrides()
-    setMsg('✓ 已保存;下一轮生效')
+    setMsg('✓ 已保存')
   }
   async function resetPrompt() {
     if (!def) return
@@ -287,9 +301,21 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
     setRouting(next)
     saveLlmRouting(next)
   }
+  function setStageParam(key: 'temperature' | 'maxTokens', raw: string) {
+    const value = raw === '' ? undefined : Number(raw)
+    if (value !== undefined && (!Number.isFinite(value) || value < 0)) return
+    const next = { ...routing, params: { ...routing.params } }
+    const current = { ...(next.params[stage.id] ?? {}) }
+    if (value === undefined) delete current[key]
+    else current[key] = value
+    if (Object.keys(current).length) next.params[stage.id] = current
+    else delete next.params[stage.id]
+    setRouting(next)
+    saveLlmRouting(next)
+  }
 
   return (
-    <div className="text-xs">
+    <div className="flex h-full flex-col text-xs">
       <div className="mb-2 flex items-center gap-2">
         <span className="flex h-7 w-7 items-center justify-center rounded-full bg-violet-500/15 text-violet-200"><Icon name={stage.icon} size={14} /></span>
         <div className="min-w-0">
@@ -307,7 +333,7 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             spellCheck={false}
-            className="h-48 w-full resize-none rounded-lg border border-slate-700 bg-slate-950 p-2 font-mono text-[11px] leading-relaxed text-slate-300 outline-none focus:border-violet-500"
+            className="min-h-[180px] flex-1 resize-none rounded-lg border border-slate-700 bg-slate-950 p-2 font-mono text-[11px] leading-relaxed text-slate-300 outline-none focus:border-violet-500"
           />
           <div className="mt-1 flex gap-1.5">
             <button onClick={() => void savePrompt()} className="rounded bg-violet-600 px-2 py-1 text-[11px] text-white hover:bg-violet-500">保存提示词</button>
@@ -328,6 +354,33 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
           <option value="">继承角色({stageRole(stage.id)})</option>
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <label className="text-[10px] text-slate-500">
+            温度
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              max="2"
+              value={stageParams.temperature ?? ''}
+              onChange={(e) => setStageParam('temperature', e.target.value)}
+              placeholder="默认"
+              className="mt-0.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none"
+            />
+          </label>
+          <label className="text-[10px] text-slate-500">
+            最大 tokens
+            <input
+              type="number"
+              step="1024"
+              min="256"
+              value={stageParams.maxTokens ?? ''}
+              onChange={(e) => setStageParam('maxTokens', e.target.value)}
+              placeholder="自动"
+              className="mt-0.5 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none"
+            />
+          </label>
+        </div>
       </div>
     </div>
   )

@@ -182,6 +182,23 @@ async function main() {
   check('去重取最新(非重玩局)', topics.includes('摘要-结局一') && !topics.includes('摘要-结局二'), topics.slice(0, 80))
   check('空列表不注入', buildHistoryTopics([]) === '', `topic=${buildHistoryTopics([])}`)
 
+  // 10.5 submit_turn 单次原子提交
+  console.log('\n── submit_turn 单次提交 ──')
+  const rSubmit = apply(createInitialState(), 'submit_turn', {
+    body: '正文',
+    options: [{ text: '继续调查', cost: 1 }],
+    clues: [
+      { category: '证言', text: '证词一', ref: 'c1' },
+      { category: '物证', text: '物证二', ref: 'c2' },
+    ],
+    suspicions: [{ text: '谁在说谎?' }],
+    links: [{ fromRef: 'c1', toRef: 'c2', relation: '✓' }],
+  })
+  check('submit_turn 成功', rSubmit.result.ok, JSON.stringify(rSubmit.result))
+  check('submit_turn 登记 2 条线索', rSubmit.state.clues.length === 2, 'clues=' + rSubmit.state.clues.length)
+  check('submit_turn 建立 1 条关系', rSubmit.state.clueLinks.length === 1, 'links=' + rSubmit.state.clueLinks.length)
+  check('submit_turn 设置选项', rSubmit.state.options.some((o) => o.text === '继续调查'), 'options=' + rSubmit.state.options.length)
+
   // 11. 案件名与地点分离(玩家中途 set_scene 不能改档案身份)
   console.log('\n── 案件名 / 地点分离 ──')
   const s11 = apply(
