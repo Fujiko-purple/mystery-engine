@@ -145,7 +145,13 @@ export interface CaseTruth {
   /** 关键证据:≥1 条,每条 = 线索 + 它如何揭示真相 */
   keyEvidence: CaseTruthEvidence[]
   /** 关键角色:≥1 个(一人分饰多角时 1 个也成立) */
-  npcs: Array<{ name: string; identity: string; secret?: string }>
+  npcs: Array<{
+    name: string
+    identity: string
+    secret?: string
+    /** 可选场景归属(NPC Knowledge 按当前场景过滤;缺省=不限制) */
+    scene?: string
+  }>
   /** 凶手与动机(仅 murder/mystery 形态) */
   murderer?: { identity: string; motive: string }
   /** 手法机制(仅 murder/mystery 形态,物理/化学/机械原理,必须可验证) */

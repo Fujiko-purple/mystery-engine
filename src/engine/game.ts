@@ -7,6 +7,16 @@
 import { applyTool, createInitialState, checkApExhausted } from './state'
 import { buildSystemPrompt, formatNarrativeAnchor, formatNarrativeMemo, formatTruthMemo } from './prompt'
 import { buildEvidenceSnapshot, syncEvidenceDiscovery, type EvidenceSnapshot } from './evidence'
+import {
+  DEFAULT_CONTEXT_TOKEN_BUDGET,
+  buildContext,
+  mergeNarrativeMemory,
+  planHistoryWindow,
+  toGameStateView,
+  type ContextBuildStats,
+  type NarrativeMemory,
+} from '../domain/context-builder'
+import { buildNpcKnowledge } from '../domain/npc-knowledge'
 import { loadPrompt } from './prompt-loader'
 import {
   getPipelineNode,
@@ -35,7 +45,6 @@ import { getEffectiveTools } from '../governance/tool-schema-registry'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
 import { logChat } from '../log'
 import type { GameState, Difficulty, CaseTruth } from './types'
-import { CLUE_ICONS } from './types'
 
 /** 单回合内工具调用循环上限(防死循环;也限制 AI 一回合连续推进多个剧情) */
 const MAX_TOOL_ROUNDS = 4
@@ -69,6 +78,10 @@ export interface GameSession {
    * undefined = 无暂停;存在时状态机应展示 gate,玩家决定后调用 resumeGenerateTruth。
    */
   pipelinePause?: PipelinePauseState
+  /** 历史压缩记忆(只驻留内存;按回合持续合并被裁掉的消息) */
+  narrativeMemory?: NarrativeMemory
+  /** 最近一次上下文构建统计(Trace/调试用) */
+  lastContextStats?: ContextBuildStats
 }
 
 /** 新建会话 */
@@ -142,71 +155,34 @@ function stageBinding(stage: string, fallbackPromptId: string): StageBinding {
 }
 
 /**
- * 状态快照 → 紧凑文本(给 AI 的只读权威数据)
- * 线索/疑点带编号 [N],供 add_link / resolve_suspicion 引用
- */
-function buildSnapshot(state: GameState): string {
-  const lines: string[] = []
-  lines.push('【当前游戏状态】(只读权威数据,编号供工具引用)')
-  lines.push(
-    `案件: ${state.caseName || state.sceneName || '未定'} | 当前地点: ${state.sceneName || '未定'}${state.difficulty ? ` | 难度: ${state.difficulty}` : ''} | 回合: ${state.turnCount}`,
-  )
-  lines.push(`行动点: ${state.ap}/${state.maxAp} | 负面影响: ${state.negativeImpacts}/${state.maxNegativeImpacts}`)
-
-  if (state.clues.length) {
-    lines.push('已发现线索:')
-    for (const [i, c] of state.clues.entries()) {
-      lines.push(`[${i + 1}] ${CLUE_ICONS[c.category]} ${c.category}: ${c.text}${c.isKey ? ' (关键)' : ''}`)
-    }
-  }
-  if (state.suspicions.length) {
-    lines.push('待解疑点:')
-    for (const [i, s] of state.suspicions.entries()) {
-      lines.push(`[${i + 1}] ❓ ${s.text}${s.resolved ? ' (已解决)' : ''}`)
-    }
-  }
-  if (state.clueLinks.length) {
-    lines.push('已知线索关系:')
-    const byId = new Map(state.clues.map((c) => [c.id, c]))
-    for (const l of state.clueLinks) {
-      const a = byId.get(l.fromId)
-      const b = byId.get(l.toId)
-      if (!a || !b) continue
-      lines.push(`[${state.clues.indexOf(a) + 1}] ${l.relation} [${state.clues.indexOf(b) + 1}]${l.note ? ` (${l.note})` : ''}`)
-    }
-  }
-  return lines.join('\n')
-}
-
-/**
  * 历史裁剪(滑动窗口)
  * 关键:tool 消息必须紧跟其前导 assistant(tool_calls) 消息,裁剪不能把链截断,
  * 否则会产生「孤儿 tool 消息」,API 会拒绝(400)。
+ *
+ * Phase 3:被裁掉的旧消息不再直接丢弃——先合并进 session.narrativeMemory
+ * (action/body + 关键事件索引 + NPC 原话来源),再物理裁剪,保证长局 NPC 不失忆。
  */
 function trimHistory(session: GameSession): void {
-  const msgs = session.messages
-  let cut = Math.max(0, msgs.length - HISTORY_LIMIT)
-  for (;;) {
-    const at = msgs[cut]
-    if (!at) break
-    if (at.role === 'tool') {
-      // 切割点落在 tool 消息上:向前找到其前导 assistant(tool_calls) 并整体保留
-      let j = cut - 1
-      while (j >= 0 && msgs[j].role !== 'assistant') j--
-      if (j >= 0 && msgs[j].tool_calls) {
-        cut = j
-        continue
-      }
-      cut++ // 数据异常:找不到前导,丢弃该孤儿消息
-      continue
-    }
-    break // 普通消息或 assistant(无 tool_calls):安全切割点
-  }
-  session.messages = msgs.slice(cut)
+  const plan = planHistoryWindow(session.messages, { maxMessages: HISTORY_LIMIT })
+  if (plan.start === 0) return
+  const startTurn = Math.max(1, session.state.turnCount - Math.ceil(session.messages.length / 2) + 1)
+  session.narrativeMemory = mergeNarrativeMemory(
+    session.narrativeMemory ?? null,
+    plan.droppedMessages,
+    toGameStateView(session.state),
+    { startTurn },
+  )
+  session.messages = session.messages.slice(plan.start)
 }
 
-/** 组装发送给 AI 的消息:规则 + 导演备忘录 + 快照 + 滑动窗口历史 */
-async function buildMessages(session: GameSession): Promise<LlmMessage[]> {
+/**
+ * 组装发送给 AI 的消息:ContextBuilder 三层
+ * system = 规则 + 叙事备忘录 + 彩蛋池;
+ * user   = Game State 快照 + 叙事可见证据 + NPC 可见知识 + Narrative Memory(仅历史被压缩时);
+ * 之后   = Event History 滑动窗口。
+ * 默认窗口 12 条/token 预算 24K,与旧行为在短局中逐字节一致(不注入记忆段)。
+ */
+async function buildMessages(session: GameSession, stage = 'turn'): Promise<LlmMessage[]> {
   trimHistory(session)
   // 增量对话流(chat.jsonl):记录上次记录之后新增的消息(像聊天记录,无冗余;
   // 裁剪删掉旧消息后校正计数,已记录的不重复)
@@ -221,16 +197,24 @@ async function buildMessages(session: GameSession): Promise<LlmMessage[]> {
   // (导演/审查/终局结算走 formatTruthMemo,见 generateTruth / accuse)
   const evidenceSnapshot = buildEvidenceSnapshot(session.state)
   session.evidenceSnapshot = evidenceSnapshot
-  const memo = session.state.caseTruth
-    ? `\n\n${formatNarrativeMemo(session.state.caseTruth, evidenceSnapshot.narrative)}`
-    : ''
+  const memo = session.state.caseTruth ? formatNarrativeMemo(session.state.caseTruth, evidenceSnapshot.narrative) : ''
   // 剧情彩蛋候选池:注入游戏回合上下文,让 AI 在正文中让旧案人物客串(不进入案件结构)
-  const eggPool = session.easterEggPool ? `\n\n${session.easterEggPool}` : ''
-  return [
-    { role: 'system', content: `${system}${memo}${eggPool}` },
-    { role: 'user', content: buildSnapshot(session.state) },
-    ...session.messages,
-  ]
+  const eggPool = session.easterEggPool ?? ''
+  const settingMemo = [memo, eggPool].filter(Boolean).join('\n\n')
+  const result = buildContext({
+    stage,
+    system,
+    gameState: toGameStateView(session.state),
+    evidence: evidenceSnapshot.narrative,
+    npcKnowledge: buildNpcKnowledge({ truth: session.state.caseTruth, evidence: evidenceSnapshot.narrative }),
+    history: session.messages,
+    narrativeMemory: session.narrativeMemory ?? null,
+    settingMemo,
+    tokenBudget: DEFAULT_CONTEXT_TOKEN_BUDGET,
+    maxHistoryMessages: HISTORY_LIMIT,
+  })
+  session.lastContextStats = result.stats
+  return result.messages as LlmMessage[]
 }
 
 /** 场景配图引导句(仅生图开关开启时拼入回合协议;关闭时替换为空,AI 完全不知道配图功能) */
@@ -339,17 +323,26 @@ async function runTurn(
   // 用 length 记长度会在裁剪后回滚出错(数组变短,length 赋值会补出空洞)
   const messagesBefore = session.messages.slice()
   const msgLoggedBefore = session.msgLogged ?? 0
+  const narrativeMemoryBefore = session.narrativeMemory
+  const contextStatsBefore = session.lastContextStats
   try {
     return await runTurnInner(session, userContent, countTurn, protocol, callbacks, preserveLastText, stage)
   } catch (e) {
     session.state = stateBefore
     session.messages = messagesBefore
     session.msgLogged = msgLoggedBefore
+    session.narrativeMemory = narrativeMemoryBefore
+    session.lastContextStats = contextStatsBefore
     throw e
   }
 }
 
-/** 回合成功后压缩历史:只保留玩家行动与最终正文,避免 tool_calls/tool 消息污染上下文 */
+/**
+ * 回合成功后压缩历史:只保留玩家行动与最终正文,避免 tool_calls/tool 消息污染上下文。
+ * 关键:buildMessages 裁剪历史是原地生效的,不能再拿回合开始前的 before 快照拼回去,
+ * 否则每回合都会把已裁掉的消息重新长回来(内存无限增长)。
+ * 这里从当前 session.messages 中定位本回合玩家消息,保留它之前的(已被裁剪的)历史。
+ */
 function compactHistory(session: GameSession, before: LlmMessage[], userContent: string, finalText: string, stage = 'turn'): void {
   const action =
     stage === 'reasoning'
@@ -359,7 +352,16 @@ function compactHistory(session: GameSession, before: LlmMessage[], userContent:
         : stage === 'opening'
           ? '开局'
           : extractAction(userContent) || userContent
-  session.messages = [...before, { role: 'user', content: action }, { role: 'assistant', content: finalText }]
+  let base = before
+  for (let i = session.messages.length - 1; i >= 0; i--) {
+    const message = session.messages[i]
+    if (message.role === 'user' && String(message.content ?? '').startsWith(userContent)) {
+      base = session.messages.slice(0, i)
+      break
+    }
+  }
+  session.messages = [...base, { role: 'user', content: action }, { role: 'assistant', content: finalText }]
+  // 不在收尾时裁剪:保留完整的「行动/正文」对,下一次 buildMessages 会整对裁掉并写入 Narrative Memory
   session.msgLogged = session.messages.length
 }
 
@@ -422,7 +424,7 @@ async function runTurnInner(
     // 终局守卫:工具已把 phase 置为 ended(accuse/负面满→社交失败)后,不再发起新的 AI 请求
     if (session.state.phase === 'ended') break
     const binding = stageBinding(stage, ({ turn: 'action-protocol', opening: 'start-game-prompt', scene_generate: 'scene-protocol', reasoning: 'reasoning-prompt', accuse: 'accuse-prompt' } as Record<string, string>)[stage] ?? '')
-    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session), await gameTools(session, stage), { stage, promptId: binding.promptId, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
+    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session, stage), await gameTools(session, stage), { stage, promptId: binding.promptId, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
     truncated = truncated || !!isTruncated
     // 记录思维链(取最后一次回复的,供前端诊断查看)
     if (reasoning) finalReasoning = reasoning
@@ -582,7 +584,7 @@ async function forceRewrite(
       '【引擎强制】你的正文为空、只是占位话、夹带了选项列表、被截断、过短、或与上一回合重复开头!请立即输出有效的正文:第一段直接描写玩家刚才行动的直接结果——被问的 NPC 如何回应(原话)、看到了什么细节、现场发生了什么。严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形");严禁用"已登记…""正文已在上一段呈现""接下来…由你决定""请继续调查"等总结-指导式文本代替叙事——必须让玩家经历调查过程(翻开了什么、看到了什么、环境如何);严禁复制上一回合的句子开头。禁止输出"已生成回应完毕""等待玩家下一步行动"等占位文本;严禁在正文中列出选项(禁止「选项:」和 "1. 2. 3." 这类序号,选项由引擎生成)。本轮不允许调用任何工具,只输出正文。',
   })
   const binding = stageBinding(stage, stage === 'turn' ? 'action-protocol' : '')
-  const retry = await chatCompletion(await buildMessages(session), [], { stage, promptId: binding.promptId || undefined, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
+  const retry = await chatCompletion(await buildMessages(session, stage), [], { stage, promptId: binding.promptId || undefined, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
   const text = retry.content?.trim() ?? ''
   return {
     text: retry.truncated || isPlaceholderText(text) ? '(AI 未产生有效回复,请重试)' : text,
@@ -617,7 +619,7 @@ function autoChargeAp(session: GameSession, userContent: string): void {
 async function retryWithTools(session: GameSession, instruction: string, callbacks: StreamCallbacks, stage = 'turn'): Promise<void> {
   session.messages.push({ role: 'user', content: instruction })
   const binding = stageBinding(stage, '')
-  const retry = await chatCompletion(await buildMessages(session), await gameTools(session, stage), { stage, promptId: binding.promptId || undefined, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
+  const retry = await chatCompletion(await buildMessages(session, stage), await gameTools(session, stage), { stage, promptId: binding.promptId || undefined, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
   if (retry.toolCalls.length > 0) {
     session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
     for (const call of retry.toolCalls) {
@@ -1082,7 +1084,7 @@ function createTruthStageExecutors(deps: TruthExecutorDeps): StageExecutor[] {
           try {
             const opts = nodeChatOptions(node, 'truth-protocol')
             const { toolCalls } = await chatCompletion(
-              await buildMessages(session),
+              await buildMessages(session, node.stageId),
               await truthTools(),
               { stage: 'truth_generate', promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount },
               callbacks,
@@ -1144,7 +1146,7 @@ function createTruthStageExecutors(deps: TruthExecutorDeps): StageExecutor[] {
           try {
             const opts = nodeChatOptions(node, 'truth-protocol')
             const { toolCalls } = await chatCompletion(
-              await buildMessages(session),
+              await buildMessages(session, node.stageId),
               await truthTools(),
               { stage: 'truth_revise', promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount },
               callbacks,
@@ -1197,7 +1199,7 @@ function createTruthStageExecutors(deps: TruthExecutorDeps): StageExecutor[] {
       const content = `【流程阶段·${node.name ?? node.stageId}】\n${prompt}`
       session.messages.push({ role: 'user', content })
       const result = await chatCompletion(
-        await buildMessages(session),
+        await buildMessages(session, node.stageId),
         [],
         { stage: node.stageId, promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount },
         callbacks,
@@ -1392,7 +1394,7 @@ async function reviewTruth(
     role: 'user',
     content: reviewTemplate.replace('{{truthJson}}', JSON.stringify(truth, null, 1)),
   })
-  const retry = await chatCompletion(await buildMessages(session), [], { stage: 'truth_review', promptId: binding.promptId, temperature: binding.params.temperature, maxTokens: binding.params.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg ?? undefined)
+  const retry = await chatCompletion(await buildMessages(session, 'truth_review'), [], { stage: 'truth_review', promptId: binding.promptId, temperature: binding.params.temperature, maxTokens: binding.params.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg ?? undefined)
   const text = retry.content ?? ''
   const pass = /审查结论\s*[:：]\s*PASS/i.test(text)
   const m = text.match(/修改意见\s*[:：]\s*([\s\S]*)/)
