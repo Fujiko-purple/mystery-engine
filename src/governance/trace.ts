@@ -58,6 +58,10 @@ export interface TraceTurn {
   model?: string
   ending?: string | null
   tools?: string[]
+  /** Phase 1:JudgmentEngine 终局判定明细(targetMatched/conclusionMatched/missingEvidenceIds) */
+  judgment?: import('../engine/types').JudgmentRecord | null
+  /** Phase 1:本回合结束时的已发现证据 ID 快照 */
+  evidenceDiscovered?: string[]
   stateBefore?: GameState | null
   stateAfter?: GameState | null
   stateDiff?: StateDiffEntry[]

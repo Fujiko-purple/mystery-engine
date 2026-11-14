@@ -5,7 +5,8 @@
  */
 
 import { applyTool, createInitialState, checkApExhausted } from './state'
-import { buildSystemPrompt, formatTruthAnchor, formatTruthMemo } from './prompt'
+import { buildSystemPrompt, formatNarrativeAnchor, formatNarrativeMemo, formatTruthMemo } from './prompt'
+import { buildEvidenceSnapshot, syncEvidenceDiscovery, type EvidenceSnapshot } from './evidence'
 import { loadPrompt } from './prompt-loader'
 import {
   getPipelineNode,
@@ -48,11 +49,37 @@ export interface GameSession {
   easterEggPool?: string
   /** 生图开关(false=关闭):关闭时隐藏 add_scene_image 工具与协议引导,AI 完全不知道配图功能 */
   sceneImageTool?: boolean
+  /** 回合序号(模块内自增;turnId = runId:stage:seq,用于幂等与 Trace) */
+  turnSeq?: number
+  /** 证据视图快照(narrative=可进 prompt;director=仅供审查/调试) */
+  evidenceSnapshot?: EvidenceSnapshot
 }
 
 /** 新建会话 */
 export function newSession(): GameSession {
-  return { state: createInitialState(), messages: [], msgLogged: 0, runId: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` }
+  const state = createInitialState()
+  const session: GameSession = {
+    state,
+    messages: [],
+    msgLogged: 0,
+    runId: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    turnSeq: 0,
+    evidenceSnapshot: buildEvidenceSnapshot(state),
+  }
+  return session
+}
+
+/** 回合开始:写入 turnId(幂等键)并清空上一回合的派生快照;返回 turnId */
+function beginTurn(session: GameSession, stage: string): string {
+  session.turnSeq = (session.turnSeq ?? 0) + 1
+  const turnId = `${session.runId}:${stage}:${session.turnSeq}`
+  session.state = { ...session.state, turnId }
+  return turnId
+}
+
+/** 刷新会话级证据视图(仅用于前端/调试;narrative 才允许进 prompt) */
+function refreshEvidenceSnapshot(session: GameSession): void {
+  session.evidenceSnapshot = buildEvidenceSnapshot(session.state)
 }
 
 /* ---------------- 流程拓扑绑定 ---------------- */
@@ -177,8 +204,13 @@ async function buildMessages(session: GameSession): Promise<LlmMessage[]> {
     void logChat({ ts: new Date().toISOString(), kind: 'req', added })
   }
   const system = await buildSystemPrompt()
-  // 真相存在时附加导演备忘录(完整注入,不压缩;每请求重建,不受历史裁剪影响)
-  const memo = session.state.caseTruth ? `\n\n${formatTruthMemo(session.state.caseTruth)}` : ''
+  // 叙事模型只看证据视图 + 必要设定片段;完整 truth 不进入游戏回合 prompt
+  // (导演/审查/终局结算走 formatTruthMemo,见 generateTruth / accuse)
+  const evidenceSnapshot = buildEvidenceSnapshot(session.state)
+  session.evidenceSnapshot = evidenceSnapshot
+  const memo = session.state.caseTruth
+    ? `\n\n${formatNarrativeMemo(session.state.caseTruth, evidenceSnapshot.narrative)}`
+    : ''
   // 剧情彩蛋候选池:注入游戏回合上下文,让 AI 在正文中让旧案人物客串(不进入案件结构)
   const eggPool = session.easterEggPool ? `\n\n${session.easterEggPool}` : ''
   return [
@@ -328,6 +360,8 @@ async function runTurnInner(
   preserveLastText = false,
   stage = 'turn',
 ): Promise<GameState> {
+  // 回合身份:每次 runTurn 一个新 turnId;submit_turn 用它做幂等,异常回滚时随 stateBefore 一起恢复
+  beginTurn(session, stage)
   // 本回合开始前的干净历史:成功后把本回合压成「玩家行动 → 正文」两条,
   // 工具调用/工具结果只留在 logs/trace,不再污染下一轮上下文。
   const historyBefore = session.messages.slice()
@@ -338,7 +372,8 @@ async function runTurnInner(
   const proto = protocolSource.replaceAll('__SCENE_IMAGE_HINT__', session.sceneImageTool === false ? '' : SCENE_IMAGE_HINT)
   // 推理/指控/开局不需要选项兜底,正文序号不按选项列表误判
   const noOptionsRound = protocol === '' || stage !== 'turn'
-  const truthAnchor = session.state.caseTruth ? '\n\n' + formatTruthAnchor(session.state.caseTruth) : ''
+  const narrativeEvidence = buildEvidenceSnapshot(session.state).narrative
+  const truthAnchor = session.state.caseTruth ? '\n\n' + formatNarrativeAnchor(session.state.caseTruth, narrativeEvidence) : ''
   session.messages.push({ role: 'user', content: userContent + proto + truthAnchor })
   // 剧情彩蛋引导:有候选池时,在玩家消息末尾提示可让旧案人物客串(离注意力最近,遵循度高;
   // 真相生成不走 runTurn,故彩蛋不污染真相结构)
@@ -731,13 +766,15 @@ function finishTurn(
    *  已由 ReasoningPanel/Ending 单独展示,覆盖成它会挤掉玩家正在看的剧情正文(#9) */
   preserveLastText = false,
 ): GameState {
-  session.state = {
+  // 证据发现可能在本回合发生:同步到 state.evidenceDiscovered 并刷新会话视图
+  session.state = syncEvidenceDiscovery({
     ...session.state,
     lastText: preserveLastText ? session.state.lastText : finalText,
     lastReasoning: finalReasoning,
     lastAction: playerAction,
     turnCount: countTurn ? session.state.turnCount + 1 : session.state.turnCount,
-  }
+  })
+  refreshEvidenceSnapshot(session)
   return session.state
 }
 
@@ -761,7 +798,8 @@ export const REASONING_PROMPT = `【推理复盘】玩家向主人公陈述了�
 
 /** 最终指控 prompt(治理中心可编辑;{{accusation}} 会被替换) */
 export const ACCUSE_PROMPT = `【最终指控】玩家指认:{{accusation}}。按凶手/手法/决定性证据三要素判定,调用 accuse 结算。
-本回合必须先输出正文,再调用 accuse——正文完整写出「真相揭示 + 事后收尾(后日谈)」:凶案:主角与凶手(如有)的对话、其他 NPC 的反应、主角与 NPC 的后续交流;无凶手的谜案:揭示真相的余韵(当事人的如释重负/遗憾/释然);指认错误:被冤枉者的反应与主角的愧疚。若想为后日谈配一张画面(如对峙/揭示真相的时刻),可调用 add_scene_image 描述。本回合无需提供选项。`
+本回合必须先输出正文,再调用 accuse——正文完整写出「真相揭示 + 事后收尾(后日谈)」:凶案:主角与凶手(如有)的对话、其他 NPC 的反应、主角与 NPC 的后续交流;无凶手的谜案:揭示真相的余韵(当事人的如释重负/遗憾/释然);指认错误:被冤枉者的反应与主角的愧疚。若想为后日谈配一张画面(如对峙/揭示真相的时刻),可调用 add_scene_image 描述。本回合无需提供选项。
+【判定纪律】最终胜负由引擎依据结构化真相与 EvidenceRegistry 判定,你的 result 只是兜底/叙事参考;必须在 accuse 中填写 citedClueIds(引用【玩家已发现证据】里的证据 ID,不得引用未发现证据)。summary 写完整结局摘要(剧情核心/手法/核心人物/结构特点)。`
 
 /** 开局 prompt(治理中心可编辑) */
 export const START_GAME_PROMPT = `【开局】玩家选择了场景《{{caseName}}》{{sceneDescPart}},难度:{{difficulty}}。请调用 start_game 开始游戏,并生成完整开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点;然后必须调用 set_options 提供第一组行动选项(1-4 个,cost 0/1)。
@@ -807,7 +845,11 @@ export async function startGame(
   const caseName = session.state.caseName || session.state.sceneName || '未命名案件'
   const sceneDesc = session.state.sceneDesc
   const template = await stagePromptText('opening', 'start-game-prompt', START_GAME_PROMPT)
-  const memo = session.state.caseTruth ? `\n\n${formatTruthMemo(session.state.caseTruth)}` : ''
+  // 开局也属于叙事阶段:只给证据素材标题(不含 pointsTo/truth),不泄露谜底
+  const evidenceSnapshot = buildEvidenceSnapshot(session.state)
+  const memo = session.state.caseTruth
+    ? `\n\n${formatNarrativeMemo(session.state.caseTruth, evidenceSnapshot.narrative)}`
+    : ''
   const content = template
     .replace('{{caseName}}', caseName)
     .replace('{{sceneDescPart}}', sceneDesc ? `(${sceneDesc})` : '')
@@ -876,11 +918,27 @@ export async function mindPalaceSubmit(session: GameSession, hypothesis: string,
 }
 
 /** 最终指控 */
-export async function accuse(session: GameSession, accusation: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
+export async function accuse(
+  session: GameSession,
+  accusation: string,
+  callbacks: StreamCallbacks = {},
+  /** 结构化引用(未来 UI/测试可直接传玩家勾选的证据 ID) */
+  structured?: { citedClueIds?: string[] },
+): Promise<GameState> {
   const template = await stagePromptText('accuse', 'accuse-prompt', ACCUSE_PROMPT)
+  const snapshot = buildEvidenceSnapshot(session.state)
+  // 终局阶段可以看完整真相(AI 只写结局叙事;胜负仍由 JudgmentEngine 在 accuse 工具内判定)
+  const memo = session.state.caseTruth ? '\n\n' + formatTruthMemo(session.state.caseTruth) : ''
+  const evidenceLines = snapshot.narrative
+    .map((item) => `· ${item.id} [${item.discovered ? '已发现' : item.disclosure}] ${item.label}`)
+    .join('\n')
+  const evidenceNote = evidenceLines ? `\n\n【玩家已发现证据(accuse.citedClueIds 须引用这些 ID)】\n${evidenceLines}` : ''
+  const citationNote = structured?.citedClueIds?.length
+    ? `\n\n【玩家勾选引用的证据 ID】${structured.citedClueIds.join('、')}`
+    : ''
   await runTurn(
     session,
-    template.replace('{{accusation}}', accusation) + (session.state.caseTruth ? '\n\n' + formatTruthMemo(session.state.caseTruth) : ''),
+    template.replace('{{accusation}}', accusation) + memo + evidenceNote + citationNote,
     true,
     '',
     callbacks,
@@ -891,13 +949,14 @@ export async function accuse(session: GameSession, accusation: string, callbacks
   if (session.state.phase !== 'ended') {
     await retryWithTools(
       session,
-      '【引擎】你还没有调用 accuse!请立即调用 accuse,提交 target/conclusion/evidence/result/summary,完成终局结算。',
+      '【引擎】你还没有调用 accuse!请立即调用 accuse,提交 target/conclusion/evidence/result/summary/citedClueIds,完成终局结算。',
       callbacks,
       'accuse',
     )
   }
   // 「行动」行只显示简短动作,不把引擎协议全文(「正文:判定结算后…」)回显成行动
   session.state = { ...session.state, lastAction: '最终指控' }
+  refreshEvidenceSnapshot(session)
   return session.state
 }
 

@@ -258,6 +258,9 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         suspicionsAfter: st.suspicions.length,
         model: getLlmConfig('turn').model,
         ending: st.ending?.result ?? null,
+        // Phase 1: Trace 记录 JudgmentEngine 判定明细与证据发现快照
+        judgment: st.lastJudgment ?? null,
+        evidenceDiscovered: [...(st.evidenceDiscovered ?? [])],
         tools: cur.turnTools,
         stateBefore,
         stateAfter,
@@ -290,6 +293,8 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         if (cur.session.state.caseTruth) {
           entry.truth = cur.session.state.caseTruth
         }
+        // 证据发现快照随档案保存(旧档案无此字段;重玩按新局清空)
+        entry.evidenceDiscovered = [...(cur.session.state.evidenceDiscovered ?? [])]
         // 图随案存:本局全部场景图一并落盘(每案一文件夹 <案件>/case.json + images/)
         // 写盘成功才标记已归档并加入内存列表(用返回的最终档案:含后端实际 id 与 images 引用);
         // 失败仍打开结局卡片(玩家能看到结局),但不误标已归档——否则刷新后档案列表中不存在,玩家误以为已存档
@@ -651,6 +656,9 @@ export const useGameStore = create<GameStore>((set) => {
         sceneDesc: entry.sceneDesc ?? '',
         difficulty: entry.difficulty as Difficulty,
         caseTruth: entry.truth,
+        // 同案重玩 = 新一局:证据重新发现(档案里的 evidenceDiscovered 仅作审计)
+        evidenceDiscovered: [],
+        lastJudgment: null,
       }
       set(() => ({ history: [], archived: false, endingOpen: false, pendingDifficulty: null, session: sess }))
       return wrap(set, async (s) => {

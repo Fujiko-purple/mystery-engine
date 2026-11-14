@@ -37,6 +37,8 @@ export interface Clue {
   isKey: boolean
   /** 本轮新增标记(🔔),回合结束时清除 */
   isNew: boolean
+  /** 关联的 EvidenceRegistry 证据 ID(引擎按线索文本匹配;旧数据可缺省) */
+  evidenceId?: string
 }
 
 /** 一条疑点 */
@@ -185,6 +187,29 @@ export interface EasterEgg {
   scene?: string
 }
 
+/**
+ * 终局判定审计记录:由 JudgmentEngine 产出(不含完整真相文本),
+ * 供 Trace / 结局解释 / 测试使用。AI 的 result 只是 fallback。
+ */
+export interface JudgmentRecord {
+  /** 判定发生时所属回合 */
+  turnId: string
+  /** 玩家/工具给出的指认对象 */
+  target: string
+  targetMatched: boolean
+  conclusionMatched: boolean
+  evidenceMatched: boolean
+  success: boolean
+  /** 未被引用/未发现的必需证据 ID */
+  missingEvidenceIds: string[]
+  /** 本次判定实际采纳的引用(归一化为证据 ID) */
+  citedClueIds: string[]
+  reason: string
+  confidence: number
+  /** judgment-engine=确定性引擎;ai-fallback=旧真相/无 truth 时的兼容路径 */
+  decidedBy: 'judgment-engine' | 'ai-fallback'
+}
+
 /** 完整游戏状态 —— 引擎的唯一数据源 */
 export interface GameState {
   phase: GamePhase
@@ -230,6 +255,15 @@ export interface GameState {
   easterEggs: EasterEgg[]
   /** 本回合 AI 描述的场景画面(add_scene_image 登记,生图提示词;回合收尾消费后清除) */
   scenePrompt: string
+
+  /** 当前回合标识:runTurn 开始时由引擎写入,submit_turn 用它做幂等 */
+  turnId?: string
+  /** 最近一次成功 submit_turn 的回合 ID(同一回合重复提交直接返回,不重复写状态) */
+  lastSubmitTurnId?: string
+  /** 已发现证据 ID 快照(EvidenceRegistry;旧存档/旧真相缺省=[]) */
+  evidenceDiscovered?: string[]
+  /** 最近一次终局判定(确定性引擎产出;Trace / Ending 解释用) */
+  lastJudgment?: JudgmentRecord | null
 
   turnCount: number
   ending: EndingInfo | null

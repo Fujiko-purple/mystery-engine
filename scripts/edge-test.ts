@@ -259,6 +259,77 @@ async function main() {
   ])
   check('同案不同地点只注入一份', (topics2.match(/《零点洗衣店》/g) ?? []).length === 1, topics2.slice(0, 60))
 
+  // 15. Phase 1:EvidenceRegistry / JudgmentEngine 接入回归
+  console.log('\n── 证据接入 / 终局判定 ──')
+  const truthEvidence: CaseTruth = {
+    caseType: 'mystery',
+    caseName: '证据接入测试案',
+    premise: '书房里的钟每天慢三分钟,主人却总在整点出现。',
+    truth: '主人把钥匙藏在钟表机芯里,利用报时声掩盖开锁声。',
+    keyEvidence: [
+      { id: 'ev-clock', evidence: '钟表比标准时间慢三分钟', pointsTo: '有人调过钟', aliases: ['慢三分钟'] },
+      { id: 'ev-oil', evidence: '主人袖口有钟油', pointsTo: '他碰过机芯', aliases: ['袖口钟油'] },
+    ],
+    npcs: [{ name: '主人', identity: '委托人' }],
+    targetAliases: ['主人'],
+    conclusionAliases: ['钟表机芯藏钥匙'],
+    requiredEvidenceIds: ['ev-clock', 'ev-oil'],
+  }
+  const withTruth = { ...createInitialState(), phase: 'playing' as const, caseName: '证据接入测试案', sceneName: '书房', caseTruth: truthEvidence }
+  const clue1 = apply(withTruth, 'add_clue', { category: '物证', text: '钟表比标准时间慢三分钟' })
+  check('add_clue 自动关联 evidenceId', clue1.state.clues[0]?.evidenceId === 'ev-clock', String(clue1.state.clues[0]?.evidenceId))
+  check('add_clue 登记 evidenceDiscovered', (clue1.state.evidenceDiscovered ?? []).includes('ev-clock'), JSON.stringify(clue1.state.evidenceDiscovered))
+  const clue2 = apply(clue1.state, 'submit_turn', {
+    body: '你检查了主人的袖口,发现一星钟油。',
+    options: [{ text: '继续', cost: 1 }],
+    clues: [{ category: '物证', text: '主人袖口有钟油' }],
+  })
+  check('submit_turn 线索关联 evidenceId', clue2.state.clues[1]?.evidenceId === 'ev-oil', String(clue2.state.clues[1]?.evidenceId))
+  check('submit_turn 登记第二条 evidenceDiscovered', (clue2.state.evidenceDiscovered ?? []).includes('ev-oil'), JSON.stringify(clue2.state.evidenceDiscovered))
+
+  const judgedWin = apply(clue2.state, 'accuse', {
+    target: '主人',
+    conclusion: '他把钥匙藏在钟表机芯里',
+    evidence: '钟表慢三分钟与袖口钟油',
+    citedClueIds: ['ev-clock', 'ev-oil'],
+    result: 'fail',
+    summary: 'AI 误判但引擎判对。',
+  })
+  check('AI fail 但结构化判定 success => win', judgedWin.state.ending?.result === 'win', String(judgedWin.state.ending?.result))
+  check('判定记录由引擎写入', judgedWin.state.lastJudgment?.decidedBy === 'judgment-engine' && judgedWin.state.lastJudgment?.confidence === 1, JSON.stringify(judgedWin.state.lastJudgment))
+
+  const judgedWrongTarget = apply(clue2.state, 'accuse', {
+    target: '隔壁邻居',
+    conclusion: '他把钥匙藏在钟表机芯里',
+    evidence: '钟表慢三分钟与袖口钟油',
+    citedClueIds: ['ev-clock', 'ev-oil'],
+    result: 'success',
+    summary: 'AI 误判成功。',
+  })
+  check('AI success 但 target 错 => lose', judgedWrongTarget.state.ending?.result === 'lose', String(judgedWrongTarget.state.ending?.result))
+
+  const oneEvidence = apply(clue1.state, 'accuse', {
+    target: '主人',
+    conclusion: '他把钥匙藏在钟表机芯里',
+    evidence: '钟表慢三分钟',
+    result: 'success',
+    summary: '未发现第二条证据。',
+  })
+  check('未发现 requiredEvidence 强制 lose', oneEvidence.state.ending?.result === 'lose', String(oneEvidence.state.ending?.result))
+  check('missingEvidenceIds 可解释', oneEvidence.state.lastJudgment?.missingEvidenceIds.join(',') === 'ev-oil', JSON.stringify(oneEvidence.state.lastJudgment?.missingEvidenceIds))
+
+  const legacyTruth: CaseTruth = {
+    caseType: 'daily',
+    caseName: '旧真相',
+    premise: '桌上的糖每天少一颗,没人承认。',
+    truth: '猫在夜里拨开糖罐偷吃。',
+    keyEvidence: [{ evidence: '糖罐边有猫爪印', pointsTo: '猫偷糖' }],
+    npcs: [{ name: '猫', identity: '宠物' }],
+  }
+  const legacyState = { ...createInitialState(), phase: 'playing' as const, caseName: '旧真相', sceneName: '厨房', caseTruth: legacyTruth, evidenceDiscovered: ['ev-1'] }
+  const legacyJudged = apply(legacyState, 'accuse', { target: '猫', conclusion: legacyTruth.truth, evidence: '糖罐边有猫爪印', result: 'success', summary: '旧案。' })
+  check('旧 truth(无 ID/别名)仍可判定', legacyJudged.state.ending?.result === 'win', String(legacyJudged.state.ending?.result))
+
   console.log(`\n========== 结果: ${pass} 通过 / ${fail} 失败 ==========`)
   if (fail > 0) process.exit(1)
 }

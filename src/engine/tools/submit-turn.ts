@@ -1,5 +1,5 @@
 import type { ToolDef } from '../tool-def'
-import type { ClueCategory, LinkRelation } from '../types'
+import type { ClueCategory, GameState, LinkRelation } from '../types'
 import { add_clue } from './add-clue'
 import { add_suspicion } from './add-suspicion'
 import { add_link } from './add-link'
@@ -9,6 +9,7 @@ import { add_negative_impact } from './add-negative-impact'
 import { award_ap } from './award-ap'
 import { set_scene } from './set-scene'
 import { add_scene_image } from './add-scene-image'
+import { syncEvidenceDiscovery } from '../evidence'
 
 /** 从快照编号或新线索 ref 解析成 clue id */
 function resolveClueId(state: { clues: Array<{ id: string }> }, ref: unknown, refs: Map<string, string>): string | null {
@@ -24,9 +25,114 @@ function resolveClueId(state: { clues: Array<{ id: string }> }, ref: unknown, re
   return state.clues.find((c) => c.id === key)?.id ?? null
 }
 
+interface BuildResult {
+  ok: boolean
+  state?: GameState
+  error?: string
+  /** 同一 turnId 已成功提交过:幂等返回,不重复应用 */
+  alreadySubmitted?: boolean
+}
+
+/**
+ * 两阶段构建:全部校验/构建都在 draft 上进行,失败返回原始 state(不提交任何字段)。
+ * 真正的「提交」是 executor 把 draft 返回给 applyTool —— 失败路径绝不携带半成品状态。
+ */
+function buildSubmitTurn(state: GameState, args: Record<string, unknown>): BuildResult {
+  const fail = (error: string): BuildResult => ({ ok: false, error })
+  if (!String(args.body ?? '').trim()) return fail('submit_turn.body 不能为空')
+
+  // 幂等:同一 turn 重复 submit(模型重复调用/网络重试)直接返回,不重复线索/AP/结局
+  if (state.turnId && state.lastSubmitTurnId === state.turnId) {
+    return { ok: true, state, alreadySubmitted: true }
+  }
+
+  let next = state
+  const refs = new Map<string, string>()
+
+  const clues = Array.isArray(args.clues) ? (args.clues as Array<Record<string, unknown>>) : []
+  if (clues.length > (add_clue.limit ?? 3)) return fail('submit_turn.clues 超过单回合上限 ' + (add_clue.limit ?? 3))
+  for (const [i, c] of clues.entries()) {
+    const r = add_clue.executor(next, {
+      category: c.category as ClueCategory,
+      text: c.text,
+      isKey: c.isKey,
+    })
+    if (!r.result.ok) return fail(r.result.error)
+    next = r.state
+    const ref = String(c.ref ?? '').trim() || 'c' + (i + 1)
+    const created = next.clues[next.clues.length - 1]
+    if (created) refs.set(ref, created.id)
+  }
+
+  const suspicions = Array.isArray(args.suspicions) ? (args.suspicions as Array<Record<string, unknown>>) : []
+  if (suspicions.length > (add_suspicion.limit ?? 2)) return fail('submit_turn.suspicions 超过单回合上限 ' + (add_suspicion.limit ?? 2))
+  for (const [i, s] of suspicions.entries()) {
+    const r = add_suspicion.executor(next, { text: s.text })
+    if (!r.result.ok) return fail(r.result.error)
+    next = r.state
+    const ref = String(s.ref ?? '').trim() || 's' + (i + 1)
+    const created = next.suspicions[next.suspicions.length - 1]
+    if (created) refs.set(ref, created.id)
+  }
+
+  const links = Array.isArray(args.links) ? (args.links as Array<Record<string, unknown>>) : []
+  if (links.length > (add_link.limit ?? 4)) return fail('submit_turn.links 超过单回合上限 ' + (add_link.limit ?? 4))
+  for (const l of links) {
+    const fromId = resolveClueId(next, l.fromRef, refs)
+    const toId = resolveClueId(next, l.toRef, refs)
+    if (!fromId || !toId) return fail('submit_turn.links 引用了不存在的线索')
+    const relation = String(l.relation ?? '→') as LinkRelation
+    if (!next.clueLinks.some((x) => x.fromId === fromId && x.toId === toId && x.relation === relation)) {
+      next = {
+        ...next,
+        clueLinks: [...next.clueLinks, { fromId, toId, relation, note: l.note ? String(l.note) : undefined, isNew: true }],
+      }
+    }
+  }
+
+  const resolved = Array.isArray(args.resolvedSuspicions) ? (args.resolvedSuspicions as unknown[]) : []
+  if (resolved.length > (resolve_suspicion.limit ?? 2)) return fail('submit_turn.resolvedSuspicions 超过单回合上限 ' + (resolve_suspicion.limit ?? 2))
+  for (const n of resolved) {
+    const r = resolve_suspicion.executor(next, { index: Number(n) })
+    if (!r.result.ok) return fail(r.result.error)
+    next = r.state
+  }
+
+  if (args.negativeImpact) {
+    const r = add_negative_impact.executor(next, { reason: (args.negativeImpact as Record<string, unknown>).reason })
+    if (!r.result.ok) return fail(r.result.error)
+    next = r.state
+  }
+  if (args.awardAp) {
+    const r = award_ap.executor(next, args.awardAp as Record<string, unknown>)
+    if (!r.result.ok) return fail(r.result.error)
+    next = r.state
+  }
+  if (args.scene) {
+    const r = set_scene.executor(next, args.scene as Record<string, unknown>)
+    if (!r.result.ok) return fail(r.result.error)
+    next = r.state
+  }
+  if (args.sceneImage) {
+    const r = add_scene_image.executor(next, { scene_prompt: args.sceneImage })
+    if (!r.result.ok) return fail(r.result.error)
+    next = r.state
+  }
+
+  // 选项最后校验:失败时整个 draft 丢弃(上面所有线索/疑点都不会写入 state)
+  const r = set_options.executor(next, { options: args.options })
+  if (!r.result.ok) return fail(r.result.error)
+  next = r.state
+
+  next = syncEvidenceDiscovery(next)
+  return { ok: true, state: next }
+}
+
 /**
  * 单次回合提交:正文 + 选项 + 线索/疑点/关系 + 副作用,一次调用原子应用。
  * 旧工具仍保留兼容;提示词优先引导 submit_turn。
+ * 两阶段:buildSubmitTurn 只构建 draft -> 成功才提交;失败不写 state。
+ * 幂等:同一 state.turnId 重复 submit 直接返回 ok,不重复登记/扣 AP/触发结局。
  */
 export const submit_turn: ToolDef = {
   name: 'submit_turn',
@@ -97,84 +203,15 @@ export const submit_turn: ToolDef = {
   singleton: true,
   isOptionsTool: true,
   executor(state, args) {
-    if (!String(args.body ?? '').trim()) return { state, result: { ok: false, error: 'submit_turn.body 不能为空' } }
-    let next = state
-    const refs = new Map<string, string>()
-
-    const clues = Array.isArray(args.clues) ? (args.clues as Array<Record<string, unknown>>) : []
-    if (clues.length > (add_clue.limit ?? 3)) return { state, result: { ok: false, error: 'submit_turn.clues 超过单回合上限 ' + (add_clue.limit ?? 3) } }
-    for (const [i, c] of clues.entries()) {
-      const r = add_clue.executor(next, {
-        category: c.category as ClueCategory,
-        text: c.text,
-        isKey: c.isKey,
-      })
-      if (!r.result.ok) return r
-      next = r.state
-      const ref = String(c.ref ?? '').trim() || 'c' + (i + 1)
-      const created = next.clues[next.clues.length - 1]
-      if (created) refs.set(ref, created.id)
+    const built = buildSubmitTurn(state, args)
+    if (!built.ok) return { state, result: { ok: false, error: built.error ?? 'submit_turn 提交失败' } }
+    if (built.alreadySubmitted) {
+      return { state, result: { ok: true, feedback: '本回合已提交过,重复提交已忽略(状态未改变)。' } }
     }
-
-    const suspicions = Array.isArray(args.suspicions) ? (args.suspicions as Array<Record<string, unknown>>) : []
-    if (suspicions.length > (add_suspicion.limit ?? 2)) return { state, result: { ok: false, error: 'submit_turn.suspicions 超过单回合上限 ' + (add_suspicion.limit ?? 2) } }
-    for (const [i, s] of suspicions.entries()) {
-      const r = add_suspicion.executor(next, { text: s.text })
-      if (!r.result.ok) return r
-      next = r.state
-      const ref = String(s.ref ?? '').trim() || 's' + (i + 1)
-      const created = next.suspicions[next.suspicions.length - 1]
-      if (created) refs.set(ref, created.id)
+    const committed: GameState = {
+      ...(built.state ?? state),
+      lastSubmitTurnId: (built.state ?? state).turnId,
     }
-
-    const links = Array.isArray(args.links) ? (args.links as Array<Record<string, unknown>>) : []
-    if (links.length > (add_link.limit ?? 4)) return { state, result: { ok: false, error: 'submit_turn.links 超过单回合上限 ' + (add_link.limit ?? 4) } }
-    for (const l of links) {
-      const fromId = resolveClueId(next, l.fromRef, refs)
-      const toId = resolveClueId(next, l.toRef, refs)
-      if (!fromId || !toId) return { state, result: { ok: false, error: 'submit_turn.links 引用了不存在的线索' } }
-      const relation = String(l.relation ?? '→') as LinkRelation
-      if (!next.clueLinks.some((x) => x.fromId === fromId && x.toId === toId && x.relation === relation)) {
-        next = {
-          ...next,
-          clueLinks: [...next.clueLinks, { fromId, toId, relation, note: l.note ? String(l.note) : undefined, isNew: true }],
-        }
-      }
-    }
-
-    const resolved = Array.isArray(args.resolvedSuspicions) ? (args.resolvedSuspicions as unknown[]) : []
-    if (resolved.length > (resolve_suspicion.limit ?? 2)) return { state, result: { ok: false, error: 'submit_turn.resolvedSuspicions 超过单回合上限 ' + (resolve_suspicion.limit ?? 2) } }
-    for (const n of resolved) {
-      const r = resolve_suspicion.executor(next, { index: Number(n) })
-      if (!r.result.ok) return r
-      next = r.state
-    }
-
-    if (args.negativeImpact) {
-      const r = add_negative_impact.executor(next, { reason: (args.negativeImpact as Record<string, unknown>).reason })
-      if (!r.result.ok) return r
-      next = r.state
-    }
-    if (args.awardAp) {
-      const r = award_ap.executor(next, args.awardAp as Record<string, unknown>)
-      if (!r.result.ok) return r
-      next = r.state
-    }
-    if (args.scene) {
-      const r = set_scene.executor(next, args.scene as Record<string, unknown>)
-      if (!r.result.ok) return r
-      next = r.state
-    }
-    if (args.sceneImage) {
-      const r = add_scene_image.executor(next, { scene_prompt: args.sceneImage })
-      if (!r.result.ok) return r
-      next = r.state
-    }
-
-    const r = set_options.executor(next, { options: args.options })
-    if (!r.result.ok) return r
-    next = r.state
-
-    return { state: next, result: { ok: true, feedback: '本回合已原子提交。' } }
+    return { state: committed, result: { ok: true, feedback: '本回合已原子提交。' } }
   },
 }

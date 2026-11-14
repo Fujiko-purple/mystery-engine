@@ -27,8 +27,17 @@ export function validateTruth(t: CaseTruth): string | null {
   if (!t.premise?.trim() || t.premise.trim().length < 5) return 'premise(核心谜题)不能为空或过短'
   if (!t.truth?.trim() || t.truth.trim().length < 10) return 'truth(真相解释)不能为空或过短'
   if (!Array.isArray(t.keyEvidence) || t.keyEvidence.length < 1) return 'keyEvidence 至少 1 条'
-  for (const e of t.keyEvidence) {
+  const evidenceIds = new Set<string>()
+  for (const [index, e] of t.keyEvidence.entries()) {
     if (!e?.evidence?.trim() || !e?.pointsTo?.trim()) return 'keyEvidence 每条必须包含 evidence 与 pointsTo'
+    const id = String(e.id ?? '').trim() || `ev-${index + 1}`
+    if (evidenceIds.has(id)) return `keyEvidence 证据 ID 重复: ${id}`
+    evidenceIds.add(id)
+  }
+  if (t.requiredEvidenceIds !== undefined && !Array.isArray(t.requiredEvidenceIds)) return 'requiredEvidenceIds 必须是数组'
+  for (const ref of t.requiredEvidenceIds ?? []) {
+    const id = String(ref ?? '').trim()
+    if (id && !evidenceIds.has(id)) return `requiredEvidenceIds 引用了不存在的证据 ID: ${id}`
   }
   if (!Array.isArray(t.npcs) || t.npcs.length < 1) return 'npcs 至少 1 个'
   for (const n of t.npcs) {

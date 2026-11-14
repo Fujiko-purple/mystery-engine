@@ -40,6 +40,8 @@ export interface ArchiveEntry {
   history: TurnEntry[]
   /** 案件真相大纲(真相预生成的局才有;结局时才落盘,中途退出不留文件) */
   truth?: import('./engine/types').CaseTruth
+  /** 已发现证据 ID(EvidenceRegistry 快照;旧档案缺省=[]，读档时按空处理) */
+  evidenceDiscovered?: string[]
   /** 本局场景图引用(结局时随案存到 <case>/images/,file 为文件名;档案库按需拉取) */
   images?: Array<{ scene: string; file: string }>
 }

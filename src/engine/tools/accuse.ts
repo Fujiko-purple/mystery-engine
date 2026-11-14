@@ -1,59 +1,45 @@
 import type { ToolDef } from '../tool-def'
+import type { CaseTruth, JudgmentRecord } from '../types'
 import { finishGame } from './shared'
+import { JudgmentEngine } from '../../domain/judgment-engine'
+import { createEvidenceRegistryForState, inferCitedEvidenceIds, syncEvidenceDiscovery } from '../evidence'
 
-/** 归一化文本,用于确定性胜负校验 */
-function normalize(text: unknown): string {
-  return String(text ?? '').toLowerCase().replace(/[\s，。,.!?;:、()（）【】「」“”"'']/g, '')
-}
-
-/** 与真相文本的 token 重合数 */
-function overlapCount(text: string, source: string): number {
-  const tokens = source.split(/[，。,.!?;:、\s]+/).map((x) => normalize(x)).filter((x) => x.length >= 2)
-  return new Set(tokens.filter((x) => text.includes(x))).size
+/** citedClueIds 允许传 JSON 字符串(部分模型会把数组序列化成字符串) */
+function normalizeCited(value: unknown): string[] | null {
+  if (Array.isArray(value)) return value.map((item) => String(item ?? '').trim()).filter(Boolean)
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value)
+      if (Array.isArray(parsed)) return parsed.map((item) => String(item ?? '').trim()).filter(Boolean)
+    } catch {
+      return value.split(/[，,、\s]+/).map((item) => item.trim()).filter(Boolean)
+    }
+  }
+  return null
 }
 
 /**
- * 引擎侧胜负校验:AI 可以判错,但 truth 是权威。
- * - 凶手存在:target 必须包含凶手身份;target + 关键证据都命中 → 强制 win
- * - 没有凶手:target/结论与 truth 有足够重合,且命中关键证据 → win
- * - AI 说 success 但 target 完全不对 → 强制 lose
- * - 其余保留 AI 判定,避免误伤同义表述。
+ * 终局判定:JudgmentEngine 拥有最终判定权。
+ * - target/conclusion/requiredEvidenceIds 由结构化 CaseTruth 决定;
+ * - AI 的 result 只在「没有 caseTruth」的旧数据上作为 fallback;
+ * - AI 的 summary 继续作为结局叙事;title/stats 由引擎写。
  */
-function verifyAgainstTruth(state: { caseTruth: import('../types').CaseTruth | null }, args: Record<string, unknown>): boolean | null {
-  const truth = state.caseTruth
-  if (!truth) return null
-  const target = normalize(args.target)
-  const conclusion = normalize(args.conclusion)
-  const evidence = normalize(args.evidence)
-  const names = [truth.murderer?.identity, ...truth.npcs.map((n) => n.name)].filter((x): x is string => !!x)
-  const targetHit = names.some((n) => target.includes(normalize(n)))
-  const keyHit = truth.keyEvidence.some((e) => {
-    const ev = normalize(e.evidence)
-    return ev.length >= 4 && (evidence.includes(ev) || overlapCount(evidence, e.evidence) >= 2)
-  })
-  const conclusionHit = overlapCount(conclusion, truth.truth + truth.premise + (truth.method?.trick ?? '')) >= 2
-  const aiSuccess = args.result === 'success'
-  if (truth.murderer) {
-    if (!targetHit) return aiSuccess ? false : null
-    if (keyHit) return true
-    return aiSuccess ? null : null
-  }
-  if (targetHit && keyHit) return true
-  if (!targetHit && !conclusionHit && aiSuccess) return false
-  return aiSuccess ? null : null
-}
-/** 最终指控结果:成功 → 胜利,失败 → 失败 */
 export const accuse: ToolDef = {
   name: 'accuse',
   description:
-    '【终局判定】玩家发起终局判定(凶案=指认凶手;谜案=揭穿真相;日常=揭穿谜底)后的终局判定。按 指认对象+结论+决定性依据 三要素判定:正确 → success(胜利);错误或核心逻辑错误 → fail(失败)。',
+    '【终局判定】玩家发起终局判定(凶案=指认凶手;谜案=揭穿真相;日常=揭穿谜底)后的终局判定。按 指认对象+结论+决定性依据 三要素判定:正确 → success(胜利);错误或核心逻辑错误 → fail(失败)。引擎会用 JudgmentEngine 依据 caseTruth(targetAliases/conclusionAliases/requiredEvidenceIds)与已发现证据做最终裁决,result 只是兜底/叙事参考。',
   parameters: {
     type: 'object',
     properties: {
       target: { type: 'string', description: '指认对象(凶案:凶手身份;谜案/日常:真相涉及的核心对象)' },
       conclusion: { type: 'string', description: '结论/真相(凶案:手法与动机;日常:谜题的机制与来龙去脉)' },
-      evidence: { type: 'string', description: '决定性依据(引用玩家已发现的线索)' },
-      result: { type: 'string', enum: ['success', 'fail'] },
+      evidence: { type: 'string', description: '决定性依据(引用玩家已发现的线索原文)' },
+      citedClueIds: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '玩家依据的已发现证据 ID(从【玩家已发现证据】列表选择;也接受证据别名/线索 ID)',
+      },
+      result: { type: 'string', enum: ['success', 'fail'], description: 'AI 初步判断(仅兜底;最终胜负由引擎判定)' },
       summary: {
         type: 'string',
         description:
@@ -63,25 +49,57 @@ export const accuse: ToolDef = {
     required: ['target', 'conclusion', 'evidence', 'result', 'summary'],
   },
   executor(state, args) {
-    const verified = verifyAgainstTruth(state, args)
-    const success = verified ?? (args.result === 'success')
+    // 证据状态以 state.evidenceDiscovered 为准;老状态里只有 clue.evidenceId 时先补同步
+    const synced = syncEvidenceDiscovery(state)
+    const explicitCited = normalizeCited(args.citedClueIds)
+    const cited = explicitCited ?? inferCitedEvidenceIds(synced, `${String(args.evidence ?? '')} ${String(args.conclusion ?? '')}`)
+    const truth: CaseTruth | null = synced.caseTruth
+    const judgment = truth
+      ? new JudgmentEngine(truth, {
+          registry: createEvidenceRegistryForState(synced),
+          // AI 没给 citedClueIds 时只校验「必需证据已发现」,避免 free-text 指控因措辞漏引用被误杀;
+          // AI 明确给出引用时严格校验「引用必须已发现且覆盖必需证据」。
+          requireCitedEvidence: !!explicitCited && explicitCited.length > 0,
+        }).judge({
+          target: String(args.target ?? ''),
+          conclusion: String(args.conclusion ?? ''),
+          evidenceText: String(args.evidence ?? ''),
+          citedClueIds: cited,
+        })
+      : null
+
+    const success = judgment ? judgment.success : args.result === 'success'
     // AI 漏写结局摘要时用真相兜底(否则档案 summary 空,档案库/防同质化拿不到内容)
     const summary =
       String(args.summary ?? '').trim() ||
-      (state.caseTruth
-        ? `案件真相:${state.caseTruth.premise}。${state.caseTruth.truth}`
+      (truth
+        ? `案件真相:${truth.premise}。${truth.truth}`
         : success
           ? '真相大白,案件告破。'
           : '指认未达真相,案件留下谜团。')
-    const keyClues = state.clues.filter((c) => c.isKey).length
+    const keyClues = synced.clues.filter((c) => c.isKey).length
+    const record: JudgmentRecord = {
+      turnId: String(synced.turnId ?? ''),
+      target: String(args.target ?? ''),
+      targetMatched: judgment?.targetMatched ?? false,
+      conclusionMatched: judgment?.conclusionMatched ?? false,
+      evidenceMatched: judgment?.evidenceMatched ?? false,
+      success,
+      missingEvidenceIds: judgment?.missingEvidenceIds ?? [],
+      citedClueIds: cited,
+      reason: judgment?.reason ?? (success ? 'AI 判定成功(无结构化真相)' : 'AI 判定失败(无结构化真相)'),
+      confidence: judgment?.confidence ?? (success ? 1 : 0),
+      decidedBy: judgment ? 'judgment-engine' : 'ai-fallback',
+    }
+    const next = finishGame({ ...synced, lastJudgment: record }, {
+      result: success ? 'win' : 'lose',
+      title: success ? '真相大白' : '指认失败',
+      summary,
+      stats: { turnCount: synced.turnCount, cluesFound: synced.clues.length, keyCluesFound: keyClues },
+    })
     return {
-      state: finishGame(state, {
-        result: success ? 'win' : 'lose',
-        title: success ? '真相大白' : '指认失败',
-        summary,
-        stats: { turnCount: state.turnCount, cluesFound: state.clues.length, keyCluesFound: keyClues },
-      }),
-      result: { ok: true },
+      state: next,
+      result: { ok: true, feedback: judgment ? judgment.reason : '未找到结构化真相,已采用 AI 判定作为兜底。' },
     }
   },
 }

@@ -24,7 +24,7 @@ export interface LlmMessage {
 }
 
 /** 一次聊天返回:正文 + 思维链 + 工具调用(保留原始结构以便回传) */
-interface ChatResult {
+export interface ChatResult {
   content: string | null
   /** AI 思维链(deepseek reasoning_content / anthropic thinking) */
   reasoning: string | null
@@ -40,6 +40,21 @@ interface ChatResult {
    * 截断的正文绝不能当作完整正文(引擎必须触发重写)。
    */
   truncated?: boolean
+}
+
+/** 测试注入的聊天传输:替代真实网络请求(Node 测试/故障注入) */
+export type ChatTransport = (
+  messages: LlmMessage[],
+  tools: LlmTool[],
+  opts: ChatOptions,
+  callbacks: StreamCallbacks,
+) => Promise<ChatResult>
+
+let testTransport: ChatTransport | null = null
+
+/** 仅测试使用:注入/清除聊天传输;传 null 恢复真实网络 */
+export function __setChatTransportForTest(transport: ChatTransport | null): void {
+  testTransport = transport
 }
 
 interface ChatOptions {
@@ -492,6 +507,7 @@ export async function chatCompletion(
   /** 覆盖本地配置(设置面板「测试连接」用,避免先保存才能测) */
   cfgOverride?: LlmConfig,
 ): Promise<ChatResult> {
+  if (testTransport) return testTransport(messages, tools, opts, callbacks)
   const cfg = cfgOverride ?? getLlmConfig(opts.stage)
   const stageParams = getLlmStageParams(opts.stage)
   const effectiveOpts = {

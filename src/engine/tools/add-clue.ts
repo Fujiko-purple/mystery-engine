@@ -1,6 +1,7 @@
 import type { ToolDef } from '../tool-def'
 import { CLUE_ICONS, type Clue, type ClueCategory } from '../types'
 import { nextId } from './shared'
+import { registerClueEvidence } from '../evidence'
 
 /** 添加线索(带分类图标) */
 export const add_clue: ToolDef = {
@@ -34,6 +35,8 @@ export const add_clue: ToolDef = {
       isNew: true,
     }
     if (!clue.text) return { state, result: { ok: false, error: '线索内容不能为空' } }
-    return { state: { ...state, clues: [...state.clues, clue] }, result: { ok: true } }
+    // EvidenceRegistry 接入:按线索文本/别名关联 evidenceId,满足 unlock 才标记 discovered
+    // (旧 truth / 无 truth 时原样登记,保持兼容)
+    return { state: registerClueEvidence(state, clue).state, result: { ok: true } }
   },
 }

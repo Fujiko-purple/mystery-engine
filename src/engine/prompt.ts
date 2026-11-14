@@ -9,6 +9,7 @@
  */
 
 import type { CaseTruth } from './types'
+import type { EvidenceView } from '../domain/evidence-registry'
 import { loadPrompt } from './prompt-loader'
 
 /** 案件真相 → 导演备忘录(system 尾部注入,每回合全量重发,不受历史裁剪影响) */
@@ -21,10 +22,10 @@ export function formatTruthMemo(truth: CaseTruth): string {
   if (truth.murderer) lines.push(`- 凶手:${truth.murderer.identity},动机:${truth.murderer.motive}`)
   if (truth.method?.trick) lines.push(`- 手法:${truth.method.trick}${truth.method.preparation ? `(准备:${truth.method.preparation})` : ''}`)
   lines.push('- 决定性证据:')
-  for (const e of truth.keyEvidence) lines.push(`  · ${e.evidence} → ${e.pointsTo}`)
+  for (const e of Array.isArray(truth.keyEvidence) ? truth.keyEvidence : []) lines.push(`  · ${e.evidence} → ${e.pointsTo}`)
   if (truth.redHerrings?.length) lines.push(`- 误导线索:${truth.redHerrings.join('; ')}`)
   lines.push('- 关键角色:')
-  for (const n of truth.npcs) lines.push(`  · ${n.name}(${n.identity})${n.secret ? `——秘密:${n.secret}` : ''}`)
+  for (const n of Array.isArray(truth.npcs) ? truth.npcs : []) lines.push(`  · ${n.name}(${n.identity})${n.secret ? `——秘密:${n.secret}` : ''}`)
   if (truth.timeline?.length) {
     lines.push('- 剧情推进:')
     for (const t of truth.timeline) {
@@ -38,11 +39,40 @@ export function formatTruthMemo(truth: CaseTruth): string {
   return lines.join('\n')
 }
 
-/** 每回合贴近用户消息的简短真相锚点:防止模型只按 sceneDesc 另起人物/设定 */
-export function formatTruthAnchor(truth: CaseTruth): string {
-  const names = truth.npcs.map((n) => n.name).join('、')
-  const keys = truth.keyEvidence.slice(0, 2).map((e) => e.evidence).join(';')
-  return '【本局固定设定·必须遵守】核心人物:' + names + ';核心真相:' + truth.truth.slice(0, 220) + (keys ? ';关键证据:' + keys : '')
+/**
+ * 叙事备忘录(游戏回合/开局使用):只给「玩家可见」的证据视图 + 必要设定片段。
+ * 禁止注入完整 truth / murderer / method / pointsTo —— 叙事模型不知道谜底,
+ * 才不会在正文里泄露未发现真相。导演/审查/终局结算仍用 formatTruthMemo。
+ */
+export function formatNarrativeMemo(truth: CaseTruth, evidence: readonly EvidenceView[]): string {
+  const lines: string[] = []
+  lines.push('【案件设定·叙事备忘录】(本局权威设定;只描述玩家可见的世界,禁止改变既定设定)')
+  lines.push(`- 形态:${truth.caseType === 'murder' ? '凶案' : truth.caseType === 'mystery' ? '悬疑谜案' : '日常轻推理'}`)
+  lines.push(`- 核心谜题:${truth.premise}`)
+  lines.push('- 关键角色:')
+  for (const n of Array.isArray(truth.npcs) ? truth.npcs : []) lines.push(`  · ${n.name}(${n.identity})`)
+  const visible = evidence.filter((item) => item.disclosure !== 'director-only')
+  if (visible.length) {
+    lines.push('- 证据素材(仅标题;discovered=玩家已发现,hint=可暗示,discoverable=可被调查发现):')
+    for (const item of visible) {
+      lines.push(`  · [${item.discovered ? '已发现' : item.disclosure}] ${item.label}`)
+    }
+  }
+  lines.push('纪律:玩家未发现的真相严禁在正文/线索/选项中泄露;玩家发现什么就只描写什么;不得把「证据素材」当成已发生事实直接告知玩家,也不得提前说出未发现证据指向的结论。正文必须完整描写调查过程(翻开/看到/听到/环境变化)。')
+  return lines.join('\n')
+}
+
+/** 每回合贴近用户消息的简短锚点:只给核心人物/谜题,不含真相与证据结论 */
+export function formatNarrativeAnchor(truth: CaseTruth, evidence: readonly EvidenceView[]): string {
+  const names = (Array.isArray(truth.npcs) ? truth.npcs : []).map((n) => n.name).join('、')
+  const discovered = evidence.filter((item) => item.discovered).map((item) => item.label).slice(0, 3).join(';')
+  return (
+    '【本局固定设定·必须遵守】核心人物:' +
+    names +
+    ';核心谜题:' +
+    String(truth.premise ?? '').slice(0, 160) +
+    (discovered ? ';玩家已发现证据:' + discovered : '')
+  )
 }
 
 /** 用户规则缓存(仅 Node 测试环境用;浏览器每次动态导入取最新,前端保存后下一回合即生效) */

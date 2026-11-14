@@ -24,12 +24,26 @@ export const save_case_outline: ToolDef = {
         items: {
           type: 'object',
           properties: {
-            evidence: { type: 'string', description: '线索' },
+            id: { type: 'string', description: '稳定证据 ID(可选;缺省按 ev-1/ev-2… 生成,终局判定与 requiredEvidenceIds 引用它)' },
+            evidence: { type: 'string', description: '线索原文/摘要' },
             pointsTo: { type: 'string', description: '这条线索如何指向真相' },
+            aliases: { type: 'array', items: { type: 'string' }, description: '证据别名(玩家/线索的不同叫法,供 EvidenceRegistry 匹配)' },
+            category: { type: 'string', enum: ['物证', '证言', '时间线', '技术数据', '推理', '关键发现'] },
+            unlock: {
+              type: 'object',
+              properties: {
+                requiredEvidenceIds: { type: 'array', items: { type: 'string' } },
+                requiredClues: { type: 'array', items: { type: 'string' } },
+                requiredActions: { type: 'array', items: { type: 'string' } },
+                requiredScene: { type: 'string' },
+                requiredNpc: { type: 'string' },
+              },
+              description: '解锁条件(全部满足才可发现;缺省=初始可发现)',
+            },
           },
           required: ['evidence', 'pointsTo'],
         },
-        description: '关键证据:至少 1 条(轻推理一条关键证据就够,大案多条)',
+        description: '关键证据:至少 1 条(轻推理一条关键证据就够,大案多条);每条尽量给稳定 id 与 aliases',
       },
       npcs: {
         type: 'array',
@@ -84,6 +98,21 @@ export const save_case_outline: ToolDef = {
         description: '剧情推进节点(轻推理 1-2 个,大案 3 阶段)',
       },
     },
+    targetAliases: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '终局指认对象别名(凶手身份/核心对象的不同叫法;缺省回退 murderer.identity + npcs[].name)',
+    },
+    conclusionAliases: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '终局结论别名(真相/手法的关键表述;缺省用 truth 文本参与匹配)',
+    },
+    requiredEvidenceIds: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '终局必须被引用/发现的证据 ID(引用 keyEvidence[].id;缺省=全部 keyEvidence)',
+    },
     required: ['caseType', 'caseName', 'premise', 'truth', 'keyEvidence', 'npcs'],
   },
   truthOnly: true,
@@ -94,8 +123,19 @@ export const save_case_outline: ToolDef = {
     // 结构修补:AI 输出的 timeline 条目可能缺 keyBeats(实测触发「Cannot read
     // properties of undefined (reading 'join')」崩溃)——最小完整集校验不管
     // 可选字段结构,落盘前规范化,导演备忘录构建永远安全
+    const strings = (value: unknown): string[] | undefined =>
+      Array.isArray(value) ? value.map((item) => String(item ?? '').trim()).filter(Boolean) : undefined
     const safeTruth = {
       ...t,
+      // 稳定 ID:显式优先,缺省按 ev-1/ev-2… 生成(与 EvidenceRegistry 完全一致)
+      keyEvidence: t.keyEvidence.map((e, index) => ({
+        ...e,
+        id: String(e.id ?? '').trim() || `ev-${index + 1}`,
+        aliases: strings(e.aliases),
+      })),
+      targetAliases: strings(t.targetAliases),
+      conclusionAliases: strings(t.conclusionAliases),
+      requiredEvidenceIds: strings(t.requiredEvidenceIds),
       timeline: Array.isArray(t.timeline)
         ? t.timeline.map((s) => ({
             ...s,
@@ -105,6 +145,16 @@ export const save_case_outline: ToolDef = {
           }))
         : t.timeline,
     }
-    return { state: { ...state, caseTruth: safeTruth }, result: { ok: true, feedback: '真相已接收并锁定,本局所有回合按此演绎。' } }
+    // 新真相 = 新证据图:清空上一局的 discovered / 判定记录,避免重开时继承旧证据状态
+    return {
+      state: {
+        ...state,
+        caseTruth: safeTruth,
+        evidenceDiscovered: [],
+        lastJudgment: null,
+        lastSubmitTurnId: undefined,
+      },
+      result: { ok: true, feedback: '真相已接收并锁定,本局所有回合按此演绎。' },
+    }
   },
 }
