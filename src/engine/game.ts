@@ -7,6 +7,7 @@
 import { applyTool, createInitialState, checkApExhausted } from './state'
 import { buildSystemPrompt, formatTruthMemo } from './prompt'
 import { loadPrompt } from './prompt-loader'
+import { isStageEnabled } from '../governance/pipeline-config'
 import { TOOLS, ROUND_LIMITS, TOOL_BY_NAME } from './tools'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
 import { logChat } from '../log'
@@ -136,15 +137,15 @@ const SCENE_IMAGE_HINT =
 
 /** 常规回合协议:注入到每条玩家行动消息末尾,约束模型行为 */
 export const ACTION_PROTOCOL = `
-
 【本回合协议】(引擎强制,必须逐条遵守)
-1. 正文:最终回复必须包含完整正文,**以玩家本回合行动开头转述过程**——「你到了 X 之后…」「你推开 X 的门…」「你俯下身检查…」,先写行动过程,再写发现与结果:玩家翻开了什么、看到了什么细节、NPC 说了什么原话(用引号)、环境发生了什么变化。严禁跳过过程直接给结果(如「配电房之行结束,你手里多了一张纸条」)、严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形")。严禁只写氛围过渡句(如"他的话在空气中落下")、严禁输出"已生成回应完毕""等待玩家下一步行动""请做出你的选择"之类的占位文本。**严禁用"已登记…""正文已在上一段呈现""接下来…由你决定""请继续调查"等总结-指导式文本代替叙事——玩家必须经历调查的过程(翻开、看到、听到、环境变化),不是收取结果。** 正文应描绘什么内容见系统规则中的「正文内容标准」(按故事风格可调整);不要刻意凑字数,把内容写完整、写具体即可。正文是玩家唯一看到的叙事,玩家必须能从中知道到底发生了什么。
-2. 登记:本轮任何新发现/证言/物品 → add_clue;新疑问 → add_suspicion;疑点已查明 → resolve_suspicion;线索间存在因果/矛盾/支持关系 → add_link。**玩家出现无证据指控、威胁、强闯、破坏证物等鲁莽行为时,必须调用 add_negative_impact 并说明后果(负面后果必须体现在后续剧情中)。** __SCENE_IMAGE_HINT__
-3. 选项:若使用 submit_turn,把 1-4 个选项放进它的 options;否则必须调用 set_options 提供 1-4 个下一步行动选项。严禁在正文中输出任何选项列表(「选项:」字样、数字/字母序号如 "1. 2. 3." 或 "A. B. C." 都不允许)——正文出现选项列表即视为严重违规。
-4. 效率:所有工具调用尽量在同一轮内一次性并行完成,不要拆成多轮反复调用;不要重复调用已执行成功的工具。**正文只写一次完整版:回合开头完整输出正文,后续补调工具(如 set_options)时不要再重写已写过的正文或调查过程,只简短衔接或直接结束回合——严禁把同一段调查过程写两遍。**
-5. 节奏(重要):一次玩家行动只推进一个剧情步骤——最多登记 2 条线索、最多解决 1 个疑点、最多推进 1 个事件。禁止在一回合内连续完成多个调查目标(如同时救人+取证+破案);未完成的部分留给玩家后续回合。
-6. 结案时机:仅当本回合剧情里,真相以「玩家眼前可见的关键揭示动作」当面揭示——凶手当面承认、人赃并获、铁证当众出示——时,正文完整描写揭示过程后,直接调用 accuse 结算(result=success),不要等玩家再指认。玩家「调查充分、线索已齐全」**不等于**「真相已当面揭示」:只要关键揭示动作还没在玩家眼前发生,就不得主动 accuse,应等玩家自行发起指认。
-7. 单次提交(优先):工具表里有 submit_turn 时,优先一次调用它提交完整正文、选项和全部线索/疑点/关系/AP/负面/场景变化;不要再分散调用 add_clue/set_options。只有 submit_turn 校验失败时,才按上面的分工具方式修正。`
+1. 单次提交:本回合**只调用一次 submit_turn**,在 body 里提交完整正文、在 options 里提交 1-4 个选项,以及所有新增线索/疑点/关系/AP/负面/场景变化。不要调用 set_options/add_clue 等分散工具。
+2. 正文:body 必须包含完整叙事,以玩家本回合行动开头转述过程——「你到了 X 之后…」「你推开 X 的门…」「你俯下身检查…」,先写过程,再写发现与结果:玩家翻开了什么、看到了什么细节、NPC 说了什么原话(用引号)、环境发生了什么变化。严禁跳过过程直接给结果、严禁以总结句或氛围句开场、严禁输出「已生成回应完毕」「等待玩家下一步行动」「请做出你的选择」等占位文本,严禁用「已登记…」「正文已在上一段呈现」「接下来…由你决定」「请继续调查」等总结-指导式文本代替叙事。
+3. 登记:本回合所有新发现/证言/物品 → clues;新疑问 → suspicions;线索之间的因果/矛盾/支持 → links(fromRef/toRef/relation/note);已查明疑点 → resolvedSuspicions;玩家的鲁莽行为 → negativeImpact;关键突破 → awardAp;场景移动 → scene;需要配图 → sceneImage。正文写了而字段没写,视为遗漏。
+4. 选项:options 提供 1-4 个下一步行动,每项 cost 0 或 1;正文中严禁出现任何选项列表(「选项:」、数字/字母序号都不允许)。
+5. 节奏:一次玩家行动只推进一个剧情步骤——最多 2 条线索、最多 1 个疑点、最多推进 1 个事件;禁止一回合连续完成多个调查目标。
+6. 结案时机:仅当真相以「玩家眼前可见的关键揭示动作」当面揭示(凶手当面承认/人赃并获/铁证当众出示)时,正文完整描写揭示过程后,才可直接调用 accuse 结算;玩家「调查充分」不等于「真相已当面揭示」,否则等玩家自行指认。
+7. 校验失败:如果 submit_turn 返回错误,按错误修正字段后重新调用 submit_turn;不要改用旧工具。
+`
 
 /** 真相预生成协议:单独一次「导演环节」,禁止正文,只准提交真相 */
 export const TRUTH_PROTOCOL = `
@@ -173,7 +174,7 @@ const GAME_TOOLS = TOOLS.filter((t) => !TOOL_BY_NAME[t.function.name]?.truthOnly
 function gameTools(session: GameSession, stage = 'turn') {
   // 阶段白名单:普通回合只给 submit_turn(一次提交),推理只给反馈工具,终局只给 accuse
   const allowed: Record<string, string[]> = {
-    turn: ['submit_turn', 'add_scene_image', 'accuse'],
+    turn: ['submit_turn', 'add_scene_image', 'accuse', 'add_easter_egg'],
     reasoning: ['feedback_mind_palace'],
     accuse: ['accuse', 'add_scene_image'],
     scene_generate: ['set_scene_options'],
@@ -246,8 +247,15 @@ async function runTurn(
 }
 
 /** 回合成功后压缩历史:只保留玩家行动与最终正文,避免 tool_calls/tool 消息污染上下文 */
-function compactHistory(session: GameSession, before: LlmMessage[], userContent: string, finalText: string): void {
-  const action = extractAction(userContent) || userContent
+function compactHistory(session: GameSession, before: LlmMessage[], userContent: string, finalText: string, stage = 'turn'): void {
+  const action =
+    stage === 'reasoning'
+      ? '提交推理'
+      : stage === 'accuse'
+        ? '最终指控'
+        : stage === 'opening'
+          ? '开局'
+          : extractAction(userContent) || userContent
   session.messages = [...before, { role: 'user', content: action }, { role: 'assistant', content: finalText }]
   session.msgLogged = session.messages.length
 }
@@ -267,7 +275,7 @@ async function runTurnInner(
   const historyBefore = session.messages.slice()
   // 生图开关关闭:协议里的 add_scene_image 引导替换为空(AI 完全不知道配图功能)
   const protocolSource = protocol ?? (await loadPrompt('action-protocol', ACTION_PROTOCOL))
-  const proto = protocolSource.replace('__SCENE_IMAGE_HINT__', session.sceneImageTool === false ? '' : SCENE_IMAGE_HINT)
+  const proto = protocolSource.replaceAll('__SCENE_IMAGE_HINT__', session.sceneImageTool === false ? '' : SCENE_IMAGE_HINT)
   // 推理/指控回合(protocol 为空):不需要选项兜底,正文序号(推理梳理)不按选项列表误判
   const noOptionsRound = protocol === ''
   session.messages.push({ role: 'user', content: userContent + proto })
@@ -351,8 +359,6 @@ async function runTurnInner(
         const meta = TOOL_BY_NAME[call.name]
         // 场景切换工具:正文合并用替换而非拼接(从注册表元数据判断,不硬编码工具名)
         if (meta?.isSceneChange) sceneSwitched = true
-        // 提供选项工具:标记本回合已提供(ensureOptions 兜底判断)
-        if (meta?.isOptionsTool) hasSetOptions = true
         // 同回合只执行一次的工具:重复调用回弹提示(防 AI 空转)
         if (meta?.singleton) {
           // 提示明确「本回合尚未结束」——实测 AI 会误解为「以后都不用调工具」导致空转
@@ -378,9 +384,9 @@ async function runTurnInner(
         }
         const { state, result } = applyTool(session.state, call)
         session.state = state
+        if (result.ok && meta?.isOptionsTool) hasSetOptions = true
         if (call.name === 'submit_turn' && result.ok) {
           submittedBody = String(call.args.body ?? '').trim()
-          hasSetOptions = true
         }
         session.messages.push({
           role: 'tool',
@@ -410,7 +416,7 @@ async function runTurnInner(
     if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks, stage)
     // 回合收尾:最终 AP 归零才开放终局判定(中途扣费又被奖励恢复不误触发)
     session.state = checkApExhausted(session.state)
-    compactHistory(session, historyBefore, userContent, finalText)
+    compactHistory(session, historyBefore, userContent, finalText, stage)
     return finishTurn(session, finalText, countTurn, finalReasoning, playerAction, preserveLastText)
   }
 
@@ -424,7 +430,7 @@ async function runTurnInner(
     if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks, stage)
   }
   session.state = checkApExhausted(session.state)
-  compactHistory(session, historyBefore, userContent, finalText)
+  compactHistory(session, historyBefore, userContent, finalText, stage)
   // 终局(指控/社交失败)回合:保留上一回合剧情正文(否则 phase 置 ended 后这里把 lastText 覆盖为空,主正文区被清空)
   return finishTurn(session, finalText, countTurn, finalReasoning, playerAction, preserveLastText)
 }
@@ -868,15 +874,20 @@ export async function generateTruth(
     }
     if (!truth) throw new TruthError('content', `真相结构校验多次未通过: ${lastError || 'AI 未提交真相'}`)
 
-    // 阶段二:独立审查官(第二视角,非自评;格式解析失败视为 FAIL 保守处理)
-    let review: { pass: boolean; advice: string }
-    try {
-      review = await reviewTruth(session, truth, callbacks)
-    } catch (e) {
-      throw classifyError(e)
+    // 阶段二:独立审查官(可在治理中心停用;停用则直接接受结构校验通过的真相)
+    let review: { pass: boolean; advice: string } = { pass: true, advice: '' }
+    if (isStageEnabled('truth_review')) {
+      try {
+        review = await reviewTruth(session, truth, callbacks)
+      } catch (e) {
+        throw classifyError(e)
+      }
     }
 
     // 阶段三:修正轮(审查意见回传重新提交,最多 2 次;修正后结构校验通过即接受)
+    if (!review.pass && !isStageEnabled('truth_revise')) {
+      throw new TruthError('content', '真相审查未通过,且治理中心已停用真相修正阶段')
+    }
     for (let attempt = 0; attempt < 2 && !review.pass; attempt++) {
       session.messages.push({
         role: 'user',

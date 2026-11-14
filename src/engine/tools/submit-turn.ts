@@ -2,6 +2,7 @@ import type { ToolDef } from '../tool-def'
 import type { ClueCategory, LinkRelation } from '../types'
 import { add_clue } from './add-clue'
 import { add_suspicion } from './add-suspicion'
+import { add_link } from './add-link'
 import { set_options } from './set-options'
 import { resolve_suspicion } from './resolve-suspicion'
 import { add_negative_impact } from './add-negative-impact'
@@ -14,8 +15,12 @@ function resolveClueId(state: { clues: Array<{ id: string }> }, ref: unknown, re
   const key = String(ref ?? '').trim()
   if (!key) return null
   if (refs.has(key)) return refs.get(key) ?? null
-  const n = Number(key.replace(/[\[\]]/g, ''))
-  if (Number.isInteger(n) && n >= 1 && state.clues[n - 1]) return state.clues[n - 1].id
+  // 只有 [N] 形式才按快照编号解析;裸数字可能是新线索的临时 ref
+  const bracketed = key.match(/^\[(\d+)\]$/)
+  if (bracketed) {
+    const n = Number(bracketed[1])
+    if (Number.isInteger(n) && n >= 1 && state.clues[n - 1]) return state.clues[n - 1].id
+  }
   return state.clues.find((c) => c.id === key)?.id ?? null
 }
 
@@ -97,6 +102,7 @@ export const submit_turn: ToolDef = {
     const refs = new Map<string, string>()
 
     const clues = Array.isArray(args.clues) ? (args.clues as Array<Record<string, unknown>>) : []
+    if (clues.length > (add_clue.limit ?? 3)) return { state, result: { ok: false, error: 'submit_turn.clues 超过单回合上限 ' + (add_clue.limit ?? 3) } }
     for (const [i, c] of clues.entries()) {
       const r = add_clue.executor(next, {
         category: c.category as ClueCategory,
@@ -105,12 +111,13 @@ export const submit_turn: ToolDef = {
       })
       if (!r.result.ok) return r
       next = r.state
-      const ref = String(c.ref ?? '').trim() || String(i + 1)
+      const ref = String(c.ref ?? '').trim() || 'c' + (i + 1)
       const created = next.clues[next.clues.length - 1]
       if (created) refs.set(ref, created.id)
     }
 
     const suspicions = Array.isArray(args.suspicions) ? (args.suspicions as Array<Record<string, unknown>>) : []
+    if (suspicions.length > (add_suspicion.limit ?? 2)) return { state, result: { ok: false, error: 'submit_turn.suspicions 超过单回合上限 ' + (add_suspicion.limit ?? 2) } }
     for (const [i, s] of suspicions.entries()) {
       const r = add_suspicion.executor(next, { text: s.text })
       if (!r.result.ok) return r
@@ -121,6 +128,7 @@ export const submit_turn: ToolDef = {
     }
 
     const links = Array.isArray(args.links) ? (args.links as Array<Record<string, unknown>>) : []
+    if (links.length > (add_link.limit ?? 4)) return { state, result: { ok: false, error: 'submit_turn.links 超过单回合上限 ' + (add_link.limit ?? 4) } }
     for (const l of links) {
       const fromId = resolveClueId(next, l.fromRef, refs)
       const toId = resolveClueId(next, l.toRef, refs)
@@ -135,6 +143,7 @@ export const submit_turn: ToolDef = {
     }
 
     const resolved = Array.isArray(args.resolvedSuspicions) ? (args.resolvedSuspicions as unknown[]) : []
+    if (resolved.length > (resolve_suspicion.limit ?? 2)) return { state, result: { ok: false, error: 'submit_turn.resolvedSuspicions 超过单回合上限 ' + (resolve_suspicion.limit ?? 2) } }
     for (const n of resolved) {
       const r = resolve_suspicion.executor(next, { index: Number(n) })
       if (!r.result.ok) return r

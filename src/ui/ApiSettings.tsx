@@ -270,7 +270,7 @@ function ProfileEditor({
       const r = await chatCompletion(
         [{ role: 'user', content: '只回复两个字:正常' }],
         [],
-        { maxTokens: 512 },
+        { maxTokens: 512, silent: true },
         {},
         { ...profile, model: testModel },
       )

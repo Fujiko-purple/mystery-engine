@@ -300,11 +300,20 @@ export function resolveLlmChoice(stage?: string): LlmModelChoice | null {
   const state = loadLlmProfiles()
   const routing = loadLlmRouting()
   const role = stage ? STAGE_ROLE[stage] : undefined
-  const choice = (stage ? routing.stages[stage] : undefined) ?? (role ? routing.roles[role] : undefined) ?? state.selection
-  if (!choice) return null
-  const profile = state.profiles.find((p) => p.id === choice.profileId)
-  if (!profile || !profile.models.some((m) => m.id === choice.model)) return null
-  return { profileId: choice.profileId, model: choice.model }
+  // 逐级回退:阶段失效不会卡死整条路由;stage → role → 顶部 selection
+  const candidates: Array<LlmModelChoice | null | undefined> = [
+    stage ? routing.stages[stage] : undefined,
+    role ? routing.roles[role] : undefined,
+    state.selection,
+  ]
+  for (const choice of candidates) {
+    if (!choice) continue
+    const profile = state.profiles.find((p) => p.id === choice.profileId)
+    if (profile && profile.models.some((m) => m.id === choice.model)) {
+      return { profileId: choice.profileId, model: choice.model }
+    }
+  }
+  return null
 }
 
 /** 阶段默认角色(UI 展示用) */

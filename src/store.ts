@@ -610,6 +610,8 @@ export const useGameStore = create<GameStore>((set) => {
         // 切换场景=重置游戏:清空旧局消息历史(set_scene_options 只重置 state 不动
         // messages),防止旧局正文/结局泄漏进新场景开局上下文
         s.session.messages = []
+        // 新局边界:Trace/Turn 按 runId 分组,切换场景不应混进旧局
+        s.session.runId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
         await switchScene(s.session, streamCallbacks())
         // 新局:清空旧局回放/归档标记(否则新局回放混入旧局回合、旧局已归档后新局结局不再归档)
         set(() => ({ history: [], archived: false, endingOpen: false }))

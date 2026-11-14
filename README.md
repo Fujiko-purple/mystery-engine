@@ -96,7 +96,7 @@ mystery-engine/
     │   ├── types.ts        # 所有类型定义(Clue/Suspicion/GameState/ToolCall...)
     │   ├── state.ts        # 状态机入口:applyTool(查注册表)+ 硬规则/收尾检查
     │   ├── tool-def.ts     # 工具插件化类型(ToolDef: schema+executor+limit+元数据)
-    │   ├── tools/          # 15 个工具插件(每个一个文件)+ index.ts 注册表 + shared.ts 共享函数
+    │   ├── tools/          # 16 个工具插件(每个一个文件)+ index.ts 注册表 + shared.ts 共享函数
     │   ├── llm.ts          # LLM 封装:OpenAI 兼容流式 + Anthropic 转换 + 截断检测
     │   ├── prompt.ts       # 系统提示词(引擎骨架默认值)+ 动态加载 config/system-prompt.md
     │   ├── prompt-loader.ts # 阶段提示词覆盖层:loadPrompt(id, fallback)
@@ -130,7 +130,7 @@ mystery-engine/
 
 引擎维护的唯一数据源,包含:阶段(phase,含 lobby)、难度、AP(0-5)、负面影响(0-3)、线索列表(带分类图标)、疑点列表、线索关系、本轮选项、推理复盘状态、结局信息。**AI 只能通过工具调用修改,不能直接输出状态**。
 
-### 4.2 工具协议(15 个工具,插件化)
+### 4.2 工具协议(16 个工具,插件化)
 
 > **插件化**:每个工具一个文件(`src/engine/tools/<name>.ts`)导出 `ToolDef`(schema + executor + 可选
 > `limit/singleton/isOptionsTool/isSceneChange/truthOnly`),注册表 `tools/index.ts` 统一派生
@@ -373,7 +373,7 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
 - ✅ 游玩中切换模型:顶部模型按钮列出所有配置的模型目录,点一下切到「配置 + 模型」(下一回合生效;配置里不保存当前模型)
 - ✅ 前端规则编辑器:读写 config/system-prompt.md(角色卡式体验)
 - ✅ 治理中心:统一设置壳(提供商/外观/档案库内嵌);9 份阶段提示词可覆盖/版本/diff/恢复;全局/角色/阶段模型路由 + 阶段温度/maxTokens;调用级 + 回合级 Trace;可缩放流程画布(节点图标 + 右侧提示词/模型编辑)
-- ✅ `submit_turn`:普通回合工具白名单只暴露它(+可选配图),一次原子提交正文+选项+线索/疑点/关系+AP/负面/场景变化;成功后 history 压缩为「玩家行动 → 正文」两条
+- ✅ `submit_turn`:普通回合工具白名单只暴露它(+可选配图、accuse、彩蛋),一次原子提交正文+选项+线索/疑点/关系+AP/负面/场景变化;成功后 history 压缩为「玩家行动 → 正文」两条
 - ✅ 游玩记录自动落盘:logs/latest-game.jsonl 每回合追加
 - ✅ 硬规则:负面 3 次社交失败、AP=0 开放指控,引擎保证
 - ✅ 正文质量保障:占位/总结-指导/重复开头/选项列表/截断检测 + 强制重写

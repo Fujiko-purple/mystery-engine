@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, existsSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, existsSync, rmSync, statSync, renameSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
@@ -102,20 +102,24 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
         if (rawPath === '/prompts') {
           const method = (req.method ?? 'GET').toUpperCase()
           const q = (k: string) => new URL(req.url ?? '', 'http://localhost').searchParams.get(k) ?? ''
-          const readOverrides = (): Record<string, { text: string; version: number; updatedAt: string }> => {
-            try {
-              return JSON.parse(readFileSync(PROMPT_OVERRIDES_FILE, 'utf-8'))
-            } catch {
-              return {}
-            }
-          }
+          const readOverrides = (): Record<string, { text: string; version: number; updatedAt: string }> =>
+            JSON.parse(readFileSync(PROMPT_OVERRIDES_FILE, 'utf-8'))
           const writeOverrides = (data: unknown) => {
-            mkdirSync(fileURLToPath(new URL('./config', import.meta.url)), { recursive: true })
-            writeFileSync(PROMPT_OVERRIDES_FILE, JSON.stringify(data, null, 2), 'utf-8')
+            const configDir = fileURLToPath(new URL('./config', import.meta.url))
+            mkdirSync(configDir, { recursive: true })
+            // 临时文件 + rename:避免进程中断把整个覆盖文件写坏
+            const tmp = PROMPT_OVERRIDES_FILE + '.tmp'
+            writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8')
+            renameSync(tmp, PROMPT_OVERRIDES_FILE)
           }
           if (method === 'GET') {
-            res.setHeader('Content-Type', 'application/json; charset=utf-8')
-            res.end(JSON.stringify({ overrides: readOverrides() }))
+            try {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end(JSON.stringify({ overrides: readOverrides() }))
+            } catch {
+              res.statusCode = 500
+              res.end('提示词覆盖文件损坏,已拒绝读取')
+            }
             return
           }
           if (method === 'POST') {
@@ -128,13 +132,32 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
                 res.end('prompt id 非法')
                 return
               }
+              if (!text.trim()) {
+                res.statusCode = 400
+                res.end('提示词不能为空')
+                return
+              }
               if (text.length > MAX_PROMPT_SIZE) {
                 res.statusCode = 413
                 res.end('提示词过长')
                 return
               }
               const all = readOverrides()
-              const version = (all[id]?.version ?? 0) + 1
+              // 版本号取「当前 + 历史最大值」,恢复默认后不会重新出现 v1 重复
+              let version = (all[id]?.version ?? 0) + 1
+              try {
+                const history = readFileSync(PROMPT_VERSIONS_FILE, 'utf-8').split('\n').filter(Boolean)
+                for (const line of history) {
+                  try {
+                    const e = JSON.parse(line) as { id?: string; version?: number }
+                    if (e.id === id && Number(e.version) >= version) version = Number(e.version) + 1
+                  } catch {
+                    /* ignore bad line */
+                  }
+                }
+              } catch {
+                /* 没有历史文件 */
+              }
               all[id] = { text, version, updatedAt: new Date().toISOString() }
               writeOverrides(all)
               mkdirSync(LOG_DIR, { recursive: true })
@@ -189,6 +212,12 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
         if (rawPath === '/trace') {
           try {
             const lines = readFileSync(TRACE_FILE, 'utf-8').split('\n').filter(Boolean).slice(-500)
+            const countOnly = new URL(req.url ?? '', 'http://localhost').searchParams.get('count') === '1'
+            if (countOnly) {
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end(JSON.stringify({ count: lines.length }))
+              return
+            }
             const entries = lines.map((l) => {
               try {
                 return JSON.parse(l)

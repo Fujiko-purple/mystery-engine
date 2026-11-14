@@ -51,6 +51,8 @@ interface ChatOptions {
   /** 治理中心:本局 id / 回合号 */
   runId?: string
   turn?: number
+  /** 测试连接等场景:不写 trace/prompt 日志 */
+  silent?: boolean
 }
 
 /** 流式增量回调:前端可实时展示思维链/正文,不用等全部生成完 */
@@ -454,8 +456,10 @@ async function recordTrace(
   model: string,
   opts: ChatOptions,
   startedAt: number,
+  promptVersion: number | null,
+  effectiveOpts: ChatOptions,
+  actualMaxTokens: number,
 ): Promise<void> {
-  const promptVersion = opts.promptId ? await getPromptVersion(opts.promptId) : null
   void traceAppend({
     ts: new Date().toISOString(),
     runId: opts.runId ?? null,
@@ -464,6 +468,7 @@ async function recordTrace(
     promptId: opts.promptId ?? null,
     promptVersion,
     model,
+    params: { temperature: effectiveOpts.temperature ?? null, maxTokens: actualMaxTokens },
     tools: tools.map((t) => t.function.name),
     request: { messages },
     response: {
@@ -492,6 +497,7 @@ export async function chatCompletion(
     temperature: opts.temperature ?? stageParams.temperature,
     maxTokens: opts.maxTokens ?? stageParams.maxTokens,
   }
+  const promptVersion = opts.promptId ? await getPromptVersion(opts.promptId) : null
   const startedAt = Date.now()
   // Node 测试模式可用 LLM_MODEL 环境变量覆盖模型(浏览器无此环境变量,不受影响)
   const model = g.process?.env?.LLM_MODEL || cfg.model || cfg.models?.[0]?.id || ''
@@ -516,8 +522,10 @@ export async function chatCompletion(
           body: JSON.stringify(body),
         })
         const result = await handleResponse(res, false)
-        void recordPrompt(messages, tools, model, result.reasoning)
-        recordTrace(result, messages, tools, model, opts, startedAt)
+        if (!opts.silent) {
+          void recordPrompt(messages, tools, model, result.reasoning)
+          recordTrace(result, messages, tools, model, opts, startedAt, promptVersion, effectiveOpts, maxTokens)
+        }
         return result
       } catch (e) {
         // 必须 await:Node 测试脚本的失败处理标准写法是 catch 后立刻 process.exit(1),
@@ -546,8 +554,10 @@ export async function chatCompletion(
           signal: AbortSignal.timeout(REQUEST_TIMEOUT),
         })
         const result = await handleResponse(res, true)
-        void recordPrompt(messages, tools, model, result.reasoning)
-        recordTrace(result, messages, tools, model, opts, startedAt)
+        if (!opts.silent) {
+          void recordPrompt(messages, tools, model, result.reasoning)
+          recordTrace(result, messages, tools, model, opts, startedAt, promptVersion, effectiveOpts, maxTokens)
+        }
         return result
       } catch (e) {
         void dumpFailed(messages, tools, model, e)
@@ -570,8 +580,10 @@ export async function chatCompletion(
         body,
         callbacks,
       )
-      void recordPrompt(messages, tools, model, result.reasoning)
-      recordTrace(result, messages, tools, model, opts, startedAt)
+      if (!opts.silent) {
+        void recordPrompt(messages, tools, model, result.reasoning)
+        recordTrace(result, messages, tools, model, opts, startedAt, promptVersion, effectiveOpts, maxTokens)
+      }
       return result
     } catch (e) {
       void dumpFailed(messages, tools, model, e)

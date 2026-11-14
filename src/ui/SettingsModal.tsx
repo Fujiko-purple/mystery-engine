@@ -16,6 +16,7 @@ import {
   type LlmProfilesState,
 } from '../config'
 import { PIPELINE_STAGES, PROMPT_DEFS } from '../governance/prompt-defs'
+import { loadPipelineConfig, savePipelineConfig } from '../governance/pipeline-config'
 import { ApiSettingsPanel } from './ApiSettings'
 import { AppearancePanel } from './AppearanceModal'
 import { ArchivePanel } from './ArchiveModal'
@@ -148,7 +149,7 @@ function OverviewPanel({ onOpenTrace }: { onOpenTrace: () => void }) {
 
   useEffect(() => {
     void fetch('/api/prompts').then((r) => r.json()).then((d: { overrides?: Record<string, PromptOverride> }) => setPrompts(d.overrides ?? {})).catch(() => {})
-    void fetch('/api/trace').then((r) => r.json()).then((d: unknown[]) => setTraceCount(Array.isArray(d) ? d.length : 0)).catch(() => setTraceCount(0))
+    void fetch('/api/trace?count=1').then((r) => r.json()).then((d: { count?: number }) => setTraceCount(Number(d?.count ?? 0))).catch(() => setTraceCount(0))
   }, [])
 
   return (
@@ -300,9 +301,11 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
   const [msg, setMsg] = useState('')
   const [profiles] = useState<LlmProfilesState>(() => loadLlmProfiles())
   const [routing, setRouting] = useState(() => loadLlmRouting())
+  const [enabled, setEnabled] = useState(() => loadPipelineConfig().enabled[stage.id] !== false)
   const def = PROMPT_DEFS.find((p) => p.id === stage.promptId)
   const options = useMemo(() => choiceOptions(profiles), [profiles])
   const choice = resolveLlmChoice(stage.id)
+  const stageChoice = routing.stages[stage.id]
   const stageParams = routing.params[stage.id] ?? {}
 
   async function loadOverrides() {
@@ -325,10 +328,21 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
   }
   async function resetPrompt() {
     if (!def) return
-    await fetch('/api/prompts?id=' + encodeURIComponent(def.id), { method: 'DELETE' })
-    window.dispatchEvent(new Event('prompts-changed'))
-    await loadOverrides()
-    setMsg('✓ 已恢复默认')
+    try {
+      const res = await fetch('/api/prompts?id=' + encodeURIComponent(def.id), { method: 'DELETE' })
+      if (!res.ok) throw new Error(await res.text())
+      window.dispatchEvent(new Event('prompts-changed'))
+      await loadOverrides()
+      setMsg('✓ 已恢复默认')
+    } catch (e) {
+      setMsg('✗ ' + (e instanceof Error ? e.message : String(e)))
+    }
+  }
+  function toggleEnabled(next: boolean) {
+    setEnabled(next)
+    const config = loadPipelineConfig()
+    config.enabled[stage.id] = next
+    savePipelineConfig(config)
   }
   function setStageModel(value: string) {
     const [profileId, model] = value.split('|')
@@ -361,6 +375,12 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
           <div className="mt-0.5 text-[10px] leading-relaxed text-slate-600">{stage.description}</div>
         </div>
       </div>
+      {(stage.id === 'truth_review' || stage.id === 'truth_revise') && (
+        <label className="mb-2 flex items-center justify-between rounded-lg border border-slate-800 px-2 py-1.5 text-[11px] text-slate-400">
+          启用此阶段(拓扑)
+          <input type="checkbox" checked={enabled} onChange={(e) => toggleEnabled(e.target.checked)} className="accent-violet-500" />
+        </label>
+      )}
       {def ? (
         <>
           <div className="mb-1 flex items-center justify-between text-slate-500">
@@ -386,13 +406,14 @@ function StageInspector({ stage }: { stage: (typeof PIPELINE_STAGES)[number] }) 
       <div className="mt-3 border-t border-slate-800 pt-2">
         <div className="mb-1 text-slate-500">阶段模型(覆盖角色/{roleLabel(stageRole(stage.id))})</div>
         <select
-          value={choice ? choice.profileId + '|' + choice.model : ''}
+          value={stageChoice ? stageChoice.profileId + '|' + stageChoice.model : ''}
           onChange={(e) => setStageModel(e.target.value)}
           className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300 outline-none"
         >
           <option value="">继承角色({roleLabel(stageRole(stage.id))})</option>
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
+        <div className="mt-1 text-[10px] text-slate-600">实际生效:{choice ? choice.model : '未解析到模型'}</div>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <label className="text-[10px] text-slate-500">
             温度
@@ -780,8 +801,9 @@ function TracePanel() {
   }
   useEffect(() => { void load() }, [])
 
-  const visibleCalls = calls.filter((e) => !filter || (e.stage ?? '').includes(filter) || (e.promptId ?? '').includes(filter))
-  const visibleTurns = turns.filter((e) => !filter || (e.action ?? '').includes(filter) || (e.phase ?? '').includes(filter))
+  const visibleCalls = calls.filter((e) => !filter || (e.stage ?? '').includes(filter) || (e.promptId ?? '').includes(filter) || stageLabel(e.stage).includes(filter) || (e.model ?? '').includes(filter))
+  const visibleTurns = turns.filter((e) => !filter || (e.action ?? '').includes(filter) || (e.phase ?? '').includes(filter) || stageLabel(e.phase).includes(filter))
+  useEffect(() => { setSelected(null) }, [filter])
 
   function switchMode(next: 'calls' | 'turns') {
     setMode(next)
