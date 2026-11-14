@@ -1,7 +1,7 @@
 /**
- * AI 接入设置:多套「模型接入」档案,随时切换。
- * 每套只填名称 / 地址 / Key / 模型,不预设厂商;协议按地址与模型自动识别。
- * 列表交互参考 DSH 的模型设置:启用 / 编辑 / 删除 / 添加。
+ * AI 接入设置:多套「模型接入」档案;每套档案维护自己的模型目录。
+ * 模型目录支持:获取可用模型(搜索/全选)、手动添加、改名(显示名称)、删除、拖拽排序。
+ * 游玩时用顶部「模型」切换器选择具体模型;这里不保存「当前模型」。
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -12,6 +12,7 @@ import {
   normalizeBaseUrl,
   normalizeLlmProfile,
   saveLlmProfiles,
+  type LlmModel,
   type LlmProfile,
   type LlmProfilesState,
 } from '../config'
@@ -40,7 +41,8 @@ function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => voi
   const [state, setState] = useState<LlmProfilesState>(() => loadLlmProfiles())
   const [editing, setEditing] = useState<LlmProfile | null>(null)
   const isNew = !!editing && !state.profiles.some((p) => p.id === editing.id)
-  // 每次打开都重新读一遍(别处改过配置 / 旧数据迁移后不会显示过期列表)
+
+  // 每次打开重新读一遍(别处改过配置 / 旧数据迁移后不会显示过期列表)
   useEffect(() => {
     if (open) setState(loadLlmProfiles())
   }, [open])
@@ -51,32 +53,27 @@ function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => voi
     onClose()
   }
 
-  /** 统一持久化入口:落盘后重新读取,拿到归一化后的 id / 协议 */
+  /** 统一持久化入口:落盘后重新读取(拿到归一化后的 id / 协议 / selection) */
   function persist(next: LlmProfilesState) {
     saveLlmProfiles(next)
     setState(loadLlmProfiles())
   }
 
-  /** 启用某一套配置(立即生效,下一回合使用) */
-  function activate(id: string) {
-    if (state.activeId === id) return
-    persist({ ...state, activeId: id })
-  }
-
-  /** 删除一套配置(至少保留一套) */
+  /** 删除一套配置(若正被游玩使用,选择一并清空) */
   function remove(p: LlmProfile) {
-    if (state.profiles.length <= 1) return
-    if (!window.confirm('确定删除配置「' + p.name + '」吗?')) return
+    if (!window.confirm('确定删除配置「' + (p.name || '未命名') + '」吗?')) return
     const profiles = state.profiles.filter((x) => x.id !== p.id)
-    persist({ profiles, activeId: state.activeId === p.id ? profiles[0].id : state.activeId })
+    persist({ profiles, selection: state.selection?.profileId === p.id ? null : state.selection })
   }
 
-  /** 保存编辑结果:新配置自动设为当前;改当前配置则保持启用 */
+  /** 保存编辑结果:只改档案;当前游玩选择若失效则清空,不自动选模型 */
   function saveProfile(profile: LlmProfile) {
     const next = normalizeLlmProfile(profile)
     const exists = state.profiles.some((p) => p.id === next.id)
     const profiles = exists ? state.profiles.map((p) => (p.id === next.id ? next : p)) : [...state.profiles, next]
-    persist({ profiles, activeId: exists ? state.activeId : next.id })
+    let selection = state.selection
+    if (selection?.profileId === next.id && !next.models.some((m) => m.id === selection?.model)) selection = null
+    persist({ profiles, selection })
     setEditing(null)
   }
 
@@ -103,7 +100,7 @@ function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => voi
               {editing ? (isNew ? '添加模型提供商' : '编辑模型提供商') : 'AI 接入'}
             </h3>
             <p className="mt-1 text-xs text-slate-500">
-              {editing ? '只填地址 / Key / 模型,协议自动识别' : '多套配置,随时切换'}
+              {editing ? '地址 / Key / 模型目录;游玩时再选具体模型' : '多套配置,随时切换'}
             </p>
           </div>
         </div>
@@ -129,37 +126,35 @@ function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => voi
           )}
           <div className="space-y-2">
             {state.profiles.map((p) => {
-              const active = p.id === state.activeId
+              const selected = state.selection?.profileId === p.id
+              const selectedModel = selected
+                ? p.models.find((m) => m.id === state.selection?.model)?.label || state.selection?.model
+                : ''
               return (
                 <div
                   key={p.id}
                   className={
                     'flex items-center gap-1 rounded-xl border px-2.5 py-2 transition ' +
-                    (active ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-700 bg-slate-900/40 hover:border-slate-600')
+                    (selected ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-700 bg-slate-900/40 hover:border-slate-600')
                   }
                 >
-                  <button
-                    onClick={() => activate(p.id)}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                    title={active ? '当前启用' : '点击启用这套配置'}
-                  >
-                    <span className={'h-2 w-2 shrink-0 rounded-full ' + (active ? 'bg-emerald-400' : 'bg-slate-600')} />
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-1.5">
-                        <span className="truncate font-medium text-slate-200">{p.name}</span>
-                        {active && (
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className={'h-2 w-2 shrink-0 rounded-full ' + (selected ? 'bg-emerald-400' : 'bg-slate-600')} />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate font-medium text-slate-200">{p.name || '未命名配置'}</span>
+                        {selected && (
                           <span className="shrink-0 rounded bg-emerald-500/15 px-1 py-0.5 text-[10px] text-emerald-300">
                             使用中
                           </span>
                         )}
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs text-slate-500">
-                        {p.model || '未填模型'}
-                        {p.models.length > 1 ? ' · ' + p.models.length + ' 个模型' : ''} ·{' '}
-                        {p.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}
-                      </span>
-                    </span>
-                  </button>
+                      </div>
+                      <div className="mt-0.5 truncate text-xs text-slate-500">
+                        {p.models.length} 个模型 · {p.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}
+                        {selected && selectedModel ? ' · ' + selectedModel : ''}
+                      </div>
+                    </div>
+                  </div>
                   <button
                     onClick={() => setEditing({ ...p })}
                     className="shrink-0 rounded-md px-2 py-1 text-xs text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
@@ -168,9 +163,8 @@ function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => voi
                   </button>
                   <button
                     onClick={() => remove(p)}
-                    disabled={state.profiles.length <= 1}
-                    title={state.profiles.length <= 1 ? '至少保留一套配置' : '删除'}
-                    className="shrink-0 rounded-md px-2 py-1 text-xs text-red-400/80 transition hover:bg-red-500/10 hover:text-red-300 disabled:opacity-30"
+                    title="删除配置"
+                    className="shrink-0 rounded-md px-2 py-1 text-xs text-red-400/80 transition hover:bg-red-500/10 hover:text-red-300"
                   >
                     删除
                   </button>
@@ -186,7 +180,7 @@ function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: () => voi
             ＋ 添加模型提供商
           </button>
           <p className="mt-3 text-xs leading-relaxed text-slate-400">
-            每套配置独立保存地址 / Key / 模型,点一下即可切换;Key 只存本机浏览器 localStorage,经本地代理转发。
+            每套配置独立保存地址 / Key / 模型目录;游玩时用顶部「模型」按钮选择具体模型。
           </p>
         </>
       )}
@@ -210,31 +204,71 @@ function ProfileEditor({
   const [showKey, setShowKey] = useState(false)
   const [test, setTest] = useState<{ busy: boolean; ok?: boolean; msg: string }>({ busy: false, msg: '' })
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [dragFrom, setDragFrom] = useState<number | null>(null)
 
-  const protocol = detectProtocol(cfg.baseUrl, cfg.model)
-  const ready = cfg.baseUrl.trim() !== '' && cfg.model.trim() !== ''
+  const protocol = detectProtocol(cfg.baseUrl, cfg.models[0]?.id ?? '')
+  const ready = cfg.baseUrl.trim() !== ''
+  const testModel = cfg.models.find((m) => m.id.trim())?.id ?? ''
 
-  /** 改字段:清掉旧测试结果(协议在渲染时按地址/模型实时算) */
+  /** 改字段:清掉旧测试结果 */
   function update(patch: Partial<LlmProfile>) {
     setCfg((c) => ({ ...c, ...patch }))
     setTest((s) => ({ ...s, ok: undefined, msg: '' }))
   }
 
-  /** 表单 → 归一化配置(测试/拉模型共用,不写 localStorage) */
+  /** 改模型目录中的一项 */
+  function updateModel(index: number, patch: Partial<LlmModel>) {
+    setCfg((c) => ({ ...c, models: c.models.map((m, i) => (i === index ? { ...m, ...patch } : m)) }))
+  }
+
+  function addModel() {
+    setCfg((c) => ({ ...c, models: [...c.models, { id: '' }] }))
+  }
+
+  function removeModel(index: number) {
+    setCfg((c) => ({ ...c, models: c.models.filter((_, i) => i !== index) }))
+  }
+
+  /** 拖拽排序(只拖左侧 ≡ 手柄) */
+  function moveModel(from: number, to: number) {
+    if (from === to) return
+    setCfg((c) => {
+      const models = [...c.models]
+      const [item] = models.splice(from, 1)
+      models.splice(to, 0, item)
+      return { ...c, models }
+    })
+  }
+
+  /** 表单 → 归一化配置(测试/保存共用,不写 localStorage) */
   function current(): LlmProfile {
-    return normalizeLlmProfile({ ...cfg, model: cfg.model.trim() })
+    return normalizeLlmProfile(cfg)
   }
 
   async function runTest() {
-    if (!ready) return
+    if (!ready || !testModel) return
     setTest({ busy: true, msg: '连接中…' })
     try {
-      const r = await chatCompletion([{ role: 'user', content: '只回复两个字:正常' }], [], { maxTokens: 512 }, {}, current())
+      const profile = current()
+      const r = await chatCompletion(
+        [{ role: 'user', content: '只回复两个字:正常' }],
+        [],
+        { maxTokens: 512 },
+        {},
+        { ...profile, model: testModel },
+      )
       const reply = r.content?.trim()
       setTest({ busy: false, ok: true, msg: '✓ 连接成功' + (reply ? ': ' + reply.slice(0, 30) : '(模型未返回正文)') })
     } catch (e) {
       setTest({ busy: false, ok: false, msg: '✗ ' + (e instanceof Error ? e.message : String(e)) })
     }
+  }
+
+  /** 选择模型弹窗应用:勾选的 id 合并进目录(保留已有显示名) */
+  function applyPicked(ids: string[]) {
+    const existing = new Map(cfg.models.filter((m) => m.id).map((m) => [m.id, m]))
+    update({ models: ids.map((id) => existing.get(id) ?? { id }) })
+    setPickerOpen(false)
   }
 
   return (
@@ -273,7 +307,7 @@ function ProfileEditor({
       {/* Key */}
       <div>
         <label className="mb-1 block text-xs text-slate-500">
-          API Key{protocol === 'openai' ? '(留空则用本地 .env 的 Key)' : ''}
+          API Key{protocol === 'openai' ? '(留空则默认端点用本地 .env 的 Key)' : ''}
         </label>
         <div className="flex gap-2">
           <input
@@ -295,47 +329,75 @@ function ProfileEditor({
         </div>
       </div>
 
-      {/* 模型:可手输,也可点「选择模型」搜索并勾选(DSH 式) */}
+      {/* 模型目录 */}
       <div>
-        <label className="mb-1 block text-xs text-slate-500">模型</label>
-        <div className="flex gap-2">
-          <input
-            value={cfg.model}
-            onChange={(e) => update({ model: e.target.value })}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder="模型名(可手输)"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
-          />
-          <button
-            onClick={() => setPickerOpen(true)}
-            disabled={!cfg.baseUrl.trim()}
-            className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs text-slate-300 transition hover:border-violet-500 disabled:opacity-40"
-            title="搜索并勾选可用模型"
-          >
-            <Icon name="search" size={12} className="mr-1 inline-block" />
-            选择模型
-          </button>
-        </div>
-        {cfg.models.length > 1 && (
-          <div className="mt-2 flex items-center gap-2">
-            <span className="shrink-0 text-xs text-slate-500">当前使用</span>
-            <select
-              value={cfg.model}
-              onChange={(e) => update({ model: e.target.value })}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 p-1.5 text-xs text-slate-300 outline-none focus:border-violet-500"
+        <div className="mb-1 flex items-center justify-between">
+          <label className="text-xs text-slate-500">模型目录</label>
+          <div className="flex items-center gap-3 text-xs">
+            <button
+              onClick={() => setPickerOpen(true)}
+              disabled={!ready}
+              className="text-violet-300 transition hover:text-violet-200 disabled:opacity-40"
             >
-              {cfg.models.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+              获取可用模型
+            </button>
+            <button onClick={addModel} className="text-slate-400 transition hover:text-slate-200">
+              ＋ 添加模型
+            </button>
+          </div>
+        </div>
+
+        {cfg.models.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-700 px-3 py-4 text-center text-xs text-slate-500">
+            还没有模型,点「获取可用模型」或「添加模型」
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {cfg.models.map((m, i) => (
+              <div
+                key={i}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (dragFrom !== null) moveModel(dragFrom, i)
+                  setDragFrom(null)
+                }}
+                className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/60 p-1.5"
+              >
+                <span
+                  draggable
+                  onDragStart={() => setDragFrom(i)}
+                  onDragEnd={() => setDragFrom(null)}
+                  className="cursor-grab select-none px-0.5 text-slate-600"
+                  title="拖拽排序"
+                >
+                  ≡
+                </span>
+                <input
+                  value={m.id}
+                  onChange={(e) => updateModel(i, { id: e.target.value })}
+                  spellCheck={false}
+                  autoComplete="off"
+                  placeholder="模型 ID"
+                  className="min-w-0 flex-1 rounded-md border border-slate-800 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-300 outline-none focus:border-violet-500"
+                />
+                <input
+                  value={m.label ?? ''}
+                  onChange={(e) => updateModel(i, { label: e.target.value })}
+                  placeholder="显示名称(可选)"
+                  className="min-w-0 flex-1 rounded-md border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none focus:border-violet-500"
+                />
+                <button
+                  onClick={() => removeModel(i)}
+                  title="删除模型"
+                  className="shrink-0 rounded-md p-1 text-slate-500 transition hover:bg-red-500/10 hover:text-red-300"
+                >
+                  <Icon name="trash" size={13} />
+                </button>
+              </div>
+            ))}
           </div>
         )}
-        <p className="mt-1 text-xs text-slate-500">
-          {cfg.models.length > 1 ? '已启用 ' + cfg.models.length + ' 个模型,可随时切换' : '点「选择模型」可搜索、全选并勾选多个模型'}
-        </p>
+        <p className="mt-1 text-xs text-slate-500">模型 ID 发给 API;显示名称只影响界面。</p>
       </div>
 
       {/* 状态提示 */}
@@ -353,7 +415,7 @@ function ProfileEditor({
         </button>
         <button
           onClick={() => void runTest()}
-          disabled={test.busy || !ready}
+          disabled={test.busy || !ready || !testModel}
           className="flex-1 rounded-lg border border-violet-500/40 bg-violet-500/10 p-2.5 font-semibold text-violet-300 transition hover:bg-violet-500/20 disabled:opacity-50"
         >
           {test.busy ? (
@@ -375,23 +437,20 @@ function ProfileEditor({
         </button>
       </div>
       <p className="text-xs leading-relaxed text-slate-400">
-        保存后只有「使用中」的那套配置生效;其余配置保留在列表里,随时点一下切换。
+        模型目录保存后,游玩时用顶部「模型」按钮选择具体模型;这里不保存「当前模型」。
       </p>
 
       <ModelPicker
         open={pickerOpen}
         profile={cfg}
         onClose={() => setPickerOpen(false)}
-        onApply={(models) => {
-          update({ models, model: models.includes(cfg.model) ? cfg.model : models[0] })
-          setPickerOpen(false)
-        }}
+        onApply={applyPicked}
       />
     </div>
   )
 }
 
-/** 模型选择弹窗:搜索 + 勾选(DSH 式),勾选结果即该配置的模型列表 */
+/** 模型选择弹窗:搜索 + 勾选(DSH 式),勾选的 id 即模型目录 */
 function ModelPicker({
   open,
   profile,
@@ -404,7 +463,7 @@ function ModelPicker({
   onApply: (models: string[]) => void
 }) {
   const [list, setList] = useState<string[]>([])
-  const [selected, setSelected] = useState<string[]>(profile.models)
+  const [selected, setSelected] = useState<string[]>(profile.models.map((m) => m.id))
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
@@ -418,7 +477,7 @@ function ModelPicker({
     try {
       const models = await fetchModels(normalizeLlmProfile(profile))
       setList(models)
-      setMsg(models.length ? '共 ' + models.length + ' 个模型' : '接口未返回模型列表,可直接手输模型名')
+      setMsg(models.length ? '共 ' + models.length + ' 个模型' : '接口未返回模型列表,可直接手输模型 ID')
     } catch (e) {
       setMsg('✗ ' + (e instanceof Error ? e.message : String(e)))
     } finally {
@@ -429,7 +488,7 @@ function ModelPicker({
   // 每次打开 / 地址或 Key 变化时自动拉一次;其余时候用「更新列表」手动刷新
   useEffect(() => {
     if (!open) return
-    setSelected(profile.models)
+    setSelected(profile.models.map((m) => m.id))
     setQuery('')
     const key = profile.baseUrl + '|' + profile.apiKey + '|' + profile.protocol
     if (loadedKeyRef.current !== key) {
@@ -463,7 +522,7 @@ function ModelPicker({
       <div className="mb-3 flex items-start justify-between">
         <div>
           <h3 className="font-semibold text-slate-200">选择模型</h3>
-          <p className="mt-1 text-xs text-slate-500">勾选的模型会加入当前配置;可搜索、全选。</p>
+          <p className="mt-1 text-xs text-slate-500">勾选的模型会加入模型目录;可搜索、全选。</p>
         </div>
         <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
           <Icon name="x" size={14} />
@@ -477,6 +536,7 @@ function ModelPicker({
           placeholder="搜索模型"
           spellCheck={false}
           autoComplete="off"
+          autoFocus
           className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none focus:border-violet-500"
         />
         <button

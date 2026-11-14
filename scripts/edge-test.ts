@@ -225,11 +225,11 @@ async function main() {
   const prof1 = normalizeLlmProfile({
     id: 'p1', name: '', baseUrl: 'api.example.com/v1', apiKey: '', model: 'm1', models: [], protocol: 'openai',
   })
-  check('旧数据无 models 时自动补当前 model', prof1.models.length === 1 && prof1.models[0] === 'm1', JSON.stringify(prof1.models))
+  check('旧数据无 models 时自动补当前 model', prof1.models.length === 1 && prof1.models[0]?.id === 'm1', JSON.stringify(prof1.models))
   const prof2 = normalizeLlmProfile({
     id: 'p2', name: 'x', baseUrl: 'https://api.example.com/v1', apiKey: '', model: 'm2', models: ['m1', 'm3'], protocol: 'openai',
   })
-  check('手输的新 model 自动并入 models', prof2.models.includes('m2') && prof2.models.length === 3, JSON.stringify(prof2.models))
+  check('旧版单 model 自动并入模型目录', prof2.models.some((m) => m.id === 'm2') && prof2.models.length === 3, JSON.stringify(prof2.models))
 
   // 14. 同案不同地点:历史摘要只注入一份(按案件名去重)
   const mkCase = (caseName: string, sceneName: string, title: string): ArchiveEntry => ({

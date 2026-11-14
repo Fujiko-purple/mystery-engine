@@ -37,7 +37,7 @@
 | 前端框架 | React 19 + Vite 8 + TypeScript 6 | 严格模式全开 |
 | 样式 | Tailwind CSS v4 | 暗色氛围(slate-950 + violet/amber 点缀) |
 | 状态管理 | Zustand v5 | 单一 store 持有引擎会话 |
-| LLM API | 任意 OpenAI 兼容 / Anthropic 端点 | 多套配置(地址/Key/模型列表)随时切换,不预设厂商;模型弹窗支持搜索/全选/更新列表;协议按地址与模型自动识别 |
+| LLM API | 任意 OpenAI 兼容 / Anthropic 端点 | 多套配置(地址/Key/模型目录)随时切换,不预设厂商;模型目录可改名/删除/排序,弹窗支持搜索/全选/更新列表;协议按地址与模型自动识别 |
 | 流式输出 | SSE 逐块转发 | 思维链(reasoning_content)与正文均实时增量显示 |
 | 测试 | tsx + 脚本 | `scripts/edge-test.ts`(边界回归)、`scripts/smoke.ts`(冒烟)、`scripts/playtest.ts`(自动试玩)、`scripts/stress-test.ts`(压力)、`scripts/win-test.ts`(win 路径)、`scripts/truth-test.ts`(真相单测)、`scripts/stress-play.ts`(多策略压力试玩)、`scripts/stress-misleading.ts`(误导反转专项)、`scripts/truth-live-test.ts`(真实预生成案件验证)、`scripts/focused-misleading.ts`(聚焦误导专项) |
 | 版本管理 | git(本地 + GitHub 私有远程) | 每阶段完成即提交 + push 备份,可随时回退 |
@@ -106,7 +106,7 @@ mystery-engine/
         ├── SceneImage.tsx        # 场景配图(生图)三态组件:成功图卡/加载占位/失败重试
         ├── AppearanceModal.tsx   # 外观设置弹窗(壁纸库/背景明暗/卡片透明度/生图开关/风格前缀/生图服务配置)
         ├── ArchiveModal.tsx      # 结局档案库(已完结案件,含完整回放/同案重玩)
-        ├── ApiSettings.tsx       # AI 接入面板(多套配置:启用/编辑/删除;模型搜索/全选;协议自动识别)
+        ├── ApiSettings.tsx       # AI 接入面板(多套配置:编辑/删除;模型目录改名/删除/排序;协议自动识别)
         ├── PromptEditor.tsx      # 游戏规则编辑器(读写 config/system-prompt.md)
         ├── ModalFrame.tsx        # 弹窗通用外壳(开合动画/点击外关闭/半透明玻璃/延迟卸载)
         ├── useSmoothScroll.ts    # lenis 惯性滚动 hook(各滚动容器/弹窗挂平滑滚动)
@@ -290,7 +290,7 @@ npx tsx scripts/truth-test.ts
 # 边界回归测试(纯逻辑,不调 API,秒级:终局守卫/null 元素/NaN 兜底/真相校验/模型列表归一化等)
 npm test   # = npx tsx scripts/edge-test.ts
 
-# 模型取「API」面板当前启用的配置,可用 LLM_MODEL 覆盖
+# 模型由「API」面板的模型目录 + 顶部模型切换器选择,可用 LLM_MODEL 覆盖
 # 压力试玩(多策略,指定轮次)/误导反转专项/真实预生成验证(同样带上面 smoke 的环境变量)
 npx tsx scripts/stress-play.ts 1,3      # 指定轮次(逗号分隔;不传跑全部)
 npx tsx scripts/stress-misleading.ts    # 误导→complete→指控→fail 反转闭环专项(手工注入真相)
@@ -306,7 +306,7 @@ npx tsx scripts/focused-misleading.ts [难度] # 聚焦误导:真实预生成+�
 # 免费档 429 限流频繁(实测 3/4 次限流)、单张 30-100 秒——引擎自动重试一次,仍失败图卡显示「点击重试」
 ```
 
-API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注入,前端代码零密钥、无 CORS 问题。前端「⚙️ API」面板可保存多套配置(地址 / Key / 模型列表),点一下切换当前使用的一套;模型用弹窗搜索/全选/更新列表(不预设厂商,协议按地址与模型自动识别;Key 存 localStorage)。Key 留空时只有默认端点会用 .env 的 DEEPSEEK_API_KEY;自定义端点(含本地 Ollama)无 Key 也能连。
+API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注入,前端代码零密钥、无 CORS 问题。前端「⚙️ API」面板保存多套配置(地址 / Key / 模型目录),模型目录可获取、改名、删除、拖拽排序;游玩时用顶部「模型」按钮选择「配置 + 模型」(不预设厂商,协议按地址与模型自动识别;Key 存 localStorage)。Key 留空时只有默认端点会用 .env 的 DEEPSEEK_API_KEY;自定义端点(含本地 Ollama)无 Key 也能连。
 
 游玩排查看 `logs/latest-game.jsonl`:每回合一行,含时间/阶段/回合/动作/工具调用名/AP/线索数/正文前 2000 字(回合级摘要;系统报错在 dev server 控制台)。
 调试记录在 `logs/prompts/`:`latest.jsonl` = 每次 LLM 请求的全量上下文(精确复现 AI 看到的一切);`chat.jsonl` = 增量对话流(每条消息一次+思维链,像聊天记录,看 AI 思考轨迹)。排查「AI 为什么这么写」时把这两个文件交给开发者。
@@ -360,8 +360,8 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
   父级受控 open)、点击卡片外关闭、半透明玻璃背景(bg-slate-900/60 + backdrop-blur-md 透壁纸,遮罩 bg-black/40);
   档案详情滑动浮现返回图标(absolute 不占流防抽搐);说明性辅助文案提亮(slate-300/400);外观卡片 max-w-2xl
 - ✅ 主界面视口内自适应:整页固定高度,三栏内部滚动,底部输入区贴底——页面永不滚动
-- ✅ 前端 AI 接入:多套自定义配置(启用/编辑/删除/添加),模型弹窗搜索/全选/更新列表,协议自动识别,实时切换
-- ✅ 游玩中切换模型:顶部模型按钮列出所有配置的已启用模型,点一下切到该配置+模型(下一回合生效)
+- ✅ 前端 AI 接入:多套自定义配置(编辑/删除/添加),模型目录支持获取/改名/删除/排序,协议自动识别
+- ✅ 游玩中切换模型:顶部模型按钮列出所有配置的模型目录,点一下切到「配置 + 模型」(下一回合生效;配置里不保存当前模型)
 - ✅ 前端规则编辑器:读写 config/system-prompt.md(角色卡式体验)
 - ✅ 游玩记录自动落盘:logs/latest-game.jsonl 每回合追加
 - ✅ 硬规则:负面 3 次社交失败、AP=0 开放指控,引擎保证

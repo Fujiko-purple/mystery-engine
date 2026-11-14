@@ -1,11 +1,10 @@
 /**
- * 顶部模型切换器:游玩过程中随时切换配置 / 模型。
- * 列出所有配置下已启用的模型;点击任意一项 = 启用该配置 + 该模型。
- * 切换在下一回合的 LLM 请求生效(当前进行中的回合不受影响)。
+ * 顶部模型切换器:游玩过程中随时选择「档案 + 模型」。
+ * 这里只负责选择,不修改档案本身;下一回合的 LLM 请求生效。
  */
 
 import { useEffect, useState } from 'react'
-import { loadLlmProfiles, saveLlmProfiles, type LlmProfile, type LlmProfilesState } from '../config'
+import { loadLlmProfiles, selectLlmModel, type LlmModel, type LlmProfilesState } from '../config'
 import { useGameStore } from '../store'
 import { Icon } from './Icon'
 import { ModalFrame } from './ModalFrame'
@@ -26,16 +25,13 @@ export function ModelSwitcher() {
     }
   }, [])
 
-  const active = state.profiles.find((p) => p.id === state.activeId)
-  const current = active?.model ?? ''
+  const selectedProfile = state.selection ? state.profiles.find((p) => p.id === state.selection?.profileId) : undefined
+  const selectedModel = selectedProfile?.models.find((m) => m.id === state.selection?.model)
+  const currentLabel = selectedModel ? selectedModel.label || selectedModel.id : '选择模型'
 
-  /** 选中某套配置下的某个模型:同时启用该配置(下一回合生效) */
-  function choose(profile: LlmProfile, model: string) {
-    saveLlmProfiles({
-      ...state,
-      activeId: profile.id,
-      profiles: state.profiles.map((p) => (p.id === profile.id ? { ...p, model } : p)),
-    })
+  /** 选中某个模型 = 游玩时使用「该档案 + 该模型」;下一回合生效 */
+  function choose(profileId: string, model: LlmModel) {
+    selectLlmModel(profileId, model.id)
     setOpen(false)
   }
 
@@ -45,10 +41,10 @@ export function ModelSwitcher() {
         onClick={() => setOpen(true)}
         disabled={busy}
         className="rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200 disabled:opacity-50"
-        title={busy ? 'AI 思考中,本回合结束后可切换' : '切换模型(下一回合生效)'}
+        title={busy ? 'AI 思考中,本回合结束后可切换' : '选择模型(下一回合生效)'}
       >
         <Icon name="brain" size={14} className="mr-1.5 inline-block" />
-        <span className="max-w-[9rem] truncate align-middle">{current || '选择模型'}</span>
+        <span className="max-w-[9rem] truncate align-middle">{currentLabel}</span>
       </button>
 
       <ModalFrame
@@ -61,7 +57,7 @@ export function ModelSwitcher() {
           <div>
             <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
               <Icon name="brain" size={15} />
-              切换模型
+              选择模型
             </h3>
             <p className="mt-1 text-xs text-slate-500">选择后下一回合生效;当前回合不受影响。</p>
           </div>
@@ -78,27 +74,27 @@ export function ModelSwitcher() {
 
         <div className="space-y-4">
           {state.profiles.map((p) => {
-            const models = p.models.length > 0 ? p.models : p.model ? [p.model] : []
+            const profileSelected = p.id === state.selection?.profileId
             return (
               <div key={p.id}>
                 <div className="mb-1.5 flex items-center gap-2 text-xs">
-                  <span className={'h-1.5 w-1.5 shrink-0 rounded-full ' + (p.id === state.activeId ? 'bg-emerald-400' : 'bg-slate-600')} />
+                  <span className={'h-1.5 w-1.5 shrink-0 rounded-full ' + (profileSelected ? 'bg-emerald-400' : 'bg-slate-600')} />
                   <span className="min-w-0 truncate font-medium text-slate-300">{p.name || '未命名配置'}</span>
-                  {p.id === state.activeId && (
+                  {profileSelected && (
                     <span className="shrink-0 rounded bg-emerald-500/15 px-1 py-0.5 text-[10px] text-emerald-300">使用中</span>
                   )}
                   <span className="ml-auto min-w-0 truncate text-slate-600">{p.baseUrl.replace(/^https?:\/\//, '')}</span>
                 </div>
-                {models.length === 0 ? (
-                  <div className="rounded-lg border border-slate-800 px-2.5 py-2 text-xs text-slate-600">未选择模型</div>
+                {p.models.length === 0 ? (
+                  <div className="rounded-lg border border-slate-800 px-2.5 py-2 text-xs text-slate-600">未配置模型</div>
                 ) : (
                   <div className="space-y-1">
-                    {models.map((m) => {
-                      const selected = p.id === state.activeId && p.model === m
+                    {p.models.map((m) => {
+                      const selected = profileSelected && state.selection?.model === m.id
                       return (
                         <button
-                          key={m}
-                          onClick={() => choose(p, m)}
+                          key={m.id}
+                          onClick={() => choose(p.id, m)}
                           className={
                             'flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ' +
                             (selected
@@ -106,7 +102,10 @@ export function ModelSwitcher() {
                               : 'border-slate-700/60 bg-slate-950/40 text-slate-300 hover:border-slate-600 hover:text-slate-100')
                           }
                         >
-                          <span className="truncate font-mono">{m}</span>
+                          <span className="min-w-0">
+                            <span className="block truncate">{m.label || m.id}</span>
+                            {m.label && <span className="mt-0.5 block truncate font-mono text-[10px] text-slate-500">{m.id}</span>}
+                          </span>
                           {selected && <span className="shrink-0 text-violet-300">✓</span>}
                         </button>
                       )
@@ -119,7 +118,7 @@ export function ModelSwitcher() {
         </div>
 
         <p className="mt-4 text-xs leading-relaxed text-slate-500">
-          要增删模型、或修改地址 / Key,用顶部「API」面板。
+          要增删模型、改名或修改地址 / Key,用顶部「API」面板。
         </p>
       </ModalFrame>
     </>

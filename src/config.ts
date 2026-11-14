@@ -1,36 +1,48 @@
 /**
  * LLM 接入配置:支持多套「模型接入」档案(不同厂商/中转随意切换)。
- * 每套档案 = 名称 + 地址 + Key + 模型;协议按地址/模型自动识别。
- * 引擎只读取「当前启用」的那一套;档案列表存 localStorage。
+ * 每套档案 = 名称 + 地址 + Key + 模型目录;模型目录可增删、改名、排序。
+ * 游玩时在顶部模型切换器里选具体的「档案 + 模型」,不在档案里写死当前模型。
  */
 
 export type LlmProtocol = 'openai' | 'anthropic'
+
+/** 模型目录里的一项:发给 API 的 id + 可选的显示名 */
+export interface LlmModel {
+  /** 模型 id(真正发给 API 的 model 字段) */
+  id: string
+  /** 显示名(可改名;留空则显示 id) */
+  label?: string
+}
 
 /** 一套模型接入配置 */
 export interface LlmProfile {
   /** 稳定 id(本地生成,用于列表增删改) */
   id: string
-  /** 显示名(如 DeepSeek / 智谱 / 公司中转) */
+  /** 显示名(如 猫站 / 公司中转) */
   name: string
   /** API 基础地址:OpenAI 兼容填到 /v1 为止;Anthropic 填域名 */
   baseUrl: string
-  /** API Key(留空 = 回退本地 .env 的默认 Key,仅 OpenAI 兼容路径可用) */
+  /** API Key(留空 = 默认端点回退 .env 的 Key;自定义端点无 Key 也可) */
   apiKey: string
-  /** 当前使用的模型 */
-  model: string
-  /** 该接入已启用的模型列表(「选择模型」里勾选的;至少包含 model) */
-  models: string[]
+  /** 该配置的模型目录(顺序即展示顺序) */
+  models: LlmModel[]
   /** 接口协议(由 detectProtocol 自动识别) */
   protocol: LlmProtocol
 }
 
-/** 引擎读取的当前配置(= 当前启用的档案) */
-export type LlmConfig = LlmProfile
+/** 引擎读取的当前配置:档案 + 游玩时选中的模型 */
+export type LlmConfig = LlmProfile & { model: string }
 
-/** 全部档案 + 当前启用项 */
+/** 游玩时选中的「档案 + 模型」 */
+export interface LlmSelection {
+  profileId: string
+  model: string
+}
+
+/** 全部档案 + 当前选择(选择可以为空:还没开始游玩/还没选模型) */
 export interface LlmProfilesState {
-  activeId: string
   profiles: LlmProfile[]
+  selection: LlmSelection | null
 }
 
 const STORAGE_KEY = 'mystery-llm-profiles'
@@ -73,32 +85,48 @@ function newId(): string {
   return `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
 
-/** 完整归一化一套配置:地址/名称/模型列表/协议 */
-export function normalizeLlmProfile(profile: LlmProfile): LlmProfile {
-  const baseUrl = normalizeBaseUrl(profile.baseUrl)
-  const rawList = Array.isArray(profile.models) ? profile.models : []
-  const list = [...new Set([...rawList, profile.model].map((m) => String(m ?? '').trim()).filter(Boolean))]
-  // model 必须落在 models 里:旧数据没有 models 时用 model 补一条
-  const model = String(profile.model ?? '').trim() || list[0] || ''
-  const models = model && !list.includes(model) ? [model, ...list] : list
+/** 兼容旧数据:models 可能是 string[],model 可能是旧版的「当前模型」字段 */
+type StoredProfile = Omit<Partial<LlmProfile>, 'models'> & {
+  models?: Array<LlmModel | string>
+  /** 旧版字段:档案自带的当前模型 */
+  model?: string
+}
+
+/** 完整归一化一套配置:地址/名称/模型目录/协议 */
+export function normalizeLlmProfile(profile: StoredProfile): LlmProfile {
+  const baseUrl = normalizeBaseUrl(profile.baseUrl ?? '')
+  const models: LlmModel[] = []
+  const seen = new Set<string>()
+  for (const item of Array.isArray(profile.models) ? profile.models : []) {
+    const id = String(typeof item === 'string' ? item : item?.id ?? '').trim()
+    const label = String(typeof item === 'string' ? '' : item?.label ?? '').trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    models.push(label ? { id, label } : { id })
+  }
+  // 旧版档案只有一个 model 字段:补进模型目录
+  const legacyModel = String(profile.model ?? '').trim()
+  if (legacyModel && !seen.has(legacyModel)) {
+    models.push({ id: legacyModel })
+    seen.add(legacyModel)
+  }
   return {
     id: String(profile.id ?? '').trim() || newId(),
     name: String(profile.name ?? '').trim() || hostName(baseUrl),
     baseUrl,
     apiKey: String(profile.apiKey ?? ''),
-    model,
     models,
-    protocol: detectProtocol(baseUrl, model),
+    protocol: detectProtocol(baseUrl, models[0]?.id ?? ''),
   }
 }
 
 /** 新建一套配置(用于「添加模型提供商」):不预填任何厂商/地址/模型 */
 export function createLlmProfile(partial: Partial<LlmProfile> = {}): LlmProfile {
-  return { id: newId(), name: '', baseUrl: '', apiKey: '', model: '', models: [], protocol: 'openai', ...partial }
+  return { id: newId(), name: '', baseUrl: '', apiKey: '', models: [], protocol: 'openai', ...partial }
 }
 
 /** 完全没有配置时给引擎的占位(chatCompletion 会直接抛「未配置模型」) */
-const EMPTY_PROFILE: LlmProfile = { id: '', name: '', baseUrl: '', apiKey: '', model: '', models: [], protocol: 'openai' }
+const EMPTY_PROFILE: LlmProfile = { id: '', name: '', baseUrl: '', apiKey: '', models: [], protocol: 'openai' }
 
 /** 读取本地字符串(Node 测试环境无 localStorage 时返回 null) */
 function readLocal(key: string): string | null {
@@ -109,25 +137,41 @@ function readLocal(key: string): string | null {
   }
 }
 
-/** 读取全部配置;首次使用/旧版单配置时自动迁移成档案列表 */
+/** 读取全部配置;首次使用/旧版单配置时自动迁移 */
 export function loadLlmProfiles(): LlmProfilesState {
   const raw = readLocal(STORAGE_KEY)
   if (raw) {
     try {
-      const parsed = JSON.parse(raw) as Partial<LlmProfilesState>
-      const profiles = (Array.isArray(parsed.profiles) ? parsed.profiles : [])
-        .map((p) => normalizeLlmProfile(p as LlmProfile))
-        .filter((p) => !!p.baseUrl && !!p.model)
+      const parsed = JSON.parse(raw) as {
+        profiles?: StoredProfile[]
+        selection?: LlmSelection | null
+        /** 旧版字段:当前启用的档案 id */
+        activeId?: string
+      }
+      const rawProfiles = Array.isArray(parsed.profiles) ? parsed.profiles : []
+      const profiles = rawProfiles.map((p) => normalizeLlmProfile(p)).filter((p) => !!p.baseUrl)
       if (profiles.length > 0) {
-        const activeId = profiles.some((p) => p.id === parsed.activeId) ? String(parsed.activeId) : profiles[0].id
-        return { activeId, profiles }
+        let selection: LlmSelection | null = null
+        if (parsed.selection && profiles.some((p) => p.id === parsed.selection?.profileId)) {
+          selection = { profileId: parsed.selection.profileId, model: String(parsed.selection.model ?? '') }
+        } else if (parsed.activeId) {
+          // 旧版:activeId + profile.model → selection
+          const rawActive = rawProfiles.find((p) => p.id === parsed.activeId)
+          const active = profiles.find((p) => p.id === parsed.activeId)
+          const model = String(rawActive?.model ?? '') || active?.models[0]?.id || ''
+          if (active && model) selection = { profileId: active.id, model }
+        }
+        // 选中的模型必须仍在该档案的模型目录里,否则视为未选择
+        const selectedProfile = profiles.find((p) => p.id === selection?.profileId)
+        if (!selectedProfile || !selectedProfile.models.some((m) => m.id === selection?.model)) selection = null
+        return { profiles, selection }
       }
     } catch {
-      /* 配置损坏:走迁移/默认 */
+      /* 配置损坏:走迁移/空状态 */
     }
   }
 
-  // 旧版单配置({provider,baseUrl,apiKey,model})→ 一条档案
+  // 旧版单配置({provider,baseUrl,apiKey,model})→ 一条档案 + 选中该模型
   const legacy = readLocal(LEGACY_KEY)
   if (legacy) {
     try {
@@ -147,7 +191,10 @@ export function loadLlmProfiles(): LlmProfilesState {
         models: old.model ? [old.model] : [],
         protocol: old.provider === 'anthropic' || old.protocol === 'anthropic' ? 'anthropic' : 'openai',
       })
-      const state: LlmProfilesState = { activeId: migrated.id, profiles: [migrated] }
+      const state: LlmProfilesState = {
+        profiles: [migrated],
+        selection: migrated.models[0] ? { profileId: migrated.id, model: migrated.models[0].id } : null,
+      }
       saveLlmProfiles(state)
       try {
         localStorage.removeItem(LEGACY_KEY)
@@ -156,10 +203,10 @@ export function loadLlmProfiles(): LlmProfilesState {
       }
       return state
     } catch {
-      /* 旧配置损坏:用默认 */
+      /* 旧配置损坏:用空状态 */
     }
   }
-  return { activeId: '', profiles: [] }
+  return { profiles: [], selection: null }
 }
 
 /** 通知 UI(顶部模型切换器)配置有更新;Node 环境无 window,忽略 */
@@ -171,22 +218,34 @@ function notifyProfilesChanged(): void {
   }
 }
 
-/** 保存全部配置(自动归一化 id/协议) */
+/** 保存全部配置(自动归一化 id/模型目录/协议;无效的 selection 自动清空) */
 export function saveLlmProfiles(state: LlmProfilesState): void {
   try {
-    const profiles = state.profiles.map((p) => normalizeLlmProfile(p))
-    const activeId = profiles.some((p) => p.id === state.activeId) ? state.activeId : profiles[0]?.id ?? ''
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ activeId, profiles }))
+    const profiles = state.profiles.map((p) => normalizeLlmProfile(p)).filter((p) => !!p.baseUrl)
+    let selection = state.selection
+    if (selection) {
+      const profile = profiles.find((p) => p.id === selection?.profileId)
+      if (!profile || !profile.models.some((m) => m.id === selection?.model)) selection = null
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, selection }))
     notifyProfilesChanged()
   } catch {
     /* 存储不可用时静默失败 */
   }
 }
 
-/** 引擎读取当前启用的档案 */
-export function getLlmConfig(): LlmConfig {
+/** 游玩时选择「档案 + 模型」;下一回合的请求生效 */
+export function selectLlmModel(profileId: string, model: string): void {
   const state = loadLlmProfiles()
-  return state.profiles.find((p) => p.id === state.activeId) ?? state.profiles[0] ?? EMPTY_PROFILE
+  saveLlmProfiles({ ...state, selection: { profileId, model } })
+}
+
+/** 引擎读取当前选中的「档案 + 模型」;未选择时返回空配置 */
+export function getLlmConfig(): LlmConfig {
+  const { profiles, selection } = loadLlmProfiles()
+  const profile = selection ? profiles.find((p) => p.id === selection.profileId) : undefined
+  if (!profile || !selection) return { ...EMPTY_PROFILE, model: '' }
+  return { ...profile, model: selection.model }
 }
 
 /* ---------------- 游戏规则文件读写(前端编辑器) ---------------- */

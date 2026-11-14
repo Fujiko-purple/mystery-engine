@@ -6,7 +6,7 @@
  */
 
 import type { LlmTool } from './tools'
-import { getLlmConfig, type LlmConfig } from '../config'
+import { getLlmConfig, type LlmConfig, type LlmProfile } from '../config'
 import { logChat } from '../log'
 
 /** OpenAI 兼容消息(引擎内部通用格式,Anthropic 转换以此为基准) */
@@ -344,7 +344,7 @@ async function chatStreamOpenAi(
 }
 
 /** 获取当前 API 的可用模型列表(OpenAI 兼容 GET /models;Anthropic GET /v1/models) */
-export async function fetchModels(cfgOverride?: LlmConfig): Promise<string[]> {
+export async function fetchModels(cfgOverride?: LlmConfig | LlmProfile): Promise<string[]> {
   const cfg = cfgOverride ?? getLlmConfig()
   const isAnthropic = cfg.protocol === 'anthropic'
   const base = isAnthropic ? cfg.baseUrl.replace(/\/v1$/i, '') : cfg.baseUrl
@@ -449,7 +449,7 @@ export async function chatCompletion(
 ): Promise<ChatResult> {
   const cfg = cfgOverride ?? getLlmConfig()
   // Node 测试模式可用 LLM_MODEL 环境变量覆盖模型(浏览器无此环境变量,不受影响)
-  const model = g.process?.env?.LLM_MODEL || cfg.model || cfg.models?.[0] || ''
+  const model = g.process?.env?.LLM_MODEL || cfg.model || cfg.models?.[0]?.id || ''
   if (!model) throw new Error('未配置模型:请在「API」设置里填写或选择模型')
   /** 同一端点+模型共享学习到的输出上限 */
   const cacheKey = `${cfg.baseUrl}|${model}`
