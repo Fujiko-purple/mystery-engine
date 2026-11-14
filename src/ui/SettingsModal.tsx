@@ -200,6 +200,14 @@ interface PromptVersion {
   text: string
 }
 
+/** ISO(UTC) → 本地 MM-DD HH:mm;版本历史必须显示用户本地时间 */
+function formatLocalTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const p = (n: number) => String(n).padStart(2, '0')
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
+}
+
 /** 极简行级 diff:用于提示词版本对比 */
 function diffLines(a: string, b: string): Array<{ kind: 'same' | 'add' | 'del'; text: string }> {
   const A = a.split('\n')
@@ -360,7 +368,7 @@ function PromptPanel({ focusId }: { focusId: string | null }) {
                       onClick={() => setCompare(v)}
                       className={'rounded px-1.5 py-0.5 text-[10px] ' + (compare?.version === v.version ? 'bg-violet-500/20 text-violet-200' : 'bg-slate-800 text-slate-400 hover:text-slate-200')}
                     >
-                      v{v.version} · {v.ts.slice(5, 16).replace('T', ' ')}
+                      v{v.version} · {formatLocalTime(v.ts)}
                     </button>
                   ))}
                 </div>

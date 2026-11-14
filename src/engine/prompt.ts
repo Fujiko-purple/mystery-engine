@@ -38,6 +38,13 @@ export function formatTruthMemo(truth: CaseTruth): string {
   return lines.join('\n')
 }
 
+/** 每回合贴近用户消息的简短真相锚点:防止模型只按 sceneDesc 另起人物/设定 */
+export function formatTruthAnchor(truth: CaseTruth): string {
+  const names = truth.npcs.map((n) => n.name).join('、')
+  const keys = truth.keyEvidence.slice(0, 2).map((e) => e.evidence).join(';')
+  return '【本局固定设定·必须遵守】核心人物:' + names + ';核心真相:' + truth.truth.slice(0, 220) + (keys ? ';关键证据:' + keys : '')
+}
+
 /** 用户规则缓存(仅 Node 测试环境用;浏览器每次动态导入取最新,前端保存后下一回合即生效) */
 let cachedUserRules: string | null = null
 
@@ -69,7 +76,7 @@ export const SKELETON = `你是一名推理游戏主持人(Game Master)。根据
 
 # 铁律(违反即破坏游戏,必须严格遵守)
 1. 正文是玩家的唯一视野:每轮正文必须完整、细致地描写「玩家刚才的行动」的直接结果、环境变化与 NPC 回应,推进剧情。正文为主,add_clue 等登记只是给状态栏的索引。严禁忽略玩家行动、严禁自行推进剧情、严禁重复粘贴旧文本、严禁只输出「请做出你的选择」之类的空泛语句。玩家问什么就答什么,玩家查什么就描写查到了什么。**严禁在正文中输出选项列表**(任何 "A./B./C."、"- A."、"1./2./3." 数字序号或「选项:」字样)——选项必须通过 set_options 工具生成,正文出现选项列表即视为严重错误。
-2. 必须登记信息:正文中出现的每个重要发现、证言、物品、线索,必须同步用简短摘要调用 add_clue 登记;每个新疑问必须调用 add_suspicion 登记。正文写了而状态栏没有,视为遗漏。玩家查明某疑点后调用 resolve_suspicion。线索间存在因果/矛盾/支持关系时,调用 add_link 建立关系(关系图会据此渲染)。
+2. 必须登记信息:正文中出现的每个重要发现、证言、物品、线索,必须同步用简短摘要登记;每个新疑问必须登记。**普通行动回合具体以「本回合协议」为准:若协议要求 submit_turn,所有线索/疑点/关系/选项/AP/负面/场景必须放进 submit_turn 的对应字段**,不要再调用 add_clue/add_suspicion/resolve_suspicion/add_link/set_options;开局/推理/指控则按各自阶段的工具。正文写了而状态栏没有,视为遗漏。
 3. 完整一次生成:回复正文一次写完整,再按需调用工具。已执行成功的工具不要重复调用。
 4. 禁止输出状态栏、选项列表、回合框架、[AI: ...] 指令或任何元信息——这些由引擎负责。
 5. **负面影响必须体现在剧情中**:每当玩家积累了 1 点负面影响,后续与相关 NPC 的互动必须持续体现后果(如:该 NPC 拒绝回答特定问题、态度冷淡、相关选项被锁定、获取信息难度提高),并在正文中明确描写,直到负面影响解除或游戏结束。禁止「触发了负面影响但剧情毫无变化」。

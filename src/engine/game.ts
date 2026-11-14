@@ -5,7 +5,7 @@
  */
 
 import { applyTool, createInitialState, checkApExhausted } from './state'
-import { buildSystemPrompt, formatTruthMemo } from './prompt'
+import { buildSystemPrompt, formatTruthAnchor, formatTruthMemo } from './prompt'
 import { loadPrompt } from './prompt-loader'
 import {
   getPipelineNode,
@@ -338,7 +338,8 @@ async function runTurnInner(
   const proto = protocolSource.replaceAll('__SCENE_IMAGE_HINT__', session.sceneImageTool === false ? '' : SCENE_IMAGE_HINT)
   // 推理/指控/开局不需要选项兜底,正文序号不按选项列表误判
   const noOptionsRound = protocol === '' || stage !== 'turn'
-  session.messages.push({ role: 'user', content: userContent + proto })
+  const truthAnchor = session.state.caseTruth ? '\n\n' + formatTruthAnchor(session.state.caseTruth) : ''
+  session.messages.push({ role: 'user', content: userContent + proto + truthAnchor })
   // 剧情彩蛋引导:有候选池时,在玩家消息末尾提示可让旧案人物客串(离注意力最近,遵循度高;
   // 真相生成不走 runTurn,故彩蛋不污染真相结构)
   const eggHint = session.easterEggPool
@@ -806,10 +807,11 @@ export async function startGame(
   const caseName = session.state.caseName || session.state.sceneName || '未命名案件'
   const sceneDesc = session.state.sceneDesc
   const template = await stagePromptText('opening', 'start-game-prompt', START_GAME_PROMPT)
+  const memo = session.state.caseTruth ? `\n\n${formatTruthMemo(session.state.caseTruth)}` : ''
   const content = template
     .replace('{{caseName}}', caseName)
     .replace('{{sceneDescPart}}', sceneDesc ? `(${sceneDesc})` : '')
-    .replace('{{difficulty}}', difficulty)
+    .replace('{{difficulty}}', difficulty) + memo
   await runTurn(session, content, false, undefined, callbacks, false, 'opening')
 
   // 兜底:AI 漏调 start_game 时强制回弹补调(否则阶段不切换,界面停留在难度选择)
@@ -850,7 +852,7 @@ export function playerAction(session: GameSession, actionText: string, callbacks
  */
 export async function mindPalaceSubmit(session: GameSession, hypothesis: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
   const template = await stagePromptText('reasoning', 'reasoning-prompt', REASONING_PROMPT)
-  const state = await runTurn(
+  await runTurn(
     session,
     template.replace('{{hypothesis}}', hypothesis),
     false,
@@ -859,25 +861,43 @@ export async function mindPalaceSubmit(session: GameSession, hypothesis: string,
     false,
     'reasoning',
   )
+  // 兜底:模型只写正文、漏调 feedback_mind_palace 时强制补一轮
+  if (!session.state.mindPalace.mode || !session.state.mindPalace.feedback) {
+    await retryWithTools(
+      session,
+      '【引擎】你还没有调用 feedback_mind_palace!请立即调用它,给出 mode(guide/correct/complete)和 feedback,不要只输出正文。',
+      callbacks,
+      'reasoning',
+    )
+  }
   // 推理全文不放「行动」行(太长且玩家刚提交过),显示简短动作
-  session.state = { ...state, lastAction: '提交推理' }
+  session.state = { ...session.state, lastAction: '提交推理' }
   return session.state
 }
 
 /** 最终指控 */
 export async function accuse(session: GameSession, accusation: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
   const template = await stagePromptText('accuse', 'accuse-prompt', ACCUSE_PROMPT)
-  const state = await runTurn(
+  await runTurn(
     session,
-    template.replace('{{accusation}}', accusation),
+    template.replace('{{accusation}}', accusation) + (session.state.caseTruth ? '\n\n' + formatTruthMemo(session.state.caseTruth) : ''),
     true,
     '',
     callbacks,
     false,
     'accuse',
   )
+  // 兜底:模型只写后日谈、漏调 accuse 时强制补一轮结算
+  if (session.state.phase !== 'ended') {
+    await retryWithTools(
+      session,
+      '【引擎】你还没有调用 accuse!请立即调用 accuse,提交 target/conclusion/evidence/result/summary,完成终局结算。',
+      callbacks,
+      'accuse',
+    )
+  }
   // 「行动」行只显示简短动作,不把引擎协议全文(「正文:判定结算后…」)回显成行动
-  session.state = { ...state, lastAction: '最终指控' }
+  session.state = { ...session.state, lastAction: '最终指控' }
   return session.state
 }
 

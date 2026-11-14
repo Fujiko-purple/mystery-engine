@@ -11,6 +11,16 @@ async function main() {
   const session = newSession()
   console.log('========== win 路径验证 v2 ==========\n')
   await requestSceneOptions(session, '', callbacks)
+  // 真实 UI 路径:选第一个场景,冻结 caseName/sceneName/sceneDesc,再生成真相
+  const scene = session.state.sceneOptions[0]
+  if (scene) {
+    session.state = {
+      ...session.state,
+      caseName: scene.name,
+      sceneName: scene.name,
+      sceneDesc: scene.desc,
+    }
+  }
   enterDifficultySelect(session)
   const truth = await generateTruth(session, '标准', '', {})
   console.log(`真相: ${truth.caseType} | ${truth.premise.slice(0, 40)}`)
