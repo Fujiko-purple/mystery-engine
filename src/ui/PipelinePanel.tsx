@@ -257,7 +257,7 @@ export function PipelinePanel() {
             滚轮缩放、拖拽平移。只有已接入 PipelineRuntime 的阶段(真相段/自定义)可编辑、重排;其余节点由游戏状态机固定入口管理,只读展示。
           </p>
           <div className="mt-1 text-[11px] text-slate-600">
-            可执行区间:{runtimeRange ? `第 ${runtimeRange.startIndex + 1}–${runtimeRange.endIndex + 1} 节点(${runtimeRange.nodeIds.length} 个)` : '无(全部由状态机管理)'}
+            可执行区间:{runtimeRange ? `第 ${runtimeRange.startIndex + 1}–${runtimeRange.endIndex + 1} 节点(${runtimeRange.nodeIds.length} 个)` : '无(全部由固定状态机 · 不可编排)'}
           </div>
         </div>
 
@@ -399,7 +399,7 @@ export function PipelinePanel() {
                     <span className="flex w-full items-center gap-1.5 text-sm font-semibold text-slate-200">
                       <span className="text-[11px] text-slate-500">{i + 1}.</span>
                       <span className="truncate">{node.name ?? def?.name ?? node.stageId}</span>
-                      {!editable && <span className="ml-auto rounded bg-slate-800 px-1 text-[10px] text-slate-400" title={stageExecutorLabel(node.stageId) + ' 尚未接入 PipelineRuntime'}>状态机管理</span>}
+                      {!editable && <span className="ml-auto rounded bg-slate-800 px-1 text-[10px] text-slate-400" title={stageExecutorLabel(node.stageId) + ' 尚未接入 PipelineRuntime'}>固定状态机 · 不可编排</span>}
                       {editable && !node.enabled && <span className="ml-auto rounded bg-slate-800 px-1 text-[10px] text-slate-500">停用</span>}
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
@@ -414,7 +414,7 @@ export function PipelinePanel() {
                         </>
                       ) : (
                         <span className="inline-flex items-center gap-0.5 rounded bg-slate-900 px-1 py-0.5 text-slate-500">
-                          <Icon name="cog" size={9} />由游戏状态机固定执行 · {stageExecutorLabel(node.stageId)}
+                          <Icon name="cog" size={9} />由游戏状态机固定执行 · 不可编排 · {stageExecutorLabel(node.stageId)}
                         </span>
                       )}
                     </span>
@@ -475,7 +475,7 @@ function StateMachineInspector({ node }: { node: PipelineNode }) {
         </div>
       </div>
       <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-[12px] leading-relaxed text-slate-400">
-        <div className="mb-1 flex items-center gap-1 font-medium text-slate-300"><Icon name="cog" size={12} />由游戏状态机管理</div>
+        <div className="mb-1 flex items-center gap-1 font-medium text-slate-300"><Icon name="cog" size={12} />由游戏固定状态机 · 不可编排</div>
         <p>该阶段的顺序与执行由游戏状态机固定入口驱动;Pipeline Runtime 尚未接入其执行器({stageExecutorLabel(node.stageId)})。</p>
         <p className="mt-2 text-slate-500">因此这里不提供提示词 / 模型 / 条件 / 分支编辑,也不允许重排——避免画布顺序与真实执行不一致。</p>
       </div>
