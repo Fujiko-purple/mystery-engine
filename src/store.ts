@@ -40,6 +40,22 @@ import { CheckpointStore, createCheckpoint, type SnapshotMessage } from './domai
 
 export const checkpointStore = new CheckpointStore()
 
+function makeRunManifest(runId: string) {
+  const cfg = getLlmConfig('turn')
+  return { runId, provider: cfg.name, model: cfg.model || cfg.models?.[0]?.id || '', createdAt: Date.now() }
+}
+
+function snapshotMessages(messages: LlmMessage[]): SnapshotMessage[] {
+  return messages.map((m) => ({
+    role: m.role,
+    content: m.content,
+    toolCalls: m.tool_calls?.map((tc) => ({
+      name: tc.function.name,
+      args: (() => { try { return JSON.parse(tc.function.arguments) as Record<string, unknown> } catch { return {} } })(),
+    })),
+  }))
+}
+
 /** 场景配图默认风格(贴合二次元壁纸 + 悬疑氛围;玩家可在外观设置覆盖,存 localStorage) */
 const DEFAULT_IMAGE_STYLE = '日系二次元插画,电影级光影,悬疑推理氛围,细腻场景描绘,高细节'
 
@@ -219,14 +235,9 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     // 为真实行动回合保存行动前/响应后快照(开局/纯流程不计入)
     const active = useGameStore.getState()
     if (active.caseInstanceId && active.branchId && stateBefore.turnCount !== stateAfter.turnCount) {
-      const toSnapshotMessages = (messages: typeof session.messages): SnapshotMessage[] => messages.map((m) => ({
-        role: m.role,
-        content: m.content,
-        toolCalls: m.tool_calls?.map((tc) => ({ name: tc.function.name, args: (() => { try { return JSON.parse(tc.function.arguments) as Record<string, unknown> } catch { return {} } })() })),
-      }))
       const runId = session.runId
-      const before = createCheckpoint({ caseInstanceId: active.caseInstanceId, branchId: active.branchId, runId, kind: 'turn_before', turnNumber: stateBefore.turnCount, state: stateBefore, messages: toSnapshotMessages(messagesBefore), narrativeMemory: session.narrativeMemory ?? null })
-      const after = createCheckpoint({ caseInstanceId: active.caseInstanceId, branchId: active.branchId, runId, kind: 'turn_after', turnNumber: stateAfter.turnCount, state: stateAfter, messages: toSnapshotMessages(session.messages), narrativeMemory: session.narrativeMemory ?? null, calls: useGameStore.getState().turnTools.map((name) => ({ stage: 'turn', toolNames: [name] })) })
+      const before = createCheckpoint({ caseInstanceId: active.caseInstanceId, branchId: active.branchId, runId, kind: 'turn_before', turnNumber: stateBefore.turnCount, state: stateBefore, messages: snapshotMessages(messagesBefore), narrativeMemory: session.narrativeMemory ?? null })
+      const after = createCheckpoint({ caseInstanceId: active.caseInstanceId, branchId: active.branchId, runId, kind: 'turn_after', turnNumber: stateAfter.turnCount, state: stateAfter, messages: snapshotMessages(session.messages), narrativeMemory: session.narrativeMemory ?? null, calls: useGameStore.getState().turnTools.map((name) => ({ stage: 'turn', toolNames: [name] })) })
       checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, runId, before)
       checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, runId, after)
     }
@@ -621,11 +632,21 @@ export const useGameStore = create<GameStore>((set) => {
         if (s.session.state.caseTruth) {
           const rec = checkpointStore.createCase({ caseName: s.session.state.caseName || s.session.state.sceneName || '未命名案件', caseTruth: s.session.state.caseTruth, runId: s.session.runId })
           set(() => ({ caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId }))
+          checkpointStore.attachRunManifest(rec.caseInstanceId, rec.branches[0].branchId, s.session.runId, makeRunManifest(s.session.runId))
         }
         // 完整版彩蛋:候选池注入游戏回合上下文(正文层客串,不污染真相结构)
         s.session.easterEggPool = buildEasterEggs(list)
         // 2. 正式开局(真相已入 session.state,导演备忘录自动注入)
         await startGame(s.session, d, streamCallbacks())
+        const active = useGameStore.getState()
+        if (active.caseInstanceId && active.branchId) {
+          const cp = createCheckpoint({
+            caseInstanceId: active.caseInstanceId, branchId: active.branchId, runId: s.session.runId,
+            kind: 'opening', turnNumber: s.session.state.turnCount, state: s.session.state,
+            messages: snapshotMessages(s.session.messages), narrativeMemory: s.session.narrativeMemory ?? null,
+          })
+          checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, s.session.runId, cp)
+        }
         return s.session.state
       }).finally(() => {
         // 开局成功(playing)后清除待重试难度;失败保留,供错误栏「重试」按钮复用
@@ -673,6 +694,7 @@ export const useGameStore = create<GameStore>((set) => {
       if (!cp) return
       const branch = checkpointStore.forkBranch({ caseInstanceId: cp.caseInstanceId, checkpointId, title: '从回合 ' + cp.turnNumber + ' 分支' })
       const runId = branch.runs[0].runId
+      checkpointStore.attachRunManifest(cp.caseInstanceId, branch.branchId, runId, makeRunManifest(runId))
       const messages: LlmMessage[] = cp.messages.map((m) => ({
         role: m.role,
         content: m.content,
@@ -753,10 +775,18 @@ export const useGameStore = create<GameStore>((set) => {
         evidenceDiscovered: [],
         lastJudgment: null,
       }
-      set(() => ({ history: [], archived: false, endingOpen: false, pendingDifficulty: null, session: sess }))
+      const rec = checkpointStore.createCase({ caseName: entry.caseName ?? entry.sceneName, caseTruth: entry.truth, runId: sess.runId })
+      checkpointStore.attachRunManifest(rec.caseInstanceId, rec.branches[0].branchId, sess.runId, makeRunManifest(sess.runId))
+      set(() => ({ history: [], archived: false, endingOpen: false, pendingDifficulty: null, session: sess, caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId }))
       return wrap(set, async (s) => {
         // startGame 只写开局正文(导演备忘录来自已预置的 caseTruth),不再生成真相
         await startGame(s.session, entry.difficulty as Difficulty, streamCallbacks())
+        const cp = createCheckpoint({
+          caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId, runId: s.session.runId,
+          kind: 'opening', turnNumber: s.session.state.turnCount, state: s.session.state,
+          messages: snapshotMessages(s.session.messages), narrativeMemory: s.session.narrativeMemory ?? null,
+        })
+        checkpointStore.appendCheckpoint(rec.caseInstanceId, rec.branches[0].branchId, s.session.runId, cp)
         return s.session.state
       })
     },
