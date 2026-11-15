@@ -9,6 +9,7 @@ import { useGameStore, selectState } from '../store'
 import { Icon } from './Icon'
 import { ModelSwitcher } from './ModelSwitcher'
 import { SettingsModal } from './SettingsModal'
+import { CaseTimelineModal } from './CaseTimelineModal'
 
 /** 全局背景(渐变 + 暗角;可换用户壁纸,卡片透明度由外观设置控制) */
 export function GameBackground({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
@@ -76,6 +77,7 @@ export function Hud() {
   const uiMode = useGameStore((s) => s.uiMode)
   const setUiMode = useGameStore((s) => s.setUiMode)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [timelineOpen, setTimelineOpen] = useState(false)
   const inGame = state.phase === 'playing' || state.phase === 'final-call' || state.phase === 'ended'
 
   return (
@@ -95,6 +97,16 @@ export function Hud() {
         {/* 游玩中切换模型(下一回合生效) */}
         <ModelSwitcher />
         {/* 界面壳切换:经典 MainPlay ↔ v2 三栏调查板(只换渲染,不动游戏状态) */}
+        {inGame && (
+          <button
+            onClick={() => setTimelineOpen(true)}
+            className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+            title="查看当前案件的版本与快照"
+          >
+            <Icon name="network" size={14} className="mr-1.5 inline-block" />
+            案件版本
+          </button>
+        )}
         {inGame && (
           <button
             onClick={() => setUiMode(uiMode === 'v2' ? 'classic' : 'v2')}
@@ -121,6 +133,7 @@ export function Hud() {
       </div>
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <CaseTimelineModal open={timelineOpen} onClose={() => setTimelineOpen(false)} />
     </div>
   )
 }
