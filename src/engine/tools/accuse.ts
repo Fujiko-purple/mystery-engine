@@ -39,14 +39,14 @@ export const accuse: ToolDef = {
         items: { type: 'string' },
         description: '玩家依据的已发现证据 ID(从【玩家已发现证据】列表选择;也接受证据别名/线索 ID)',
       },
-      result: { type: 'string', enum: ['success', 'fail'], description: 'AI 初步判断(仅兜底;最终胜负由引擎判定)' },
+      result: { type: 'string', enum: ['success', 'fail'], description: '可选:仅无结构化 caseTruth 的旧数据兜底;有 caseTruth 时引擎完全忽略' },
       summary: {
         type: 'string',
         description:
           '结局摘要(玩家回看 + 未来防同质化共用):总结 剧情核心/手法诡计/核心人物/结构特点,完整陈述不限定字数(上限约500字)',
       },
     },
-    required: ['target', 'conclusion', 'evidence', 'result', 'summary'],
+    required: ['target', 'conclusion', 'evidence', 'summary'],
   },
   executor(state, args) {
     // 证据状态以 state.evidenceDiscovered 为准;老状态里只有 clue.evidenceId 时先补同步
