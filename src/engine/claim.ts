@@ -21,7 +21,8 @@ export const JUDGE_CLAIM_PROMPT = [
   '1. 理解玩家自然语言主张,提取目标/结论/引用证据;',
   '2. 对照案件真相和已发现证据,判断主张是否成立。',
   '不要补玩家没有说过的内容;未识别的内容放进 unmappedQuotes;只能引用【已发现证据】里的 id。',
-  '玩家没有发现的证据不能当成依据。不写状态、不写结局,只调用 submit_verdict。',
+  '玩家没有发现的证据不能当成依据。按案件 verdictCriteria / minEvidenceFloor 判断,不默认使用固定数字门槛。',
+  '不写状态、不写结局,只调用 submit_verdict。',
 ].join('\n')
 
 const JUDGE_TOOL: LlmTool = {
@@ -56,8 +57,6 @@ export async function judgeClaim(
   const truth = session.state.caseTruth
   const evidence = buildEvidenceSnapshot(session.state).narrative.filter((item) => item.discovered)
   const validIds = new Set(evidence.map((item) => item.id))
-  const floor = Math.max(1, Number(truth?.minEvidenceFloor ?? 1))
-  const evidenceOk = evidence.length >= floor
   if (!truth) {
     return {
       rawText, targetText: '', conclusionText: '', citedEvidenceIds: [], unmappedQuotes: [rawText],
@@ -84,7 +83,7 @@ export async function judgeClaim(
     const conclusionText = String(args.conclusionText ?? '').trim()
     const targetMatched = args.targetMatched === true
     const conclusionMatched = args.conclusionMatched === true
-    const evidenceMatched = args.evidenceMatched === true && evidenceOk
+    const evidenceMatched = args.evidenceMatched === true
     const success = args.verdict === 'win' && targetMatched && conclusionMatched && evidenceMatched
     return {
       rawText, targetText, conclusionText, citedEvidenceIds: [...new Set(cited)],
@@ -104,10 +103,10 @@ export async function judgeClaim(
     }).judge({ target: rawText, conclusion: rawText, evidenceText: rawText, citedClueIds: [] })
     return {
       rawText, targetText: rawText, conclusionText: rawText, citedEvidenceIds: [], unmappedQuotes: [rawText],
-      success: judgment.success && evidenceOk,
+      success: judgment.success,
       reason: judgment.reason,
       targetMatched: judgment.targetMatched, conclusionMatched: judgment.conclusionMatched,
-      evidenceMatched: judgment.evidenceMatched && evidenceOk,
+      evidenceMatched: judgment.evidenceMatched,
       citedClueIds: [],
       confidence: judgment.confidence,
       decidedBy: 'judgment-engine',
