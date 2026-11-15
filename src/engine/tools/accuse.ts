@@ -5,6 +5,12 @@ import { JudgmentEngine } from '../../domain/judgment-engine'
 import { createEvidenceRegistryForState, inferCitedEvidenceIds, syncEvidenceDiscovery } from '../evidence'
 
 /** citedClueIds 允许传 JSON 字符串(部分模型会把数组序列化成字符串) */
+/** 最低证据门槛:允许 0;缺省 1;非法/负数按 0 处理 */
+function resolveEvidenceFloor(truth: CaseTruth | null | undefined): number {
+  const raw = Number(truth?.minEvidenceFloor ?? 1)
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0
+}
+
 function normalizeCited(value: unknown): string[] | null {
   if (Array.isArray(value)) return value.map((item) => String(item ?? '').trim()).filter(Boolean)
   if (typeof value === 'string' && value.trim()) {
@@ -93,8 +99,18 @@ export const accuse: ToolDef = {
       : null
 
     const pending = state.pendingClaimVerdict ?? null
-    const missingRequired = truth?.requiredEvidenceIds?.filter((id) => !(synced.evidenceDiscovered ?? []).includes(id)) ?? []
-    const success = pending ? pending.success : judgment ? judgment.success : args.result === 'success'
+    const discoveredIds = new Set(synced.evidenceDiscovered ?? [])
+    const missingRequired = (truth?.requiredEvidenceIds ?? [])
+      .map((id) => String(id ?? '').trim())
+      .filter((id) => !!id && !discoveredIds.has(id))
+    const discoveredEvidenceCount = discoveredIds.size
+    const evidenceFloor = truth ? resolveEvidenceFloor(truth) : 0
+    const evidenceFloorMet = !truth || discoveredEvidenceCount >= evidenceFloor
+    // pending 来自 judgeClaim:这里再兜一层,避免手工注入的预裁决与 missing 证据矛盾;
+    // JudgmentEngine 路径保留它自己的 requireRequiredEvidence 语义(旧真相兼容)。
+    const requiredEvidenceMet = !pending || missingRequired.length === 0
+    const baseSuccess = pending ? pending.success : judgment ? judgment.success : args.result === 'success'
+    const success = baseSuccess && evidenceFloorMet && requiredEvidenceMet
     // AI 漏写结局摘要时用真相兜底(否则档案 summary 空,档案库/防同质化拿不到内容)
     const summary =
       String(args.summary ?? '').trim() ||
@@ -109,13 +125,22 @@ export const accuse: ToolDef = {
       target: String(args.target ?? ''),
       targetMatched: pending?.targetMatched ?? judgment?.targetMatched ?? false,
       conclusionMatched: pending?.conclusionMatched ?? judgment?.conclusionMatched ?? false,
-      evidenceMatched: pending?.evidenceMatched ?? judgment?.evidenceMatched ?? false,
+      evidenceMatched: (pending?.evidenceMatched ?? judgment?.evidenceMatched ?? false) && evidenceFloorMet && requiredEvidenceMet,
       success,
-      missingEvidenceIds: pending ? missingRequired : judgment?.missingEvidenceIds ?? [],
+      missingEvidenceIds: pending
+        ? missingRequired
+        : [...new Set([...(judgment?.missingEvidenceIds ?? []), ...missingRequired])],
       citedClueIds: pending?.citedClueIds ?? cited,
-      reason: pending?.reason ?? judgment?.reason ?? (success ? 'AI 判定成功(无结构化真相)' : 'AI 判定失败(无结构化真相)'),
+      reason: !evidenceFloorMet
+        ? '已发现证据 ' + discoveredEvidenceCount + '/' + evidenceFloor + '，未达到最低证据门槛'
+        : pending && missingRequired.length > 0
+          ? '缺少核心证据：' + missingRequired.join('、')
+          : pending?.reason ?? judgment?.reason ?? (success ? 'AI 判定成功(无结构化真相)' : 'AI 判定失败(无结构化真相)'),
       confidence: pending?.confidence ?? judgment?.confidence ?? (success ? 1 : 0),
       decidedBy: pending ? 'ai-judge' : judgment ? 'judgment-engine' : 'ai-fallback',
+      discoveredEvidenceCount,
+      evidenceFloor,
+      evidenceFloorMet,
     }
     const next = finishGame({ ...synced, lastJudgment: record }, {
       result: success ? 'win' : 'lose',

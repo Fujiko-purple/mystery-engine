@@ -252,6 +252,12 @@ export interface JudgmentRecord {
   success: boolean
   /** 未被引用/未发现的必需证据 ID */
   missingEvidenceIds: string[]
+  /** 判定时已发现的证据数量(审计用) */
+  discoveredEvidenceCount?: number
+  /** 案件最低证据门槛(0 = 明确允许零证据凭结论) */
+  evidenceFloor?: number
+  /** 是否达到最低证据门槛 */
+  evidenceFloorMet?: boolean
   /** 本次判定实际采纳的引用(归一化为证据 ID) */
   citedClueIds: string[]
   reason: string
