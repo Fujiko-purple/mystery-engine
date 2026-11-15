@@ -21,7 +21,7 @@ import {
 import type { Difficulty, GameState } from './engine/types'
 import type { ClaimReview } from './engine/claim'
 import { accuseWithClaim, judgeClaim } from './engine/claim'
-import type { StreamCallbacks } from './engine/llm'
+import type { StreamCallbacks, LlmMessage } from './engine/llm'
 import { clearTurnFlags } from './engine/state'
 import {
   getArchive,
@@ -176,6 +176,8 @@ interface GameStore {
   prepareAccusation(text: string): Promise<ClaimReview>
   /** 玩家确认后再应用判定并写结局 */
   doAccuseReview(review: ClaimReview): Promise<void>
+  /** 从历史快照新建分支并恢复该时刻 */
+  branchFromCheckpoint(checkpointId: string): void
   doAccuse(text: string): Promise<void>
   doSwitchScene(): Promise<void>
   /** 同案重玩:复用档案真相/场景/难度,跳过真相生成,AI 重新演绎开局 */
@@ -663,6 +665,35 @@ export const useGameStore = create<GameStore>((set) => {
       } finally {
         set(() => ({ busy: false }))
       }
+    },
+
+    /** 从历史快照新建分支并恢复该时刻 */
+    branchFromCheckpoint(checkpointId: string) {
+      const cp = checkpointStore.findCheckpoint(checkpointId)
+      if (!cp) return
+      const branch = checkpointStore.forkBranch({ caseInstanceId: cp.caseInstanceId, checkpointId, title: '从回合 ' + cp.turnNumber + ' 分支' })
+      const runId = branch.runs[0].runId
+      const messages: LlmMessage[] = cp.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+        tool_calls: m.toolCalls?.map((t, i) => ({ id: 'restored-' + i, type: 'function' as const, function: { name: t.name, arguments: JSON.stringify(t.args) } })),
+      }))
+      const history: TurnEntry[] = []
+      for (let i = 0; i < messages.length; i++) {
+        const m = messages[i]
+        if (m.role !== 'user') continue
+        const body = messages.slice(i + 1).find((x) => x.role === 'assistant')?.content ?? ''
+        if (body) history.push({ turn: history.length + 1, action: String(m.content ?? '').replace(/^【行动】玩家:/, ''), text: body, reward: null, warning: null })
+      }
+      set((s) => ({
+        session: { ...s.session, state: cloneGameState(cp.state), messages, runId, msgLogged: 0, turnSeq: cp.turnNumber, narrativeMemory: cp.narrativeMemory ?? undefined },
+        history,
+        archived: false,
+        endingOpen: false,
+        caseInstanceId: cp.caseInstanceId,
+        branchId: branch.branchId,
+        error: null,
+      }))
     },
 
     /** 玩家确认判定结果后再写结局 */

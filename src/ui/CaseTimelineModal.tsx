@@ -7,6 +7,7 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
   const caseInstanceId = useGameStore((s) => s.caseInstanceId)
   const branchId = useGameStore((s) => s.branchId)
   const turnCount = useGameStore((s) => s.session.state.turnCount)
+  const branchFromCheckpoint = useGameStore((s) => s.branchFromCheckpoint)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // turnCount 变化触发重新读取内存树
   const record = useMemo(() => caseInstanceId ? checkpointStore.getCase(caseInstanceId) : null, [caseInstanceId, turnCount])
@@ -37,14 +38,24 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
                 </div>
                 <div className="space-y-1.5 p-3">
                   {branch.runs.flatMap((run) => run.checkpoints).map((cp) => (
-                    <button key={cp.checkpointId} onClick={() => setSelectedId(cp.checkpointId)} className="flex w-full items-center justify-between gap-3 rounded-lg border border-slate-800/70 bg-slate-900/30 px-3 py-2 text-left transition hover:border-violet-500/40">
-                      <span className="min-w-0">
-                        <span className="text-xs text-slate-300">{cp.kind === 'turn_before' ? '回合 ' + cp.turnNumber + ' · 行动前' : cp.kind === 'turn_after' ? '回合 ' + cp.turnNumber + ' · 响应后' : cp.kind}</span>
+                    <div key={cp.checkpointId} className="flex items-stretch gap-2 rounded-lg border border-slate-800/70 bg-slate-900/30 transition hover:border-violet-500/40">
+                      <button onClick={() => setSelectedId(cp.checkpointId)} className="min-w-0 flex-1 px-3 py-2 text-left">
+                        <span className="text-xs text-slate-300">{cp.kind === 'turn_before' ? '回合 ' + cp.turnNumber + ' · 行动前' : cp.kind === 'turn_after' ? '回合 ' + cp.turnNumber + ' · 响应后' : cp.kind === 'fork' ? '分支起点 · 回合 ' + cp.turnNumber : cp.kind}</span>
                         <span className="ml-2 text-[10px] text-slate-600">{new Date(cp.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
                         <span className="block truncate text-[11px] text-slate-500">{cp.state.lastAction || cp.state.lastText.slice(0, 60) || '无正文'}</span>
-                      </span>
-                      <span className="shrink-0 text-[10px] tabular-nums text-slate-500">AP {cp.state.ap} · 线索 {cp.state.clues.length}</span>
-                    </button>
+                        <span className="mt-0.5 block text-[10px] tabular-nums text-slate-600">AP {cp.state.ap} · 线索 {cp.state.clues.length}</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          if (!window.confirm('从这里新建分支？原分支会保留，新分支从该快照继续。')) return
+                          branchFromCheckpoint(cp.checkpointId)
+                          onClose()
+                        }}
+                        className="shrink-0 self-center rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 hover:bg-violet-500/10"
+                      >
+                        从这里分支
+                      </button>
+                    </div>
                   ))}
                 </div>
               </section>

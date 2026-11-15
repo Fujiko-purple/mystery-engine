@@ -7,6 +7,7 @@ export type CheckpointKind =
   | 'opening'
   | 'turn_before'
   | 'turn_after'
+  | 'fork'
   | 'reasoning'
   | 'accuse'
 
@@ -192,6 +193,18 @@ export class CheckpointStore {
       title: input.title ?? '分支',
       runs: [{ runId, manifest: null, checkpoints: [] }],
     }
+    // 分支起点保存一份 fork 快照,方便版本树直接看到“从哪里分出”
+    branch.runs[0].checkpoints.push(createCheckpoint({
+      caseInstanceId: input.caseInstanceId,
+      branchId: branch.branchId,
+      runId,
+      kind: 'fork',
+      turnNumber: checkpoint.turnNumber,
+      state: checkpoint.state,
+      messages: checkpoint.messages,
+      narrativeMemory: checkpoint.narrativeMemory,
+      calls: [],
+    }))
     record.branches.push(branch)
     return branch
   }
