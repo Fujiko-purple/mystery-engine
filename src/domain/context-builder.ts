@@ -129,6 +129,8 @@ export interface ContextRequest {
   narrativeMemory?: NarrativeMemory | null
   /** 附在 system 尾部的设定片段(叙事备忘录/彩蛋池) */
   settingMemo?: string
+  /** 是否把 AP/负面等机制数据放进叙事状态层;叙事 AI 应为 false */
+  includeMechanics?: boolean
   /** 总 token 预算;默认 DEFAULT_CONTEXT_TOKEN_BUDGET */
   tokenBudget?: number
   /** 历史消息条数硬上限(默认 12,与旧 HISTORY_LIMIT 一致) */
@@ -236,13 +238,13 @@ export function planHistoryWindow(
 }
 
 /** 把引擎状态投影为旧版快照文本(保持既有格式,默认行为不变) */
-function renderSnapshotLines(state: GameStateView, limits: RenderLimits): string[] {
+function renderSnapshotLines(state: GameStateView, limits: RenderLimits, includeMechanics = true): string[] {
   const lines: string[] = []
   lines.push('【当前游戏状态】(只读权威数据,编号供工具引用)')
   lines.push(
     `案件: ${state.caseName || state.sceneName || '未定'} | 当前地点: ${state.sceneName || '未定'}${state.difficulty ? ` | 难度: ${state.difficulty}` : ''} | 回合: ${state.turnCount}`,
   )
-  lines.push(`行动点: ${state.ap}/${state.maxAp} | 负面影响: ${state.negativeImpacts}/${state.maxNegativeImpacts}`)
+  if (includeMechanics) lines.push(`行动点: ${state.ap}/${state.maxAp} | 负面影响: ${state.negativeImpacts}/${state.maxNegativeImpacts}`)
 
   if (state.clues.length) {
     lines.push('已发现线索:')
@@ -314,9 +316,10 @@ export function renderGameStateLayer(
   evidence: readonly EvidenceView[],
   npcViews: readonly NpcKnowledgeView[],
   limits: RenderLimits = { clues: 100, suspicions: 50, links: 80, evidence: 60, npcFacts: 8 },
+  includeMechanics = true,
 ): string {
   const lines = [
-    ...renderSnapshotLines(state, limits),
+    ...renderSnapshotLines(state, limits, includeMechanics),
     ...renderEvidenceLines(evidence, limits.evidence),
     ...renderNpcLines(npcViews, limits.npcFacts),
   ]
@@ -597,7 +600,7 @@ export function buildContext(request: ContextRequest): ContextBuildResult {
 
   const baseNpcViews = visibleNpcKnowledge(npcKnowledge, { sceneName: request.gameState.sceneName, maxFactsPerNpc: 8 })
   let npcViews = baseNpcViews
-  let stateText = renderGameStateLayer(request.gameState, evidence, npcViews)
+  let stateText = renderGameStateLayer(request.gameState, evidence, npcViews, undefined, request.includeMechanics !== false)
   let memoryText = formatNarrativeMemory(memory)
   const systemTokens = estimateTokens(system)
 
@@ -614,7 +617,7 @@ export function buildContext(request: ContextRequest): ContextBuildResult {
     const fixed = systemTokens + estimateTokens(stateText) + estimateTokens(memoryText)
     if (fixed + historyFloor <= budget) break
     npcViews = visibleNpcKnowledge(npcKnowledge, { sceneName: request.gameState.sceneName, maxFactsPerNpc: limits.npcFacts })
-    stateText = renderGameStateLayer(request.gameState, evidence, npcViews, limits)
+    stateText = renderGameStateLayer(request.gameState, evidence, npcViews, limits, request.includeMechanics !== false)
     if (i >= 1) memoryText = formatNarrativeMemory(memory, { compact: true })
   }
 

@@ -95,6 +95,7 @@ function makeSession(caseTruth: CaseTruth): ReturnType<typeof newSession> {
     maxAp: 99,
     caseTruth,
   }
+  session.fullNarrativeContext = false // 旧压缩测试基线;生产叙事默认完整上下文
   return session
 }
 

@@ -84,6 +84,8 @@ export interface GameSession {
   narrativeMemory?: NarrativeMemory
   /** 最近一次上下文构建统计(Trace/调试用) */
   lastContextStats?: ContextBuildStats
+  /** true=叙事阶段使用完整 transcript(不摘要、不丢弃玩家正文) */
+  fullNarrativeContext?: boolean
 }
 
 /** 新建会话 */
@@ -95,6 +97,7 @@ export function newSession(): GameSession {
     msgLogged: 0,
     runId: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     turnSeq: 0,
+    fullNarrativeContext: true,
     evidenceSnapshot: buildEvidenceSnapshot(state),
   }
   return session
@@ -185,7 +188,9 @@ function trimHistory(session: GameSession): void {
  * 默认窗口 12 条/token 预算 24K,与旧行为在短局中逐字节一致(不注入记忆段)。
  */
 async function buildMessages(session: GameSession, stage = 'turn'): Promise<LlmMessage[]> {
-  trimHistory(session)
+  const narrativeStage = stage === 'turn' || stage === 'opening' || stage === 'reasoning' || stage === 'accuse'
+  const fullNarrative = narrativeStage && session.fullNarrativeContext !== false
+  if (!fullNarrative) trimHistory(session)
   // 增量对话流(chat.jsonl):记录上次记录之后新增的消息(像聊天记录,无冗余;
   // 裁剪删掉旧消息后校正计数,已记录的不重复)
   const from = Math.min(session.msgLogged ?? 0, session.messages.length)
@@ -210,10 +215,11 @@ async function buildMessages(session: GameSession, stage = 'turn'): Promise<LlmM
     evidence: evidenceSnapshot.narrative,
     npcKnowledge: buildNpcKnowledge({ truth: session.state.caseTruth, evidence: evidenceSnapshot.narrative }),
     history: session.messages,
-    narrativeMemory: session.narrativeMemory ?? null,
+    narrativeMemory: fullNarrative ? null : session.narrativeMemory ?? null,
     settingMemo,
+    includeMechanics: !fullNarrative,
     tokenBudget: DEFAULT_CONTEXT_TOKEN_BUDGET,
-    maxHistoryMessages: HISTORY_LIMIT,
+    maxHistoryMessages: fullNarrative ? Number.MAX_SAFE_INTEGER : HISTORY_LIMIT,
   })
   session.lastContextStats = result.stats
   return result.messages as LlmMessage[]
