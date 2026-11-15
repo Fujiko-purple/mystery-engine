@@ -17,9 +17,9 @@ export function formatNarratorView(truth: CaseTruth, evidence: readonly Evidence
   lines.push('- 世界真相:' + truth.truth)
   if (truth.murderer) lines.push('- 凶手:' + truth.murderer.identity + ';动机:' + truth.murderer.motive)
   if (truth.method?.trick) lines.push('- 手法/机制:' + truth.method.trick + (truth.method.preparation ? ';准备:' + truth.method.preparation : ''))
-  lines.push('- 关键角色(含秘密与撒谎策略;不得主动泄露):')
+  lines.push('- 关键角色(含秘密与行为原则;不得主动泄露):')
   for (const n of Array.isArray(truth.npcs) ? truth.npcs : []) {
-    lines.push('  · ' + n.name + '(' + n.identity + ')' + (n.secret ? ';秘密:' + n.secret : '') + ';被追问时按人物立场半真半假回应')
+    lines.push('  · ' + n.name + '(' + n.identity + ')' + (n.secret ? ';秘密:' + n.secret : '') + ';被追问时按人物立场、难度和当前场景自然回应,不预写固定台词')
   }
   lines.push('- 关键证据(未解锁内容只作为你的导演知识,不要在正文主动说出):')
   const visible = evidence.filter((e) => e.disclosure !== 'director-only')
