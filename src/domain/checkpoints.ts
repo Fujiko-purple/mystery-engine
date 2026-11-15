@@ -1,0 +1,209 @@
+import type { CaseTruth, GameState } from '../engine/types'
+import type { NarrativeMemory } from './context-builder'
+
+export type CheckpointKind =
+  | 'scene'
+  | 'truth'
+  | 'opening'
+  | 'turn_before'
+  | 'turn_after'
+  | 'reasoning'
+  | 'accuse'
+
+export interface SnapshotMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string | null
+  toolCalls?: Array<{ name: string; args: Record<string, unknown> }>
+}
+
+export interface SnapshotCall {
+  stage: string
+  model?: string
+  promptId?: string
+  startedAt?: number
+  durationMs?: number
+  toolNames?: string[]
+}
+
+export interface Checkpoint {
+  checkpointId: string
+  caseInstanceId: string
+  branchId: string
+  runId: string
+  kind: CheckpointKind
+  turnNumber: number
+  createdAt: number
+  state: GameState
+  messages: SnapshotMessage[]
+  narrativeMemory: NarrativeMemory | null
+  calls: SnapshotCall[]
+}
+
+export interface RunManifestSnapshot {
+  runId: string
+  engineVersion?: string
+  provider?: string
+  model?: string
+  promptHashes?: Record<string, string>
+  schemaHashes?: Record<string, string>
+  pipelineTopologyHash?: string
+  rulesetHash?: string
+  caseTruthHash?: string
+  createdAt: number
+}
+
+export interface RunRecord {
+  runId: string
+  manifest: RunManifestSnapshot | null
+  checkpoints: Checkpoint[]
+}
+
+export interface BranchRecord {
+  branchId: string
+  parentBranchId: string | null
+  /** 从哪个检查点分出;根分支为空 */
+  forkCheckpointId: string | null
+  title: string
+  runs: RunRecord[]
+}
+
+export interface CaseInstanceRecord {
+  caseInstanceId: string
+  caseName: string
+  caseTruth: CaseTruth
+  branches: BranchRecord[]
+  createdAt: number
+}
+
+function id(prefix: string): string {
+  return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
+}
+
+export function cloneState(state: GameState): GameState {
+  return JSON.parse(JSON.stringify(state)) as GameState
+}
+
+export function createCheckpoint(input: {
+  caseInstanceId: string
+  branchId: string
+  runId: string
+  kind: CheckpointKind
+  turnNumber: number
+  state: GameState
+  messages?: SnapshotMessage[]
+  narrativeMemory?: NarrativeMemory | null
+  calls?: SnapshotCall[]
+}): Checkpoint {
+  return {
+    checkpointId: id('cp'),
+    caseInstanceId: input.caseInstanceId,
+    branchId: input.branchId,
+    runId: input.runId,
+    kind: input.kind,
+    turnNumber: input.turnNumber,
+    createdAt: Date.now(),
+    state: cloneState(input.state),
+    messages: (input.messages ?? []).map((m) => ({
+      role: m.role,
+      content: m.content,
+      toolCalls: m.toolCalls?.map((t) => ({ name: t.name, args: { ...t.args } })),
+    })),
+    narrativeMemory: input.narrativeMemory ? JSON.parse(JSON.stringify(input.narrativeMemory)) : null,
+    calls: (input.calls ?? []).map((c) => ({ ...c, toolNames: c.toolNames ? [...c.toolNames] : undefined })),
+  }
+}
+
+/**
+ * 纯内存的 CaseInstance 树。后续可替换为 localStorage/IndexedDB 存储。
+ * 这里只负责引用关系和快照，不依赖 React，也不依赖引擎运行时。
+ */
+export class CheckpointStore {
+  private cases = new Map<string, CaseInstanceRecord>()
+
+  createCase(input: { caseName: string; caseTruth: CaseTruth; runId?: string }): CaseInstanceRecord {
+    const caseInstanceId = id('case')
+    const runId = input.runId ?? id('run')
+    const branch: BranchRecord = {
+      branchId: id('branch'),
+      parentBranchId: null,
+      forkCheckpointId: null,
+      title: '原始分支',
+      runs: [{ runId, manifest: null, checkpoints: [] }],
+    }
+    const record: CaseInstanceRecord = {
+      caseInstanceId,
+      caseName: input.caseName,
+      caseTruth: JSON.parse(JSON.stringify(input.caseTruth)) as CaseTruth,
+      branches: [branch],
+      createdAt: Date.now(),
+    }
+    this.cases.set(caseInstanceId, record)
+    return record
+  }
+
+  getCase(caseInstanceId: string): CaseInstanceRecord | null {
+    return this.cases.get(caseInstanceId) ?? null
+  }
+
+  listCases(): CaseInstanceRecord[] {
+    return [...this.cases.values()]
+  }
+
+  appendCheckpoint(caseInstanceId: string, branchId: string, runId: string, checkpoint: Checkpoint): void {
+    const record = this.cases.get(caseInstanceId)
+    if (!record) throw new Error('案件不存在')
+    if (checkpoint.caseInstanceId !== caseInstanceId) throw new Error('检查点案件不匹配')
+    const branch = record.branches.find((b) => b.branchId === branchId)
+    if (!branch) throw new Error('分支不存在')
+    const run = branch.runs.find((r) => r.runId === runId)
+    if (!run) throw new Error('Run 不存在')
+    run.checkpoints.push(checkpoint)
+  }
+
+  findCheckpoint(checkpointId: string): Checkpoint | null {
+    for (const record of this.cases.values()) {
+      for (const branch of record.branches) {
+        for (const run of branch.runs) {
+          const hit = run.checkpoints.find((cp) => cp.checkpointId === checkpointId)
+          if (hit) return hit
+        }
+      }
+    }
+    return null
+  }
+
+  /** 从某个检查点建立新分支;原分支/检查点完全不动 */
+  forkBranch(input: {
+    caseInstanceId: string
+    checkpointId: string
+    title?: string
+    runId?: string
+  }): BranchRecord {
+    const record = this.cases.get(input.caseInstanceId)
+    if (!record) throw new Error('案件不存在')
+    const checkpoint = this.findCheckpoint(input.checkpointId)
+    if (!checkpoint) throw new Error('检查点不存在')
+    if (checkpoint.caseInstanceId !== input.caseInstanceId) throw new Error('检查点不属于该案件')
+    const runId = input.runId ?? id('run')
+    const branch: BranchRecord = {
+      branchId: id('branch'),
+      parentBranchId: checkpoint.branchId,
+      forkCheckpointId: checkpoint.checkpointId,
+      title: input.title ?? '分支',
+      runs: [{ runId, manifest: null, checkpoints: [] }],
+    }
+    record.branches.push(branch)
+    return branch
+  }
+
+  /** 把某个分支的某个 Run 补上 manifest(开局冻结时调用) */
+  attachRunManifest(caseInstanceId: string, branchId: string, runId: string, manifest: RunManifestSnapshot): void {
+    const record = this.cases.get(caseInstanceId)
+    if (!record) throw new Error('案件不存在')
+    const branch = record.branches.find((b) => b.branchId === branchId)
+    if (!branch) throw new Error('分支不存在')
+    const run = branch.runs.find((r) => r.runId === runId)
+    if (!run) throw new Error('Run 不存在')
+    run.manifest = { ...manifest }
+  }
+}
