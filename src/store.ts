@@ -19,6 +19,8 @@ import {
   type GameSession,
 } from './engine/game'
 import type { Difficulty, GameState } from './engine/types'
+import type { ClaimDraft } from './engine/claim'
+import { parseClaim } from './engine/claim'
 import type { StreamCallbacks } from './engine/llm'
 import { clearTurnFlags } from './engine/state'
 import {
@@ -164,6 +166,8 @@ interface GameStore {
   chooseDifficulty(d: Difficulty): Promise<void>
   act(text: string): Promise<void>
   submitHypothesis(hypothesis: string): Promise<void>
+  /** 解析最终指控(只翻译,不判输赢) */
+  parseAccusation(text: string): Promise<ClaimDraft>
   doAccuse(text: string): Promise<void>
   doSwitchScene(): Promise<void>
   /** 同案重玩:复用档案真相/场景/难度,跳过真相生成,AI 重新演绎开局 */
@@ -615,6 +619,18 @@ export const useGameStore = create<GameStore>((set) => {
         await mindPalaceSubmit(s.session, hypothesis, streamCallbacks())
         return s.session.state
       })
+    },
+
+    /** 解析最终指控(只翻译,不判输赢;UI 确认后再走 doAccuse) */
+    async parseAccusation(text: string): Promise<ClaimDraft> {
+      const s = useGameStore.getState()
+      if (s.busy) return { rawText: text, targetText: '', conclusionText: '', citedEvidenceIds: [], unmappedQuotes: [text] }
+      set(() => ({ busy: true, error: null }))
+      try {
+        return await parseClaim(s.session, text, streamCallbacks())
+      } finally {
+        set(() => ({ busy: false }))
+      }
     },
 
     /** 最终指控 */

@@ -11,6 +11,7 @@ import { useGameStore, selectState } from '../store'
 import { renderAiText } from './renderText'
 import { Icon } from './Icon'
 import type { CaseTruth } from '../engine/types'
+import type { ClaimDraft } from '../engine/claim'
 
 /** 终局判定文案:按案件形态适配(凶案=指认凶手;日常/谜案无凶手=揭示真相) */
 function verdictText(t: CaseTruth | null) {
@@ -37,12 +38,16 @@ export function ReasoningPanel() {
   const busy = useGameStore((s) => s.busy)
   const submitHypothesis = useGameStore((s) => s.submitHypothesis)
   const doAccuse = useGameStore((s) => s.doAccuse)
+  const parseAccusation = useGameStore((s) => s.parseAccusation)
   const [hypothesis, setHypothesis] = useState('')
   const [accuseText, setAccuseText] = useState('')
+  const [claimDraft, setClaimDraft] = useState<ClaimDraft | null>(null)
+  const [accuseOpen, setAccuseOpen] = useState(false)
 
   const apExhausted = state.ap <= 0
   const ended = state.phase === 'ended'
-  const canAccuse = state.mindPalace.accuseAvailable || apExhausted
+  // 玩家随时可以发起最终指控;mode=complete 只作为提示,不再是权限闸门
+  const showAccuse = accuseOpen || apExhausted || state.mindPalace.mode === 'complete'
   const v = verdictText(state.caseTruth)
 
   /** 反馈模式提示 */
@@ -86,30 +91,85 @@ export function ReasoningPanel() {
         </div>
       )}
 
-      {canAccuse ? (
-        /* 指控模式 */
+      {showAccuse ? (
+        /* 最终指控:输入 -> 解析 -> 单张确认卡 -> 判定 */
         <div className="space-y-2">
-          <textarea
-            value={accuseText}
-            onChange={(e) => setAccuseText(e.target.value)}
-            placeholder={v.placeholder}
-            rows={2}
-            className="w-full rounded-lg border border-red-500/30 bg-slate-950 p-3 text-sm outline-none transition focus:border-red-400"
-          />
-          <button
-            disabled={busy || ended || !accuseText.trim()}
-            onClick={() => {
-              const text = accuseText.trim()
-              setAccuseText('')
-              void doAccuse(text)
-            }}
-            className="w-full rounded-lg bg-red-600 p-3 font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
-          >
-            <span className="inline-flex items-center justify-center gap-1.5">
-              <Icon name={v.icon} size={15} />
-              {v.button(apExhausted, busy)}
-            </span>
-          </button>
+          {!claimDraft ? (
+            <>
+              <div className="rounded-lg border border-red-500/25 bg-red-500/5 p-2 text-[11px] text-red-200/80">
+                提交裁决后本局即告结束。请确认你的推理与依据;系统只解析你的主张,不替你判断输赢。
+              </div>
+              <textarea
+                value={accuseText}
+                onChange={(e) => setAccuseText(e.target.value)}
+                placeholder={v.placeholder}
+                rows={3}
+                className="w-full rounded-lg border border-red-500/30 bg-slate-950 p-3 text-sm outline-none transition focus:border-red-400"
+              />
+              <button
+                disabled={busy || ended || !accuseText.trim()}
+                onClick={async () => {
+                  const draft = await parseAccusation(accuseText.trim())
+                  setClaimDraft(draft)
+                }}
+                className="w-full rounded-lg bg-red-600 p-3 font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
+              >
+                <span className="inline-flex items-center justify-center gap-1.5">
+                  <Icon name={v.icon} size={15} />
+                  {busy ? '正在整理主张...' : '整理主张'}
+                </span>
+              </button>
+              {!apExhausted && !state.mindPalace.accuseAvailable && (
+                <button
+                  onClick={() => { setAccuseOpen(false); setClaimDraft(null) }}
+                  className="w-full text-center text-[11px] text-slate-500 hover:text-slate-300"
+                >
+                  返回推理复盘
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+              <div className="text-xs font-semibold text-amber-200">请确认系统理解的指控</div>
+              <div className="space-y-1 text-sm text-slate-200">
+                <div><span className="text-slate-500">指认:</span>{claimDraft.targetText || '未填写'}</div>
+                <div><span className="text-slate-500">结论:</span>{claimDraft.conclusionText || '未填写'}</div>
+                <div>
+                  <span className="text-slate-500">引用证据:</span>
+                  {claimDraft.citedEvidenceIds.length
+                    ? claimDraft.citedEvidenceIds.map((id) => {
+                        const clue = state.clues.find((c) => c.evidenceId === id)
+                        return <span key={id} className="mr-1 rounded bg-slate-800 px-1.5 py-0.5 text-xs">{clue?.text ?? id}</span>
+                      })
+                    : '未引用已发现证据'}
+                </div>
+                {claimDraft.unmappedQuotes.length > 0 && (
+                  <div className="text-xs text-amber-300/80">未完全识别:{claimDraft.unmappedQuotes.join(' / ')}</div>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  disabled={busy}
+                  onClick={() => setClaimDraft(null)}
+                  className="flex-1 rounded-lg border border-slate-700 py-2 text-xs text-slate-300 hover:bg-slate-800"
+                >
+                  返回修改
+                </button>
+                <button
+                  disabled={busy || (!claimDraft.targetText && !claimDraft.conclusionText)}
+                  onClick={() => {
+                    const text = claimDraft.rawText
+                    setClaimDraft(null)
+                    setAccuseText('')
+                    void doAccuse(text)
+                  }}
+                  className="flex-1 rounded-lg bg-red-600 py-2 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
+                >
+                  {busy ? '判定中...' : '提交裁决'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         /* 推理模式 */
@@ -144,6 +204,12 @@ export function ReasoningPanel() {
                 提交推理(0 AP)
               </span>
             )}
+          </button>
+          <button
+            onClick={() => { setAccuseOpen(true); setClaimDraft(null) }}
+            className="w-full text-center text-[11px] text-slate-500 hover:text-red-300"
+          >
+            我现在就要最终指控(随时可以)
           </button>
         </div>
       )}

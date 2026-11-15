@@ -14,6 +14,7 @@ import {
 } from '../engine/game'
 import { SKELETON } from '../engine/prompt'
 import { CLUE_GRAPH_PROMPT } from './clue-graph'
+import { CLAIM_PARSE_PROMPT } from '../engine/claim'
 import { STAGE_CATALOG, type StageDef } from './stage-catalog'
 import type { IconName } from '../ui/Icon'
 
@@ -29,6 +30,16 @@ export interface PromptDef {
 }
 
 export const PROMPT_DEFS: PromptDef[] = [
+  {
+    id: 'claim-parse',
+    name: '最终指控解析',
+    stage: 'claim_parse',
+    role: 'narrator',
+    description: '只把玩家自然语言翻译成 ClaimDraft,不判断输赢、不补没说的内容。',
+    variables: [],
+    defaultText: CLAIM_PARSE_PROMPT,
+    icon: 'scale',
+  },
   {
     id: 'clue-graph',
     name: '线索关系图',
