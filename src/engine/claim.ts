@@ -57,8 +57,6 @@ export async function judgeClaim(
   const truth = session.state.caseTruth
   const evidence = buildEvidenceSnapshot(session.state).narrative.filter((item) => item.discovered)
   const validIds = new Set(evidence.map((item) => item.id))
-  const evidenceFloor = Math.max(0, Number(truth?.minEvidenceFloor ?? 1))
-  const evidenceFloorOk = evidence.length >= evidenceFloor
   if (!truth) {
     return {
       rawText, targetText: '', conclusionText: '', citedEvidenceIds: [], unmappedQuotes: [rawText],
@@ -85,15 +83,13 @@ export async function judgeClaim(
     const conclusionText = String(args.conclusionText ?? '').trim()
     const targetMatched = args.targetMatched === true
     const conclusionMatched = args.conclusionMatched === true
-    const evidenceMatched = args.evidenceMatched === true && evidenceFloorOk
+    const evidenceMatched = args.evidenceMatched === true
     const success = args.verdict === 'win' && targetMatched && conclusionMatched && evidenceMatched
     return {
       rawText, targetText, conclusionText, citedEvidenceIds: [...new Set(cited)],
       unmappedQuotes: Array.isArray(args.unmappedQuotes) ? args.unmappedQuotes.map((q) => String(q ?? '').trim()).filter(Boolean) : [],
       success,
-      reason: !evidenceFloorOk
-        ? '已发现证据不足(需要 ' + evidenceFloor + ' 条,当前 ' + evidence.length + ' 条),指控不成立'
-        : String(args.reason ?? (success ? '指控成立' : '指控不成立')),
+      reason: String(args.reason ?? (success ? '指控成立' : '指控不成立')),
       targetMatched, conclusionMatched, evidenceMatched,
       citedClueIds: [...new Set(cited)],
       confidence: success ? 0.9 : 0.8,
@@ -107,10 +103,10 @@ export async function judgeClaim(
     }).judge({ target: rawText, conclusion: rawText, evidenceText: rawText, citedClueIds: [] })
     return {
       rawText, targetText: rawText, conclusionText: rawText, citedEvidenceIds: [], unmappedQuotes: [rawText],
-      success: judgment.success && evidenceFloorOk,
+      success: judgment.success,
       reason: judgment.reason,
       targetMatched: judgment.targetMatched, conclusionMatched: judgment.conclusionMatched,
-      evidenceMatched: judgment.evidenceMatched && evidenceFloorOk,
+      evidenceMatched: judgment.evidenceMatched,
       citedClueIds: [],
       confidence: judgment.confidence,
       decidedBy: 'judgment-engine',
