@@ -161,6 +161,7 @@ export interface CaseTruth {
   /** 剧情推进节点(轻推理 1-2 个,大案 3 阶段) */
   timeline?: Array<{ phase: string; goal: string; keyBeats: string[]; missPenalty?: string }>
   /** 是否由本次 AI 预生成(运行时真相);测试夹具/旧存档不设,用于判定策略 */
+  minEvidenceFloor?: number
   generated?: boolean
   /**
    * 结构化终局目标别名(领域层;可选)。
@@ -215,10 +216,21 @@ export interface JudgmentRecord {
   reason: string
   confidence: number
   /** judgment-engine=确定性引擎;ai-fallback=旧真相/无 truth 时的兼容路径 */
-  decidedBy: 'judgment-engine' | 'ai-fallback'
+  decidedBy: 'judgment-engine' | 'ai-fallback' | 'ai-judge'
 }
 
 /** 完整游戏状态 —— 引擎的唯一数据源 */
+export interface ClaimVerdict {
+  success: boolean
+  reason: string
+  targetMatched: boolean
+  conclusionMatched: boolean
+  evidenceMatched: boolean
+  citedClueIds: string[]
+  confidence: number
+  decidedBy: 'ai-judge' | 'judgment-engine'
+}
+
 export interface GameState {
   phase: GamePhase
   difficulty: Difficulty | null
@@ -272,6 +284,8 @@ export interface GameState {
   evidenceDiscovered?: string[]
   /** 最近一次终局判定(确定性引擎产出;Trace / Ending 解释用) */
   lastJudgment?: JudgmentRecord | null
+  /** 解析/判定 AI 预裁决结果,由程序在 accuse 工具中采纳后清空 */
+  pendingClaimVerdict?: ClaimVerdict | null
 
   turnCount: number
   ending: EndingInfo | null

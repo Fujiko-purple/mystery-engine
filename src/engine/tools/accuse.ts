@@ -92,7 +92,8 @@ export const accuse: ToolDef = {
         })
       : null
 
-    const success = judgment ? judgment.success : args.result === 'success'
+    const pending = state.pendingClaimVerdict ?? null
+    const success = pending ? pending.success : judgment ? judgment.success : args.result === 'success'
     // AI 漏写结局摘要时用真相兜底(否则档案 summary 空,档案库/防同质化拿不到内容)
     const summary =
       String(args.summary ?? '').trim() ||
@@ -105,15 +106,15 @@ export const accuse: ToolDef = {
     const record: JudgmentRecord = {
       turnId: String(synced.turnId ?? ''),
       target: String(args.target ?? ''),
-      targetMatched: judgment?.targetMatched ?? false,
-      conclusionMatched: judgment?.conclusionMatched ?? false,
-      evidenceMatched: judgment?.evidenceMatched ?? false,
+      targetMatched: pending?.targetMatched ?? judgment?.targetMatched ?? false,
+      conclusionMatched: pending?.conclusionMatched ?? judgment?.conclusionMatched ?? false,
+      evidenceMatched: pending?.evidenceMatched ?? judgment?.evidenceMatched ?? false,
       success,
-      missingEvidenceIds: judgment?.missingEvidenceIds ?? [],
-      citedClueIds: cited,
-      reason: judgment?.reason ?? (success ? 'AI 判定成功(无结构化真相)' : 'AI 判定失败(无结构化真相)'),
-      confidence: judgment?.confidence ?? (success ? 1 : 0),
-      decidedBy: judgment ? 'judgment-engine' : 'ai-fallback',
+      missingEvidenceIds: pending ? [] : judgment?.missingEvidenceIds ?? [],
+      citedClueIds: pending?.citedClueIds ?? cited,
+      reason: pending?.reason ?? judgment?.reason ?? (success ? 'AI 判定成功(无结构化真相)' : 'AI 判定失败(无结构化真相)'),
+      confidence: pending?.confidence ?? judgment?.confidence ?? (success ? 1 : 0),
+      decidedBy: pending ? 'ai-judge' : judgment ? 'judgment-engine' : 'ai-fallback',
     }
     const next = finishGame({ ...synced, lastJudgment: record }, {
       result: success ? 'win' : 'lose',

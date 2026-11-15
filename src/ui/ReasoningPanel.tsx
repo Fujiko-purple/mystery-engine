@@ -37,7 +37,7 @@ export function ReasoningPanel() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
   const submitHypothesis = useGameStore((s) => s.submitHypothesis)
-  const doAccuse = useGameStore((s) => s.doAccuse)
+  const doAccuseDraft = useGameStore((s) => s.doAccuseDraft)
   const parseAccusation = useGameStore((s) => s.parseAccusation)
   const [hypothesis, setHypothesis] = useState('')
   const [accuseText, setAccuseText] = useState('')
@@ -158,10 +158,10 @@ export function ReasoningPanel() {
                 <button
                   disabled={busy || (!claimDraft.targetText && !claimDraft.conclusionText)}
                   onClick={() => {
-                    const text = claimDraft.rawText
+                    const draft = claimDraft
                     setClaimDraft(null)
                     setAccuseText('')
-                    void doAccuse(text)
+                    void doAccuseDraft(draft)
                   }}
                   className="flex-1 rounded-lg bg-red-600 py-2 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
                 >

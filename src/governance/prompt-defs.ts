@@ -14,7 +14,7 @@ import {
 } from '../engine/game'
 import { SKELETON } from '../engine/prompt'
 import { CLUE_GRAPH_PROMPT } from './clue-graph'
-import { CLAIM_PARSE_PROMPT } from '../engine/claim'
+import { CLAIM_PARSE_PROMPT, JUDGE_CLAIM_PROMPT } from '../engine/claim'
 import { STAGE_CATALOG, type StageDef } from './stage-catalog'
 import type { IconName } from '../ui/Icon'
 
@@ -30,6 +30,16 @@ export interface PromptDef {
 }
 
 export const PROMPT_DEFS: PromptDef[] = [
+  {
+    id: 'judge-claim',
+    name: '最终指控判定',
+    stage: 'judge_claim',
+    role: 'judge',
+    description: '按案件真相与已发现证据判断 ClaimDraft;只返回判定,不写状态。',
+    variables: [],
+    defaultText: JUDGE_CLAIM_PROMPT,
+    icon: 'scale',
+  },
   {
     id: 'claim-parse',
     name: '最终指控解析',

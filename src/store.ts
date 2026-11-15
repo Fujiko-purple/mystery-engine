@@ -20,7 +20,7 @@ import {
 } from './engine/game'
 import type { Difficulty, GameState } from './engine/types'
 import type { ClaimDraft } from './engine/claim'
-import { parseClaim } from './engine/claim'
+import { accuseWithClaim, parseClaim } from './engine/claim'
 import type { StreamCallbacks } from './engine/llm'
 import { clearTurnFlags } from './engine/state'
 import {
@@ -168,6 +168,8 @@ interface GameStore {
   submitHypothesis(hypothesis: string): Promise<void>
   /** 解析最终指控(只翻译,不判输赢) */
   parseAccusation(text: string): Promise<ClaimDraft>
+  /** 确认 ClaimDraft 后交给判定 AI + 叙事回合 */
+  doAccuseDraft(draft: ClaimDraft): Promise<void>
   doAccuse(text: string): Promise<void>
   doSwitchScene(): Promise<void>
   /** 同案重玩:复用档案真相/场景/难度,跳过真相生成,AI 重新演绎开局 */
@@ -631,6 +633,15 @@ export const useGameStore = create<GameStore>((set) => {
       } finally {
         set(() => ({ busy: false }))
       }
+    },
+
+    /** 确认解析结果后发起最终指控 */
+    doAccuseDraft(draft: ClaimDraft) {
+      if (useGameStore.getState().busy) return Promise.resolve()
+      return wrap(set, async (s) => {
+        await accuseWithClaim(s.session, draft, streamCallbacks())
+        return s.session.state
+      })
     },
 
     /** 最终指控 */
