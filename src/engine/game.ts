@@ -229,7 +229,7 @@ export const ACTION_PROTOCOL = `
 3. 登记:本回合所有新发现/证言/物品 → clues;新疑问 → suspicions;线索之间的因果/矛盾/支持 → links(fromRef/toRef/relation/note);已查明疑点 → resolvedSuspicions;玩家的鲁莽行为 → negativeImpact;关键突破 → awardAp;场景移动 → scene;需要配图 → sceneImage。正文写了而字段没写,视为遗漏。
 4. 选项:options 提供 1-4 个下一步行动,每项 cost 0 或 1;正文中严禁出现任何选项列表(「选项:」、数字/字母序号都不允许)。
 5. 节奏:一次玩家行动只推进一个剧情步骤——最多 2 条线索、最多 1 个疑点、最多推进 1 个事件;禁止一回合连续完成多个调查目标。
-6. 结案时机:仅当真相以「玩家眼前可见的关键揭示动作」当面揭示(凶手当面承认/人赃并获/铁证当众出示)时,正文完整描写揭示过程后,才可直接调用 accuse 结算;玩家「调查充分」不等于「真相已当面揭示」,否则等玩家自行指认。
+6. 结案时机:当真相以「玩家眼前可见的关键揭示动作」当面揭示(凶手当面承认/人赃并获/铁证当众出示)时,正文完整描写揭示过程;不要自行调用 accuse——最终指控由玩家在界面自行发起,你只负责把揭示过程写完整。
 7. 校验失败:如果 submit_turn 返回错误,按错误修正字段后重新调用 submit_turn;不要改用旧工具。
 `
 
@@ -261,7 +261,7 @@ async function gameTools(session: GameSession, stage = 'turn') {
   const GAME_TOOLS = allTools.filter((t) => !TOOL_BY_NAME[t.function.name]?.truthOnly)
   // 阶段白名单:普通回合只给 submit_turn(一次提交),推理只给反馈工具,终局只给 accuse
   const allowed: Record<string, string[]> = {
-    turn: ['submit_turn', 'add_scene_image', 'accuse', 'add_easter_egg'],
+    turn: ['submit_turn', 'add_scene_image', 'add_easter_egg'],
     reasoning: ['feedback_mind_palace'],
     accuse: ['accuse', 'add_scene_image'],
     scene_generate: ['set_scene_options'],

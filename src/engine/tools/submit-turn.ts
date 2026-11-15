@@ -61,7 +61,11 @@ function buildSubmitTurn(state: GameState, args: Record<string, unknown>): Build
     next = r.state
     const ref = String(c.ref ?? '').trim() || 'c' + (i + 1)
     const created = next.clues[next.clues.length - 1]
-    if (created) refs.set(ref, created.id)
+    if (created) {
+      refs.set(ref, created.id)
+      const evidenceRef = String(c.evidenceRef ?? '').trim()
+      if (evidenceRef) next = { ...next, clues: next.clues.map((item) => item.id === created.id ? { ...item, evidenceId: evidenceRef } : item) }
+    }
   }
 
   const suspicions = Array.isArray(args.suspicions) ? (args.suspicions as Array<Record<string, unknown>>) : []
@@ -164,6 +168,7 @@ export const submit_turn: ToolDef = {
             text: { type: 'string' },
             isKey: { type: 'boolean', default: false },
             ref: { type: 'string', description: '可选临时引用名,供 links 使用' },
+            evidenceRef: { type: 'string', description: '可选:这条线索对应的预生成核心证据 ID(如 ev-3)' },
           },
           required: ['category', 'text'],
         },

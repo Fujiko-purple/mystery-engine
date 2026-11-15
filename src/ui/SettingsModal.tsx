@@ -652,6 +652,7 @@ function TracePanel() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [filter, setFilter] = useState('')
+  const [caseFilter, setCaseFilter] = useState('')
   const [loading, setLoading] = useState(false)
 
   async function load() {
@@ -669,24 +670,28 @@ function TracePanel() {
   }
   useEffect(() => { void load() }, [])
 
-  const runs = useMemo(() => searchRuns(buildRuns(calls, turns), filter), [calls, turns, filter])
+  const allRuns = useMemo(() => buildRuns(calls, turns), [calls, turns])
+  const caseNames = useMemo(() => [...new Set(allRuns.map((r) => r.caseName).filter(Boolean))], [allRuns])
+  const filteredRuns = useMemo(() => allRuns.filter((r) => !caseFilter || r.caseName === caseFilter), [allRuns, caseFilter])
+  const runs = useMemo(() => searchRuns(filteredRuns, filter), [filteredRuns, filter])
+  const caseRunIds = useMemo(() => new Set(filteredRuns.map((r) => r.runId)), [filteredRuns])
   const visibleCalls = useMemo(() => {
-    return [...calls].reverse().filter((e) => traceMatch([
+    return [...calls].reverse().filter((e) => (!caseFilter || caseRunIds.has(e.runId ?? '')) && traceMatch([
       e.runId ?? '', e.stage ?? '', e.promptId ?? '', stageLabel(e.stage), e.model ?? '',
       JSON.stringify(e.response?.content ?? ''), JSON.stringify(e.response?.toolCalls ?? []),
     ].join('\n'), filter))
-  }, [calls, filter])
+  }, [calls, filter, caseFilter, caseRunIds])
   const visibleTurns = useMemo(() => {
-    return [...turns].reverse().filter((e) => traceMatch([
+    return [...turns].reverse().filter((e) => (!caseFilter || e.caseName === caseFilter) && traceMatch([
       e.runId ?? '', e.action ?? '', e.phase ?? '', e.caseName ?? '', e.sceneName ?? '',
       ...(e.tools ?? []), JSON.stringify(e.stateDiff ?? []),
     ].join('\n'), filter))
-  }, [turns, filter])
+  }, [turns, filter, caseFilter])
 
   useEffect(() => {
     setSelected(null)
     if (selectedRunId && !runs.some((r) => r.runId === selectedRunId)) setSelectedRunId(null)
-  }, [filter, mode, runs, selectedRunId])
+  }, [filter, mode, runs, selectedRunId, caseFilter])
 
   useEffect(() => {
     if (mode === 'runs' && !selectedRunId && runs.length > 0) setSelectedRunId(runs[0].runId)
@@ -744,9 +749,17 @@ function TracePanel() {
         </div>
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-2">
+        <select
+          value={caseFilter}
+          onChange={(e) => { setCaseFilter(e.target.value); setSelectedRunId(null); setSelected(null) }}
+          className="max-w-[220px] rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300 outline-none"
+        >
+          <option value="">全部案件</option>
+          {caseNames.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select>
         <button onClick={() => switchMode('runs')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'runs' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>Run ({runs.length})</button>
-        <button onClick={() => switchMode('calls')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'calls' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>调用记录 ({calls.length})</button>
-        <button onClick={() => switchMode('turns')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'turns' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>回合记录 ({turns.length})</button>
+        <button onClick={() => switchMode('calls')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'calls' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>调用记录 ({visibleCalls.length})</button>
+        <button onClick={() => switchMode('turns')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'turns' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>回合记录 ({visibleTurns.length})</button>
         <input
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
