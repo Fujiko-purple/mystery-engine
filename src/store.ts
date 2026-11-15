@@ -133,6 +133,8 @@ interface GameStore {
   endingOpen: boolean
   /** 界面模式:classic=现有 MainPlay(默认);v2=GameShell 三栏调查板。localStorage 持久化,可随时切回 */
   uiMode: 'classic' | 'v2'
+  /** 日间/夜间主题 */
+  theme: 'dark' | 'light'
   /** 玩家上次选择的难度(真相生成失败时供「重试」按钮复用) */
   pendingDifficulty: Difficulty | null
   /** 当前案件实体与分支(Checkpoint 数据层) */
@@ -222,6 +224,7 @@ interface GameStore {
   setEndingOpen(open: boolean): void
   /** 切换界面模式(经典 / v2 调查板),写入 localStorage 供下次进入沿用 */
   setUiMode(mode: 'classic' | 'v2'): void
+  setTheme(theme: 'dark' | 'light'): void
 }
 
 /** 包装引擎调用:统一 busy/error 处理,成功回合后记录回放与游玩日志;结局时自动归档 */
@@ -424,6 +427,7 @@ export const useGameStore = create<GameStore>((set) => {
     archived: false,
     endingOpen: false,
     uiMode: localStorage.getItem('mystery-ui-mode') === 'classic' ? 'classic' : 'v2',
+    theme: localStorage.getItem('mystery-theme') === 'light' ? 'light' : 'dark',
     pendingDifficulty: null,
     caseInstanceId: null,
     branchId: null,
@@ -862,6 +866,12 @@ export const useGameStore = create<GameStore>((set) => {
       set(() => ({ endingOpen: open }))
     },
     /** 切换界面模式:只影响渲染壳,不触碰引擎会话/回放/存档 */
+    setTheme(theme: 'dark' | 'light') {
+      localStorage.setItem('mystery-theme', theme)
+      if (typeof document !== 'undefined') document.documentElement.dataset.theme = theme
+      set(() => ({ theme }))
+    },
+
     setUiMode(mode: 'classic' | 'v2') {
       localStorage.setItem('mystery-ui-mode', mode)
       set(() => ({ uiMode: mode }))
@@ -871,3 +881,9 @@ export const useGameStore = create<GameStore>((set) => {
 
 /** 便捷派生:当前游戏状态 */
 export const selectState = (s: GameStore): GameState => s.session.state
+
+
+// 启动时应用已保存的主题(SSR/Node 测试无 document 时跳过)
+if (typeof document !== 'undefined') {
+  document.documentElement.dataset.theme = localStorage.getItem('mystery-theme') === 'light' ? 'light' : 'dark'
+}

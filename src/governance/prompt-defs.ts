@@ -29,7 +29,7 @@ export interface PromptDef {
   icon: IconName
 }
 
-export const PROMPT_DEFS: PromptDef[] = [
+const PROMPT_DEFS_RAW: PromptDef[] = [
   {
     id: 'judge-claim',
     name: '最终指控判定',
@@ -141,6 +141,25 @@ export const PROMPT_DEFS: PromptDef[] = [
     icon: 'gavel',
   },
 ]
+
+const PROMPT_ORDER = [
+  'engine-skeleton',
+  'gm-rules',
+  'scene-protocol',
+  'truth-protocol',
+  'truth-review',
+  'start-game-prompt',
+  'action-protocol',
+  'reasoning-prompt',
+  'judge-claim',
+  'accuse-prompt',
+  'clue-graph',
+]
+
+/** 按实际数据流向排序(治理中心提示词页) */
+export const PROMPT_DEFS: PromptDef[] = [...PROMPT_DEFS_RAW].sort(
+  (a, b) => PROMPT_ORDER.indexOf(a.id) - PROMPT_ORDER.indexOf(b.id),
+)
 
 export type PipelineStageDef = StageDef
 

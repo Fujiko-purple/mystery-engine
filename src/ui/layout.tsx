@@ -76,6 +76,8 @@ export function Hud() {
   const busy = useGameStore((s) => s.busy)
   const uiMode = useGameStore((s) => s.uiMode)
   const setUiMode = useGameStore((s) => s.setUiMode)
+  const theme = useGameStore((s) => s.theme)
+  const setTheme = useGameStore((s) => s.setTheme)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
   const inGame = state.phase === 'playing' || state.phase === 'final-call' || state.phase === 'ended'
@@ -94,6 +96,14 @@ export function Hud() {
 
       <div className="flex items-center gap-4">
         {busy && <span className="animate-pulse text-xs text-violet-300">AI 思考中...</span>}
+        <button
+          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+          title={theme === 'dark' ? '切换到日间模式' : '切换到夜间模式'}
+        >
+          <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={14} className="mr-1.5 inline-block" />
+          {theme === 'dark' ? '日间' : '夜间'}
+        </button>
         {/* 游玩中切换模型(下一回合生效) */}
         <ModelSwitcher />
         {/* 界面壳切换:经典 MainPlay ↔ v2 三栏调查板(只换渲染,不动游戏状态) */}
