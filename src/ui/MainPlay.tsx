@@ -38,7 +38,10 @@ export function MainPlay() {
 
   useEffect(() => {
     const lenis = graphLenis.current
-    if (lenis && linkCount > 0) lenis.scrollTo(graphScrollRef.current?.scrollHeight ?? 0)
+    if (linkCount > 0) {
+      if (lenis) lenis.scrollTo(graphScrollRef.current?.scrollHeight ?? 0)
+      else graphScrollRef.current?.scrollTo({ top: graphScrollRef.current.scrollHeight })
+    }
   }, [linkCount])
 
   /** 主内容区滚动容器(三栏整体,视口内滚动) */

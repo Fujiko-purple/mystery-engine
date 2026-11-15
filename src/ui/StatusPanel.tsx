@@ -21,11 +21,17 @@ export function StatusPanel({ actions }: { actions?: ReactNode }) {
 
   useEffect(() => {
     const lenis = clueLenis.current
-    if (lenis && state.clues.some((c) => c.isNew)) lenis.scrollTo(clueListRef.current?.scrollHeight ?? 0)
+    if (state.clues.some((c) => c.isNew)) {
+      if (lenis) lenis.scrollTo(clueListRef.current?.scrollHeight ?? 0)
+      else clueListRef.current?.scrollTo({ top: clueListRef.current.scrollHeight })
+    }
   }, [state.clues])
   useEffect(() => {
     const lenis = suspicionLenis.current
-    if (lenis && state.suspicions.some((s) => s.isNew)) lenis.scrollTo(suspicionListRef.current?.scrollHeight ?? 0)
+    if (state.suspicions.some((s) => s.isNew)) {
+      if (lenis) lenis.scrollTo(suspicionListRef.current?.scrollHeight ?? 0)
+      else suspicionListRef.current?.scrollTo({ top: suspicionListRef.current.scrollHeight })
+    }
   }, [state.suspicions])
 
   return (

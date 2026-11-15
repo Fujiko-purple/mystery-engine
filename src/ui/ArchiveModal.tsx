@@ -144,18 +144,11 @@ export function ArchivePanel({ onClose }: { onClose?: () => void }) {
   const removeArchiveEntry = useGameStore((s) => s.removeArchiveEntry)
   const replayArchive = useGameStore((s) => s.replayArchive)
   const [selected, setSelected] = useState<ArchiveEntry | null>(null)
-  // 详情/列表两个滚动区:各自挂 lenis 惯性滚动(active 必须含 open——
-  // 弹窗关闭时滚动区不在 DOM,open 变化才触发 effect 重跑,否则首次打开列表 lenis 未初始化)
+  // 详情/列表两个滚动区:使用浏览器原生滚动(全局已移除惯性滚动)
   const detailRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   useSmoothScroll(detailRef, { allowNestedScroll: true, active: !!selected })
   useSmoothScroll(listRef, { allowNestedScroll: true, active: !selected })
-  /** 详情滑下去后浮现返回图标(顶部操作行已滚走,需快捷返回) */
-  const [showBack, setShowBack] = useState(false)
-  const onDetailScroll = () => {
-    setShowBack((detailRef.current?.scrollTop ?? 0) > 80)
-  }
-
   /** 导出 Markdown 全文 */
   function exportEntry(a: ArchiveEntry): void {
     download(`${safeFilename(caseTitle(a))}-${a.date.replace(/[/:]/g, '-')}.md`, entryToMarkdown(a), 'text/markdown;charset=utf-8')
@@ -187,22 +180,11 @@ export function ArchivePanel({ onClose }: { onClose?: () => void }) {
         {selected ? (
           /* 详情视图 */
           <div className="relative flex-1 overflow-hidden">
-            {/* 滑下去时浮现的返回图标:absolute 固定在卡片层,不参与滚动流
-                (占流会让出现/消失瞬间滚动高度变化→lenis 抽搐) */}
-            {showBack && (
-              <button
-                onClick={() => setSelected(null)}
-                className="absolute left-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-slate-600 bg-slate-900/95 text-lg text-slate-200 shadow-lg backdrop-blur transition hover:border-violet-400 hover:text-white"
-                title="返回档案库"
-              >
-                ←
-              </button>
-            )}
-            <div ref={detailRef} onScroll={onDetailScroll} className="h-full overflow-y-auto px-5 py-4">
-            {/* 顶部操作行(随内容滚动离开;滑下去后有上方返回图标兜底) */}
-            <div className="mb-3 flex items-center justify-between">
-              <button onClick={() => setSelected(null)} className="text-xs text-violet-400 hover:underline">
-                ← 返回列表
+            <div ref={detailRef} className="h-full overflow-y-auto px-5 py-4">
+            {/* 顶部操作行:sticky 留在滚动区顶部，不遮挡正文 */}
+            <div className="sticky top-0 z-10 -mx-5 mb-3 flex items-center justify-between border-b border-slate-800/80 bg-slate-900/95 px-5 py-2 backdrop-blur">
+              <button onClick={() => setSelected(null)} className="rounded-full border border-slate-700 bg-slate-950/70 px-3 py-1.5 text-xs text-slate-300 transition hover:border-violet-500/60 hover:text-violet-200">
+                ← 返回档案库
               </button>
               <div className="flex gap-2">
                 <button
