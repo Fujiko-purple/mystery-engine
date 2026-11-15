@@ -350,3 +350,8 @@ html[data-theme='light'] ::-webkit-scrollbar-thumb {
   background: linear-gradient(180deg, rgba(120, 110, 95, 0.35), rgba(90, 80, 65, 0.35));
   border-color: rgba(244, 240, 232, 0.8);
 }
+
+html[data-theme='light'] [class*='text-amber-'] { color: #8a5a12 !important; }
+html[data-theme='light'] [class*='text-violet-'] { color: #6d28d9 !important; }
+html[data-theme='light'] [class*='text-green-'] { color: #166534 !important; }
+html[data-theme='light'] [class*='text-red-'] { color: #b91c1c !important; }

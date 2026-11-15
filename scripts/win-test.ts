@@ -56,6 +56,10 @@ async function main() {
   await accuse(session, `凶手:${murderer}。手法:${trick.slice(0, 80)}。决定性证据:${ev.slice(0, 120)}`, callbacks)
   console.log(`\n[结局] ${session.state.ending?.result} | ${session.state.ending?.title}`)
   console.log(`${session.state.ending?.result === 'win' ? '✅ win 路径通过' : '❌ 结果: ' + session.state.ending?.result}`)
+  if (session.state.ending?.result !== 'win') {
+    console.error('❌ win-test 未获胜;判定:', JSON.stringify(session.state.lastJudgment ?? null))
+    process.exitCode = 1
+  }
 }
 
 main().catch((e) => { console.error('异常:', e.message ?? e); process.exit(1) })

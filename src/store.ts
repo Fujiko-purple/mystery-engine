@@ -140,6 +140,8 @@ interface GameStore {
   /** 当前案件实体与分支(Checkpoint 数据层) */
   caseInstanceId: string | null
   branchId: string | null
+  /** 当前案件原始场景描述(不随 set_scene 变化) */
+  caseSceneDesc: string | null
   /** AI 思维链实时流(等待回复期间增量显示) */
   thinkingStream: string
   /** AI 正文实时流:生成期间逐字增量显示(完成后切换为引擎处理后的最终正文 lastText) */
@@ -358,6 +360,7 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           caseName,
           sceneName: st.sceneName || caseName,
           sceneDesc: st.sceneDesc,
+          caseSceneDesc: cur.caseSceneDesc ?? st.sceneDesc,
           difficulty: st.difficulty ?? '标准',
           result: st.ending.result,
           title: st.ending.title,
@@ -431,6 +434,7 @@ export const useGameStore = create<GameStore>((set) => {
     pendingDifficulty: null,
     caseInstanceId: null,
     branchId: null,
+    caseSceneDesc: null,
     thinkingStream: '',
     streamText: '',
     turnTools: [],
@@ -468,7 +472,7 @@ export const useGameStore = create<GameStore>((set) => {
       if (useGameStore.getState().busy) return Promise.resolve()
       // 新一局:重建 session(清空旧局消息历史,防止旧案内容泄漏进新局上下文;
       // set_scene_options 只重置 state 不动 messages)
-      set(() => ({ history: [], archived: false, endingOpen: false, session: newSession(), caseInstanceId: null, branchId: null }))
+      set(() => ({ history: [], archived: false, endingOpen: false, session: newSession(), caseInstanceId: null, branchId: null, caseSceneDesc: null }))
       void logClear()
       return wrap(set, async (s) => {
         // 刷新本地档案(迁移已由 loadArchive 完成),供防同质化注入最新列表
@@ -670,7 +674,7 @@ export const useGameStore = create<GameStore>((set) => {
         // 建立案件实体与原始分支:后续每个回合的 Checkpoint 都挂在这里
         if (s.session.state.caseTruth) {
           const rec = checkpointStore.createCase({ caseName: s.session.state.caseName || s.session.state.sceneName || '未命名案件', caseTruth: s.session.state.caseTruth, runId: s.session.runId })
-          set(() => ({ caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId }))
+          set(() => ({ caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId, caseSceneDesc: s.session.state.sceneDesc }))
           checkpointStore.attachRunManifest(rec.caseInstanceId, rec.branches[0].branchId, s.session.runId, makeRunManifest(s.session.runId, s.session.state.caseTruth))
         }
         // 完整版彩蛋:候选池注入游戏回合上下文(正文层客串,不污染真相结构)
@@ -747,7 +751,7 @@ export const useGameStore = create<GameStore>((set) => {
         if (body) history.push({ turn: history.length + 1, action: String(m.content ?? '').replace(/^【行动】玩家:/, ''), text: body, reward: null, warning: null })
       }
       set((s) => ({
-        session: { ...s.session, state: cloneGameState(cp.state), messages, runId, msgLogged: 0, turnSeq: cp.turnNumber, narrativeMemory: cp.narrativeMemory ?? undefined },
+        session: { ...s.session, state: cloneGameState(cp.state), messages, runId, msgLogged: 0, turnSeq: cp.turnNumber, narrativeMemory: cp.narrativeMemory ?? undefined, pipelinePause: undefined, evidenceSnapshot: undefined },
         history,
         archived: false,
         endingOpen: false,
@@ -780,7 +784,7 @@ export const useGameStore = create<GameStore>((set) => {
         if (body) history.push({ turn: history.length + 1, action: String(m.content ?? '').replace(/^【行动】玩家:/, ''), text: body, reward: null, warning: null })
       }
       set((s) => ({
-        session: { ...s.session, state: cloneGameState(cp.state), messages, runId: run.runId, msgLogged: 0, turnSeq: cp.turnNumber, narrativeMemory: cp.narrativeMemory ?? undefined },
+        session: { ...s.session, state: cloneGameState(cp.state), messages, runId: run.runId, msgLogged: 0, turnSeq: cp.turnNumber, narrativeMemory: cp.narrativeMemory ?? undefined, pipelinePause: undefined, evidenceSnapshot: undefined },
         history, archived: false, endingOpen: false, branchId, error: null,
       }))
     },
@@ -835,7 +839,7 @@ export const useGameStore = create<GameStore>((set) => {
         caseName: entry.caseName ?? entry.sceneName,
         // 重玩从案件原始地点开始,而不是上次结局地点
         sceneName: entry.caseName ?? entry.sceneName,
-        sceneDesc: entry.sceneDesc ?? '',
+        sceneDesc: entry.caseSceneDesc ?? entry.sceneDesc ?? '',
         difficulty: entry.difficulty as Difficulty,
         caseTruth: entry.truth,
         // 同案重玩 = 新一局:证据重新发现(档案里的 evidenceDiscovered 仅作审计)
@@ -844,7 +848,7 @@ export const useGameStore = create<GameStore>((set) => {
       }
       const rec = checkpointStore.createCase({ caseName: entry.caseName ?? entry.sceneName, caseTruth: entry.truth, runId: sess.runId })
       checkpointStore.attachRunManifest(rec.caseInstanceId, rec.branches[0].branchId, sess.runId, makeRunManifest(sess.runId, entry.truth))
-      set(() => ({ history: [], archived: false, endingOpen: false, pendingDifficulty: null, session: sess, caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId }))
+      set(() => ({ history: [], archived: false, endingOpen: false, pendingDifficulty: null, session: sess, caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId, caseSceneDesc: sess.state.sceneDesc }))
       return wrap(set, async (s) => {
         // startGame 只写开局正文(导演备忘录来自已预置的 caseTruth),不再生成真相
         await startGame(s.session, entry.difficulty as Difficulty, streamCallbacks())

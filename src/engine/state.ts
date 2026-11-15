@@ -16,6 +16,9 @@ export function applyTool(state: GameState, call: ToolCall): { state: GameState;
   if (state.phase === 'ended' && call.name !== 'add_scene_image') {
     return { state, result: { ok: false, error: '游戏已结束,不再执行工具' } }
   }
+  if (state.phase === 'final-call' && !['feedback_mind_palace', 'accuse', 'add_scene_image'].includes(call.name)) {
+    return { state, result: { ok: false, error: '最终决断阶段只能推理或最终指控' } }
+  }
   const executor = EXECUTORS[call.name]
   if (!executor) return { state, result: { ok: false, error: `未知工具:${call.name}` } }
   const { state: next, result } = executor(state, call.args)

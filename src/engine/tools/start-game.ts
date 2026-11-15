@@ -20,6 +20,9 @@ export const start_game: ToolDef = {
     }
     // 终局守卫:已结束的游戏不允许复活——否则 AI 在同一响应批次里
     // [accuse, start_game] 会撤销胜负、重置 AP/负面、导致结局不归档
+    if (state.phase === 'final-call') {
+      return { state, result: { ok: false, error: '最终决断阶段不能重新开始' } }
+    }
     if (state.phase === 'ended') {
       return { state, result: { ok: false, error: '游戏已结束,不能重新开始' } }
     }

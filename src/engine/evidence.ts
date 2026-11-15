@@ -89,7 +89,7 @@ function attachClueEvidenceIds(
 ): { clues: Clue[]; changed: boolean } {
   let changed = false
   const clues = state.clues.map((clue) => {
-    if (clue.evidenceId) return clue
+    if (clue.evidenceId || clue.noEvidence) return clue
     const matched = matchEvidenceForText(registry, clue.text)
     if (!matched) return clue
     changed = true
@@ -126,6 +126,7 @@ export function syncEvidenceDiscovery(state: GameState): GameState {
     })
     const citedByClues = new Set<string>()
     for (const clue of next.clues) {
+      if (clue.noEvidence) continue
       const matched = clue.evidenceId ?? matchEvidenceForText(registry, clue.text)
       if (matched) citedByClues.add(matched)
     }
@@ -141,7 +142,7 @@ export function syncEvidenceDiscovery(state: GameState): GameState {
 
   // 线索已经进入玩家档案:它关联的证据必须视为已发现,不能因 unlock 判定循环遗漏
   for (const clue of next.clues) {
-    if (clue.evidenceId) registry.markDiscovered(clue.evidenceId)
+    if (clue.evidenceId && !clue.noEvidence) registry.markDiscovered(clue.evidenceId)
   }
   const discovered = registry.getDiscoveredIds()
   const before = state.evidenceDiscovered ?? []

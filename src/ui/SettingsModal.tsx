@@ -48,6 +48,8 @@ const STAGE_LABELS: Record<string, string> = {
   opening: '开场正文',
   turn: '行动回合',
   reasoning: '推理复盘',
+  judge_claim: '最终指控判定',
+  clue_graph: '线索关系图',
   accuse: '最终指控',
   archive: '归档',
   unknown: '未标记',

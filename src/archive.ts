@@ -26,6 +26,8 @@ export interface ArchiveEntry {
   sceneName: string
   /** 场景描述(开局引言条;结局归档时存,供同案重玩复用) */
   sceneDesc?: string
+  /** 案件原始场景描述(结局地点可能已变化;重玩优先用它) */
+  caseSceneDesc?: string
   difficulty: string
   /** 结局类型:win/lose/ap-exhausted/social-fail */
   result: string

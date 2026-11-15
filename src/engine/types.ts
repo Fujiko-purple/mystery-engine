@@ -40,6 +40,8 @@ export interface Clue {
   isNew: boolean
   /** 关联的 EvidenceRegistry 证据 ID(引擎按线索文本匹配;旧数据可缺省) */
   evidenceId?: string
+  /** 风味线索:只进笔记,不参与 EvidenceRegistry 自动匹配 */
+  noEvidence?: boolean
 }
 
 /** 一条疑点 */

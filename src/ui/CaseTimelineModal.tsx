@@ -3,6 +3,16 @@ import { useGameStore, checkpointStore } from '../store'
 import { ModalFrame } from './ModalFrame'
 import { Icon } from './Icon'
 
+function checkpointLabel(kind: string, turnNumber: number): string {
+  if (kind === 'turn_before') return '回合 ' + turnNumber + ' · 行动前'
+  if (kind === 'turn_after') return '回合 ' + turnNumber + ' · 响应后'
+  if (kind === 'fork') return '分支起点 · 回合 ' + turnNumber
+  if (kind === 'opening') return '开场'
+  if (kind === 'reasoning') return '推理复盘'
+  if (kind === 'accuse') return '最终指控'
+  return kind
+}
+
 export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const caseInstanceId = useGameStore((s) => s.caseInstanceId)
   const branchId = useGameStore((s) => s.branchId)
@@ -41,7 +51,7 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
                   {branch.runs.flatMap((run) => run.checkpoints).map((cp) => (
                     <div key={cp.checkpointId} className="flex items-stretch gap-2 rounded-lg border border-slate-800/70 bg-slate-900/30 transition hover:border-violet-500/40">
                       <button onClick={() => setSelectedId(cp.checkpointId)} className="min-w-0 flex-1 px-3 py-2 text-left">
-                        <span className="text-xs text-slate-300">{cp.kind === 'turn_before' ? '回合 ' + cp.turnNumber + ' · 行动前' : cp.kind === 'turn_after' ? '回合 ' + cp.turnNumber + ' · 响应后' : cp.kind === 'fork' ? '分支起点 · 回合 ' + cp.turnNumber : cp.kind}</span>
+                        <span className="text-xs text-slate-300">{checkpointLabel(cp.kind, cp.turnNumber)}</span>
                         <span className="ml-2 text-[10px] text-slate-600">{new Date(cp.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
                         <span className="block truncate text-[11px] text-slate-500">{cp.state.lastAction || cp.state.lastText.slice(0, 60) || '无正文'}</span>
                         <span className="mt-0.5 block text-[10px] tabular-nums text-slate-600">AP {cp.state.ap} · 线索 {cp.state.clues.length}</span>
@@ -66,7 +76,7 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
       </div>
       {selected && (
         <div className="max-h-[28%] overflow-y-auto border-t border-slate-800 bg-slate-950/80 px-5 py-3">
-          <div className="mb-1 flex items-center justify-between"><span className="text-xs font-semibold text-amber-200">{selected.kind} · 回合 {selected.turnNumber}</span><button onClick={() => setSelectedId(null)} className="text-[11px] text-slate-500">收起</button></div>
+          <div className="mb-1 flex items-center justify-between"><span className="text-xs font-semibold text-amber-200">{checkpointLabel(selected.kind, selected.turnNumber)}</span><button onClick={() => setSelectedId(null)} className="text-[11px] text-slate-500">收起</button></div>
           <div className="whitespace-pre-wrap text-xs leading-6 text-slate-300">{selected.state.lastText || selected.state.lastAction || '无正文'}</div>
         </div>
       )}

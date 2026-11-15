@@ -107,7 +107,7 @@ export function createCheckpoint(input: {
     messages: (input.messages ?? []).map((m) => ({
       role: m.role,
       content: m.content,
-      toolCalls: m.toolCalls?.map((t) => ({ name: t.name, args: { ...t.args } })),
+      toolCalls: m.toolCalls?.map((t) => ({ name: t.name, args: JSON.parse(JSON.stringify(t.args)) as Record<string, unknown> })),
     })),
     narrativeMemory: input.narrativeMemory ? JSON.parse(JSON.stringify(input.narrativeMemory)) : null,
     calls: (input.calls ?? []).map((c) => ({ ...c, toolNames: c.toolNames ? [...c.toolNames] : undefined })),
@@ -134,7 +134,10 @@ export class CheckpointStore {
       if (!raw) return
       const items = JSON.parse(raw) as CaseInstanceRecord[]
       for (const item of Array.isArray(items) ? items : []) {
-        if (item?.caseInstanceId) this.cases.set(item.caseInstanceId, item)
+        if (!item || typeof item !== 'object') continue
+        if (typeof item.caseInstanceId !== 'string' || !Array.isArray(item.branches)) continue
+        const validBranches = item.branches.every((b) => b && typeof b.branchId === 'string' && Array.isArray(b.runs))
+        if (validBranches) this.cases.set(item.caseInstanceId, item)
       }
     } catch {
       // 损坏的本地树不阻塞游戏;下一次写入会覆盖
@@ -186,6 +189,8 @@ export class CheckpointStore {
     if (checkpoint.caseInstanceId !== caseInstanceId) throw new Error('检查点案件不匹配')
     const branch = record.branches.find((b) => b.branchId === branchId)
     if (!branch) throw new Error('分支不存在')
+    if (checkpoint.branchId !== branchId) throw new Error('检查点分支不匹配')
+    if (checkpoint.runId !== runId) throw new Error('检查点 Run 不匹配')
     const run = branch.runs.find((r) => r.runId === runId)
     if (!run) throw new Error('Run 不存在')
     run.checkpoints.push(checkpoint)

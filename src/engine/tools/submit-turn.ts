@@ -9,7 +9,8 @@ import { add_negative_impact } from './add-negative-impact'
 import { award_ap } from './award-ap'
 import { set_scene } from './set-scene'
 import { add_scene_image } from './add-scene-image'
-import { syncEvidenceDiscovery } from '../evidence'
+import { createEvidenceRegistryForState, syncEvidenceDiscovery } from '../evidence'
+import { buildEvidenceUnlockContext } from '../../domain/evidence-registry'
 
 /** 从快照编号或新线索 ref 解析成 clue id */
 function resolveClueId(state: { clues: Array<{ id: string }> }, ref: unknown, refs: Map<string, string>): string | null {
@@ -68,25 +69,30 @@ function buildSubmitTurn(state: GameState, args: Record<string, unknown>): Build
     }
   }
 
-  const coreIds = new Set((next.caseTruth?.keyEvidence ?? []).map((e) => e.id).filter((id): id is string => !!id))
+  const registry = createEvidenceRegistryForState(next)
   const unlocked = Array.isArray(args.unlockedEvidenceIds) ? (args.unlockedEvidenceIds as unknown[]).map((id) => String(id ?? '').trim()).filter(Boolean) : []
   for (const evidenceId of unlocked) {
-    if (!coreIds.has(evidenceId)) return fail('unlockedEvidenceIds 包含不存在的核心证据: ' + evidenceId)
+    const def = registry.get(evidenceId)
+    if (!def) return fail('unlockedEvidenceIds 包含不存在的核心证据: ' + evidenceId)
     if (next.clues.some((c) => c.evidenceId === evidenceId)) continue
-    const known = next.caseTruth?.keyEvidence.find((e) => e.id === evidenceId)
-    const r = add_clue.executor(next, { category: '关键发现', text: known?.evidence ?? evidenceId, isKey: true })
+    const context = buildEvidenceUnlockContext({ clues: next.clues, sceneName: next.sceneName, discoveredEvidenceIds: registry.getDiscoveredIds() })
+    if (!registry.canDiscover(evidenceId, context)) return fail('证据尚未满足解锁条件: ' + evidenceId)
+    const r = add_clue.executor(next, { category: '关键发现', text: def.description || def.label, isKey: true })
     if (!r.result.ok) return fail(r.result.error)
     next = r.state
     const created = next.clues[next.clues.length - 1]
     if (created) next = { ...next, clues: next.clues.map((item) => item.id === created.id ? { ...item, evidenceId } : item) }
   }
   const notes = Array.isArray(args.notes) ? (args.notes as Array<Record<string, unknown>>) : []
-  for (const note of notes.slice(0, 5)) {
+  if (notes.length > 5) return fail('notes 最多 5 条')
+  for (const note of notes) {
     const text = String(note.text ?? '').trim()
     if (!text) continue
     const r = add_clue.executor(next, { category: (note.category as ClueCategory) || '推理', text, isKey: false })
     if (!r.result.ok) return fail(r.result.error)
     next = r.state
+    const created = next.clues[next.clues.length - 1]
+    if (created) next = { ...next, clues: next.clues.map((item) => item.id === created.id ? { ...item, noEvidence: true } : item) }
   }
 
   const suspicions = Array.isArray(args.suspicions) ? (args.suspicions as Array<Record<string, unknown>>) : []
@@ -201,6 +207,7 @@ export const submit_turn: ToolDef = {
       },
       notes: {
         type: 'array',
+        maxItems: 5,
         items: {
           type: 'object',
           properties: { category: { type: 'string' }, text: { type: 'string' } },

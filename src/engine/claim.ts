@@ -57,6 +57,8 @@ export async function judgeClaim(
   const truth = session.state.caseTruth
   const evidence = buildEvidenceSnapshot(session.state).narrative.filter((item) => item.discovered)
   const validIds = new Set(evidence.map((item) => item.id))
+  const evidenceFloor = Math.max(1, Number(truth?.minEvidenceFloor ?? 1))
+  const evidenceFloorOk = evidence.length >= evidenceFloor
   if (!truth) {
     return {
       rawText, targetText: '', conclusionText: '', citedEvidenceIds: [], unmappedQuotes: [rawText],
@@ -83,7 +85,7 @@ export async function judgeClaim(
     const conclusionText = String(args.conclusionText ?? '').trim()
     const targetMatched = args.targetMatched === true
     const conclusionMatched = args.conclusionMatched === true
-    const evidenceMatched = args.evidenceMatched === true
+    const evidenceMatched = args.evidenceMatched === true && evidenceFloorOk
     const success = args.verdict === 'win' && targetMatched && conclusionMatched && evidenceMatched
     return {
       rawText, targetText, conclusionText, citedEvidenceIds: [...new Set(cited)],
@@ -103,10 +105,10 @@ export async function judgeClaim(
     }).judge({ target: rawText, conclusion: rawText, evidenceText: rawText, citedClueIds: [] })
     return {
       rawText, targetText: rawText, conclusionText: rawText, citedEvidenceIds: [], unmappedQuotes: [rawText],
-      success: judgment.success,
+      success: judgment.success && evidenceFloorOk,
       reason: judgment.reason,
       targetMatched: judgment.targetMatched, conclusionMatched: judgment.conclusionMatched,
-      evidenceMatched: judgment.evidenceMatched,
+      evidenceMatched: judgment.evidenceMatched && evidenceFloorOk,
       citedClueIds: [],
       confidence: judgment.confidence,
       decidedBy: 'judgment-engine',

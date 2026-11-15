@@ -93,7 +93,9 @@ export const accuse: ToolDef = {
       : null
 
     const pending = state.pendingClaimVerdict ?? null
-    const success = pending ? pending.success : judgment ? judgment.success : args.result === 'success'
+    const evidenceFloor = truth ? Math.max(1, Number(truth.minEvidenceFloor ?? 1)) : 0
+    const evidenceFloorOk = !truth || (synced.evidenceDiscovered?.length ?? 0) >= evidenceFloor
+    const success = (pending ? pending.success : judgment ? judgment.success : args.result === 'success') && evidenceFloorOk
     // AI 漏写结局摘要时用真相兜底(否则档案 summary 空,档案库/防同质化拿不到内容)
     const summary =
       String(args.summary ?? '').trim() ||
@@ -108,11 +110,11 @@ export const accuse: ToolDef = {
       target: String(args.target ?? ''),
       targetMatched: pending?.targetMatched ?? judgment?.targetMatched ?? false,
       conclusionMatched: pending?.conclusionMatched ?? judgment?.conclusionMatched ?? false,
-      evidenceMatched: pending?.evidenceMatched ?? judgment?.evidenceMatched ?? false,
+      evidenceMatched: (pending?.evidenceMatched ?? judgment?.evidenceMatched ?? false) && evidenceFloorOk,
       success,
       missingEvidenceIds: pending ? [] : judgment?.missingEvidenceIds ?? [],
       citedClueIds: pending?.citedClueIds ?? cited,
-      reason: pending?.reason ?? judgment?.reason ?? (success ? 'AI 判定成功(无结构化真相)' : 'AI 判定失败(无结构化真相)'),
+      reason: !evidenceFloorOk ? '未发现足够证据,不能成立指控' : pending?.reason ?? judgment?.reason ?? (success ? 'AI 判定成功(无结构化真相)' : 'AI 判定失败(无结构化真相)'),
       confidence: pending?.confidence ?? judgment?.confidence ?? (success ? 1 : 0),
       decidedBy: pending ? 'ai-judge' : judgment ? 'judgment-engine' : 'ai-fallback',
     }
