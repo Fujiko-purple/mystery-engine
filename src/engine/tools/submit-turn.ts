@@ -68,6 +68,27 @@ function buildSubmitTurn(state: GameState, args: Record<string, unknown>): Build
     }
   }
 
+  const coreIds = new Set((next.caseTruth?.keyEvidence ?? []).map((e) => e.id).filter((id): id is string => !!id))
+  const unlocked = Array.isArray(args.unlockedEvidenceIds) ? (args.unlockedEvidenceIds as unknown[]).map((id) => String(id ?? '').trim()).filter(Boolean) : []
+  for (const evidenceId of unlocked) {
+    if (!coreIds.has(evidenceId)) return fail('unlockedEvidenceIds 包含不存在的核心证据: ' + evidenceId)
+    if (next.clues.some((c) => c.evidenceId === evidenceId)) continue
+    const known = next.caseTruth?.keyEvidence.find((e) => e.id === evidenceId)
+    const r = add_clue.executor(next, { category: '关键发现', text: known?.evidence ?? evidenceId, isKey: true })
+    if (!r.result.ok) return fail(r.result.error)
+    next = r.state
+    const created = next.clues[next.clues.length - 1]
+    if (created) next = { ...next, clues: next.clues.map((item) => item.id === created.id ? { ...item, evidenceId } : item) }
+  }
+  const notes = Array.isArray(args.notes) ? (args.notes as Array<Record<string, unknown>>) : []
+  for (const note of notes.slice(0, 5)) {
+    const text = String(note.text ?? '').trim()
+    if (!text) continue
+    const r = add_clue.executor(next, { category: (note.category as ClueCategory) || '推理', text, isKey: false })
+    if (!r.result.ok) return fail(r.result.error)
+    next = r.state
+  }
+
   const suspicions = Array.isArray(args.suspicions) ? (args.suspicions as Array<Record<string, unknown>>) : []
   if (suspicions.length > (add_suspicion.limit ?? 2)) return fail('submit_turn.suspicions 超过单回合上限 ' + (add_suspicion.limit ?? 2))
   for (const [i, s] of suspicions.entries()) {
@@ -172,6 +193,20 @@ export const submit_turn: ToolDef = {
           },
           required: ['category', 'text'],
         },
+      },
+      unlockedEvidenceIds: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '本回合点亮的核心证据 ID;必须对应 CaseTruth.keyEvidence.id',
+      },
+      notes: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { category: { type: 'string' }, text: { type: 'string' } },
+          required: ['text'],
+        },
+        description: '自由探索产生的风味线索/次要观察;不要求绑定核心证据',
       },
       suspicions: {
         type: 'array',

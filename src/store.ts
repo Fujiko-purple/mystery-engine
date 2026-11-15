@@ -40,9 +40,21 @@ import { CheckpointStore, createCheckpoint, type SnapshotMessage } from './domai
 
 export const checkpointStore = new CheckpointStore()
 
-function makeRunManifest(runId: string) {
+function hashText(value: string): string {
+  let h = 2166136261
+  for (let i = 0; i < value.length; i++) { h ^= value.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return (h >>> 0).toString(16)
+}
+
+function makeRunManifest(runId: string, truth?: import('./engine/types').CaseTruth | null) {
   const cfg = getLlmConfig('turn')
-  return { runId, provider: cfg.name, model: cfg.model || cfg.models?.[0]?.id || '', createdAt: Date.now() }
+  return {
+    runId, engineVersion: '0.0.0', provider: cfg.name, model: cfg.model || cfg.models?.[0]?.id || '',
+    promptHashes: {}, schemaHashes: {},
+    pipelineTopologyHash: '', rulesetHash: 'default',
+    caseTruthHash: truth ? hashText(JSON.stringify(truth)) : undefined,
+    createdAt: Date.now(),
+  }
 }
 
 function snapshotMessages(messages: LlmMessage[]): SnapshotMessage[] {
@@ -649,7 +661,7 @@ export const useGameStore = create<GameStore>((set) => {
         if (s.session.state.caseTruth) {
           const rec = checkpointStore.createCase({ caseName: s.session.state.caseName || s.session.state.sceneName || '未命名案件', caseTruth: s.session.state.caseTruth, runId: s.session.runId })
           set(() => ({ caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId }))
-          checkpointStore.attachRunManifest(rec.caseInstanceId, rec.branches[0].branchId, s.session.runId, makeRunManifest(s.session.runId))
+          checkpointStore.attachRunManifest(rec.caseInstanceId, rec.branches[0].branchId, s.session.runId, makeRunManifest(s.session.runId, s.session.state.caseTruth))
         }
         // 完整版彩蛋:候选池注入游戏回合上下文(正文层客串,不污染真相结构)
         s.session.easterEggPool = buildEasterEggs(list)
@@ -711,7 +723,7 @@ export const useGameStore = create<GameStore>((set) => {
       if (!cp) return
       const branch = checkpointStore.forkBranch({ caseInstanceId: cp.caseInstanceId, checkpointId, title: '从回合 ' + cp.turnNumber + ' 分支' })
       const runId = branch.runs[0].runId
-      checkpointStore.attachRunManifest(cp.caseInstanceId, branch.branchId, runId, makeRunManifest(runId))
+      checkpointStore.attachRunManifest(cp.caseInstanceId, branch.branchId, runId, makeRunManifest(runId, cp.state.caseTruth))
       const messages: LlmMessage[] = cp.messages.map((m) => ({
         role: m.role,
         content: m.content,
@@ -821,7 +833,7 @@ export const useGameStore = create<GameStore>((set) => {
         lastJudgment: null,
       }
       const rec = checkpointStore.createCase({ caseName: entry.caseName ?? entry.sceneName, caseTruth: entry.truth, runId: sess.runId })
-      checkpointStore.attachRunManifest(rec.caseInstanceId, rec.branches[0].branchId, sess.runId, makeRunManifest(sess.runId))
+      checkpointStore.attachRunManifest(rec.caseInstanceId, rec.branches[0].branchId, sess.runId, makeRunManifest(sess.runId, entry.truth))
       set(() => ({ history: [], archived: false, endingOpen: false, pendingDifficulty: null, session: sess, caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId }))
       return wrap(set, async (s) => {
         // startGame 只写开局正文(导演备忘录来自已预置的 caseTruth),不再生成真相
