@@ -6,6 +6,9 @@
 
 import type { GameState, GameOption, EndingInfo, CaseTruth } from '../types'
 
+/** accessPaths 允许的来源类型(设计审查用;运行时不做死锁检测) */
+const ACCESS_PATH_SOURCE_TYPES: readonly string[] = ['npc', 'location', 'item_combine']
+
 /** 简单自增 id 生成(保证同局内唯一) */
 let seq = 0
 export const nextId = (prefix: string) => `${prefix}${++seq}${Date.now().toString(36)}`
@@ -33,12 +36,50 @@ export function validateTruth(t: CaseTruth): string | null {
     const id = String(e.id ?? '').trim() || `ev-${index + 1}`
     if (evidenceIds.has(id)) return `keyEvidence 证据 ID 重复: ${id}`
     evidenceIds.add(id)
+    if (e.accessPaths !== undefined) {
+      if (!Array.isArray(e.accessPaths)) return `keyEvidence[${index}].accessPaths 必须是数组`
+      // 全空项由 executor 落盘前过滤;校验层容忍 null/全空项,其余必须结构完整
+      const pathIds = new Set<string>()
+      for (const [pathIndex, rawPath] of e.accessPaths.entries()) {
+        if (rawPath === null || rawPath === undefined) continue
+        if (typeof rawPath !== 'object' || Array.isArray(rawPath)) return `keyEvidence[${index}].accessPaths[${pathIndex}] 必须是对象`
+        const pathId = String(rawPath.id ?? '').trim()
+        const sourceType = String(rawPath.sourceType ?? '').trim()
+        const sourceId = String(rawPath.sourceId ?? '').trim()
+        const conditionText = String(rawPath.conditionText ?? '').trim()
+        if (!pathId && !sourceType && !sourceId && !conditionText) continue
+        if (!ACCESS_PATH_SOURCE_TYPES.includes(sourceType)) return `keyEvidence[${index}].accessPaths[${pathIndex}].sourceType 必须是 npc/location/item_combine`
+        if (!sourceId) return `keyEvidence[${index}].accessPaths[${pathIndex}].sourceId 不能为空`
+        if (!conditionText) return `keyEvidence[${index}].accessPaths[${pathIndex}].conditionText 不能为空`
+        if (pathId) {
+          if (pathIds.has(pathId)) return `keyEvidence[${index}].accessPaths 的 id 重复: ${pathId}`
+          pathIds.add(pathId)
+        }
+      }
+    }
   }
   if (t.minEvidenceFloor !== undefined && (!Number.isInteger(t.minEvidenceFloor) || t.minEvidenceFloor < 0)) return 'minEvidenceFloor 必须是非负整数'
   if (t.requiredEvidenceIds !== undefined && !Array.isArray(t.requiredEvidenceIds)) return 'requiredEvidenceIds 必须是数组'
   for (const ref of t.requiredEvidenceIds ?? []) {
     const id = String(ref ?? '').trim()
     if (id && !evidenceIds.has(id)) return `requiredEvidenceIds 引用了不存在的证据 ID: ${id}`
+  }
+  // 最小解法路径:可选(兼容旧档案/测试夹具);一旦提供必须能支撑「至少一条完整可玩解法」
+  if (t.minimalSolutionPath !== undefined) {
+    const solution = t.minimalSolutionPath
+    if (!solution || typeof solution !== 'object' || Array.isArray(solution)) return 'minimalSolutionPath 必须是对象'
+    if (!String(solution.description ?? '').trim()) return 'minimalSolutionPath.description 不能为空'
+    if (!Array.isArray(solution.requiredEvidenceIds)) return 'minimalSolutionPath.requiredEvidenceIds 必须是数组'
+    for (const ref of solution.requiredEvidenceIds) {
+      const id = String(ref ?? '').trim()
+      if (!id) return 'minimalSolutionPath.requiredEvidenceIds 不能包含空证据 ID'
+      if (!evidenceIds.has(id)) return `minimalSolutionPath.requiredEvidenceIds 引用了不存在的证据 ID: ${id}`
+    }
+    if (solution.estimatedAp !== undefined) {
+      if (typeof solution.estimatedAp !== 'number' || !Number.isFinite(solution.estimatedAp) || solution.estimatedAp <= 0) {
+        return 'minimalSolutionPath.estimatedAp 必须是大于 0 的数字'
+      }
+    }
   }
   if (!Array.isArray(t.npcs)) return 'npcs 必须是数组(允许为空)'
   for (const n of t.npcs) {

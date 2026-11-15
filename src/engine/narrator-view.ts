@@ -1,4 +1,4 @@
-import type { CaseTruth } from './types'
+import type { CaseTruth, CaseAccessPath } from './types'
 import type { EvidenceView } from '../domain/evidence-registry'
 
 /**
@@ -23,8 +23,23 @@ export function formatNarratorView(truth: CaseTruth, evidence: readonly Evidence
   }
   lines.push('- 关键证据(未解锁内容只作为你的导演知识,不要在正文主动说出):')
   const visible = evidence.filter((e) => e.disclosure !== 'director-only')
+  // 证据 ID -> 设计期解锁路径:旧真相缺省 id 时按 ev-N 对齐 EvidenceRegistry。
+  // 只用于叙事参考(玩家可以从哪里问到/查到),不参与运行时死锁检测。
+  const accessPathsByEvidenceId = new Map<string, CaseAccessPath[]>()
+  for (const [index, item] of (Array.isArray(truth.keyEvidence) ? truth.keyEvidence : []).entries()) {
+    if (!Array.isArray(item?.accessPaths) || item.accessPaths.length === 0) continue
+    const id = String(item.id ?? '').trim() || `ev-${index + 1}`
+    accessPathsByEvidenceId.set(id, item.accessPaths)
+  }
   for (const e of visible) {
     lines.push('  · [' + (e.discovered ? '已发现' : e.disclosure) + '] ' + e.label + ' —— ' + e.description)
+    for (const path of accessPathsByEvidenceId.get(e.id) ?? []) {
+      const sourceType = String(path?.sourceType ?? '').trim()
+      const sourceId = String(path?.sourceId ?? '').trim()
+      const conditionText = String(path?.conditionText ?? '').trim()
+      if (!sourceType || !sourceId || !conditionText) continue
+      lines.push('    ↳ 解锁路径：[' + sourceType + ']' + sourceId + ' — ' + conditionText + (path.blockedWhenHostile ? '（敌对时阻断）' : ''))
+    }
   }
   if (truth.redHerrings?.length) {
     lines.push('- 误导线索(可以维持烟幕,但不得编造新事实):')
@@ -38,6 +53,6 @@ export function formatNarratorView(truth: CaseTruth, evidence: readonly Evidence
   lines.push('1. 玩家没问到、没查到的事,不要主动揭示;NPC 只能用符合其秘密/立场的回答。')
   lines.push('2. 未解锁证据只能在玩家触发对应调查/对话时逐步显露;不得在普通对话里顺手说出。')
   lines.push('3. 你可以在心里知道真相,但正文只写玩家当前能看到、听到、做到的结果。')
-  lines.push('4. 不要输出 verdictCriteria、胜负判断、内部审查意见或系统标签。')
+  lines.push('4. 不要输出胜负判断、内部审查意见或系统标签。')
   return lines.join('\n')
 }

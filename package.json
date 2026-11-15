@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "typecheck:all": "tsc --noEmit --project tsconfig.scripts.json",
-    "test": "tsx scripts/pipeline-test.ts && tsx scripts/edge-test.ts && tsx scripts/schema-trace-test.ts && tsx scripts/domain-test.ts && tsx scripts/graph-test.ts && tsx scripts/turn-test.ts && tsx scripts/context-test.ts && tsx scripts/operator-test.ts && tsx scripts/qa-failure-test.ts && tsx scripts/narrator-test.ts && tsx scripts/claim-test.ts && tsx scripts/checkpoint-test.ts && tsx scripts/evidence-turn-test.ts",
+    "test": "tsx scripts/pipeline-test.ts && tsx scripts/edge-test.ts && tsx scripts/schema-trace-test.ts && tsx scripts/domain-test.ts && tsx scripts/graph-test.ts && tsx scripts/turn-test.ts && tsx scripts/context-test.ts && tsx scripts/operator-test.ts && tsx scripts/qa-failure-test.ts && tsx scripts/narrator-test.ts && tsx scripts/claim-test.ts && tsx scripts/checkpoint-test.ts && tsx scripts/evidence-turn-test.ts && tsx scripts/access-paths-test.ts",
     "test:operator": "tsx scripts/operator-test.ts",
     "test:schema-trace": "tsx scripts/schema-trace-test.ts",
     "test:qa": "tsx scripts/qa-failure-test.ts"
