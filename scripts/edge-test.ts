@@ -80,6 +80,9 @@ async function main() {
   console.log('\n── AP 耗尽检查 ──')
   const r5 = checkApExhausted({ ...createInitialState(), phase: 'playing', ap: 0 })
   check('ap=0 开放指控', r5.mindPalace.accuseAvailable === true, 'accuseAvailable=' + r5.mindPalace.accuseAvailable)
+  check('ap=0 进入 final-call', r5.phase === 'final-call', 'phase=' + r5.phase)
+  const r5b = checkApExhausted({ ...createInitialState(), phase: 'final-call', ap: 2 })
+  check('AP 恢复回到 playing', r5b.phase === 'playing', 'phase=' + r5b.phase)
 
   // 6. 防御路径不崩
   console.log('\n── 防御路径 ──')

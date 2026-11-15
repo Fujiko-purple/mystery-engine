@@ -35,6 +35,7 @@ export function GameShell() {
   const state = useGameStore(selectState)
   const [pane, setPane] = useState<Pane>('story')
   const ended = state.phase === 'ended'
+  const finalCall = state.phase === 'final-call'
 
   return (
     <div className="flex h-[calc(100dvh-10rem)] min-h-[520px] flex-col gap-2.5 lg:h-[calc(100dvh-8.5rem)]">
@@ -59,7 +60,7 @@ export function GameShell() {
             </button>
           ))}
         </div>
-        <span className={cx('shrink-0 rounded-full border px-2 py-1 text-[9px]', ended ? 'border-amber-500/30 bg-amber-500/10 text-amber-300' : 'border-violet-500/30 bg-violet-500/10 text-violet-300')}>
+        <span className={cx('shrink-0 rounded-full border px-2 py-1 text-[9px]', ended ? 'border-amber-500/30 bg-amber-500/10 text-amber-300' : finalCall ? 'border-red-500/30 bg-red-500/10 text-red-300' : 'border-violet-500/30 bg-violet-500/10 text-violet-300')}>
           {ended ? '已完结' : '调查中'}
         </span>
       </div>

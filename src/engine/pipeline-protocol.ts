@@ -23,6 +23,7 @@ export const GAME_PHASE_STAGE: Record<GamePhase, GameFlowStage> = {
   'scene-select': 'scene_generate',
   'difficulty-select': 'truth',
   playing: 'turn',
+  'final-call': 'accuse',
   ended: 'accuse',
 }
 

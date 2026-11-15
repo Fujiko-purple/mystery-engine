@@ -32,6 +32,7 @@ export function checkApExhausted(state: GameState): GameState {
   if (state.ap <= 0 && state.phase === 'playing' && !state.mindPalace.accuseAvailable) {
     return {
       ...state,
+      phase: 'final-call',
       ap: 0,
       mindPalace: {
         ...state.mindPalace,
@@ -45,7 +46,11 @@ export function checkApExhausted(state: GameState): GameState {
       },
     }
   }
-  // AP 恢复(如 award_ap):解除指控闩锁——除非推理已 complete(完备后持续开放指控入口)
+  // AP 恢复(如 award_ap):从 final-call 回到 playing;
+  // 解除指控闩锁——除非推理已 complete(完备后持续开放指控入口)
+  if (state.ap > 0 && state.phase === 'final-call') {
+    return { ...state, phase: 'playing', mindPalace: { ...state.mindPalace, accuseAvailable: false } }
+  }
   if (state.ap > 0 && state.mindPalace.accuseAvailable && state.mindPalace.mode !== 'complete') {
     return { ...state, mindPalace: { ...state.mindPalace, accuseAvailable: false } }
   }

@@ -10,6 +10,7 @@ export type GamePhase =
   | 'scene-select' // 开局选择场景
   | 'difficulty-select' // 选择难度
   | 'playing' // 正式调查中
+  | 'final-call' // AP 耗尽后的最终决断:只能推理/指控/查看笔记
   | 'ended' // 游戏结束
 
 /** 难度(文案由引擎固定渲染,AI 不参与) */

@@ -76,7 +76,7 @@ export function Hud() {
   const uiMode = useGameStore((s) => s.uiMode)
   const setUiMode = useGameStore((s) => s.setUiMode)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const inGame = state.phase === 'playing' || state.phase === 'ended'
+  const inGame = state.phase === 'playing' || state.phase === 'final-call' || state.phase === 'ended'
 
   return (
     <div className="sticky top-2 z-40 mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/60 bg-slate-950/85 px-4 py-2.5 shadow-lg backdrop-blur">

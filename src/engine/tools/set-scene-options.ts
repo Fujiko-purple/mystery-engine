@@ -29,7 +29,7 @@ export const set_scene_options: ToolDef = {
   },
   executor(state, args) {
     // phase 守卫:游戏进行中(playing/ended)误调会静默清空整局(线索/AP/真相),必须拒绝
-    if (state.phase === 'playing' || state.phase === 'ended') {
+    if (state.phase === 'playing' || state.phase === 'final-call' || state.phase === 'ended') {
       return { state, result: { ok: false, error: '游戏进行中不能重置场景;要重开请使用「切换场景」入口' } }
     }
     // 数组元素判空:AI 可能输出 [null, {...}](JSON schema 对多数提供商非强校验),
