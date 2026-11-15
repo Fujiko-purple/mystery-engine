@@ -27,6 +27,7 @@ export function ActionDock() {
   const [dockOpen, setDockOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024)
 
   const ended = state.phase === 'ended'
+  const apExhausted = state.ap <= 0
   const actionOptions = useMemo(() => state.options.filter((o) => o.kind === 'action'), [state.options])
   const switchOption = state.options.find((o) => o.kind === 'switch-scene')
   const mindOption = state.options.find((o) => o.kind === 'mind-palace')
@@ -165,7 +166,7 @@ export function ActionDock() {
             {actionOptions.length > 0 ? (
               <div className="flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0">
                 {actionOptions.map((option, index) => {
-                  const disabled = busy || ended || option.cost > state.ap
+                  const disabled = busy || ended || apExhausted || option.cost > state.ap
                   const isSelected = selected === option.text
                   return (
                     <button
@@ -246,7 +247,7 @@ export function ActionDock() {
                 <button
                   type="button"
                   onClick={sendFree}
-                  disabled={busy || ended || !freeInput.trim()}
+                  disabled={busy || ended || apExhausted || !freeInput.trim()}
                   className="shrink-0 rounded-lg bg-violet-600 px-3.5 py-2 text-[11px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
                 >
                   {busy ? '等待 AI...' : (

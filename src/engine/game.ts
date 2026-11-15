@@ -895,7 +895,7 @@ export async function startGame(
 
 /** 常规回合:玩家选择选项或自由行动 */
 export function playerAction(session: GameSession, actionText: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
-  if (session.state.phase === 'ended') return Promise.resolve(session.state)
+  if (session.state.phase !== 'playing') return Promise.resolve(session.state)
   // 未知行动(不是当前选项/不是自由行动)直接拒绝,避免绕过 AP
   const cleanAction = extractAction(`【行动】玩家:${actionText}`)
   if (!cleanAction.startsWith('自由行动:') && !session.state.options.some((o) => o.text === cleanAction)) {

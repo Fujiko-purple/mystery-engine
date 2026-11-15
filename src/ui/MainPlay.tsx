@@ -56,6 +56,7 @@ export function MainPlay() {
 
   /** 游戏已结束:仅「切换场景」可用,其余行动/推理/自由输入全部禁用 */
   const ended = state.phase === 'ended'
+  const apExhausted = state.ap <= 0
 
   /** 选项点击:行动选项先选中高亮;功能选项直接执行 */
   function handleOption(o: (typeof state.options)[number]) {
@@ -192,7 +193,7 @@ export function MainPlay() {
           {/* 选项:正文衔接,点选高亮 → 点发送提交(结束后除切换场景外全部禁用) */}
           <div className="space-y-2">
             {state.options.map((o, i) => {
-              const disabled = busy || o.cost > state.ap || (ended && o.kind !== 'switch-scene')
+              const disabled = busy || o.cost > state.ap || (apExhausted && (o.kind === 'action' || o.kind === 'free')) || (ended && o.kind !== 'switch-scene')
               const isSelected = selected === o.text
               return (
                 <button
@@ -354,7 +355,7 @@ export function MainPlay() {
             />
             <button
               onClick={sendFree}
-              disabled={busy || ended || !freeInput.trim()}
+              disabled={busy || ended || apExhausted || !freeInput.trim()}
               className="shrink-0 rounded-lg bg-violet-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
             >
               {busy ? '等待 AI...' : (
