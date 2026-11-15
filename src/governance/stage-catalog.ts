@@ -68,6 +68,7 @@ export const STAGE_CATALOG: StageDef[] = [
   { id: 'scene_generate', name: '场景生成', promptId: 'scene-protocol', role: 'director', description: '生成 3 个场景/案件候选', kind: 'llm', icon: 'map', segment: 'setup', executor: 'scene', runtime: false },
   { id: 'scene_select', name: '玩家选场景 + 难度', promptId: '', role: 'human', description: '玩家选择前提与难度', kind: 'human', icon: 'users', segment: 'setup', executor: 'scene', runtime: false },
   { id: 'truth_generate', name: '真相生成', promptId: 'truth-protocol', role: 'director', description: '生成导演备忘录(结构校验最多 3 次)', kind: 'llm', icon: 'sparkles', segment: 'truth', executor: 'truth', runtime: true },
+  { id: 'truth_confirm', name: '真相确认', promptId: '', role: 'human', description: '玩家确认生成的案件真相后继续审查(可选人类闸门)', kind: 'human', icon: 'users', segment: 'truth', executor: 'truth', runtime: true, removable: true },
   { id: 'truth_review', name: '真相审查', promptId: 'truth-review', role: 'reviewer', description: '独立审查官 PASS/FAIL', kind: 'llm', icon: 'shield', segment: 'truth', executor: 'truth', runtime: true },
   { id: 'truth_revise', name: '真相修正', promptId: 'truth-protocol', role: 'director', description: '按审查意见修正,最多 2 次', kind: 'llm', icon: 'refresh', segment: 'truth', executor: 'truth', runtime: true },
   { id: 'opening', name: '开场正文', promptId: 'start-game-prompt', role: 'narrator', description: 'start_game + 开场', kind: 'llm', icon: 'play', segment: 'play', executor: 'opening', runtime: false },
@@ -89,5 +90,5 @@ export function listStageCatalog(): StageDef[] {
   return [...STAGE_CATALOG, CUSTOM_STAGE_DEF]
 }
 
-/** 真相流程段(可由 orchestrator 执行的 LLM 阶段)。 */
-export const TRUTH_STAGE_IDS = ['truth_generate', 'truth_review', 'truth_revise'] as const
+/** 真相流程段(可由 orchestrator 执行的阶段,含可选人类闸门)。 */
+export const TRUTH_STAGE_IDS = ['truth_generate', 'truth_confirm', 'truth_review', 'truth_revise'] as const

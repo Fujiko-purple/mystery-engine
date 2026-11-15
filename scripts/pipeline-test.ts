@@ -55,7 +55,7 @@ import {
   topologyFingerprint,
 } from '../src/governance/pipeline-runtime'
 import { GAME_PHASE_STAGE, stageForPhase, truthResumePhaseError } from '../src/engine/pipeline-protocol'
-import { STAGE_CATALOG } from '../src/governance/stage-catalog'
+import { getStageDef, STAGE_CATALOG } from '../src/governance/stage-catalog'
 import {
   chooseBranch,
   evaluateCondition,
@@ -98,9 +98,11 @@ async function main() {
   console.log('── 默认拓扑 ──')
   const def = createDefaultPipeline()
   check('默认阶段数量与阶段目录一致', def.nodes.length === STAGE_CATALOG.length, `${def.nodes.length}/${STAGE_CATALOG.length}`)
+  const confirm = getPipelineNode(def, 'truth_confirm')
+  check('truth_confirm 是可选人类闸门且默认停用', confirm?.stageId === 'truth_confirm' && confirm.enabled === false && getStageDef('truth_confirm')?.kind === 'human', JSON.stringify(confirm))
   check(
-    '默认顺序:scene_generate → scene_select → truth_generate → truth_review → truth_revise → opening → turn → reasoning → accuse → archive',
-    def.nodes.map((n) => n.stageId).join(',') === 'scene_generate,scene_select,truth_generate,truth_review,truth_revise,opening,turn,reasoning,accuse,archive',
+    '默认顺序:scene_generate → scene_select → truth_generate → truth_confirm(停用) → truth_review → truth_revise → opening → turn → reasoning → accuse → archive',
+    def.nodes.map((n) => n.stageId).join(',') === 'scene_generate,scene_select,truth_generate,truth_confirm,truth_review,truth_revise,opening,turn,reasoning,accuse,archive',
     def.nodes.map((n) => n.stageId).join(','),
   )
   const review = getPipelineNode(def, 'truth_review')
@@ -116,7 +118,7 @@ async function main() {
   const withCustom = addPipelineNode(def, 'custom', 2)
   check('新增自定义阶段插入指定下标', withCustom.nodes[2]?.stageId === 'custom' && withCustom.nodes[3]?.stageId === 'truth_generate', withCustom.nodes.map((n) => n.stageId).join(','))
   const dup = duplicatePipelineNode(def, 'truth_review')
-  check('复制节点生成唯一 id 且插在原节点后', dup.nodes.length === def.nodes.length + 1 && dup.nodes[4]?.stageId === 'truth_review' && dup.nodes[4]?.id !== 'truth_review', dup.nodes.map((n) => n.id).join(','))
+  check('复制节点生成唯一 id 且插在原节点后', dup.nodes.length === def.nodes.length + 1 && dup.nodes[5]?.stageId === 'truth_review' && dup.nodes[5]?.id !== 'truth_review', dup.nodes.map((n) => n.id).join(','))
   const moved = movePipelineNode(def, 'turn', -1)
   check('上移 turn 到 opening 前', moved.nodes.findIndex((n) => n.id === 'turn') === moved.nodes.findIndex((n) => n.id === 'opening') - 1, moved.nodes.map((n) => n.stageId).join(','))
   const movedTo = movePipelineNodeTo(def, 'archive', 0)
@@ -272,25 +274,25 @@ async function main() {
   )
   check(
     'truth/custom 已接入 Runtime,其余为状态机管理',
-    ['truth_generate', 'truth_review', 'truth_revise', 'custom'].every(isRuntimeExecutableStage)
+    ['truth_generate', 'truth_confirm', 'truth_review', 'truth_revise', 'custom'].every(isRuntimeExecutableStage)
       && ['scene_generate', 'scene_select', 'opening', 'turn', 'reasoning', 'accuse', 'archive'].every((id) => !isRuntimeExecutableStage(id)),
     JSON.stringify(STAGE_CATALOG.map((s) => [s.id, s.runtime])),
   )
   const range = getRuntimeStageRange(def)
   check(
-    '默认可执行区间 = truth_generate→truth_revise',
-    !!range && range.nodeIds.join(',') === 'truth_generate,truth_review,truth_revise',
+    '默认可执行区间 = truth_generate→truth_revise(含停用的 truth_confirm)',
+    !!range && range.nodeIds.join(',') === 'truth_generate,truth_confirm,truth_review,truth_revise',
     range?.nodeIds.join(','),
   )
   check(
     '真相段子拓扑只含可执行节点',
-    getRuntimeSubTopology(def)?.nodes.map((n) => n.stageId).join(',') === 'truth_generate,truth_review,truth_revise',
+    getRuntimeSubTopology(def)?.nodes.map((n) => n.stageId).join(',') === 'truth_generate,truth_confirm,truth_review,truth_revise',
     getRuntimeSubTopology(def)?.nodes.map((n) => n.stageId).join(','),
   )
   const inserted = addRuntimePipelineNode(def, 'custom', 'truth_generate')
   check(
     '新增自定义阶段落在真相段内',
-    inserted.nodes.map((n) => n.stageId).join(',').startsWith('scene_generate,scene_select,truth_generate,custom,truth_review'),
+    inserted.nodes.map((n) => n.stageId).join(',').startsWith('scene_generate,scene_select,truth_generate,custom,truth_confirm,truth_review'),
     inserted.nodes.map((n) => n.stageId).join(','),
   )
   check(
@@ -303,12 +305,12 @@ async function main() {
     '可执行节点可在区间内重排',
     canMovePipelineNode(def, 'truth_review', -1)
       && movePipelineNodeWithinRuntime(def, 'truth_review', -1).nodes.findIndex((n) => n.id === 'truth_review')
-        === def.nodes.findIndex((n) => n.id === 'truth_generate'),
+        === def.nodes.findIndex((n) => n.id === 'truth_confirm'),
     'truth_review',
   )
   const messyTopology: PipelineTopology = {
     version: 2,
-    nodes: ['opening', 'scene_generate', 'truth_generate', 'truth_review', 'truth_revise', 'scene_select', 'turn', 'reasoning', 'accuse', 'archive']
+    nodes: ['opening', 'scene_generate', 'truth_generate', 'truth_confirm', 'truth_review', 'truth_revise', 'scene_select', 'turn', 'reasoning', 'accuse', 'archive']
       .map((id) => ({ ...getPipelineNode(def, id)! })),
   }
   const canonicalMessy = normalizePipelineTopology(JSON.parse(JSON.stringify(messyTopology)))
@@ -519,7 +521,7 @@ async function main() {
   const truthRuntimeExecutors = (passReview: boolean): StageExecutorDef[] => [{
     id: 'truth',
     name: 'fake truth',
-    stages: ['truth_generate', 'truth_review', 'truth_revise'],
+    stages: ['truth_generate', 'truth_confirm', 'truth_review', 'truth_revise'],
     execute: (node) => {
       if (node.stageId === 'truth_generate') return { status: 'ok', vars: { truth: { caseName: 'x' } } }
       if (node.stageId === 'truth_review') return { status: 'ok', vars: { review: { pass: passReview, advice: passReview ? '' : '改一下' } } }
@@ -527,9 +529,9 @@ async function main() {
     },
   }]
   const truthPass = await new PipelineRuntime({ topology: truthSub, executors: truthRuntimeExecutors(true), now: () => 3000 }).run({ initialVars: { review: { pass: true, advice: '' } } })
-  check('默认真相段 PASS 路径与旧行为一致', truthPass.status === 'completed' && truthPass.visited.join(',') === 'truth_generate,truth_review', truthPass.visited.join(','))
+  check('默认真相段 PASS 路径与旧行为一致(停用闸门被跳过)', truthPass.status === 'completed' && truthPass.visited.join(',') === 'truth_generate,truth_confirm,truth_review' && truthPass.results.truth_confirm?.status === 'skipped', truthPass.visited.join(','))
   const truthFail = await new PipelineRuntime({ topology: truthSub, executors: truthRuntimeExecutors(false), now: () => 3100 }).run({ initialVars: { review: { pass: true, advice: '' } } })
-  check('默认真相段 FAIL → 修正路径与旧行为一致', truthFail.status === 'completed' && truthFail.visited.join(',') === 'truth_generate,truth_review,truth_revise', truthFail.visited.join(','))
+  check('默认真相段 FAIL → 修正路径与旧行为一致(停用闸门被跳过)', truthFail.status === 'completed' && truthFail.visited.join(',') === 'truth_generate,truth_confirm,truth_review,truth_revise', truthFail.visited.join(','))
   check(
     'Registry 按阶段类型解析执行器',
     (() => {

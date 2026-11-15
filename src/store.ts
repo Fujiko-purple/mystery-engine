@@ -4,7 +4,7 @@
  * 引擎纯逻辑与 UI 的唯一桥梁。
  */
 
-import { create } from 'zustand'
+import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import {
   newSession,
   requestSceneOptions,
@@ -12,6 +12,7 @@ import {
   backToSceneSelect,
   startGame,
   generateTruth,
+  resumeGenerateTruth,
   playerAction,
   mindPalaceSubmit,
   accuse,
@@ -20,6 +21,7 @@ import {
 } from './engine/game'
 import type { Difficulty, GameState } from './engine/types'
 import type { ClaimReview } from './engine/claim'
+import type { HumanGateDecision } from './governance/pipeline-types'
 import { accuseWithClaim, judgeClaim } from './engine/claim'
 import type { StreamCallbacks, LlmMessage } from './engine/llm'
 import { clearTurnFlags } from './engine/state'
@@ -39,6 +41,7 @@ import { cloneGameState, diffGameState } from './governance/trace'
 import { CheckpointStore, createCheckpoint, type SnapshotMessage } from './domain/checkpoints'
 import { PROMPT_DEFS } from './governance/prompt-defs'
 import { loadPipelineTopology } from './governance/stage-registry'
+import { clearTruthPauseSnapshot, loadTruthPauseSnapshot, saveTruthPauseSnapshot } from './engine/pipeline-protocol'
 import { TOOLS } from './engine/tools'
 
 export const checkpointStore = new CheckpointStore()
@@ -208,6 +211,12 @@ interface GameStore {
   /** 从难度选择返回重选剧情(纯流程,无 AI 调用) */
   backToSceneSelect(): void
   chooseDifficulty(d: Difficulty): Promise<void>
+  /** 玩家确认/取消真相 HumanGate 后恢复流程;确认后继续建案、开场 */
+  resumeTruth(decision: HumanGateDecision): Promise<void>
+  /** 取消真相暂停:清会话暂停点与本地快照,停留难度选择 */
+  cancelTruthPause(): void
+  /** App 挂载时恢复刷新前的真相暂停;无可恢复快照返回 false */
+  restoreTruthPause(): boolean
   act(text: string): Promise<void>
   submitHypothesis(hypothesis: string): Promise<void>
   /** 一次判定调用:理解玩家主张 + 判定 */
@@ -413,12 +422,48 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
   }
 }
 
-export const useGameStore = create<GameStore>((set) => {
+type StoreSet = (fn: (s: GameStore) => Partial<GameStore>) => void
+
+/** 真相已确认后的共同落地下半段:建案 → RunManifest → 彩蛋池 → 开场 → opening 快照 */
+async function completeTruthSetup(
+  set: StoreSet,
+  session: GameSession,
+  difficulty: Difficulty,
+  list: ArchiveEntry[],
+  callbacks: StreamCallbacks,
+): Promise<GameState> {
+  // 建立案件实体与原始分支:后续每个回合的 Checkpoint 都挂在这里
+  if (session.state.caseTruth) {
+    const rec = checkpointStore.createCase({ caseName: session.state.caseName || session.state.sceneName || '未命名案件', caseTruth: session.state.caseTruth, runId: session.runId })
+    set(() => ({ caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId, caseSceneDesc: session.state.sceneDesc }))
+    checkpointStore.attachRunManifest(rec.caseInstanceId, rec.branches[0].branchId, session.runId, makeRunManifest(session.runId, session.state.caseTruth))
+  }
+  // 完整版彩蛋:候选池注入游戏回合上下文(正文层客串,不污染真相结构)
+  session.easterEggPool = buildEasterEggs(list)
+  // 正式开局(真相已入 session.state,导演备忘录自动注入)
+  await startGame(session, difficulty, callbacks)
+  const active = useGameStore.getState()
+  if (active.caseInstanceId && active.branchId) {
+    const cp = createCheckpoint({
+      caseInstanceId: active.caseInstanceId, branchId: active.branchId, runId: session.runId,
+      kind: 'opening', turnNumber: session.state.turnCount, state: session.state,
+      messages: snapshotMessages(session.messages), narrativeMemory: session.narrativeMemory ?? null,
+    })
+    checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, session.runId, cp)
+  }
+  return session.state
+}
+
+export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore>((set) => {
   /** 流式回调:思维链/正文增量写入对应流;工具调用记入 turnTools */
   const streamCallbacks = (): StreamCallbacks => ({
     onReasoning: (d) => set((s) => ({ thinkingStream: s.thinkingStream + d })),
     onText: (d) => set((s) => ({ streamText: s.streamText + d })),
     onTools: (tools) => set((s) => ({ turnTools: [...s.turnTools, ...tools.map((t) => t.name)] })),
+  })
+  /** 真相导演环节只显示思维链,不写入普通回合正文流 */
+  const truthStreamCallbacks = (): StreamCallbacks => ({
+    onReasoning: (d) => set((s) => ({ thinkingStream: s.thinkingStream + d })),
   })
 
   return {
@@ -658,6 +703,7 @@ export const useGameStore = create<GameStore>((set) => {
     /**
      * 玩家选择难度后:先真相预生成(导演本,防中途改设定),再一次性开局
      * 真相生成失败:抛 TruthError(文案已分类:网络/API/内容),UI 显示 + 重试按钮
+     * HumanGate 暂停:保存可刷新恢复的快照,进入 TruthGateModal,不继续开局
      */
     chooseDifficulty(d: Difficulty) {
       if (useGameStore.getState().busy) return Promise.resolve()
@@ -667,36 +713,84 @@ export const useGameStore = create<GameStore>((set) => {
         // 真相只入内存(导演备忘录来源),落盘推迟到结局归档——中途退出不留文件
         // 真相生成属导演环节:思维链正常流式显示,但不计入回合工具记录
         const list = useGameStore.getState().archive
-        const truthCallbacks: StreamCallbacks = {
-          onReasoning: (d) => set((s2) => ({ thinkingStream: s2.thinkingStream + d })),
+        try {
+          await generateTruth(s.session, d, buildHistoryTopics(list), truthStreamCallbacks())
+        } catch (e) {
+          if (!s.session.pipelinePause) throw e
+          // 人类闸门暂停是正常等待态,不是生成失败;快照供刷新后恢复。
+          saveTruthPauseSnapshot(s.session)
+          return s.session.state
         }
-        await generateTruth(s.session, d, buildHistoryTopics(list), truthCallbacks)
-        // 建立案件实体与原始分支:后续每个回合的 Checkpoint 都挂在这里
-        if (s.session.state.caseTruth) {
-          const rec = checkpointStore.createCase({ caseName: s.session.state.caseName || s.session.state.sceneName || '未命名案件', caseTruth: s.session.state.caseTruth, runId: s.session.runId })
-          set(() => ({ caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId, caseSceneDesc: s.session.state.sceneDesc }))
-          checkpointStore.attachRunManifest(rec.caseInstanceId, rec.branches[0].branchId, s.session.runId, makeRunManifest(s.session.runId, s.session.state.caseTruth))
-        }
-        // 完整版彩蛋:候选池注入游戏回合上下文(正文层客串,不污染真相结构)
-        s.session.easterEggPool = buildEasterEggs(list)
-        // 2. 正式开局(真相已入 session.state,导演备忘录自动注入)
-        await startGame(s.session, d, streamCallbacks())
-        const active = useGameStore.getState()
-        if (active.caseInstanceId && active.branchId) {
-          const cp = createCheckpoint({
-            caseInstanceId: active.caseInstanceId, branchId: active.branchId, runId: s.session.runId,
-            kind: 'opening', turnNumber: s.session.state.turnCount, state: s.session.state,
-            messages: snapshotMessages(s.session.messages), narrativeMemory: s.session.narrativeMemory ?? null,
-          })
-          checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, s.session.runId, cp)
-        }
-        return s.session.state
+        return completeTruthSetup(set, s.session, d, list, streamCallbacks())
       }).finally(() => {
-        // 开局成功(playing)后清除待重试难度;失败保留,供错误栏「重试」按钮复用
+        // 开局成功(playing)后清除待重试难度;失败/暂停保留,供错误栏与恢复复用
         if (useGameStore.getState().session.state.phase === 'playing') {
           set(() => ({ pendingDifficulty: null }))
         }
       })
+    },
+
+    /** 确认 HumanGate:恢复真相段,成功后复用 chooseDifficulty 的建案/开场后半段 */
+    resumeTruth(decision: HumanGateDecision) {
+      const current = useGameStore.getState()
+      if (current.busy || !current.session.pipelinePause) return Promise.resolve()
+      const runMeta = current.session.pipelinePause.checkpoint.vars.run as { difficulty?: Difficulty } | undefined
+      const difficulty = current.pendingDifficulty ?? current.session.state.difficulty ?? runMeta?.difficulty ?? null
+      if (!difficulty) {
+        set(() => ({ error: '无法恢复真相确认:缺少难度信息' }))
+        return Promise.resolve()
+      }
+      return wrap(set, async (s) => {
+        await resumeGenerateTruth(s.session, decision, truthStreamCallbacks())
+        await completeTruthSetup(set, s.session, difficulty, useGameStore.getState().archive, streamCallbacks())
+        // 完整恢复(建案+开场)成功后才删除快照;开场失败时仍可刷新回到闸门重试。
+        clearTruthPauseSnapshot()
+        return s.session.state
+      }).finally(() => {
+        if (useGameStore.getState().session.state.phase === 'playing') {
+          set(() => ({ pendingDifficulty: null }))
+        }
+      })
+    },
+
+    /** 取消真相暂停:清 session/localStorage,phase 保持 difficulty-select */
+    cancelTruthPause() {
+      clearTruthPauseSnapshot()
+      set((s) => ({
+        session: { ...s.session, pipelinePause: undefined },
+        error: null,
+      }))
+    },
+
+    /** App 挂载时恢复刷新前的真相暂停;损坏/过期快照由协议层清理 */
+    restoreTruthPause() {
+      const snapshot = loadTruthPauseSnapshot()
+      if (!snapshot) return false
+      const runMeta = snapshot.checkpoint.vars.run as { difficulty?: Difficulty } | undefined
+      const difficulty = snapshot.state.difficulty ?? runMeta?.difficulty ?? null
+      set((s) => ({
+        session: {
+          ...s.session,
+          state: cloneGameState(snapshot.state),
+          messages: snapshot.messages,
+          runId: snapshot.runId,
+          msgLogged: 0,
+          turnSeq: snapshot.turnSeq,
+          pipelinePause: { checkpoint: snapshot.checkpoint, gate: snapshot.gate },
+          evidenceSnapshot: undefined,
+          narrativeMemory: undefined,
+        },
+        pendingDifficulty: difficulty,
+        busy: false,
+        error: null,
+        history: [],
+        archived: false,
+        endingOpen: false,
+        caseInstanceId: null,
+        branchId: null,
+        caseSceneDesc: snapshot.state.sceneDesc,
+      }))
+      return true
     },
 
     /** 常规行动(选项/自由行动)——busy 时直接忽略,防连点 */

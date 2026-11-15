@@ -5,7 +5,7 @@
  * accuse / archive / custom。阶段类型 → 执行器 → 是否已接入 PipelineRuntime
  * 的元数据来自 stage-catalog(单一事实源),本文件只负责「实现接口 + 注册实例」。
  *
- * 当前只有 truth 段(truth_generate/review/revise)与 custom 阶段的执行器在
+ * 当前只有 truth 段(truth_generate/truth_confirm/review/revise)与 custom 阶段的执行器在
  * game.ts 中实现并接入 Runtime;其余执行器是明确的「状态机管理」占位,
  * 由游戏状态机固定入口驱动,治理中心只读展示,不能重排伪装成可执行。
  */
@@ -52,7 +52,7 @@ export interface StageExecutorProfile {
 
 export const STAGE_EXECUTOR_PROFILES: Record<StageExecutorId, StageExecutorProfile> = {
   scene: { id: 'scene', name: STAGE_EXECUTOR_LABELS.scene, mode: 'state-machine', stages: ['scene_generate', 'scene_select'] },
-  truth: { id: 'truth', name: STAGE_EXECUTOR_LABELS.truth, mode: 'runtime', stages: ['truth_generate', 'truth_review', 'truth_revise'] },
+  truth: { id: 'truth', name: STAGE_EXECUTOR_LABELS.truth, mode: 'runtime', stages: ['truth_generate', 'truth_confirm', 'truth_review', 'truth_revise'] },
   opening: { id: 'opening', name: STAGE_EXECUTOR_LABELS.opening, mode: 'state-machine', stages: ['opening'] },
   turn: { id: 'turn', name: STAGE_EXECUTOR_LABELS.turn, mode: 'state-machine', stages: ['turn'] },
   reasoning: { id: 'reasoning', name: STAGE_EXECUTOR_LABELS.reasoning, mode: 'state-machine', stages: ['reasoning'] },

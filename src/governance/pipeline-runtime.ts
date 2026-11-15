@@ -313,9 +313,18 @@ export class PipelineRuntime {
       )
     }
     if (decision?.action === 'cancel') {
-      this.store.clear(checkpoint.runId)
-      this.lastRunId = checkpoint.runId
-      return this.failureResult(checkpoint.runId, checkpoint.startedAt, '玩家取消了流程')
+      // 人类阶段若实现了执行器,交给执行器读取 ctx.human.action === 'cancel' 决定业务错误;
+      // 这样 HumanGate 的取消语义(如“玩家取消了真相确认”)不会被库层统一文案覆盖。
+      const waitingNode = checkpoint.waitingAt ? nodeOf(this.topology, checkpoint.waitingAt) : undefined
+      const waitingStageId = waitingNode?.stageId ?? checkpoint.gate?.stageId
+      const waitingExecutor = checkpoint.waitingAt
+        ? this.executorMap[checkpoint.waitingAt] ?? (waitingStageId ? this.executorMap[waitingStageId] : undefined)
+        : undefined
+      if (!waitingExecutor || getStageDef(waitingStageId ?? '')?.kind !== 'human') {
+        this.store.clear(checkpoint.runId)
+        this.lastRunId = checkpoint.runId
+        return this.failureResult(checkpoint.runId, checkpoint.startedAt, '玩家取消了流程')
+      }
     }
     const startAt = checkpoint.waitingAt ?? checkpoint.failedAt ?? checkpoint.visited[checkpoint.visited.length - 1]
     if (!startAt) {
