@@ -57,7 +57,7 @@ export async function judgeClaim(
   const truth = session.state.caseTruth
   const evidence = buildEvidenceSnapshot(session.state).narrative.filter((item) => item.discovered)
   const validIds = new Set(evidence.map((item) => item.id))
-  const evidenceFloor = Math.max(1, Number(truth?.minEvidenceFloor ?? 1))
+  const evidenceFloor = Math.max(0, Number(truth?.minEvidenceFloor ?? 1))
   const evidenceFloorOk = evidence.length >= evidenceFloor
   if (!truth) {
     return {

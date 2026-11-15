@@ -101,21 +101,21 @@ export const save_case_outline: ToolDef = {
         },
         description: '剧情推进节点(轻推理 1-2 个,大案 3 阶段)',
       },
-    },
-    targetAliases: {
-      type: 'array',
-      items: { type: 'string' },
-      description: '终局指认对象别名(凶手身份/核心对象的不同叫法;缺省回退 murderer.identity + npcs[].name)',
-    },
-    conclusionAliases: {
-      type: 'array',
-      items: { type: 'string' },
-      description: '终局结论别名(真相/手法的关键表述;缺省用 truth 文本参与匹配)',
-    },
-    requiredEvidenceIds: {
-      type: 'array',
-      items: { type: 'string' },
-      description: '终局必须被引用/发现的证据 ID(引用 keyEvidence[].id;缺省=全部 keyEvidence)',
+      targetAliases: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '终局指认对象别名(凶手身份/核心对象的不同叫法;缺省回退 murderer.identity + npcs[].name)',
+      },
+      conclusionAliases: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '终局结论别名(真相/手法的关键表述;缺省用 truth 文本参与匹配)',
+      },
+      requiredEvidenceIds: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '终局必须被引用/发现的证据 ID(引用 keyEvidence[].id;缺省=全部 keyEvidence)',
+      },
     },
     required: ['caseType', 'caseName', 'premise', 'truth', 'keyEvidence', 'npcs'],
   },

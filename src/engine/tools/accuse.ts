@@ -93,7 +93,7 @@ export const accuse: ToolDef = {
       : null
 
     const pending = state.pendingClaimVerdict ?? null
-    const evidenceFloor = truth ? Math.max(1, Number(truth.minEvidenceFloor ?? 1)) : 0
+    const evidenceFloor = truth ? Math.max(0, Number(truth.minEvidenceFloor ?? 1)) : 0
     const evidenceFloorOk = !truth || (synced.evidenceDiscovered?.length ?? 0) >= evidenceFloor
     const missingRequired = truth?.requiredEvidenceIds?.filter((id) => !(synced.evidenceDiscovered ?? []).includes(id)) ?? []
     const success = (pending ? pending.success : judgment ? judgment.success : args.result === 'success') && evidenceFloorOk
