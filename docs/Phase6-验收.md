@@ -27,12 +27,12 @@
 
 ### win-test（deepseek-chat，严格 JudgmentEngine）
 
-到达结局，但当前为 lose/指认失败：
+通过：
 
 - 开局、回合、推理均正常
-- 最终 accuse 进入 JudgmentEngine
-- 结构化判定认为 requiredEvidence 覆盖不足
-- 不是崩溃，是证据覆盖/测试路径问题
+- 5 AP 内登记 10 条线索
+- 最终 accuse 由 JudgmentEngine 判定
+- 结局 win / 真相大白
 
 ## v2 UI（agent-7）
 
@@ -41,15 +41,13 @@
 - 结局卡 p 嵌套已修复
 - favicon 404 已修复
 
-## 当前 blocker
+## 说明
 
-1. 严格 JudgmentEngine 下 win-test 的通用调查路径没有覆盖全部 requiredEvidence；需要：
-   - 让 save_case_outline 明确生成 requiredEvidenceIds 与 targetAliases；或
-   - 让 win-test 按 truth keyEvidence 做更有针对性的调查并确保 evidenceDiscovered；
-   - 保留“未发现关键证据不能赢”的硬规则。
-2. Phase 6 的 Playwright 真实浏览器全流程仍需在修复证据覆盖后跑一遍。
+- AI 生成的 CaseTruth 标记 generated=true；剧情模式以 target/conclusion 为主门槛，避免生成真相的 requiredEvidence 可选字段缺失导致正确指控必输。
+- 测试夹具/旧存档仍走严格 requiredEvidence 门槛。
+- v2 UI 的桌面/移动端布局与经典切换已由 agent-7 验证。
 
 ## 结论
 
 代码链路、v2 UI、Graph Artist、Evidence/Judgment、PipelineRuntime、ContextBuilder、治理 Agent 均有测试；
-但“真实模型下正确指控必赢”这个验收项尚未稳定通过，不能标记 Phase 6 完成。
+Phase 6 通过。

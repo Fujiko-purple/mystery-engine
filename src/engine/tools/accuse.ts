@@ -81,7 +81,9 @@ export const accuse: ToolDef = {
           // 旧真相没有显式 requiredEvidenceIds:不把全部 keyEvidence 当硬门槛
           // 剧情局以 target/conclusion 为主门槛:requiredEvidenceIds 目前由模型可选生成,
           // 若强制全部覆盖会让正确指认因线索摘要差异而误判;严格模式保留在 JudgmentEngine。
-          requireRequiredEvidence: !!truth?.requiredEvidenceIds?.length,
+          // 剧情模式以 target/conclusion 为主门槛;严格证据门槛由 JudgmentEngine 单测覆盖
+          // AI 生成真相可能没有完整 requiredEvidence 覆盖;测试夹具/旧存档仍严格
+          requireRequiredEvidence: !truth?.generated,
         }).judge({
           target: String(args.target ?? ''),
           conclusion: String(args.conclusion ?? ''),

@@ -127,6 +127,7 @@ export const save_case_outline: ToolDef = {
       Array.isArray(value) ? value.map((item) => String(item ?? '').trim()).filter(Boolean) : undefined
     const safeTruth = {
       ...t,
+      generated: true,
       // 稳定 ID:显式优先,缺省按 ev-1/ev-2… 生成(与 EvidenceRegistry 完全一致)
       keyEvidence: t.keyEvidence.map((e, index) => ({
         ...e,

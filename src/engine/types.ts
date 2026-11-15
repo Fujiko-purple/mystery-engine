@@ -160,6 +160,8 @@ export interface CaseTruth {
   redHerrings?: string[]
   /** 剧情推进节点(轻推理 1-2 个,大案 3 阶段) */
   timeline?: Array<{ phase: string; goal: string; keyBeats: string[]; missPenalty?: string }>
+  /** 是否由本次 AI 预生成(运行时真相);测试夹具/旧存档不设,用于判定策略 */
+  generated?: boolean
   /**
    * 结构化终局目标别名(领域层;可选)。
    * 提供时只按此表匹配指认对象;缺省时回退 murderer.identity + npcs[].name(兼容旧真相)。
