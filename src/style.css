@@ -355,3 +355,12 @@ html[data-theme='light'] [class*='text-amber-'] { color: #8a5a12 !important; }
 html[data-theme='light'] [class*='text-violet-'] { color: #6d28d9 !important; }
 html[data-theme='light'] [class*='text-green-'] { color: #166534 !important; }
 html[data-theme='light'] [class*='text-red-'] { color: #b91c1c !important; }
+
+html[data-theme='light'] [class*='text-emerald-'] { color: #166534 !important; }
+html[data-theme='light'] [class*='text-rose-'] { color: #9d174d !important; }
+html[data-theme='light'] [class*='text-pink-'] { color: #9d174d !important; }
+html[data-theme='light'] [class*='text-cyan-'] { color: #155e75 !important; }
+html[data-theme='light'] [class*='bg-violet-500/15'],
+html[data-theme='light'] [class*='bg-violet-500/10'] { background-color: #ede9fe !important; }
+html[data-theme='light'] [class*='bg-amber-500/10'] { background-color: #fef3c7 !important; }
+html[data-theme='light'] [class*='bg-emerald-500/10'] { background-color: #d1fae5 !important; }
