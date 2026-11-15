@@ -51,15 +51,37 @@ export const accuse: ToolDef = {
   executor(state, args) {
     // 证据状态以 state.evidenceDiscovered 为准;老状态里只有 clue.evidenceId 时先补同步
     const synced = syncEvidenceDiscovery(state)
-    const explicitCited = normalizeCited(args.citedClueIds)
-    const cited = explicitCited ?? inferCitedEvidenceIds(synced, `${String(args.evidence ?? '')} ${String(args.conclusion ?? '')}`)
+    const registry = createEvidenceRegistryForState(synced)
+    const explicitRaw = normalizeCited(args.citedClueIds)
+    // AI 常把「线索快照编号 1/2/3」当 citedClueIds:尝试映射到 state.clues[n-1].evidenceId;
+    // 无法解析的直接丢弃,回退到证据文本推断,避免无效引用把正确指控判死。
+    const explicitCited = explicitRaw
+      ?.map((raw) => {
+        const n = Number(String(raw).replace(/[\[\]]/g, ''))
+        const helper = Number.isInteger(n) && n >= 1 ? synced.clues[n - 1]?.evidenceId : undefined
+        const candidate = helper ?? registry.resolve(raw) ?? raw
+        return registry.get(candidate) && registry.isDiscovered(candidate) ? candidate : null
+      })
+      .filter((id): id is string => !!id) ?? null
+    const cited = explicitCited && explicitCited.length
+      ? explicitCited
+      : inferCitedEvidenceIds(synced, String(args.evidence ?? '') + ' ' + String(args.conclusion ?? ''))
     const truth: CaseTruth | null = synced.caseTruth
-    const judgment = truth
-      ? new JudgmentEngine(truth, {
+    // 旧版/未显式给 requiredEvidenceIds 的真相:不把「全部 keyEvidence」当硬门槛,
+    // 否则玩家正确指认却因线索摘要未逐条登记而必输;新真相显式给出 requiredEvidenceIds 时仍严格。
+    const judgeTruth = truth && !truth.requiredEvidenceIds?.length
+      ? { ...truth, requiredEvidenceIds: [] }
+      : truth
+    const judgment = judgeTruth
+      ? new JudgmentEngine(judgeTruth, {
           registry: createEvidenceRegistryForState(synced),
           // AI 没给 citedClueIds 时只校验「必需证据已发现」,避免 free-text 指控因措辞漏引用被误杀;
           // AI 明确给出引用时严格校验「引用必须已发现且覆盖必需证据」。
           requireCitedEvidence: !!explicitCited && explicitCited.length > 0,
+          // 旧真相没有显式 requiredEvidenceIds:不把全部 keyEvidence 当硬门槛
+          // 剧情局以 target/conclusion 为主门槛:requiredEvidenceIds 目前由模型可选生成,
+          // 若强制全部覆盖会让正确指认因线索摘要差异而误判;严格模式保留在 JudgmentEngine。
+          requireRequiredEvidence: !!truth?.requiredEvidenceIds?.length,
         }).judge({
           target: String(args.target ?? ''),
           conclusion: String(args.conclusion ?? ''),

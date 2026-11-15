@@ -451,7 +451,22 @@ export function buildEvidenceDefsFromTruth(truth: CaseTruth): EvidenceDef[] {
 /** 标准入口:CaseTruth -> EvidenceRegistry(可追加自定义证据定义) */
 export function createEvidenceRegistry(truth: CaseTruth, extraDefs: readonly EvidenceDefInput[] = []): EvidenceRegistry {
   const registry = new EvidenceRegistry()
-  for (const def of buildEvidenceDefsFromTruth(truth)) registry.register(def)
+  const defs = buildEvidenceDefsFromTruth(truth)
+  // AI 生成的别名可能互相冲突(label/alias 重名);内置真相做确定性去冲突,
+  // 不因一条重复别名让整局 accuser 崩溃。
+  const owner = new Map<string, string>()
+  for (const def of defs) {
+    owner.set(normalizeEvidenceKey(def.id), def.id)
+    owner.set(normalizeEvidenceKey(def.label), def.id)
+  }
+  for (const def of defs) {
+    const aliases = def.aliases.filter((alias) => {
+      const key = normalizeEvidenceKey(alias)
+      const existing = owner.get(key)
+      return !existing || existing === def.id
+    })
+    registry.register({ ...def, aliases })
+  }
   for (const def of extraDefs) registry.register(def)
   return registry
 }

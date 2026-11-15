@@ -265,7 +265,7 @@ async function main() {
     await accuse(session, '凶手是建筑师程砚', {}, { citedClueIds: ['ev-lens', 'ev-log'] })
     check('引用未发现证据最终 lose', session.state.ending?.result === 'lose', String(session.state.ending?.result))
     check('evidenceMatched=false', session.state.lastJudgment?.evidenceMatched === false)
-    check('原因说明未发现证据', (session.state.lastJudgment?.reason ?? '').includes('尚未发现'), String(session.state.lastJudgment?.reason))
+    check('原因说明未发现证据', /尚未发现|缺少必需证据|不存在/.test(session.state.lastJudgment?.reason ?? ''), String(session.state.lastJudgment?.reason))
 
     const session2 = makeSession(truth)
     session2.state = {

@@ -62,6 +62,8 @@ export interface JudgmentOptions {
   conclusionMinHits?: number
   /** conclusion 的 bigram Dice 相似度阈值(默认 0.45) */
   conclusionMinSimilarity?: number
+  /** 旧真相无显式 requiredEvidenceIds 时是否仍要求全部 keyEvidence(默认 true;accuse 对旧真相可传 false) */
+  requireRequiredEvidence?: boolean
 }
 
 const WEIGHT_TARGET = 0.35
@@ -205,7 +207,9 @@ export class JudgmentEngine {
     this.registry = options.registry ?? createEvidenceRegistry(truth)
     this.targetAliases = resolveTargetAliases(truth)
     this.conclusionAliases = resolveConclusionAliases(truth)
-    this.requiredEvidenceIds = resolveRequiredEvidenceIds(truth, this.registry)
+    this.requiredEvidenceIds = options.requireRequiredEvidence === false
+      ? []
+      : resolveRequiredEvidenceIds(truth, this.registry)
     this.requireCitedEvidence = options.requireCitedEvidence ?? true
     this.conclusionMinHits = options.conclusionMinHits ?? 2
     this.conclusionMinSimilarity = options.conclusionMinSimilarity ?? 0.45
