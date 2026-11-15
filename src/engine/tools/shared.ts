@@ -40,7 +40,7 @@ export function validateTruth(t: CaseTruth): string | null {
     const id = String(ref ?? '').trim()
     if (id && !evidenceIds.has(id)) return `requiredEvidenceIds 引用了不存在的证据 ID: ${id}`
   }
-  if (!Array.isArray(t.npcs) || t.npcs.length < 1) return 'npcs 至少 1 个'
+  if (!Array.isArray(t.npcs)) return 'npcs 必须是数组(允许为空)'
   for (const n of t.npcs) {
     if (!n?.name?.trim() || !n?.identity?.trim()) return 'npcs 每个必须包含 name 与 identity'
   }

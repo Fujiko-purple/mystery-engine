@@ -51,7 +51,7 @@ export const save_case_outline: ToolDef = {
       },
       npcs: {
         type: 'array',
-        minItems: 1,
+        minItems: 0,
         items: {
           type: 'object',
           properties: {
@@ -61,7 +61,7 @@ export const save_case_outline: ToolDef = {
           },
           required: ['name', 'identity'],
         },
-        description: '关键角色:至少 1 个(一人分饰多角时 1 个也成立)',
+        description: '关键角色:可为 0 个(纯物件/无 NPC 的日常解谜);有 NPC 时每人填 name/identity',
       },
       murderer: {
         type: 'object',
