@@ -19,8 +19,6 @@ import { visibleNpcKnowledge, type NpcKnowledge, type NpcKnowledgeView } from '.
 
 /** 默认上下文预算(粗略 token;中文 1 字≈1 token,英文 4 字符≈1 token) */
 export const DEFAULT_CONTEXT_TOKEN_BUDGET = 24_000
-/** 完整叙事 transcript 的预算(百万上下文模型);只用于叙事阶段 */
-export const FULL_CONTEXT_TOKEN_BUDGET = 400_000
 /** 无论上下文多满,都给历史留一点最低空间(让模型看到最近一轮行动) */
 export const MIN_HISTORY_TOKENS = 256
 
