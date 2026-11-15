@@ -41,7 +41,7 @@
 
 - npm run typecheck：通过
 - npm run typecheck:all：通过
-- npm test：457 通过 / 0 失败
+- npm test：463 通过 / 0 失败
   - pipeline 84、edge 60、schema-trace 35、domain 56、graph 5、turn 48、context 53、operator 67、QA-D 49
 - npm run build：通过
 

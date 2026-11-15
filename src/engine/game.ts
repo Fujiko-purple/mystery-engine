@@ -5,7 +5,9 @@
  */
 
 import { applyTool, createInitialState, checkApExhausted } from './state'
-import { buildSystemPrompt, formatNarrativeAnchor, formatNarrativeMemo, formatTruthMemo } from './prompt'
+import { buildSystemPrompt, formatNarrativeAnchor, formatTruthMemo } from './prompt'
+import { formatNarratorView } from './narrator-view'
+import { CASE_DESIGN_CONTRACT } from '../governance/case-design-contract'
 import { buildEvidenceSnapshot, syncEvidenceDiscovery, type EvidenceSnapshot } from './evidence'
 import {
   DEFAULT_CONTEXT_TOKEN_BUDGET,
@@ -197,7 +199,7 @@ async function buildMessages(session: GameSession, stage = 'turn'): Promise<LlmM
   // (导演/审查/终局结算走 formatTruthMemo,见 generateTruth / accuse)
   const evidenceSnapshot = buildEvidenceSnapshot(session.state)
   session.evidenceSnapshot = evidenceSnapshot
-  const memo = session.state.caseTruth ? formatNarrativeMemo(session.state.caseTruth, evidenceSnapshot.narrative) : ''
+  const memo = session.state.caseTruth ? formatNarratorView(session.state.caseTruth, evidenceSnapshot.director) : ''
   // 剧情彩蛋候选池:注入游戏回合上下文,让 AI 在正文中让旧案人物客串(不进入案件结构)
   const eggPool = session.easterEggPool ?? ''
   const settingMemo = [memo, eggPool].filter(Boolean).join('\n\n')
@@ -245,7 +247,9 @@ export const TRUTH_PROTOCOL = `
    - 简单:证据明显,误导 0-1 条且浅(稍加查证即识破),提示主动,玩家不易走偏。
    - 标准:误导 1-2 条且「半深」——基于事实、表面站得住,玩家正常调查会信以为真,但留有一两处可反转的暗门(细节矛盾/行动轨迹冲突/遗留物与本人不符),玩家查深才能识破。AI 顺着玩家自洽推理推进,不主动纠偏。
    - 困难:误导最多 3 条且「查不透」——误导证据链在玩家可查范围内完整站得住(身形相似、遗留物貌似吻合、可疑话语、动机表面成立),真相的关键证据藏在玩家「没想到要查」的地方;误导对象被玩家调查时维持可疑假象,洗清只发生在玩家找到更深层矛盾证据时。AI 允许玩家在错误方向走到头,反转更彻底。
-6. 先想清楚再提交,不要重复调用 save_case_outline 提交多份真相。`
+6. 先想清楚再提交,不要重复调用 save_case_outline 提交多份真相。
+
+${CASE_DESIGN_CONTRACT}`
 
 /** 真相生成专用工具列表:只暴露 truthOnly 工具(save_case_outline) */
 async function truthTools() {
@@ -807,7 +811,9 @@ export const REVIEW_TRUTH_PROMPT = `【真相审查】请扮演独立的逻辑�
 5. 整体有无逻辑矛盾?玩家按 keyEvidence 调查,能否以当前难度合理地解出真相?
 输出固定格式,禁止输出其他内容:
 审查结论:PASS 或 FAIL
-修改意见:(FAIL 时给出具体问题清单供修正;PASS 时留空)`
+修改意见:(FAIL 时给出具体问题清单供修正;PASS 时留空)
+
+${CASE_DESIGN_CONTRACT}`
 
 /** 推理复盘 prompt(治理中心可编辑;{{hypothesis}} 会被替换) */
 export const REASONING_PROMPT = `【推理复盘】玩家向主人公陈述了推理:{{hypothesis}}。
@@ -863,10 +869,10 @@ export async function startGame(
   const caseName = session.state.caseName || session.state.sceneName || '未命名案件'
   const sceneDesc = session.state.sceneDesc
   const template = await stagePromptText('opening', 'start-game-prompt', START_GAME_PROMPT)
-  // 开局也属于叙事阶段:只给证据素材标题(不含 pointsTo/truth),不泄露谜底
+  // 开局属于叙事阶段:用 NarratorView 给完整世界事实(不含胜负判据),防自由行动穿帮
   const evidenceSnapshot = buildEvidenceSnapshot(session.state)
   const memo = session.state.caseTruth
-    ? `\n\n${formatNarrativeMemo(session.state.caseTruth, evidenceSnapshot.narrative)}`
+    ? `\n\n${formatNarratorView(session.state.caseTruth, evidenceSnapshot.director)}`
     : ''
   const content = template
     .replace('{{caseName}}', caseName)

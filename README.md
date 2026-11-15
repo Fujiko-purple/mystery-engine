@@ -9,7 +9,7 @@
 > 这一节是当前真实状态；后面的章节保留历史设计细节，二者冲突时以本节和 `docs/` 为准。
 
 - **Phase 1-6 已完成**：EvidenceRegistry / JudgmentEngine、PipelineRuntime、ContextBuilder / NPC Knowledge、v2 GameShell / Graph Artist、受控治理 Agent、全量 E2E。
-- **测试**：`npm test` **457 通过 / 0 失败**（pipeline 84、edge 60、schema-trace 35、domain 56、graph 5、turn 48、context 53、operator 67、QA-D 49）。
+- **测试**：`npm test` **463 通过 / 0 失败**（pipeline 84、edge 60、schema-trace 35、domain 56、graph 5、turn 48、context 53、operator 67、QA-D 49）。
 - **真实模型**：`win-test`（deepseek-chat）通过——AP 5→0、线索 11 条、推理反馈正常、最终 win/真相大白。
 - **默认界面**：v2 GameShell（调查板 / 故事流 / 线索图 / 行动 Dock）；经典 MainPlay 可从 HUD 切回。
 - **治理中心**：11 个页面，含流程画布、提示词、输出 Schema、模型路由、Run/Trace、治理 Agent。
@@ -477,4 +477,4 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
 
 ---
 
-*项目状态：Phase 1-6 + 四方向 QA 完成；457 项测试通过；真实模型 win-test 通过。当前边界见第九节。*
+*项目状态：Phase 1-6 + 四方向 QA 完成；463 项测试通过；真实模型 win-test 通过。当前边界见第九节。*
