@@ -3,7 +3,7 @@ import type { LlmTool } from './tool-def'
 import { loadPrompt } from './prompt-loader'
 import { buildEvidenceSnapshot, createEvidenceRegistryForState } from './evidence'
 import { JudgmentEngine } from '../domain/judgment-engine'
-import type { ClaimVerdict } from './types'
+import type { CaseTruth, ClaimVerdict } from './types'
 import { accuse } from './game'
 import type { GameSession } from './game'
 import type { StreamCallbacks } from './llm'
@@ -14,6 +14,18 @@ export interface ClaimReview extends ClaimVerdict {
   conclusionText: string
   citedEvidenceIds: string[]
   unmappedQuotes: string[]
+  /** 结构化审计:未被发现的必需证据 ID(确认卡/测试用) */
+  missingEvidenceIds?: string[]
+  /** 结构化审计:判定时已发现的证据数量(不显示给玩家) */
+  discoveredEvidenceCount?: number
+  /** 结构化审计:案件最低证据门槛(0 = 明确允许零证据) */
+  evidenceFloor?: number
+}
+
+/** 最低证据门槛:允许 0;缺省 1;非法/负数按 0 处理,绝不再抬到 1 */
+function resolveEvidenceFloor(truth: CaseTruth | null | undefined): number {
+  const raw = Number(truth?.minEvidenceFloor ?? 1)
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0
 }
 
 export const JUDGE_CLAIM_PROMPT = [
@@ -56,8 +68,17 @@ export async function judgeClaim(
   attachedEvidenceIds: string[] = [],
 ): Promise<ClaimReview> {
   const truth = session.state.caseTruth
+  const registry = createEvidenceRegistryForState(session.state)
+  const discoveredIds = new Set(registry.getDiscoveredIds())
   const evidence = buildEvidenceSnapshot(session.state).narrative.filter((item) => item.discovered)
   const validIds = new Set(evidence.map((item) => item.id))
+  const discoveredCount = discoveredIds.size
+  const evidenceFloor = resolveEvidenceFloor(truth)
+  const requiredMissing = [...new Set(
+    (Array.isArray(truth?.requiredEvidenceIds) ? truth.requiredEvidenceIds : [])
+      .map((ref) => registry.resolve(ref) ?? String(ref ?? '').trim())
+      .filter((id) => !!id && !discoveredIds.has(id)),
+  )]
   if (!truth) {
     return {
       rawText, targetText: '', conclusionText: '', citedEvidenceIds: [], unmappedQuotes: [rawText],
@@ -76,7 +97,19 @@ export async function judgeClaim(
     { role: 'user', content: '【案件真相】\n' + JSON.stringify(truth) + '\n\n【已发现证据】\n' + evidenceText + '\n\n【玩家手动挂载证据】\n' + (attached.join(', ') || '(无)') + '\n\n【玩家原始主张】\n' + rawText },
   ]
   try {
-    const result = await chatCompletion(messages, [JUDGE_TOOL], { stage: 'judge_claim', promptId: 'judge-claim', temperature: 0, maxTokens: 900 }, callbacks)
+    const result = await chatCompletion(
+      messages,
+      [JUDGE_TOOL],
+      {
+        stage: 'judge_claim',
+        promptId: 'judge-claim',
+        temperature: 0,
+        maxTokens: 900,
+        runId: session.runId,
+        turn: session.state.turnCount,
+      },
+      callbacks,
+    )
     const args = result.toolCalls.find((item) => item.name === 'submit_verdict')?.args ?? {}
     const cited = [
       ...attached,
@@ -86,33 +119,54 @@ export async function judgeClaim(
     const conclusionText = String(args.conclusionText ?? '').trim()
     const targetMatched = args.targetMatched === true
     const conclusionMatched = args.conclusionMatched === true
-    const evidenceMatched = args.evidenceMatched === true
+    const evidenceFloorOk = discoveredCount >= evidenceFloor
+    const evidenceMatched = args.evidenceMatched === true && evidenceFloorOk && requiredMissing.length === 0
     const success = args.verdict === 'win' && targetMatched && conclusionMatched && evidenceMatched
+    // reason 必须由结构化字段合成,不能出现「reason 说成立、success=false」
+    const reason = !evidenceFloorOk
+      ? '已发现证据 ' + discoveredCount + '/' + evidenceFloor + '，未达到最低证据门槛'
+      : requiredMissing.length > 0
+        ? '缺少核心证据：' + requiredMissing.join('、')
+        : String(args.reason ?? (success ? '指控成立' : '指控不成立'))
     return {
       rawText, targetText, conclusionText, citedEvidenceIds: [...new Set(cited)],
       unmappedQuotes: Array.isArray(args.unmappedQuotes) ? args.unmappedQuotes.map((q) => String(q ?? '').trim()).filter(Boolean) : [],
       success,
-      reason: String(args.reason ?? (success ? '指控成立' : '指控不成立')),
+      reason,
       targetMatched, conclusionMatched, evidenceMatched,
       citedClueIds: [...new Set(cited)],
       confidence: success ? 0.9 : 0.8,
       decidedBy: 'ai-judge',
+      missingEvidenceIds: requiredMissing,
+      discoveredEvidenceCount: discoveredCount,
+      evidenceFloor,
     }
   } catch {
     const judgment = new JudgmentEngine(truth, {
-      registry: createEvidenceRegistryForState(session.state),
+      registry,
       requireCitedEvidence: false,
       requireRequiredEvidence: false,
     }).judge({ target: rawText, conclusion: rawText, evidenceText: rawText, citedClueIds: [] })
+    const evidenceFloorOk = discoveredCount >= evidenceFloor
+    const missingEvidenceIds = [...new Set([...judgment.missingEvidenceIds, ...requiredMissing])]
+    const success = judgment.success && evidenceFloorOk && requiredMissing.length === 0
+    const reason = !evidenceFloorOk
+      ? '已发现证据 ' + discoveredCount + '/' + evidenceFloor + '，未达到最低证据门槛'
+      : requiredMissing.length > 0
+        ? '缺少核心证据：' + requiredMissing.join('、')
+        : judgment.reason
     return {
       rawText, targetText: rawText, conclusionText: rawText, citedEvidenceIds: [], unmappedQuotes: [rawText],
-      success: judgment.success,
-      reason: judgment.reason,
+      success,
+      reason,
       targetMatched: judgment.targetMatched, conclusionMatched: judgment.conclusionMatched,
-      evidenceMatched: judgment.evidenceMatched,
+      evidenceMatched: judgment.evidenceMatched && evidenceFloorOk && requiredMissing.length === 0,
       citedClueIds: [],
       confidence: judgment.confidence,
       decidedBy: 'judgment-engine',
+      missingEvidenceIds,
+      discoveredEvidenceCount: discoveredCount,
+      evidenceFloor,
     }
   }
 }

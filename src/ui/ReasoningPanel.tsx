@@ -173,6 +173,12 @@ export function ReasoningPanel() {
                 {claimDraft.unmappedQuotes.length > 0 && (
                   <div className="text-xs text-amber-300/80">未完全识别:{claimDraft.unmappedQuotes.join(' / ')}</div>
                 )}
+                <div className={claimDraft.success ? 'text-xs text-emerald-300/80' : 'text-xs text-red-300/80'}>
+                  <span className="text-slate-500">判定理由：</span>{claimDraft.reason}
+                </div>
+                {claimDraft.missingEvidenceIds?.length ? (
+                  <div className="text-xs text-red-300/80">缺少：{claimDraft.missingEvidenceIds.join('、')}</div>
+                ) : null}
               </div>
               <div className="flex gap-2">
                 <button
