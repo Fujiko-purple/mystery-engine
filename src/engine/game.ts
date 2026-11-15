@@ -1099,7 +1099,7 @@ function createTruthStageExecutors(deps: TruthExecutorDeps): StageExecutor[] {
   const truthExecutor: StageExecutor = {
     id: 'truth',
     name: '真相执行器',
-    stages: ['truth_generate', 'truth_review', 'truth_revise'],
+    stages: ['truth_generate', 'truth_confirm', 'truth_review', 'truth_revise'],
     execute: async (node, ctx): Promise<StageExecution> => {
       if (node.stageId === 'truth_generate') {
         const vars = readTruthFlowVars(ctx)
@@ -1146,6 +1146,32 @@ function createTruthStageExecutors(deps: TruthExecutorDeps): StageExecutor[] {
           return { status: 'failed', message: `真相结构校验多次未通过: ${vars.lastError || 'AI 未提交真相'}`, vars: truthFlowVars(vars) }
         }
         return { status: 'ok', output: vars.truth, vars: truthFlowVars(vars) }
+      }
+
+      if (node.stageId === 'truth_confirm') {
+        const vars = readTruthFlowVars(ctx)
+        const truth = vars.truth
+        if (!truth) return { status: 'failed', message: '真相尚未生成，无法确认' }
+        if (ctx.human) {
+          if (ctx.human.action === 'cancel') {
+            return { status: 'failed', message: '玩家取消了真相确认', vars: truthFlowVars(vars) }
+          }
+          return { status: 'ok', output: truth, vars: truthFlowVars(vars) }
+        }
+        const keyEvidenceCount = truth.keyEvidence?.length ?? 0
+        return {
+          status: 'waiting',
+          gate: {
+            title: '确认案件真相',
+            description: `案件前提：${truth.premise}\n关键证据：${keyEvidenceCount} 条`,
+            input: 'choice',
+            options: [
+              { id: 'accept', label: '确认并继续审查' },
+              { id: 'cancel', label: '取消本次生成' },
+            ],
+            context: { premise: truth.premise, keyEvidenceCount },
+          },
+        }
       }
 
       if (node.stageId === 'truth_review') {

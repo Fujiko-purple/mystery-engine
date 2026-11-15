@@ -43,6 +43,7 @@ const STAGE_LABELS: Record<string, string> = {
   scene_generate: '场景生成',
   scene_select: '玩家选择',
   truth_generate: '真相生成',
+  truth_confirm: '真相确认',
   truth_review: '真相审查',
   truth_revise: '真相修正',
   opening: '开场正文',

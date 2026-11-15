@@ -102,11 +102,16 @@ export function createDefaultNode(stageId: string, id = stageId): PipelineNode {
 
 /**
  * 默认拓扑 = 现有真相流程:
- * truth_generate → truth_review(FAIL → truth_revise;PASS → 结束) → truth_revise(成功 → 结束)。
+ * truth_generate → truth_confirm(默认停用) → truth_review(FAIL → truth_revise;PASS → 结束) → truth_revise(成功 → 结束)。
  * 审查/修正可通过节点 enabled=false 停用,与旧 isStageEnabled 行为一致。
  */
 export function createDefaultPipeline(): PipelineTopology {
   const nodes: PipelineNode[] = STAGE_CATALOG.map((def) => createDefaultNode(def.id))
+  const confirm = nodes.find((n) => n.stageId === 'truth_confirm')
+  if (confirm) {
+    // HumanGate 是可选治理能力:默认停用,保持旧流程完全不变。
+    confirm.enabled = false
+  }
   const review = nodes.find((n) => n.stageId === 'truth_review')
   if (review) {
     review.branches = [
