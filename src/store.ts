@@ -194,6 +194,8 @@ interface GameStore {
   doAccuseReview(review: ClaimReview): Promise<void>
   /** 从历史快照新建分支并恢复该时刻 */
   branchFromCheckpoint(checkpointId: string): void
+  /** 切换到同一案件下已有分支的最新快照 */
+  switchBranch(branchId: string): void
   doAccuse(text: string): Promise<void>
   doSwitchScene(): Promise<void>
   /** 同案重玩:复用档案真相/场景/难度,跳过真相生成,AI 重新演绎开局 */
@@ -205,7 +207,7 @@ interface GameStore {
 }
 
 /** 包装引擎调用:统一 busy/error 处理,成功回合后记录回放与游玩日志;结局时自动归档 */
-async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn: (s: GameStore) => Promise<GameState>) {
+async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn: (s: GameStore) => Promise<GameState>, checkpointKind: 'turn' | 'reasoning' | 'accuse' | null = null) {
   set(() => ({ busy: true, error: null, thinkingStream: '', streamText: '', turnTools: [] }))
   try {
     const s = useGameStore.getState()
@@ -234,12 +236,27 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     const stateDiff = diffGameState(stateBefore, stateAfter)
     // 为真实行动回合保存行动前/响应后快照(开局/纯流程不计入)
     const active = useGameStore.getState()
-    if (active.caseInstanceId && active.branchId && stateBefore.turnCount !== stateAfter.turnCount) {
+    if (active.caseInstanceId && active.branchId && checkpointKind === 'turn' && stateBefore.turnCount !== stateAfter.turnCount) {
       const runId = session.runId
       const before = createCheckpoint({ caseInstanceId: active.caseInstanceId, branchId: active.branchId, runId, kind: 'turn_before', turnNumber: stateBefore.turnCount, state: stateBefore, messages: snapshotMessages(messagesBefore), narrativeMemory: session.narrativeMemory ?? null })
       const after = createCheckpoint({ caseInstanceId: active.caseInstanceId, branchId: active.branchId, runId, kind: 'turn_after', turnNumber: stateAfter.turnCount, state: stateAfter, messages: snapshotMessages(session.messages), narrativeMemory: session.narrativeMemory ?? null, calls: useGameStore.getState().turnTools.map((name) => ({ stage: 'turn', toolNames: [name] })) })
       checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, runId, before)
       checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, runId, after)
+    }
+    // 推理/指控阶段也追加到同一 Branch,不新建分支
+    if (active.caseInstanceId && active.branchId && (checkpointKind === 'reasoning' || checkpointKind === 'accuse')) {
+      const cp = createCheckpoint({
+        caseInstanceId: active.caseInstanceId,
+        branchId: active.branchId,
+        runId: session.runId,
+        kind: checkpointKind,
+        turnNumber: stateAfter.turnCount,
+        state: stateAfter,
+        messages: snapshotMessages(session.messages),
+        narrativeMemory: session.narrativeMemory ?? null,
+        calls: useGameStore.getState().turnTools.map((name) => ({ stage: checkpointKind, toolNames: [name] })),
+      })
+      checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, session.runId, cp)
     }
     if (
       st.lastText &&
@@ -662,7 +679,7 @@ export const useGameStore = create<GameStore>((set) => {
       return wrap(set, async (s) => {
         await playerAction(s.session, text, streamCallbacks())
         return s.session.state
-      })
+      }, 'turn')
     },
 
     /** 提交推理(AI 验证反馈,0 AP) */
@@ -671,7 +688,7 @@ export const useGameStore = create<GameStore>((set) => {
       return wrap(set, async (s) => {
         await mindPalaceSubmit(s.session, hypothesis, streamCallbacks())
         return s.session.state
-      })
+      }, 'reasoning')
     },
 
     /** 一次判定调用:理解玩家主张 + 判定;只返回结果,不改状态 */
@@ -718,13 +735,41 @@ export const useGameStore = create<GameStore>((set) => {
       }))
     },
 
+    /** 切换到同一案件下已有分支的最新快照 */
+    switchBranch(branchId: string) {
+      const current = useGameStore.getState()
+      if (!current.caseInstanceId) return
+      const record = checkpointStore.getCase(current.caseInstanceId)
+      const branch = record?.branches.find((b) => b.branchId === branchId)
+      if (!branch) return
+      const run = branch.runs[branch.runs.length - 1]
+      const cp = run?.checkpoints[run.checkpoints.length - 1]
+      if (!cp) return
+      const messages: LlmMessage[] = cp.messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+        tool_calls: m.toolCalls?.map((t, i) => ({ id: 'restored-' + i, type: 'function' as const, function: { name: t.name, arguments: JSON.stringify(t.args) } })),
+      }))
+      const history: TurnEntry[] = []
+      for (let i = 0; i < messages.length; i++) {
+        const m = messages[i]
+        if (m.role !== 'user') continue
+        const body = messages.slice(i + 1).find((x) => x.role === 'assistant')?.content ?? ''
+        if (body) history.push({ turn: history.length + 1, action: String(m.content ?? '').replace(/^【行动】玩家:/, ''), text: body, reward: null, warning: null })
+      }
+      set((s) => ({
+        session: { ...s.session, state: cloneGameState(cp.state), messages, runId: run.runId, msgLogged: 0, turnSeq: cp.turnNumber, narrativeMemory: cp.narrativeMemory ?? undefined },
+        history, archived: false, endingOpen: false, branchId, error: null,
+      }))
+    },
+
     /** 玩家确认判定结果后再写结局 */
     doAccuseReview(review: ClaimReview) {
       if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
         await accuseWithClaim(s.session, review, streamCallbacks())
         return s.session.state
-      })
+      }, 'accuse')
     },
 
     /** 最终指控 */
@@ -733,7 +778,7 @@ export const useGameStore = create<GameStore>((set) => {
       return wrap(set, async (s) => {
         await accuse(s.session, text, streamCallbacks())
         return s.session.state
-      })
+      }, 'accuse')
     },
 
     /** 切换场景 */

@@ -8,6 +8,7 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
   const branchId = useGameStore((s) => s.branchId)
   const turnCount = useGameStore((s) => s.session.state.turnCount)
   const branchFromCheckpoint = useGameStore((s) => s.branchFromCheckpoint)
+  const switchBranch = useGameStore((s) => s.switchBranch)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // turnCount 变化触发重新读取内存树
   const record = useMemo(() => caseInstanceId ? checkpointStore.getCase(caseInstanceId) : null, [caseInstanceId, turnCount])
@@ -32,7 +33,7 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
                   <div className="flex items-center gap-2">
                     <span className="rounded bg-violet-500/15 px-2 py-0.5 text-[10px] text-violet-200">{bi === 0 ? '原始分支' : '分支 ' + (bi + 1)}</span>
                     <span className="text-xs text-slate-400">{branch.title}</span>
-                    {branch.branchId === branchId && <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-200">当前</span>}
+                    {branch.branchId === branchId ? <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-200">当前</span> : <button onClick={() => { switchBranch(branch.branchId); onClose() }} className="rounded-md border border-slate-700 px-2 py-0.5 text-[10px] text-slate-400 hover:text-violet-300">切换到此分支</button>}
                   </div>
                   <span className="text-[10px] text-slate-500">{branch.runs.flatMap((r) => r.checkpoints).length} 个快照</span>
                 </div>
