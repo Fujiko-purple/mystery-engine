@@ -35,6 +35,9 @@ export const set_options: ToolDef = {
     if (!Array.isArray(list) || list.length < 1) {
       return { state, result: { ok: false, error: '至少提供 1 个选项' } }
     }
+    if (list.length > 4) return { state, result: { ok: false, error: '选项最多 4 个' } }
+    const texts = list.filter(Boolean).map((o) => String(o?.text ?? '').trim()).filter(Boolean)
+    if (new Set(texts).size !== texts.length) return { state, result: { ok: false, error: '选项文本不能重复' } }
     const custom = list
       .slice(0, 4)
       .filter((o): o is { text?: string; cost?: number } => !!o && String(o.text ?? '').trim() !== '')
@@ -43,7 +46,7 @@ export const set_options: ToolDef = {
         return {
           text: String(o.text ?? ''),
           // NaN 兜底:AI 传非数值 cost 时 Number()=NaN,clamp 对 NaN 不设防会变免费选项
-          cost: Number.isFinite(c) ? clamp(c, 0, 1) : 1,
+          cost: Number.isFinite(c) ? Math.round(clamp(c, 0, 1)) : 1,
         }
       })
     if (custom.length < 1) return { state, result: { ok: false, error: '至少提供 1 个有效选项' } }

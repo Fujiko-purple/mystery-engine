@@ -38,6 +38,7 @@ export const set_scene_options: ToolDef = {
     if (!Array.isArray(list) || list.length < 3) {
       return { state, result: { ok: false, error: '必须提供至少 3 个场景选项' } }
     }
+    if (list.length !== 3) return { state, result: { ok: false, error: '场景必须正好 3 个' } }
     const sceneOptions: SceneOption[] = list.slice(0, 3).map((o, i) => ({
       index: i + 1,
       category: String(o?.category ?? '悬疑'),

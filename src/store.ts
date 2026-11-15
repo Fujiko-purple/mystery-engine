@@ -630,13 +630,17 @@ export const useGameStore = create<GameStore>((set) => {
     doSwitchScene() {
       if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
-        // 切换场景=重置游戏:清空旧局消息历史(set_scene_options 只重置 state 不动
-        // messages),防止旧局正文/结局泄漏进新场景开局上下文
+        const previousState = s.session.state
+        try {
+          // 不清空 messages/runId,直到 switchScene 成功;失败要保留旧局可回滚
+          await switchScene(s.session, streamCallbacks())
+        } catch (e) {
+          s.session.state = previousState
+          throw e
+        }
+        // 切换成功后再清空旧局消息;旧局正文/结局不能泄漏进新场景
         s.session.messages = []
-        // 新局边界:Trace/Turn 按 runId 分组,切换场景不应混进旧局
         s.session.runId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-        await switchScene(s.session, streamCallbacks())
-        // 新局:清空旧局回放/归档标记(否则新局回放混入旧局回合、旧局已归档后新局结局不再归档)
         set(() => ({ history: [], archived: false, endingOpen: false }))
         return s.session.state
       })
@@ -652,7 +656,8 @@ export const useGameStore = create<GameStore>((set) => {
         ...sess.state,
         phase: 'playing' as const,
         caseName: entry.caseName ?? entry.sceneName,
-        sceneName: entry.sceneName,
+        // 重玩从案件原始地点开始,而不是上次结局地点
+        sceneName: entry.caseName ?? entry.sceneName,
         sceneDesc: entry.sceneDesc ?? '',
         difficulty: entry.difficulty as Difficulty,
         caseTruth: entry.truth,

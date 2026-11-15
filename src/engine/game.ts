@@ -265,6 +265,8 @@ async function gameTools(session: GameSession, stage = 'turn') {
     reasoning: ['feedback_mind_palace'],
     accuse: ['accuse', 'add_scene_image'],
     scene_generate: ['set_scene_options'],
+    // 开场只允许 start_game / set_options / 初始线索;禁止 submit_turn 覆盖开场正文
+    opening: ['start_game', 'set_options', 'add_clue', 'add_suspicion', 'add_scene_image', 'add_easter_egg'],
   }
   const names = allowed[stage]
   const base = names ? GAME_TOOLS.filter((t) => names.includes(t.function.name)) : GAME_TOOLS
@@ -478,7 +480,6 @@ async function runTurnInner(
             session.messages.push({ role: 'tool', tool_call_id: call.id, content: `${call.name} 本回合已调用过,无需重复。本回合尚未结束——可继续调用其他工具,或直接输出正文结束本回合。` })
             continue
           }
-          singletonUsed.add(call.name)
         }
         // 节奏硬限制:add_clue/resolve 等超限直接拒绝执行(机制优于堆指令)
         const limit = ROUND_LIMITS[call.name]
@@ -496,6 +497,8 @@ async function runTurnInner(
         }
         const { state, result } = applyTool(session.state, call)
         session.state = state
+        // 只有成功执行才占用 singleton;失败允许模型修正后重试
+        if (result.ok && meta?.singleton) singletonUsed.add(call.name)
         if (result.ok && meta?.isOptionsTool) hasSetOptions = true
         if (call.name === 'submit_turn' && result.ok) {
           submittedBody = String(call.args.body ?? '').trim()
@@ -892,6 +895,13 @@ export async function startGame(
 
 /** 常规回合:玩家选择选项或自由行动 */
 export function playerAction(session: GameSession, actionText: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
+  if (session.state.phase === 'ended') return Promise.resolve(session.state)
+  // 未知行动(不是当前选项/不是自由行动)直接拒绝,避免绕过 AP
+  const cleanAction = extractAction(`【行动】玩家:${actionText}`)
+  if (!cleanAction.startsWith('自由行动:') && !session.state.options.some((o) => o.text === cleanAction)) {
+    session.state = { ...session.state, lastWarning: '该行动不在当前选项中;请选择选项或使用「自由行动:…」。' }
+    return Promise.resolve(session.state)
+  }
   // AP 耗尽:调查类行动(选项/自由行动)不再执行——这是最后机会,只允许提交推理或最终指控
   if (session.state.ap <= 0) {
     session.state = { ...session.state, lastWarning: '行动点已耗尽——这是最后机会:提交推理或发起最终指控。' }
@@ -908,6 +918,7 @@ export function playerAction(session: GameSession, actionText: string, callbacks
  * - preserveLastText=false:正文显示本次推理梳理(原 #9 保留旧剧情,改为协议引导叙事)
  */
 export async function mindPalaceSubmit(session: GameSession, hypothesis: string, callbacks: StreamCallbacks = {}): Promise<GameState> {
+  if (session.state.phase === 'ended') return session.state
   const template = await stagePromptText('reasoning', 'reasoning-prompt', REASONING_PROMPT)
   await runTurn(
     session,
@@ -940,6 +951,7 @@ export async function accuse(
   /** 结构化引用(未来 UI/测试可直接传玩家勾选的证据 ID) */
   structured?: { citedClueIds?: string[] },
 ): Promise<GameState> {
+  if (session.state.phase === 'ended') return session.state
   const template = await stagePromptText('accuse', 'accuse-prompt', ACCUSE_PROMPT)
   const snapshot = buildEvidenceSnapshot(session.state)
   // 终局阶段可以看完整真相(AI 只写结局叙事;胜负仍由 JudgmentEngine 在 accuse 工具内判定)
@@ -961,7 +973,7 @@ export async function accuse(
     'accuse',
   )
   // 兜底:模型只写后日谈、漏调 accuse 时强制补一轮结算
-  if (session.state.phase !== 'ended') {
+  if (String(session.state.phase) !== 'ended') {
     await retryWithTools(
       session,
       '【引擎】你还没有调用 accuse!请立即调用 accuse,提交 target/conclusion/evidence/result/summary/citedClueIds,完成终局结算。',
@@ -1403,6 +1415,9 @@ async function reviewTruth(
 
 /** 切换场景 */
 export async function switchScene(session: GameSession, callbacks: StreamCallbacks = {}): Promise<GameState> {
+  if (session.state.phase === 'ended') return session.state
+  // 切换场景必须先进入 scene-select;set_scene_options 在 playing 会拒绝
+  session.state = { ...session.state, phase: 'scene-select' }
   const protocol = await stagePromptText('scene_generate', 'scene-protocol', SCENE_PROTOCOL)
   return runTurn(
     session,

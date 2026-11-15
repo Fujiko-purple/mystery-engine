@@ -93,7 +93,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
       cardClass="h-[90vh] w-[min(1420px,96vw)] overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/80 backdrop-blur-md"
     >
       <div className="flex h-full min-h-0">
-        <aside className="flex w-48 shrink-0 flex-col border-r border-slate-800 bg-slate-950/40 p-3">
+        <aside className="hidden w-48 shrink-0 flex-col border-r border-slate-800 bg-slate-950/40 p-3 lg:flex">
           <div className="mb-4 flex items-center justify-between px-1">
             <h2 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
               <Icon name="cog" size={16} />
@@ -122,6 +122,17 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
         </aside>
 
         <section className="h-full min-w-0 flex-1 overflow-y-auto p-5">
+          <div className="mb-3 flex items-center gap-2 lg:hidden">
+            <span className="text-xs text-slate-500">设置</span>
+            <select
+              value={tab}
+              onChange={(e) => setTab(e.target.value as TabId)}
+              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
+            >
+              {tabs.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+            <button onClick={onClose} className="rounded border border-slate-700 px-2 py-1.5 text-xs text-slate-400">关闭</button>
+          </div>
           {tab === 'overview' && <OverviewPanel onOpenTrace={() => setTab('trace')} />}
           {tab === 'guide' && <GuidePanel />}
           {tab === 'agent' && <OperatorAgentPanel />}

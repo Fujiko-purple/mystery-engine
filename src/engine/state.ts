@@ -12,6 +12,10 @@ export { createInitialState } from './tools/shared'
 
 /** 入口:执行工具调用 + 硬规则检查 */
 export function applyTool(state: GameState, call: ToolCall): { state: GameState; result: ToolResult } {
+  // 终局后唯一允许的工具是后日谈配图;其余工具不能改状态/回合
+  if (state.phase === 'ended' && call.name !== 'add_scene_image') {
+    return { state, result: { ok: false, error: '游戏已结束,不再执行工具' } }
+  }
   const executor = EXECUTORS[call.name]
   if (!executor) return { state, result: { ok: false, error: `未知工具:${call.name}` } }
   const { state: next, result } = executor(state, call.args)

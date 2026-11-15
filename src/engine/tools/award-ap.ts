@@ -22,7 +22,7 @@ export const award_ap: ToolDef = {
     // 显式 Number.isFinite 兜底为 1
     const raw = Number(args.amount ?? 1)
     // NaN 兜底为 1 后同样 clamp(AP 满时 amount 钳 0,防止溢出 6/5——之前 NaN 分支固定返 1 绕过 clamp)
-    const amount = clamp(Number.isFinite(raw) ? raw : 1, 1, state.maxAp - state.ap)
+    const amount = Math.round(clamp(Number.isFinite(raw) ? raw : 1, 1, state.maxAp - state.ap))
     const reason = String(args.reason ?? '关键发现')
     const clue: Clue = {
       id: nextId('c'),

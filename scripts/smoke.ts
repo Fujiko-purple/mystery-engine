@@ -9,7 +9,7 @@
  *   5. 思维殿堂假说提交 → feedback_mind_palace 反馈
  */
 
-import { newSession, requestSceneOptions, enterDifficultySelect, startGame, playerAction, mindPalaceSubmit } from '../src/engine/game'
+import { newSession, requestSceneOptions, enterDifficultySelect, generateTruth, startGame, playerAction, mindPalaceSubmit } from '../src/engine/game'
 
 let failures = 0
 
@@ -27,8 +27,13 @@ async function main() {
   check('场景类别覆盖日常/悬疑/犯罪', new Set(session.state.sceneOptions.map((s) => s.category)).size === 3, session.state.sceneOptions.map((s) => s.category).join('/'))
   console.log('场景:', session.state.sceneOptions.map((s) => `${s.name}(${s.category})`).join(' | '))
 
+  const scene = session.state.sceneOptions[0]
+  if (scene) {
+    session.state = { ...session.state, caseName: scene.name, sceneName: scene.name, sceneDesc: scene.desc }
+  }
   console.log('\n=== 2. 选择场景 1(直接进难度选择,不调 AI) ===')
   enterDifficultySelect(session)
+  await generateTruth(session, '标准', '')
   check('进入难度选择阶段', session.state.phase === 'difficulty-select', session.state.phase)
 
   console.log('\n=== 3. 开局(标准难度) ===')
