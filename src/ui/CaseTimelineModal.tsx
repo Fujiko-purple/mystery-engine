@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useGameStore, checkpointStore } from '../store'
 import { ModalFrame } from './ModalFrame'
 import { Icon } from './Icon'
@@ -20,8 +20,12 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
   const branchFromCheckpoint = useGameStore((s) => s.branchFromCheckpoint)
   const switchBranch = useGameStore((s) => s.switchBranch)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  // turnCount 变化触发重新读取内存树
-  const record = useMemo(() => caseInstanceId ? checkpointStore.getCase(caseInstanceId) : null, [caseInstanceId, turnCount])
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(caseInstanceId)
+  useEffect(() => { if (caseInstanceId) setSelectedCaseId(caseInstanceId) }, [caseInstanceId])
+  const cases = useMemo(() => checkpointStore.listCases(), [open, caseInstanceId, turnCount])
+  const activeCaseId = selectedCaseId ?? caseInstanceId ?? cases[0]?.caseInstanceId ?? null
+  // turnCount 变化触发重新读取内存树;没有当前局时也允许查看持久化的历史案件
+  const record = useMemo(() => activeCaseId ? checkpointStore.getCase(activeCaseId) : null, [activeCaseId, turnCount, open])
   const selected = selectedId && record ? record.branches.flatMap((b) => b.runs.flatMap((r) => r.checkpoints)).find((cp) => cp.checkpointId === selectedId) : null
   return (
     <ModalFrame open={open} onClose={onClose} cardClass="flex h-[82vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/90 backdrop-blur-md">
@@ -29,6 +33,11 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
         <div>
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200"><Icon name="network" size={16} />案件版本</h3>
           <p className="mt-0.5 text-[11px] text-slate-500">同一案件下的时间线；每个回合都有行动前/响应后快照</p>
+          {cases.length > 1 && (
+            <select value={activeCaseId ?? ''} onChange={(e) => { setSelectedCaseId(e.target.value); setSelectedId(null) }} className="mt-2 max-w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-300">
+              {cases.map((c) => <option key={c.caseInstanceId} value={c.caseInstanceId}>{c.caseName} · {c.branches.length} 分支</option>)}
+            </select>
+          )}
         </div>
         <button onClick={onClose} className="rounded px-2 py-1 text-xs text-slate-500 hover:text-slate-200">关闭</button>
       </div>

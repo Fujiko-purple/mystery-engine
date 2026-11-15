@@ -107,16 +107,14 @@ export function Hud() {
         {/* 游玩中切换模型(下一回合生效) */}
         <ModelSwitcher />
         {/* 界面壳切换:经典 MainPlay ↔ v2 三栏调查板(只换渲染,不动游戏状态) */}
-        {inGame && (
-          <button
-            onClick={() => setTimelineOpen(true)}
-            className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
-            title="查看当前案件的版本与快照"
-          >
-            <Icon name="network" size={14} className="mr-1.5 inline-block" />
-            案件版本
-          </button>
-        )}
+        <button
+          onClick={() => setTimelineOpen(true)}
+          className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+          title="查看当前/历史案件的版本与快照"
+        >
+          <Icon name="network" size={14} className="mr-1.5 inline-block" />
+          案件版本
+        </button>
         {inGame && (
           <button
             onClick={() => setUiMode(uiMode === 'v2' ? 'classic' : 'v2')}

@@ -157,11 +157,13 @@ export function ReasoningPanel() {
                 </button>
                 <button
                   disabled={busy || (!claimDraft.targetText && !claimDraft.conclusionText)}
-                  onClick={() => {
+                  onClick={async () => {
                     const review = claimDraft
+                    await doAccuseReview(review)
+                    // 请求失败时保留输入与确认卡,避免玩家重写整段指控
+                    if (useGameStore.getState().error) return
                     setClaimDraft(null)
                     setAccuseText('')
-                    void doAccuseReview(review)
                   }}
                   className="flex-1 rounded-lg bg-red-600 py-2 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
                 >
