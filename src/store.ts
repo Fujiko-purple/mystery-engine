@@ -521,6 +521,7 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
       if (useGameStore.getState().busy) return Promise.resolve()
       // 新一局:重建 session(清空旧局消息历史,防止旧案内容泄漏进新局上下文;
       // set_scene_options 只重置 state 不动 messages)
+      clearTruthPauseSnapshot()
       set(() => ({ history: [], archived: false, endingOpen: false, session: newSession(), caseInstanceId: null, branchId: null, caseSceneDesc: null }))
       void logClear()
       return wrap(set, async (s) => {
