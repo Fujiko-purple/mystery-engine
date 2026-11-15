@@ -121,6 +121,35 @@ export function createCheckpoint(input: {
 export class CheckpointStore {
   private cases = new Map<string, CaseInstanceRecord>()
 
+  private static readonly STORAGE_KEY = 'mystery-checkpoint-cases-v1'
+
+  constructor() {
+    this.loadFromStorage()
+  }
+
+  private loadFromStorage(): void {
+    try {
+      if (typeof localStorage === 'undefined') return
+      const raw = localStorage.getItem(CheckpointStore.STORAGE_KEY)
+      if (!raw) return
+      const items = JSON.parse(raw) as CaseInstanceRecord[]
+      for (const item of Array.isArray(items) ? items : []) {
+        if (item?.caseInstanceId) this.cases.set(item.caseInstanceId, item)
+      }
+    } catch {
+      // 损坏的本地树不阻塞游戏;下一次写入会覆盖
+    }
+  }
+
+  private persist(): void {
+    try {
+      if (typeof localStorage === 'undefined') return
+      localStorage.setItem(CheckpointStore.STORAGE_KEY, JSON.stringify([...this.cases.values()]))
+    } catch {
+      // 快照体积超限/隐私模式失败时不阻塞游戏
+    }
+  }
+
   createCase(input: { caseName: string; caseTruth: CaseTruth; runId?: string }): CaseInstanceRecord {
     const caseInstanceId = id('case')
     const runId = input.runId ?? id('run')
@@ -139,6 +168,7 @@ export class CheckpointStore {
       createdAt: Date.now(),
     }
     this.cases.set(caseInstanceId, record)
+    this.persist()
     return record
   }
 
@@ -159,6 +189,7 @@ export class CheckpointStore {
     const run = branch.runs.find((r) => r.runId === runId)
     if (!run) throw new Error('Run 不存在')
     run.checkpoints.push(checkpoint)
+    this.persist()
   }
 
   findCheckpoint(checkpointId: string): Checkpoint | null {
@@ -206,6 +237,7 @@ export class CheckpointStore {
       calls: [],
     }))
     record.branches.push(branch)
+    this.persist()
     return branch
   }
 
@@ -218,5 +250,6 @@ export class CheckpointStore {
     const run = branch.runs.find((r) => r.runId === runId)
     if (!run) throw new Error('Run 不存在')
     run.manifest = { ...manifest }
+    this.persist()
   }
 }
