@@ -19,8 +19,8 @@ import {
   type GameSession,
 } from './engine/game'
 import type { Difficulty, GameState } from './engine/types'
-import type { ClaimDraft } from './engine/claim'
-import { accuseWithClaim, parseClaim } from './engine/claim'
+import type { ClaimReview } from './engine/claim'
+import { accuseWithClaim, judgeClaim } from './engine/claim'
 import type { StreamCallbacks } from './engine/llm'
 import { clearTurnFlags } from './engine/state'
 import {
@@ -166,10 +166,10 @@ interface GameStore {
   chooseDifficulty(d: Difficulty): Promise<void>
   act(text: string): Promise<void>
   submitHypothesis(hypothesis: string): Promise<void>
-  /** 解析最终指控(只翻译,不判输赢) */
-  parseAccusation(text: string): Promise<ClaimDraft>
-  /** 确认 ClaimDraft 后交给判定 AI + 叙事回合 */
-  doAccuseDraft(draft: ClaimDraft): Promise<void>
+  /** 一次判定调用:理解玩家主张 + 判定 */
+  prepareAccusation(text: string): Promise<ClaimReview>
+  /** 玩家确认后再应用判定并写结局 */
+  doAccuseReview(review: ClaimReview): Promise<void>
   doAccuse(text: string): Promise<void>
   doSwitchScene(): Promise<void>
   /** 同案重玩:复用档案真相/场景/难度,跳过真相生成,AI 重新演绎开局 */
@@ -623,23 +623,25 @@ export const useGameStore = create<GameStore>((set) => {
       })
     },
 
-    /** 解析最终指控(只翻译,不判输赢;UI 确认后再走 doAccuse) */
-    async parseAccusation(text: string): Promise<ClaimDraft> {
+    /** 一次判定调用:理解玩家主张 + 判定;只返回结果,不改状态 */
+    async prepareAccusation(text: string): Promise<ClaimReview> {
       const s = useGameStore.getState()
-      if (s.busy) return { rawText: text, targetText: '', conclusionText: '', citedEvidenceIds: [], unmappedQuotes: [text] }
+      if (s.busy) {
+        return { rawText: text, targetText: '', conclusionText: '', citedEvidenceIds: [], unmappedQuotes: [text], success: false, reason: '正在处理中', targetMatched: false, conclusionMatched: false, evidenceMatched: false, citedClueIds: [], confidence: 0, decidedBy: 'judgment-engine' }
+      }
       set(() => ({ busy: true, error: null }))
       try {
-        return await parseClaim(s.session, text, streamCallbacks())
+        return await judgeClaim(s.session, text, streamCallbacks())
       } finally {
         set(() => ({ busy: false }))
       }
     },
 
-    /** 确认解析结果后发起最终指控 */
-    doAccuseDraft(draft: ClaimDraft) {
+    /** 玩家确认判定结果后再写结局 */
+    doAccuseReview(review: ClaimReview) {
       if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
-        await accuseWithClaim(s.session, draft, streamCallbacks())
+        await accuseWithClaim(s.session, review, streamCallbacks())
         return s.session.state
       })
     },

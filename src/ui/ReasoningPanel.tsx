@@ -11,7 +11,7 @@ import { useGameStore, selectState } from '../store'
 import { renderAiText } from './renderText'
 import { Icon } from './Icon'
 import type { CaseTruth } from '../engine/types'
-import type { ClaimDraft } from '../engine/claim'
+import type { ClaimReview } from '../engine/claim'
 
 /** 终局判定文案:按案件形态适配(凶案=指认凶手;日常/谜案无凶手=揭示真相) */
 function verdictText(t: CaseTruth | null) {
@@ -37,11 +37,11 @@ export function ReasoningPanel() {
   const state = useGameStore(selectState)
   const busy = useGameStore((s) => s.busy)
   const submitHypothesis = useGameStore((s) => s.submitHypothesis)
-  const doAccuseDraft = useGameStore((s) => s.doAccuseDraft)
-  const parseAccusation = useGameStore((s) => s.parseAccusation)
+  const prepareAccusation = useGameStore((s) => s.prepareAccusation)
+  const doAccuseReview = useGameStore((s) => s.doAccuseReview)
   const [hypothesis, setHypothesis] = useState('')
   const [accuseText, setAccuseText] = useState('')
-  const [claimDraft, setClaimDraft] = useState<ClaimDraft | null>(null)
+  const [claimDraft, setClaimDraft] = useState<ClaimReview | null>(null)
   const [accuseOpen, setAccuseOpen] = useState(false)
 
   const apExhausted = state.ap <= 0
@@ -109,8 +109,8 @@ export function ReasoningPanel() {
               <button
                 disabled={busy || ended || !accuseText.trim()}
                 onClick={async () => {
-                  const draft = await parseAccusation(accuseText.trim())
-                  setClaimDraft(draft)
+                  const review = await prepareAccusation(accuseText.trim())
+                  setClaimDraft(review)
                 }}
                 className="w-full rounded-lg bg-red-600 p-3 font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
               >
@@ -158,10 +158,10 @@ export function ReasoningPanel() {
                 <button
                   disabled={busy || (!claimDraft.targetText && !claimDraft.conclusionText)}
                   onClick={() => {
-                    const draft = claimDraft
+                    const review = claimDraft
                     setClaimDraft(null)
                     setAccuseText('')
-                    void doAccuseDraft(draft)
+                    void doAccuseReview(review)
                   }}
                   className="flex-1 rounded-lg bg-red-600 py-2 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
                 >
