@@ -139,6 +139,10 @@ export function syncEvidenceDiscovery(state: GameState): GameState {
     }
   }
 
+  // 线索已经进入玩家档案:它关联的证据必须视为已发现,不能因 unlock 判定循环遗漏
+  for (const clue of next.clues) {
+    if (clue.evidenceId) registry.markDiscovered(clue.evidenceId)
+  }
   const discovered = registry.getDiscoveredIds()
   const before = state.evidenceDiscovered ?? []
   const same = discovered.length === before.length && discovered.every((id, i) => id === before[i])
