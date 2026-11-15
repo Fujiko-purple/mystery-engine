@@ -164,45 +164,40 @@ export function ArchivePanel({ onClose }: { onClose?: () => void }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
         {/* 头部 */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
+        <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-5 py-3">
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
             <Icon name="book" size={16} />
             档案库({archive.length} 个完结案件)
           </h3>
-          {onClose && (
-            <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
-              <Icon name="x" size={14} className="mr-1 inline-block" />
-              关闭
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {selected && (
+              <>
+                <button onClick={() => setSelected(null)} className="rounded-full border border-slate-700 bg-slate-950/70 px-3 py-1.5 text-xs text-slate-300 transition hover:border-violet-500/60 hover:text-violet-200">
+                  ← 返回档案库
+                </button>
+                <button onClick={() => exportEntry(selected)} className="rounded-full border border-slate-700 px-3 py-1.5 text-xs text-slate-300 transition hover:border-violet-500/60 hover:text-violet-300">
+                  <Icon name="download" size={12} className="mr-1 inline-block" />
+                  导出全文
+                </button>
+                <button onClick={() => deleteEntry(selected)} className="rounded-full border border-slate-700 px-3 py-1.5 text-xs text-slate-400 transition hover:border-red-500/60 hover:text-red-400">
+                  <Icon name="trash" size={12} className="mr-1 inline-block" />
+                  删除
+                </button>
+              </>
+            )}
+            {onClose && (
+              <button onClick={onClose} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
+                <Icon name="x" size={14} className="mr-1 inline-block" />
+                关闭
+              </button>
+            )}
+          </div>
         </div>
 
         {selected ? (
           /* 详情视图 */
           <div className="relative flex-1 overflow-hidden">
             <div ref={detailRef} className="h-full overflow-y-auto px-5 py-4">
-            {/* 顶部操作行:sticky 留在滚动区顶部，不遮挡正文 */}
-            <div className="sticky top-0 z-10 -mx-5 mb-3 flex items-center justify-between border-b border-slate-800/80 bg-slate-900/95 px-5 py-2 backdrop-blur">
-              <button onClick={() => setSelected(null)} className="rounded-full border border-slate-700 bg-slate-950/70 px-3 py-1.5 text-xs text-slate-300 transition hover:border-violet-500/60 hover:text-violet-200">
-                ← 返回档案库
-              </button>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => exportEntry(selected)}
-                  className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 transition hover:border-violet-500/60 hover:text-violet-300"
-                >
-                  <Icon name="download" size={12} className="mr-1 inline-block" />
-                  导出全文
-                </button>
-                <button
-                  onClick={() => deleteEntry(selected)}
-                  className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-400 transition hover:border-red-500/60 hover:text-red-400"
-                >
-                  <Icon name="trash" size={12} className="mr-1 inline-block" />
-                  删除
-                </button>
-              </div>
-            </div>
             <div className="mb-2 flex items-center gap-3">
               <span className={RESULT_STYLE[selected.result]?.color ?? 'text-slate-400'}>
                 <Icon name={RESULT_STYLE[selected.result]?.icon ?? 'scroll'} size={30} />
