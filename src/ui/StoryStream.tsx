@@ -123,7 +123,7 @@ export function StoryStream() {
                   </span>
                   {entry.action && (
                     <>
-                      <span className="text-slate-700">·</span>
+                      <span className="text-slate-600">·</span>
                       <span className="truncate text-slate-500">{entry.action}</span>
                     </>
                   )}
@@ -143,7 +143,7 @@ export function StoryStream() {
                   </span>
                   {tailAction && (
                     <>
-                      <span className="text-slate-700">·</span>
+                      <span className="text-slate-600">·</span>
                       <span className="truncate text-slate-500">{tailAction}</span>
                     </>
                   )}

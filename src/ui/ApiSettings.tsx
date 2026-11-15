@@ -181,7 +181,7 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                   <button
                     onClick={() => remove(p)}
                     title="删除配置"
-                    className="shrink-0 rounded-md px-2 py-1 text-xs text-red-400/80 transition hover:bg-red-500/10 hover:text-red-300"
+                    className="shrink-0 rounded-md px-2 py-1 text-xs text-red-400 transition hover:bg-red-500/10 hover:text-red-300"
                   >
                     删除
                   </button>
