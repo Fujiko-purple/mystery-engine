@@ -46,6 +46,13 @@ import { ROUND_LIMITS, TOOL_BY_NAME } from './tools'
 import { getEffectiveTools } from '../governance/tool-schema-registry'
 import { chatCompletion, type LlmMessage, type StreamCallbacks } from './llm'
 import { logChat } from '../log'
+import {
+  appendTranscriptEntry,
+  formatPlayerEntry,
+  transcriptToMessages,
+  type TranscriptEntry,
+  type TranscriptStage,
+} from './transcript'
 import type { GameState, Difficulty, CaseTruth } from './types'
 
 /** 单回合内工具调用循环上限(防死循环;也限制 AI 一回合连续推进多个剧情) */
@@ -63,6 +70,11 @@ if (g.process?.env?.DEBUG_TOOLS) {
 export interface GameSession {
   state: GameState
   messages: LlmMessage[]
+  /**
+   * 完整叙事 transcript(玩家输入原文 + AI 完整正文)。
+   * 叙事阶段用它全量重建 messages;NarrativeMemory 只做索引,不替代正文。
+   */
+  transcript: TranscriptEntry[]
   /** 本局 id:Trace / Turn 记录按此分组 */
   runId: string
   /** 增量对话流:已记录的消息数(用于聊天式日志去重;裁剪后自动校正) */
@@ -94,6 +106,7 @@ export function newSession(): GameSession {
   const session: GameSession = {
     state,
     messages: [],
+    transcript: [],
     msgLogged: 0,
     runId: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     turnSeq: 0,
@@ -255,6 +268,7 @@ export const TRUTH_PROTOCOL = `
    - 标准:误导 1-2 条且「半深」——基于事实、表面站得住,玩家正常调查会信以为真,但留有一两处可反转的暗门(细节矛盾/行动轨迹冲突/遗留物与本人不符),玩家查深才能识破。AI 顺着玩家自洽推理推进,不主动纠偏。
    - 困难:误导最多 3 条且「查不透」——误导证据链在玩家可查范围内完整站得住(身形相似、遗留物貌似吻合、可疑话语、动机表面成立),真相的关键证据藏在玩家「没想到要查」的地方;误导对象被玩家调查时维持可疑假象,洗清只发生在玩家找到更深层矛盾证据时。AI 允许玩家在错误方向走到头,反转更彻底。
 6. 先想清楚再提交,不要重复调用 save_case_outline 提交多份真相。
+7. 设计期解法要可审查:每条核心证据尽量给 accessPaths(sourceType/sourceId/conditionText,来源只能是 npc/location/item_combine);顶层给 minimalSolutionPath(description + requiredEvidenceIds + 可选 estimatedAp),它必须是「至少一条完整可玩解法」,只用于审查,不是运行时死锁检测。
 
 ${CASE_DESIGN_CONTRACT}`
 
@@ -330,19 +344,22 @@ async function runTurn(
   callbacks: StreamCallbacks = {},
   preserveLastText = false,
   stage = 'turn',
+  transcriptPlayer?: string,
 ): Promise<GameState> {
   const stateBefore = session.state
   // 必须拷贝数组:buildMessages 里的 trimHistory 会整体替换 session.messages,
   // 用 length 记长度会在裁剪后回滚出错(数组变短,length 赋值会补出空洞)
   const messagesBefore = session.messages.slice()
+  const transcriptBefore = session.transcript.slice()
   const msgLoggedBefore = session.msgLogged ?? 0
   const narrativeMemoryBefore = session.narrativeMemory
   const contextStatsBefore = session.lastContextStats
   try {
-    return await runTurnInner(session, userContent, countTurn, protocol, callbacks, preserveLastText, stage)
+    return await runTurnInner(session, userContent, countTurn, protocol, callbacks, preserveLastText, stage, transcriptPlayer)
   } catch (e) {
     session.state = stateBefore
     session.messages = messagesBefore
+    session.transcript = transcriptBefore
     session.msgLogged = msgLoggedBefore
     session.narrativeMemory = narrativeMemoryBefore
     session.lastContextStats = contextStatsBefore
@@ -350,13 +367,48 @@ async function runTurn(
   }
 }
 
+const NARRATIVE_STAGES = new Set<TranscriptStage>(['opening', 'turn', 'reasoning', 'accuse'])
+
+function isNarrativeStage(stage: string): stage is TranscriptStage {
+  return NARRATIVE_STAGES.has(stage as TranscriptStage)
+}
+
+/** 用完整 transcript 重建当前消息链(只保留玩家输入 + 正文,不含工具协议)。 */
+function syncMessagesFromTranscript(session: GameSession): void {
+  session.messages = transcriptToMessages(session.transcript)
+  session.msgLogged = session.messages.length
+}
+
 /**
- * 回合成功后压缩历史:只保留玩家行动与最终正文,避免 tool_calls/tool 消息污染上下文。
- * 关键:buildMessages 裁剪历史是原地生效的,不能再拿回合开始前的 before 快照拼回去,
- * 否则每回合都会把已裁掉的消息重新长回来(内存无限增长)。
- * 这里从当前 session.messages 中定位本回合玩家消息,保留它之前的(已被裁剪的)历史。
+ * 回合成功后提交 transcript:
+ * - 完整 transcript 模式(叙事默认):把本回合「玩家原文 + AI 完整正文」追加进 transcript,
+ *   再用 transcript 全量重建 messages——工具调用/引擎修正/选项列表都不会留在上下文里;
+ * - 旧压缩模式(fullNarrativeContext=false,仅测试基线):保留原滑动窗口 + NarrativeMemory 行为。
+ *
+ * 关键:玩家输入和正文都不摘要、不截断;只裁剪工具协议和冗余状态。
  */
-function compactHistory(session: GameSession, before: LlmMessage[], userContent: string, finalText: string, stage = 'turn'): void {
+function commitTranscript(
+  session: GameSession,
+  before: LlmMessage[],
+  userContent: string,
+  finalText: string,
+  stage = 'turn',
+  transcriptPlayer?: string,
+): void {
+  if (session.fullNarrativeContext !== false && isNarrativeStage(stage)) {
+    const player = formatPlayerEntry(stage, transcriptPlayer ?? extractAction(userContent))
+    session.transcript = appendTranscriptEntry(session.transcript, {
+      turnId: String(session.state.turnId ?? ''),
+      // 玩家行动/最终指控在 finishTurn 之前提交,回合号要预加 1;开局/推理不增加回合数
+      turnNumber: session.state.turnCount + (stage === 'turn' || stage === 'accuse' ? 1 : 0),
+      stage,
+      player,
+      narration: finalText,
+    })
+    syncMessagesFromTranscript(session)
+    return
+  }
+  // 旧压缩模式:后续 buildMessages 的 trimHistory 会继续维护 NarrativeMemory
   const action =
     stage === 'reasoning'
       ? '提交推理'
@@ -387,7 +439,11 @@ async function runTurnInner(
   callbacks: StreamCallbacks = {},
   preserveLastText = false,
   stage = 'turn',
+  transcriptPlayer?: string,
 ): Promise<GameState> {
+  // 完整 transcript 模式:每回合开始先用 transcript 重建消息链,清掉上一回合的
+  // 工具协议/引擎修正/选项兜底残留(玩家输入与正文原文在 transcript 中完整保留)
+  if (session.fullNarrativeContext !== false && isNarrativeStage(stage)) syncMessagesFromTranscript(session)
   // 回合身份:每次 runTurn 一个新 turnId;submit_turn 用它做幂等,异常回滚时随 stateBefore 一起恢复
   beginTurn(session, stage)
   // 本回合开始前的干净历史:成功后把本回合压成「玩家行动 → 正文」两条,
@@ -542,7 +598,7 @@ async function runTurnInner(
     if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks, stage)
     // 回合收尾:最终 AP 归零才开放终局判定(中途扣费又被奖励恢复不误触发)
     session.state = checkApExhausted(session.state)
-    compactHistory(session, historyBefore, userContent, finalText, stage)
+    commitTranscript(session, historyBefore, userContent, finalText, stage, transcriptPlayer)
     return finishTurn(session, finalText, countTurn, finalReasoning, playerAction, preserveLastText)
   }
 
@@ -556,7 +612,7 @@ async function runTurnInner(
     if (!noOptionsRound) await ensureOptions(session, countTurn, hasSetOptions, callbacks, stage)
   }
   session.state = checkApExhausted(session.state)
-  compactHistory(session, historyBefore, userContent, finalText, stage)
+  commitTranscript(session, historyBefore, userContent, finalText, stage, transcriptPlayer)
   // 终局(指控/社交失败)回合:保留上一回合剧情正文(否则 phase 置 ended 后这里把 lastText 覆盖为空,主正文区被清空)
   return finishTurn(session, finalText, countTurn, finalReasoning, playerAction, preserveLastText)
 }
@@ -816,6 +872,7 @@ export const REVIEW_TRUTH_PROMPT = `【真相审查】请扮演独立的逻辑�
 3. keyEvidence 每条是否「线索→结论」闭环,且结论唯一指向真相?有无牵强联想?是否过度依赖物证(玩家无法直观理解的专业物件/长篇细节)?关键证据是否以对话/证词矛盾/人物关系为主?
 4. 误导(若有)是否基于事实、有解除方法?按难度核对强度:难度越高误导越深(标准=查深可识破;困难=误导链在可查范围内站得住、只留细节暗门);误导必须「能支撑错误结论」(否则玩家不会信、没有反转)又「留有一两处细节暗门供查深识破」(否则玩家无从洗清)。
 5. 整体有无逻辑矛盾?玩家按 keyEvidence 调查,能否以当前难度合理地解出真相?
+6. 设计期解法审查:每条核心证据的 accessPaths 是否指向真实存在的 npc/location/item_combine、条件是否能在游戏中被触发?minimalSolutionPath 是否给出、requiredEvidenceIds 是否都存在于 keyEvidence、estimatedAp 是否在当前难度与 AP 预算内?至少存在一条完整可玩解法;允许单证人/纯物证/无证人。缺少 minimalSolutionPath 或 accessPaths 明显不可达时判 FAIL。
 输出固定格式,禁止输出其他内容:
 审查结论:PASS 或 FAIL
 修改意见:(FAIL 时给出具体问题清单供修正;PASS 时留空)
@@ -885,7 +942,16 @@ export async function startGame(
     .replace('{{caseName}}', caseName)
     .replace('{{sceneDescPart}}', sceneDesc ? `(${sceneDesc})` : '')
     .replace('{{difficulty}}', difficulty) + memo
-  await runTurn(session, content, false, undefined, callbacks, false, 'opening')
+  await runTurn(
+    session,
+    content,
+    false,
+    undefined,
+    callbacks,
+    false,
+    'opening',
+    `场景《${caseName}》 难度:${difficulty}`,
+  )
 
   // 兜底:AI 漏调 start_game 时强制回弹补调(否则阶段不切换,界面停留在难度选择)
   if (session.state.phase !== 'playing') {
@@ -900,6 +966,8 @@ export async function startGame(
   if (session.state.phase === 'playing' && session.state.options.length === 0) {
     await ensureOptions(session, true, false, callbacks, 'opening')
   }
+  // 选项兜底会向 messages 追加引擎指令/工具消息;transcript 模式下落盘前重建,保证快照干净
+  if (session.fullNarrativeContext !== false) syncMessagesFromTranscript(session)
   // 回放动作覆盖:开局消息是引擎指令(「玩家选择了场景…请调用 start_game」),
   // 直接显示会泄漏指令原文,换成简短的人类可读描述
   session.state = { ...session.state, lastAction: `开局:场景《${caseName}》 难度:${difficulty}` }
@@ -941,6 +1009,7 @@ export async function mindPalaceSubmit(session: GameSession, hypothesis: string,
     callbacks,
     false,
     'reasoning',
+    hypothesis,
   )
   // 兜底:模型只写正文、漏调 feedback_mind_palace 时强制补一轮
   if (!session.state.mindPalace.mode || !session.state.mindPalace.feedback) {
@@ -951,6 +1020,7 @@ export async function mindPalaceSubmit(session: GameSession, hypothesis: string,
       'reasoning',
     )
   }
+  if (session.fullNarrativeContext !== false) syncMessagesFromTranscript(session)
   // 推理全文不放「行动」行(太长且玩家刚提交过),显示简短动作
   session.state = { ...session.state, lastAction: '提交推理' }
   return session.state
@@ -984,6 +1054,7 @@ export async function accuse(
     callbacks,
     false,
     'accuse',
+    accusation,
   )
   // 兜底:模型只写后日谈、漏调 accuse 时强制补一轮结算
   if (String(session.state.phase) !== 'ended') {
@@ -994,6 +1065,7 @@ export async function accuse(
       'accuse',
     )
   }
+  if (session.fullNarrativeContext !== false) syncMessagesFromTranscript(session)
   // 「行动」行只显示简短动作,不把引擎协议全文(「正文:判定结算后…」)回显成行动
   session.state = { ...session.state, lastAction: '最终指控' }
   refreshEvidenceSnapshot(session)

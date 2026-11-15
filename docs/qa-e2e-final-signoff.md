@@ -1,0 +1,70 @@
+# 最终指控真实模型 E2E 签收（qa-e2e-final-signoff）
+
+- 日期：2026-11-16
+- 基线：master（本文件同批次提交）
+- 目标：真实模型跑通 win / lose 两条最终指控路径，并签收
+- 结论：**未签收（外部额度阻断）**
+
+## 1. 本轮已完成的代码修复
+
+| 缺陷 | 修复 | 验证 |
+|---|---|---|
+| E2E-FINAL-02 reason 与 verdict 矛盾 | judgeClaim 的 reason 由结构化 floor / requiredMissing 合成 | scripts/claim-test.ts 27 通过 |
+| E2E-FINAL-03 pending 路径 missingEvidenceIds 丢失 | accuse pending 路径按 requiredEvidenceIds + evidenceDiscovered 差集计算 | scripts/claim-test.ts 27 通过 |
+| LC-12 judgeClaim 未进入 Run/Trace | judgeClaim 的 chatCompletion 传 runId/turn | claim-test 断言 runId/turn |
+| floor=0 被抬到 1 | resolveEvidenceFloor 保留 0 | claim-test 覆盖 |
+| E2E 脚本无断言、失败也写通过 | win 提交裁决前断言 review.success===true；lose 断言 false；校验 missingEvidenceIds 差集与 reason 一致性 | 脚本静态/失败路径已验证 |
+
+## 2. 真实模型复跑记录
+
+命令：
+
+    cd C:\Users\Administrator\Desktop\游戏记录\mystery-engine
+    npx tsx scripts/e2e-final-engine.ts win
+
+结果文件：logs/e2e-final/engine-win.json
+
+    {
+      "mode": "win",
+      "model": "deepseek-chat",
+      "assertions": [],
+      "assertionsPassed": false,
+      "error": "LLM 请求失败 (402): Insufficient Balance (request_id: 13304e02-f122-4eb2-8260-0033816b57de)"
+    }
+
+- 失败发生在 requestSceneOptions 的第一个 LLM 请求，未进入真相/回合/判定。
+- 不是代码断言失败，也不是模型输出问题；是本机 .env 中 DeepSeek 账户余额不足。
+- lose 模式未运行：同一 Key 第一个请求即 402，继续跑没有意义。
+
+## 3. 为什么不能签收
+
+签收标准是「真实模型 win + lose 均符合预期」。本轮只验证到：
+
+- 静态门禁：npm run typecheck:all、npm test、npm run build 全通过；
+- 判定审计单测：reason / missingEvidenceIds / floor=0 / runId-turn 全部通过；
+- 真实模型：被 402 Insufficient Balance 阻断。
+
+因此 **不写「签收通过」**，也不伪造 win/lose 报告。
+
+## 4. 解除阻断后的复跑命令
+
+充值或换一个可用的 OpenAI 兼容端点后：
+
+    # 方式 A：继续用 .env 的 DEEPSEEK_API_KEY
+    npx tsx scripts/e2e-final-engine.ts win
+    npx tsx scripts/e2e-final-engine.ts lose
+
+    # 方式 B：临时换端点/Key（不写入仓库）
+    $env:LLM_ENDPOINT="https://your-endpoint/v1/chat/completions"
+    $env:LLM_MODEL="your-model"
+    $env:LLM_API_KEY="sk-..."
+    npx tsx scripts/e2e-final-engine.ts win
+    npx tsx scripts/e2e-final-engine.ts lose
+
+预期：
+
+- win：review.success===true，ending.result===win，lastJudgment.missingEvidenceIds 为空，reason 不以「未达到最低证据门槛/缺少核心证据」开头；
+- lose：review.success===false，ending.result===lose，reason 与 success 不矛盾；
+- 两条命令退出码 0，logs/e2e-final/engine-{win,lose}.json 的 assertionsPassed=true。
+
+完成后把本文件结论改为「签收通过」，并附两条运行的时间/模型/关键 judgment JSON。

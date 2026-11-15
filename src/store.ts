@@ -24,6 +24,7 @@ import type { ClaimReview } from './engine/claim'
 import type { HumanGateDecision } from './governance/pipeline-types'
 import { accuseWithClaim, judgeClaim } from './engine/claim'
 import type { StreamCallbacks, LlmMessage } from './engine/llm'
+import { transcriptFromMessages, transcriptToMessages } from './engine/transcript'
 import { clearTurnFlags } from './engine/state'
 import {
   getArchive,
@@ -246,7 +247,10 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     // 回合前快照:治理中心 Turn 记录用。stateBefore 必须是深拷贝——
     // 引擎在回合内会原地改 lastReward 等字段，浅引用会让「之前」也变成之后。
     const stateBefore = cloneGameState(s.session.state)
-    const messagesBefore = s.session.messages.slice()
+    // 完整 transcript 模式下,行动前快照直接用 transcript 重建,避免上一回合兜底残留进入分支快照
+    const messagesBefore = s.session.fullNarrativeContext !== false
+      ? transcriptToMessages(s.session.transcript)
+      : s.session.messages.slice()
     const turnBefore = {
       ap: stateBefore.ap,
       clues: stateBefore.clues.length,
@@ -845,7 +849,7 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
         if (body) history.push({ turn: history.length + 1, action: String(m.content ?? '').replace(/^【行动】玩家:/, ''), text: body, reward: null, warning: null })
       }
       set((s) => ({
-        session: { ...s.session, state: cloneGameState(cp.state), messages, runId, msgLogged: 0, turnSeq: cp.turnNumber, narrativeMemory: cp.narrativeMemory ?? undefined, pipelinePause: undefined, evidenceSnapshot: undefined },
+        session: { ...s.session, state: cloneGameState(cp.state), messages, transcript: transcriptFromMessages(messages), runId, msgLogged: 0, turnSeq: cp.turnNumber, narrativeMemory: cp.narrativeMemory ?? undefined, pipelinePause: undefined, evidenceSnapshot: undefined },
         history,
         archived: false,
         endingOpen: false,
@@ -878,7 +882,7 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
         if (body) history.push({ turn: history.length + 1, action: String(m.content ?? '').replace(/^【行动】玩家:/, ''), text: body, reward: null, warning: null })
       }
       set((s) => ({
-        session: { ...s.session, state: cloneGameState(cp.state), messages, runId: run.runId, msgLogged: 0, turnSeq: cp.turnNumber, narrativeMemory: cp.narrativeMemory ?? undefined, pipelinePause: undefined, evidenceSnapshot: undefined },
+        session: { ...s.session, state: cloneGameState(cp.state), messages, transcript: transcriptFromMessages(messages), runId: run.runId, msgLogged: 0, turnSeq: cp.turnNumber, narrativeMemory: cp.narrativeMemory ?? undefined, pipelinePause: undefined, evidenceSnapshot: undefined },
         history, archived: false, endingOpen: false, branchId, error: null,
       }))
     },
@@ -913,8 +917,9 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
           s.session.state = previousState
           throw e
         }
-        // 切换成功后再清空旧局消息;旧局正文/结局不能泄漏进新场景
+        // 切换成功后再清空旧局消息与 transcript;旧局正文/结局不能泄漏进新场景
         s.session.messages = []
+        s.session.transcript = []
         s.session.runId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
         set(() => ({ history: [], archived: false, endingOpen: false }))
         return s.session.state

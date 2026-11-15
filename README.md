@@ -9,10 +9,12 @@
 > 这一节是当前真实状态；后面的章节保留历史设计细节，二者冲突时以本节和 `docs/` 为准。
 
 - **Phase 1-6 已完成**：EvidenceRegistry / JudgmentEngine、PipelineRuntime、ContextBuilder / NPC Knowledge、v2 GameShell / Graph Artist、受控治理 Agent、全量 E2E。
-- **测试**：`npm test` **488 通过 / 0 失败**（pipeline 84、edge 60、schema-trace 35、domain 56、graph 5、turn 48、context 53、operator 67、QA-D 49）。
-- **真实模型**：`win-test`（deepseek-chat）通过——AP 5→0、线索 11 条、推理反馈正常、最终 win/真相大白。
+- **2026-11-16 增量**：完整 NarrativeTranscript（玩家原文 + AI 正文全量保留，工具协议不进上下文）、accessPaths / minimalSolutionPath 真相契约、HumanGate / truth resume（store + UI + 刷新恢复）、最终判定 reason / missingEvidenceIds 审计、第二轮视觉复测。
+- **测试**：`npm test` **563 通过 / 0 失败**（16 个脚本，含 pipeline 85、edge 62、schema-trace 56、turn 48、truth-gate 25、transcript 28、context 53、operator 67、claim 27、access-paths 35）。
+- **真实模型**：`win-test`（deepseek-chat）历史通过；最终指控真实模型 E2E 因本机 Key **402 Insufficient Balance 未签收**，修复与复跑命令见 `docs/qa-e2e-final-signoff.md`。
 - **默认界面**：v2 GameShell（调查板 / 故事流 / 线索图 / 行动 Dock）；经典 MainPlay 可从 HUD 切回。
-- **治理中心**：11 个页面，含流程画布、提示词、输出 Schema、模型路由、Run/Trace、治理 Agent。
+- **视觉基线**：桌面 1440×900 / 移动 390×844 × 夜间/日间 48 张截图，0 页面错误、0 低对比度正文，见 `docs/qa-visual-full-v2.md`。
+- **治理中心**：12 个页面，含流程画布、提示词、输出 Schema、模型路由、Run/Trace、治理 Agent。
 - **架构文档**：
   - `docs/架构全景.html`（全中文可交互全景）
   - `docs/新架构.md`

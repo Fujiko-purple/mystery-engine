@@ -1,5 +1,7 @@
 # 最终 E2E 专项报告（qa-e2e-final）
 
+> 2026-11-16 复测：E2E-FINAL-02/03 已修复并有单测；真实模型复跑被 402 Insufficient Balance 阻断，**未签收**。详见 docs/qa-e2e-final-signoff.md。
+
 - 日期：2026-11-16
 - 仓库：mystery-engine
 - 基线：271315c（测试开始时工作区无功能代码改动）
