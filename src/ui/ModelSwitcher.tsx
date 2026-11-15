@@ -44,7 +44,7 @@ export function ModelSwitcher() {
         title={busy ? 'AI 思考中,本回合结束后可切换' : '选择模型(下一回合生效)'}
       >
         <Icon name="brain" size={14} className="mr-1.5 inline-block" />
-        <span className="max-w-[9rem] truncate align-middle">{currentLabel}</span>
+        <span className="max-w-[5rem] truncate align-middle sm:max-w-[9rem]">{currentLabel}</span>
       </button>
 
       <ModalFrame

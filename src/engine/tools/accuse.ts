@@ -95,6 +95,7 @@ export const accuse: ToolDef = {
     const pending = state.pendingClaimVerdict ?? null
     const evidenceFloor = truth ? Math.max(1, Number(truth.minEvidenceFloor ?? 1)) : 0
     const evidenceFloorOk = !truth || (synced.evidenceDiscovered?.length ?? 0) >= evidenceFloor
+    const missingRequired = truth?.requiredEvidenceIds?.filter((id) => !(synced.evidenceDiscovered ?? []).includes(id)) ?? []
     const success = (pending ? pending.success : judgment ? judgment.success : args.result === 'success') && evidenceFloorOk
     // AI 漏写结局摘要时用真相兜底(否则档案 summary 空,档案库/防同质化拿不到内容)
     const summary =
@@ -112,7 +113,7 @@ export const accuse: ToolDef = {
       conclusionMatched: pending?.conclusionMatched ?? judgment?.conclusionMatched ?? false,
       evidenceMatched: (pending?.evidenceMatched ?? judgment?.evidenceMatched ?? false) && evidenceFloorOk,
       success,
-      missingEvidenceIds: pending ? [] : judgment?.missingEvidenceIds ?? [],
+      missingEvidenceIds: pending ? missingRequired : judgment?.missingEvidenceIds ?? [],
       citedClueIds: pending?.citedClueIds ?? cited,
       reason: !evidenceFloorOk ? '未发现足够证据,不能成立指控' : pending?.reason ?? judgment?.reason ?? (success ? 'AI 判定成功(无结构化真相)' : 'AI 判定失败(无结构化真相)'),
       confidence: pending?.confidence ?? judgment?.confidence ?? (success ? 1 : 0),

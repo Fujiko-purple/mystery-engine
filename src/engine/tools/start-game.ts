@@ -33,12 +33,17 @@ export const start_game: ToolDef = {
     // 案件名与地点分离:caseName 由选场景时冻结,start_game 只更新「当前地点」。
     // 之前两者共用一个字段,玩家中途 set_scene 移动后,档案/重玩会把地点名当案件名。
     const sceneName = String(args.sceneName ?? state.sceneName)
+    // 案件越大,调查预算越高;难度只做小调整,避免复杂多地点案件被 5 AP 逼死
+    const keyCount = state.caseTruth?.keyEvidence.length ?? 0
+    const difficultyAdjust = difficulty === '简单' ? 1 : difficulty === '困难' ? -1 : 0
+    const maxAp = Math.max(4, Math.min(10, 5 + (keyCount >= 6 ? 2 : keyCount >= 5 ? 1 : 0) + difficultyAdjust))
     return {
       state: {
         ...state,
         phase: 'playing',
         difficulty: difficulty as Difficulty,
-        ap: 5,
+        ap: maxAp,
+        maxAp,
         negativeImpacts: 0,
         caseName: state.caseName || sceneName || '未命名案件',
         sceneName,

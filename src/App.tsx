@@ -29,7 +29,7 @@ export default function App() {
     void loadWallpapers()
   }, [loadArchive, loadWallpapers])
 
-  const inGame = state.phase === 'playing' || state.phase === 'ended'
+  const inGame = state.phase === 'playing' || state.phase === 'final-call' || state.phase === 'ended'
   const v2 = inGame && uiMode === 'v2'
 
   return (

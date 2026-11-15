@@ -364,3 +364,7 @@ html[data-theme='light'] [class*='bg-violet-500/15'],
 html[data-theme='light'] [class*='bg-violet-500/10'] { background-color: #ede9fe !important; }
 html[data-theme='light'] [class*='bg-amber-500/10'] { background-color: #fef3c7 !important; }
 html[data-theme='light'] [class*='bg-emerald-500/10'] { background-color: #d1fae5 !important; }
+
+/* 夜间辅助文字提高可读性(小字号说明/标签) */
+html[data-theme='dark'] [class*='text-slate-500'] { color: #a8b3c4 !important; }
+html[data-theme='dark'] [class*='text-slate-600'] { color: #94a3b8 !important; }

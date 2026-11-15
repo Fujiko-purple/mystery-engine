@@ -94,15 +94,15 @@ export function Hud() {
         {state.turnCount > 0 && <span className="text-xs text-slate-500">回合 {state.turnCount}</span>}
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-4">
         {busy && <span className="animate-pulse text-xs text-violet-300">AI 思考中...</span>}
         <button
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
           className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
           title={theme === 'dark' ? '切换到日间模式' : '切换到夜间模式'}
         >
-          <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={14} className="mr-1.5 inline-block" />
-          {theme === 'dark' ? '日间' : '夜间'}
+          <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={14} className="sm:mr-1.5 inline-block" />
+          <span className="hidden sm:inline">{theme === 'dark' ? '日间' : '夜间'}</span>
         </button>
         {/* 游玩中切换模型(下一回合生效) */}
         <ModelSwitcher />
@@ -112,8 +112,8 @@ export function Hud() {
           className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
           title="查看当前/历史案件的版本与快照"
         >
-          <Icon name="network" size={14} className="mr-1.5 inline-block" />
-          案件版本
+          <Icon name="network" size={14} className="sm:mr-1.5 inline-block" />
+          <span className="hidden sm:inline">案件版本</span>
         </button>
         {inGame && (
           <button
@@ -125,8 +125,8 @@ export function Hud() {
             }`}
             title="切换界面:经典 MainPlay / v2 三栏调查板"
           >
-            <Icon name={uiMode === 'v2' ? 'scroll' : 'gamepad'} size={14} className="mr-1.5 inline-block" />
-            {uiMode === 'v2' ? '经典界面' : 'v2 调查板'}
+            <Icon name={uiMode === 'v2' ? 'scroll' : 'gamepad'} size={14} className="sm:mr-1.5 inline-block" />
+            <span className="hidden sm:inline">{uiMode === 'v2' ? '经典界面' : 'v2 调查板'}</span>
           </button>
         )}
         {/* 设置 / 治理中心:模型、提示词、流程、运行记录、外观、档案库 */}
@@ -135,8 +135,8 @@ export function Hud() {
           className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
           title="设置 / 治理中心"
         >
-          <Icon name="cog" size={14} className="mr-1.5 inline-block" />
-          设置
+          <Icon name="cog" size={14} className="sm:mr-1.5 inline-block" />
+          <span className="hidden sm:inline">设置</span>
         </button>
       </div>
 

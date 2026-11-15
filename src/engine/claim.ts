@@ -91,7 +91,9 @@ export async function judgeClaim(
       rawText, targetText, conclusionText, citedEvidenceIds: [...new Set(cited)],
       unmappedQuotes: Array.isArray(args.unmappedQuotes) ? args.unmappedQuotes.map((q) => String(q ?? '').trim()).filter(Boolean) : [],
       success,
-      reason: String(args.reason ?? (success ? '指控成立' : '指控不成立')),
+      reason: !evidenceFloorOk
+        ? '已发现证据不足(需要 ' + evidenceFloor + ' 条,当前 ' + evidence.length + ' 条),指控不成立'
+        : String(args.reason ?? (success ? '指控成立' : '指控不成立')),
       targetMatched, conclusionMatched, evidenceMatched,
       citedClueIds: [...new Set(cited)],
       confidence: success ? 0.9 : 0.8,
