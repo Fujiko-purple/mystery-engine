@@ -37,6 +37,9 @@ import { logAppend, logClear, turnAppend } from './log'
 import { getLlmConfig } from './config'
 import { cloneGameState, diffGameState } from './governance/trace'
 import { CheckpointStore, createCheckpoint, type SnapshotMessage } from './domain/checkpoints'
+import { PROMPT_DEFS } from './governance/prompt-defs'
+import { loadPipelineTopology } from './governance/stage-registry'
+import { TOOLS } from './engine/tools'
 
 export const checkpointStore = new CheckpointStore()
 
@@ -48,10 +51,13 @@ function hashText(value: string): string {
 
 function makeRunManifest(runId: string, truth?: import('./engine/types').CaseTruth | null) {
   const cfg = getLlmConfig('turn')
+  const promptHashes = Object.fromEntries(PROMPT_DEFS.map((p) => [p.id, hashText(p.defaultText)]))
   return {
     runId, engineVersion: '0.0.0', provider: cfg.name, model: cfg.model || cfg.models?.[0]?.id || '',
-    promptHashes: {}, schemaHashes: {},
-    pipelineTopologyHash: '', rulesetHash: 'default',
+    promptHashes,
+    schemaHashes: { tools: hashText(JSON.stringify(TOOLS)) },
+    pipelineTopologyHash: hashText(JSON.stringify(loadPipelineTopology())),
+    rulesetHash: hashText(JSON.stringify(promptHashes)),
     caseTruthHash: truth ? hashText(JSON.stringify(truth)) : undefined,
     createdAt: Date.now(),
   }
