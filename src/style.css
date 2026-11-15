@@ -318,7 +318,8 @@ html[data-theme='light'] [class*='text-slate-300'] {
 html[data-theme='light'] [class*='text-slate-400'],
 html[data-theme='light'] [class*='text-slate-500'],
 html[data-theme='light'] [class*='text-slate-600'] {
-  color: #6b6459 !important;
+  /* 日间小字对比度:比旧 #6b6459 再深一档,避免 10–12px 文字落在 4.5 边界 */
+  color: #5f584e !important;
 }
 html[data-theme='light'] [class*='border-slate-'] {
   border-color: #d8d0c2 !important;
@@ -352,6 +353,7 @@ html[data-theme='light'] ::-webkit-scrollbar-thumb {
 }
 
 html[data-theme='light'] [class*='text-amber-'] { color: #8a5a12 !important; }
+html[data-theme='light'] [class*='text-yellow-'] { color: #854d0e !important; }
 html[data-theme='light'] [class*='text-violet-'] { color: #6d28d9 !important; }
 html[data-theme='light'] [class*='text-green-'] { color: #166534 !important; }
 html[data-theme='light'] [class*='text-red-'] { color: #b91c1c !important; }
@@ -364,6 +366,8 @@ html[data-theme='light'] [class*='bg-violet-500/15'],
 html[data-theme='light'] [class*='bg-violet-500/10'] { background-color: #ede9fe !important; }
 html[data-theme='light'] [class*='bg-amber-500/10'] { background-color: #fef3c7 !important; }
 html[data-theme='light'] [class*='bg-emerald-500/10'] { background-color: #d1fae5 !important; }
+html[data-theme='light'] [class*='bg-emerald-950'],
+html[data-theme='light'] [class*='bg-emerald-900'] { background-color: #d1fae5 !important; }
 
 /* 夜间辅助文字提高可读性(小字号说明/标签) */
 html[data-theme='dark'] [class*='text-slate-500'] { color: #a8b3c4 !important; }

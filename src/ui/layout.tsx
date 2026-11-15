@@ -55,7 +55,7 @@ export function GameBackground({ children, wide = false }: { children: ReactNode
 }
 
 /** 难度徽章(简单=绿/标准=黄/困难=红),供 HUD 使用 */
-function DifficultyBadge({ difficulty }: { difficulty: string }) {
+function DifficultyBadge({ difficulty, className = '' }: { difficulty: string; className?: string }) {
   const color =
     difficulty === '简单'
       ? 'bg-green-500/15 text-green-300'
@@ -63,7 +63,7 @@ function DifficultyBadge({ difficulty }: { difficulty: string }) {
         ? 'bg-yellow-500/15 text-yellow-300'
         : 'bg-red-500/15 text-red-300'
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${color}`}>
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${color} ${className}`}>
       <Icon name="cog" size={11} />
       {difficulty}
     </span>
@@ -83,22 +83,22 @@ export function Hud() {
   const inGame = state.phase === 'playing' || state.phase === 'final-call' || state.phase === 'ended'
 
   return (
-    <div className="sticky top-2 z-40 mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/60 bg-slate-950/85 px-4 py-2.5 shadow-lg backdrop-blur">
-      <div className="flex items-center gap-3 text-sm text-slate-300">
-        <Icon name="search" size={18} className="text-amber-400/70" />
-        <span className="font-semibold">{state.caseName || state.sceneName || '推理游戏引擎'}</span>
+    <div className="sticky top-2 z-40 mb-3 flex flex-nowrap items-center justify-between gap-2 rounded-xl border border-slate-700/60 bg-slate-950/85 px-3 py-2 shadow-lg backdrop-blur sm:mb-6 sm:flex-wrap sm:gap-3 sm:px-4 sm:py-2.5">
+      <div className="flex min-w-0 items-center gap-2 text-sm text-slate-300 sm:gap-3">
+        <Icon name="search" size={18} className="shrink-0 text-amber-400/70" />
+        <span className="truncate font-semibold">{state.caseName || state.sceneName || '推理游戏引擎'}</span>
         {state.caseName && state.sceneName && state.sceneName !== state.caseName && (
-          <span className="text-xs text-slate-500">{state.sceneName}</span>
+          <span className="hidden text-xs text-slate-500 sm:inline">{state.sceneName}</span>
         )}
-        {state.difficulty && <DifficultyBadge difficulty={state.difficulty} />}
-        {state.turnCount > 0 && <span className="text-xs text-slate-500">回合 {state.turnCount}</span>}
+        {state.difficulty && <DifficultyBadge difficulty={state.difficulty} className="hidden sm:inline-flex" />}
+        {state.turnCount > 0 && <span className="hidden shrink-0 text-xs text-slate-500 sm:inline">回合 {state.turnCount}</span>}
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-4">
-        {busy && <span className="animate-pulse text-xs text-violet-300">AI 思考中...</span>}
+      <div className="flex shrink-0 flex-nowrap items-center justify-end gap-1 sm:flex-wrap sm:gap-4">
+        {busy && <span className="hidden animate-pulse text-xs text-violet-300 sm:inline">AI 思考中...</span>}
         <button
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+          className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 sm:px-3 text-xs text-slate-400 transition hover:text-slate-200"
           title={theme === 'dark' ? '切换到日间模式' : '切换到夜间模式'}
         >
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={14} className="sm:mr-1.5 inline-block" />
@@ -109,7 +109,7 @@ export function Hud() {
         {/* 界面壳切换:经典 MainPlay ↔ v2 三栏调查板(只换渲染,不动游戏状态) */}
         <button
           onClick={() => setTimelineOpen(true)}
-          className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+          className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 sm:px-3 text-xs text-slate-400 transition hover:text-slate-200"
           title="查看当前/历史案件的版本与快照"
         >
           <Icon name="network" size={14} className="sm:mr-1.5 inline-block" />
@@ -118,7 +118,7 @@ export function Hud() {
         {inGame && (
           <button
             onClick={() => setUiMode(uiMode === 'v2' ? 'classic' : 'v2')}
-            className={`rounded-lg border px-3 py-1.5 text-xs transition ${
+            className={`rounded-lg border px-2.5 py-1.5 text-xs transition sm:px-3 ${
               uiMode === 'v2'
                 ? 'border-amber-500/50 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
                 : 'border-slate-700 surface text-slate-400 hover:text-slate-200'
@@ -132,7 +132,7 @@ export function Hud() {
         {/* 设置 / 治理中心:模型、提示词、流程、运行记录、外观、档案库 */}
         <button
           onClick={() => setSettingsOpen(true)}
-          className="rounded-lg border border-slate-700 surface px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+          className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 sm:px-3 text-xs text-slate-400 transition hover:text-slate-200"
           title="设置 / 治理中心"
         >
           <Icon name="cog" size={14} className="sm:mr-1.5 inline-block" />

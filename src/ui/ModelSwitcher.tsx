@@ -40,11 +40,11 @@ export function ModelSwitcher() {
       <button
         onClick={() => setOpen(true)}
         disabled={busy}
-        className="rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200 disabled:opacity-50"
+        className="rounded-lg border border-slate-700 bg-slate-900/60 px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200 disabled:opacity-50 sm:px-3"
         title={busy ? 'AI 思考中,本回合结束后可切换' : '选择模型(下一回合生效)'}
       >
-        <Icon name="brain" size={14} className="mr-1.5 inline-block" />
-        <span className="max-w-[5rem] truncate align-middle sm:max-w-[9rem]">{currentLabel}</span>
+        <Icon name="brain" size={14} className="inline-block sm:mr-1.5" />
+        <span className="hidden max-w-[5rem] truncate align-middle sm:inline sm:max-w-[9rem]">{currentLabel}</span>
       </button>
 
       <ModalFrame
