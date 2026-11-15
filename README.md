@@ -12,7 +12,7 @@
 - **测试**：`npm test` **457 通过 / 0 失败**（pipeline 84、edge 60、schema-trace 35、domain 56、graph 5、turn 48、context 53、operator 67、QA-D 49）。
 - **真实模型**：`win-test`（deepseek-chat）通过——AP 5→0、线索 11 条、推理反馈正常、最终 win/真相大白。
 - **默认界面**：v2 GameShell（调查板 / 故事流 / 线索图 / 行动 Dock）；经典 MainPlay 可从 HUD 切回。
-- **治理中心**：12 个页面，含流程画布、提示词、输出 Schema、模型路由、Run/Trace、治理 Agent。
+- **治理中心**：11 个页面，含流程画布、提示词、输出 Schema、模型路由、Run/Trace、治理 Agent。
 - **架构文档**：
   - `docs/架构全景.html`（全中文可交互全景）
   - `docs/新架构.md`
