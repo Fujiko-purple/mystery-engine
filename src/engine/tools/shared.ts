@@ -34,6 +34,7 @@ export function validateTruth(t: CaseTruth): string | null {
     if (evidenceIds.has(id)) return `keyEvidence 证据 ID 重复: ${id}`
     evidenceIds.add(id)
   }
+  if (t.minEvidenceFloor !== undefined && (!Number.isInteger(t.minEvidenceFloor) || t.minEvidenceFloor < 0)) return 'minEvidenceFloor 必须是非负整数'
   if (t.requiredEvidenceIds !== undefined && !Array.isArray(t.requiredEvidenceIds)) return 'requiredEvidenceIds 必须是数组'
   for (const ref of t.requiredEvidenceIds ?? []) {
     const id = String(ref ?? '').trim()

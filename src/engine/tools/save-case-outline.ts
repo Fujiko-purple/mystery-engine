@@ -45,6 +45,10 @@ export const save_case_outline: ToolDef = {
         },
         description: '关键证据:至少 1 条(轻推理一条关键证据就够,大案多条);每条尽量给稳定 id 与 aliases',
       },
+      minEvidenceFloor: {
+        type: 'number',
+        description: '终局判定至少需要的已发现证据数(默认 1;简单案件可设 0 明确允许零证据凭结论)',
+      },
       npcs: {
         type: 'array',
         minItems: 1,
