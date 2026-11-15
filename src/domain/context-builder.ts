@@ -533,6 +533,14 @@ export function formatNarrativeMemory(memory: NarrativeMemory | null | undefined
   lines.push(`- 已压缩 ${memory.compactedMessages} 条历史消息 / ${memory.turns.length} 个回合`)
   if (memory.summary) lines.push(`- 调查轨迹:${memory.summary}`)
   if (!options.compact) {
+    if (memory.turns.length) {
+      lines.push('- 已压缩回合的完整行动/正文(不要摘要,保留玩家事实):')
+      for (const turn of memory.turns) {
+        const label = turn.sourceTurn ? '第' + turn.sourceTurn + '回合' : '历史回合'
+        lines.push('  · ' + label + ' 玩家:' + turn.action)
+        if (turn.body) lines.push('    正文:' + turn.body)
+      }
+    }
     if (memory.keyEvents.length) {
       lines.push('- 关键事件索引(保留 action/body 与来源):')
       for (const event of takeHeadTail(memory.keyEvents, 10, 4)) {
@@ -552,8 +560,18 @@ export function formatNarrativeMemory(memory: NarrativeMemory | null | undefined
     if (memory.unresolvedThreads.length) {
       lines.push(`- 未解疑点:${memory.unresolvedThreads.map((item) => clip(item, 40)).join(';')}`)
     }
-  } else if (memory.unresolvedThreads.length) {
-    lines.push(`- 未解疑点:${memory.unresolvedThreads.map((item) => clip(item, 40)).join(';')}`)
+  } else {
+    // 预算压缩时仍保留最早/最近几条 NPC 原话,避免长局丢关键证言
+    if (memory.npcStatements.length) {
+      lines.push('- 关键 NPC 原话索引:')
+      for (const statement of takeHeadTail(memory.npcStatements, 8, 4)) {
+        const turn = statement.sourceTurn ? `[第${statement.sourceTurn}回合] ` : ''
+        lines.push(`  · ${turn}${statement.speaker}:「${clip(statement.quote, 100)}」`)
+      }
+    }
+    if (memory.unresolvedThreads.length) {
+      lines.push(`- 未解疑点:${memory.unresolvedThreads.map((item) => clip(item, 40)).join(';')}`)
+    }
   }
   return lines.join('\n')
 }

@@ -211,7 +211,7 @@ interface GameStore {
   act(text: string): Promise<void>
   submitHypothesis(hypothesis: string): Promise<void>
   /** 一次判定调用:理解玩家主张 + 判定 */
-  prepareAccusation(text: string): Promise<ClaimReview>
+  prepareAccusation(text: string, attachedEvidenceIds?: string[]): Promise<ClaimReview>
   /** 玩家确认后再应用判定并写结局 */
   doAccuseReview(review: ClaimReview): Promise<void>
   /** 从历史快照新建分支并恢复该时刻 */
@@ -718,14 +718,14 @@ export const useGameStore = create<GameStore>((set) => {
     },
 
     /** 一次判定调用:理解玩家主张 + 判定;只返回结果,不改状态 */
-    async prepareAccusation(text: string): Promise<ClaimReview> {
+    async prepareAccusation(text: string, attachedEvidenceIds: string[] = []): Promise<ClaimReview> {
       const s = useGameStore.getState()
       if (s.busy) {
         return { rawText: text, targetText: '', conclusionText: '', citedEvidenceIds: [], unmappedQuotes: [text], success: false, reason: '正在处理中', targetMatched: false, conclusionMatched: false, evidenceMatched: false, citedClueIds: [], confidence: 0, decidedBy: 'judgment-engine' }
       }
       set(() => ({ busy: true, error: null }))
       try {
-        return await judgeClaim(s.session, text, streamCallbacks())
+        return await judgeClaim(s.session, text, streamCallbacks(), attachedEvidenceIds)
       } finally {
         set(() => ({ busy: false }))
       }

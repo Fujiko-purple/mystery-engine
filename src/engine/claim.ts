@@ -53,6 +53,7 @@ export async function judgeClaim(
   session: GameSession,
   rawText: string,
   callbacks: StreamCallbacks = {},
+  attachedEvidenceIds: string[] = [],
 ): Promise<ClaimReview> {
   const truth = session.state.caseTruth
   const evidence = buildEvidenceSnapshot(session.state).narrative.filter((item) => item.discovered)
@@ -69,16 +70,18 @@ export async function judgeClaim(
     ? evidence.map((item) => item.id + ' | ' + item.label + ' | ' + item.description).join('\n')
     : '(无)'
   const system = await loadPrompt('judge-claim', JUDGE_CLAIM_PROMPT)
+  const attached = attachedEvidenceIds.map((id) => String(id ?? '').trim()).filter((id) => validIds.has(id))
   const messages: LlmMessage[] = [
     { role: 'system', content: system },
-    { role: 'user', content: '【案件真相】\n' + JSON.stringify(truth) + '\n\n【已发现证据】\n' + evidenceText + '\n\n【玩家原始主张】\n' + rawText },
+    { role: 'user', content: '【案件真相】\n' + JSON.stringify(truth) + '\n\n【已发现证据】\n' + evidenceText + '\n\n【玩家手动挂载证据】\n' + (attached.join(', ') || '(无)') + '\n\n【玩家原始主张】\n' + rawText },
   ]
   try {
     const result = await chatCompletion(messages, [JUDGE_TOOL], { stage: 'judge_claim', promptId: 'judge-claim', temperature: 0, maxTokens: 900 }, callbacks)
     const args = result.toolCalls.find((item) => item.name === 'submit_verdict')?.args ?? {}
-    const cited = Array.isArray(args.citedEvidenceIds)
-      ? args.citedEvidenceIds.map((id) => String(id ?? '').trim()).filter((id) => validIds.has(id))
-      : []
+    const cited = [
+      ...attached,
+      ...(Array.isArray(args.citedEvidenceIds) ? args.citedEvidenceIds.map((id) => String(id ?? '').trim()).filter((id) => validIds.has(id)) : []),
+    ]
     const targetText = String(args.targetText ?? '').trim()
     const conclusionText = String(args.conclusionText ?? '').trim()
     const targetMatched = args.targetMatched === true

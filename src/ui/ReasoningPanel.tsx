@@ -6,7 +6,7 @@
  * - AP 耗尽时区域高亮,强制最终推理
  */
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useGameStore, selectState } from '../store'
 import { renderAiText } from './renderText'
 import { Icon } from './Icon'
@@ -43,6 +43,15 @@ export function ReasoningPanel() {
   const [accuseText, setAccuseText] = useState('')
   const [claimDraft, setClaimDraft] = useState<ClaimReview | null>(null)
   const [accuseOpen, setAccuseOpen] = useState(false)
+  const [selectedEvidence, setSelectedEvidence] = useState<string[]>([])
+  const discoveredEvidence = useMemo(() => {
+    const seen = new Set<string>()
+    return state.clues.filter((c) => {
+      if (!c.evidenceId || seen.has(c.evidenceId)) return false
+      seen.add(c.evidenceId)
+      return true
+    })
+  }, [state.clues])
 
   const apExhausted = state.ap <= 0
   const ended = state.phase === 'ended'
@@ -99,6 +108,24 @@ export function ReasoningPanel() {
               <div className="rounded-lg border border-red-500/25 bg-red-500/5 p-2 text-[11px] text-red-200/80">
                 提交裁决后本局即告结束。请确认你的推理与依据;系统只解析你的主张,不替你判断输赢。
               </div>
+              {discoveredEvidence.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="text-[11px] text-slate-500">点击引用已发现证据:</span>
+                  {discoveredEvidence.map((clue) => {
+                    const id = clue.evidenceId as string
+                    const on = selectedEvidence.includes(id)
+                    return (
+                      <button
+                        key={id}
+                        onClick={() => setSelectedEvidence((cur) => on ? cur.filter((x) => x !== id) : [...cur, id])}
+                        className={on ? 'rounded-full border border-violet-400/60 bg-violet-500/20 px-2 py-0.5 text-[10px] text-violet-200' : 'rounded-full border border-slate-700 px-2 py-0.5 text-[10px] text-slate-400'}
+                      >
+                        {clue.text.slice(0, 24)}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
               <textarea
                 value={accuseText}
                 onChange={(e) => setAccuseText(e.target.value)}
@@ -109,7 +136,7 @@ export function ReasoningPanel() {
               <button
                 disabled={busy || ended || !accuseText.trim()}
                 onClick={async () => {
-                  const review = await prepareAccusation(accuseText.trim())
+                  const review = await prepareAccusation(accuseText.trim(), selectedEvidence)
                   setClaimDraft(review)
                 }}
                 className="w-full rounded-lg bg-red-600 p-3 font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
@@ -164,6 +191,7 @@ export function ReasoningPanel() {
                     if (useGameStore.getState().error) return
                     setClaimDraft(null)
                     setAccuseText('')
+                    setSelectedEvidence([])
                   }}
                   className="flex-1 rounded-lg bg-red-600 py-2 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
                 >
