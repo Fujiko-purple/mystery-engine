@@ -36,6 +36,9 @@ import {
 import { logAppend, logClear, turnAppend } from './log'
 import { getLlmConfig } from './config'
 import { cloneGameState, diffGameState } from './governance/trace'
+import { CheckpointStore, createCheckpoint, type SnapshotMessage } from './domain/checkpoints'
+
+export const checkpointStore = new CheckpointStore()
 
 /** 场景配图默认风格(贴合二次元壁纸 + 悬疑氛围;玩家可在外观设置覆盖,存 localStorage) */
 const DEFAULT_IMAGE_STYLE = '日系二次元插画,电影级光影,悬疑推理氛围,细腻场景描绘,高细节'
@@ -98,6 +101,9 @@ interface GameStore {
   uiMode: 'classic' | 'v2'
   /** 玩家上次选择的难度(真相生成失败时供「重试」按钮复用) */
   pendingDifficulty: Difficulty | null
+  /** 当前案件实体与分支(Checkpoint 数据层) */
+  caseInstanceId: string | null
+  branchId: string | null
   /** AI 思维链实时流(等待回复期间增量显示) */
   thinkingStream: string
   /** AI 正文实时流:生成期间逐字增量显示(完成后切换为引擎处理后的最终正文 lastText) */
@@ -188,6 +194,7 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     // 回合前快照:治理中心 Turn 记录用。stateBefore 必须是深拷贝——
     // 引擎在回合内会原地改 lastReward 等字段，浅引用会让「之前」也变成之后。
     const stateBefore = cloneGameState(s.session.state)
+    const messagesBefore = s.session.messages.slice()
     const turnBefore = {
       ap: stateBefore.ap,
       clues: stateBefore.clues.length,
@@ -207,6 +214,20 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
     const st = session.state
     const stateAfter = cloneGameState(st)
     const stateDiff = diffGameState(stateBefore, stateAfter)
+    // 为真实行动回合保存行动前/响应后快照(开局/纯流程不计入)
+    const active = useGameStore.getState()
+    if (active.caseInstanceId && active.branchId && stateBefore.turnCount !== stateAfter.turnCount) {
+      const toSnapshotMessages = (messages: typeof session.messages): SnapshotMessage[] => messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+        toolCalls: m.tool_calls?.map((tc) => ({ name: tc.function.name, args: (() => { try { return JSON.parse(tc.function.arguments) as Record<string, unknown> } catch { return {} } })() })),
+      }))
+      const runId = session.runId
+      const before = createCheckpoint({ caseInstanceId: active.caseInstanceId, branchId: active.branchId, runId, kind: 'turn_before', turnNumber: stateBefore.turnCount, state: stateBefore, messages: toSnapshotMessages(messagesBefore), narrativeMemory: session.narrativeMemory ?? null })
+      const after = createCheckpoint({ caseInstanceId: active.caseInstanceId, branchId: active.branchId, runId, kind: 'turn_after', turnNumber: stateAfter.turnCount, state: stateAfter, messages: toSnapshotMessages(session.messages), narrativeMemory: session.narrativeMemory ?? null, calls: useGameStore.getState().turnTools.map((name) => ({ stage: 'turn', toolNames: [name] })) })
+      checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, runId, before)
+      checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, runId, after)
+    }
     if (
       st.lastText &&
       (st.phase === 'playing' || st.phase === 'final-call' || st.phase === 'ended') &&
@@ -356,6 +377,8 @@ export const useGameStore = create<GameStore>((set) => {
     endingOpen: false,
     uiMode: localStorage.getItem('mystery-ui-mode') === 'classic' ? 'classic' : 'v2',
     pendingDifficulty: null,
+    caseInstanceId: null,
+    branchId: null,
     thinkingStream: '',
     streamText: '',
     turnTools: [],
@@ -393,7 +416,7 @@ export const useGameStore = create<GameStore>((set) => {
       if (useGameStore.getState().busy) return Promise.resolve()
       // 新一局:重建 session(清空旧局消息历史,防止旧案内容泄漏进新局上下文;
       // set_scene_options 只重置 state 不动 messages)
-      set(() => ({ history: [], archived: false, endingOpen: false, session: newSession() }))
+      set(() => ({ history: [], archived: false, endingOpen: false, session: newSession(), caseInstanceId: null, branchId: null }))
       void logClear()
       return wrap(set, async (s) => {
         // 刷新本地档案(迁移已由 loadArchive 完成),供防同质化注入最新列表
@@ -592,6 +615,11 @@ export const useGameStore = create<GameStore>((set) => {
           onReasoning: (d) => set((s2) => ({ thinkingStream: s2.thinkingStream + d })),
         }
         await generateTruth(s.session, d, buildHistoryTopics(list), truthCallbacks)
+        // 建立案件实体与原始分支:后续每个回合的 Checkpoint 都挂在这里
+        if (s.session.state.caseTruth) {
+          const rec = checkpointStore.createCase({ caseName: s.session.state.caseName || s.session.state.sceneName || '未命名案件', caseTruth: s.session.state.caseTruth, runId: s.session.runId })
+          set(() => ({ caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId }))
+        }
         // 完整版彩蛋:候选池注入游戏回合上下文(正文层客串,不污染真相结构)
         s.session.easterEggPool = buildEasterEggs(list)
         // 2. 正式开局(真相已入 session.state,导演备忘录自动注入)
