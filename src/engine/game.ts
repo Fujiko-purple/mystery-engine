@@ -11,6 +11,7 @@ import { CASE_DESIGN_CONTRACT } from '../governance/case-design-contract'
 import { buildEvidenceSnapshot, syncEvidenceDiscovery, type EvidenceSnapshot } from './evidence'
 import {
   DEFAULT_CONTEXT_TOKEN_BUDGET,
+  FULL_CONTEXT_TOKEN_BUDGET,
   buildContext,
   mergeNarrativeMemory,
   planHistoryWindow,
@@ -218,7 +219,7 @@ async function buildMessages(session: GameSession, stage = 'turn'): Promise<LlmM
     narrativeMemory: fullNarrative ? null : session.narrativeMemory ?? null,
     settingMemo,
     includeMechanics: !fullNarrative,
-    tokenBudget: DEFAULT_CONTEXT_TOKEN_BUDGET,
+    tokenBudget: fullNarrative ? FULL_CONTEXT_TOKEN_BUDGET : DEFAULT_CONTEXT_TOKEN_BUDGET,
     maxHistoryMessages: fullNarrative ? Number.MAX_SAFE_INTEGER : HISTORY_LIMIT,
   })
   session.lastContextStats = result.stats
