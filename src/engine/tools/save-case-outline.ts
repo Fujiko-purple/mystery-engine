@@ -1,5 +1,5 @@
 import type { ToolDef } from '../tool-def'
-import type { CaseTruth } from '../types'
+import type { CaseTruth, CaseAccessPath } from '../types'
 import { validateTruth } from './shared'
 
 /** 真相预生成:提交本局完整案件真相(权威设定);仅导演环节使用,游戏回合不暴露 */
@@ -39,6 +39,21 @@ export const save_case_outline: ToolDef = {
                 requiredNpc: { type: 'string' },
               },
               description: '解锁条件(全部满足才可发现;缺省=初始可发现)',
+            },
+            accessPaths: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string', description: '路径 ID(可选;同一证据内唯一,供设计审查引用)' },
+                  sourceType: { type: 'string', enum: ['npc', 'location', 'item_combine'], description: '来源类型:npc=NPC 对话 / location=地点调查 / item_combine=道具组合' },
+                  sourceId: { type: 'string', description: '来源 ID(引用 npcs[].name / 场景 / 道具)' },
+                  conditionText: { type: 'string', description: '获得该证据的具体条件(设计审查用)' },
+                  blockedWhenHostile: { type: 'boolean', description: '该来源敌对时是否阻断(可选;设计审查用)' },
+                },
+                required: ['sourceType', 'sourceId', 'conditionText'],
+              },
+              description: '设计期解锁路径(可选):只用于设计审查,不是运行时死锁检测;不要求每条证据都有多条路径,允许单证人/纯物证/无证人',
             },
           },
           required: ['evidence', 'pointsTo'],
@@ -116,6 +131,16 @@ export const save_case_outline: ToolDef = {
         items: { type: 'string' },
         description: '终局必须被引用/发现的证据 ID(引用 keyEvidence[].id;缺省=全部 keyEvidence)',
       },
+      minimalSolutionPath: {
+        type: 'object',
+        properties: {
+          description: { type: 'string', description: '解法描述:从开场到关键结论的完整步骤' },
+          requiredEvidenceIds: { type: 'array', items: { type: 'string' }, description: '该解法必须发现的证据 ID(引用 keyEvidence[].id;零证据凭结论的案件可为空数组)' },
+          estimatedAp: { type: 'number', description: '预估 AP 消耗(可选;给出时必须 > 0)' },
+        },
+        required: ['description', 'requiredEvidenceIds'],
+        description: '最小解法路径(可选):必须是「至少一条完整可玩解法」,供设计审查确认在当前难度与 AP 预算内可达;只用于设计审查,不参与运行时判定',
+      },
     },
     required: ['caseType', 'caseName', 'premise', 'truth', 'keyEvidence', 'npcs'],
   },
@@ -129,18 +154,58 @@ export const save_case_outline: ToolDef = {
     // 可选字段结构,落盘前规范化,导演备忘录构建永远安全
     const strings = (value: unknown): string[] | undefined =>
       Array.isArray(value) ? value.map((item) => String(item ?? '').trim()).filter(Boolean) : undefined
+    const uniqueStrings = (value: unknown): string[] | undefined => {
+      const list = strings(value)
+      return list ? [...new Set(list)] : undefined
+    }
+    // accessPaths 只用于设计审查:落盘前只做 trim + 过滤全空项;
+    // sourceType 合法性 / 必填字段由 validateTruth 报错(不做静默丢弃)
+    const cleanAccessPaths = (value: unknown): CaseAccessPath[] | undefined => {
+      if (!Array.isArray(value)) return undefined
+      const out: CaseAccessPath[] = []
+      for (const raw of value) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+        const item = raw as Partial<CaseAccessPath>
+        const id = String(item.id ?? '').trim()
+        const sourceType = String(item.sourceType ?? '').trim()
+        const sourceId = String(item.sourceId ?? '').trim()
+        const conditionText = String(item.conditionText ?? '').trim()
+        if (!id && !sourceType && !sourceId && !conditionText) continue
+        out.push({
+          ...(id ? { id } : {}),
+          sourceType: sourceType as CaseAccessPath['sourceType'],
+          sourceId,
+          conditionText,
+          ...(typeof item.blockedWhenHostile === 'boolean' ? { blockedWhenHostile: item.blockedWhenHostile } : {}),
+        })
+      }
+      return out.length ? out : undefined
+    }
     const safeTruth = {
       ...t,
       generated: true,
       // 稳定 ID:显式优先,缺省按 ev-1/ev-2… 生成(与 EvidenceRegistry 完全一致)
-      keyEvidence: t.keyEvidence.map((e, index) => ({
-        ...e,
-        id: String(e.id ?? '').trim() || `ev-${index + 1}`,
-        aliases: strings(e.aliases),
-      })),
+      keyEvidence: t.keyEvidence.map((e, index) => {
+        const paths = cleanAccessPaths(e.accessPaths)
+        return {
+          ...e,
+          id: String(e.id ?? '').trim() || `ev-${index + 1}`,
+          aliases: strings(e.aliases),
+          ...(paths ? { accessPaths: paths } : {}),
+        }
+      }),
       targetAliases: strings(t.targetAliases),
       conclusionAliases: strings(t.conclusionAliases),
       requiredEvidenceIds: strings(t.requiredEvidenceIds),
+      ...(t.minimalSolutionPath
+        ? {
+            minimalSolutionPath: {
+              description: String(t.minimalSolutionPath.description ?? '').trim(),
+              requiredEvidenceIds: uniqueStrings(t.minimalSolutionPath.requiredEvidenceIds) ?? [],
+              ...(t.minimalSolutionPath.estimatedAp === undefined ? {} : { estimatedAp: t.minimalSolutionPath.estimatedAp }),
+            },
+          }
+        : {}),
       timeline: Array.isArray(t.timeline)
         ? t.timeline.map((s) => ({
             ...s,

@@ -107,6 +107,37 @@ export interface MindPalaceState {
 export type CaseType = 'murder' | 'mystery' | 'daily'
 
 /**
+ * 设计期解锁路径:某条核心证据可以从哪里、以什么条件被获得。
+ * 只用于设计审查(生成 AI / Reviewer 检查解法是否成立),
+ * 不是运行时死锁检测数据,不进入玩家状态。缺省 = 未声明。
+ */
+export interface CaseAccessPath {
+  /** 路径 ID(可选;同一条证据内唯一,供设计审查引用) */
+  id?: string
+  /** 来源类型:NPC 对话 / 地点调查 / 道具组合 */
+  sourceType: 'npc' | 'location' | 'item_combine'
+  /** 来源 ID(引用 npcs[].name / 场景 / 道具) */
+  sourceId: string
+  /** 触发该路径的条件描述(设计审查用自然语言) */
+  conditionText: string
+  /** 该来源敌对时路径是否阻断(设计审查用;不是运行时判定) */
+  blockedWhenHostile?: boolean
+}
+
+/**
+ * 最小解法路径:至少一条完整可玩的解法(设计审查用)。
+ * requiredEvidenceIds 引用 keyEvidence[].id;estimatedAp 是预估 AP 消耗。
+ */
+export interface MinimalSolutionPath {
+  /** 解法描述:从开场到关键结论的完整步骤 */
+  description: string
+  /** 该解法必须发现的证据 ID(引用 keyEvidence[].id;允许为空数组=零证据凭结论) */
+  requiredEvidenceIds: string[]
+  /** 预估 AP 消耗(可选;给出时必须 > 0) */
+  estimatedAp?: number
+}
+
+/**
  * 案件真相(真相预生成的结构化产出,GM 的导演本)
  * 结构校验是「最小完整集」:形态无关字段必填,数量零强制(轻推理一条关键证据也成立)
  */
@@ -134,6 +165,8 @@ export interface CaseTruthEvidence {
     /** 必须已接触的 NPC */
     requiredNpc?: string
   }
+  /** 设计期解锁路径(可选;只用于设计审查,不是运行时死锁检测) */
+  accessPaths?: CaseAccessPath[]
 }
 
 export interface CaseTruth {
@@ -178,6 +211,11 @@ export interface CaseTruth {
    * 缺省时=全部 keyEvidence(兼容旧真相),且必须全部在终局指控中被引用。
    */
   requiredEvidenceIds?: string[]
+  /**
+   * 最小解法路径(可选;设计审查用)。
+   * 若提供,必须描述「至少一条完整可玩解法」;不参与运行时判定。
+   */
+  minimalSolutionPath?: MinimalSolutionPath
 }
 
 /** 游戏结束结算信息 */
