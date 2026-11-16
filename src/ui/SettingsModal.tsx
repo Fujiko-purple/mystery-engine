@@ -604,6 +604,19 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
             </div>
           ))}
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/40 px-2 py-2">
+          <span className="mr-1 text-[9px] font-semibold tracking-wider text-slate-600">流程链路</span>
+          {(['scene_generate', 'truth_generate', 'truth_confirm', 'truth_review', 'truth_revise', 'opening', 'turn', 'reasoning', 'accuse', 'archive'] as const).map((stage) => {
+            const count = stage === 'turn' ? run.turns.length : run.calls.filter((call) => call.stage === stage).length
+            const archived = stage === 'archive' ? run.turns.some((turn) => !!turn.ending) || run.calls.some((call) => call.stage === 'accuse') : false
+            const present = stage === 'truth_confirm' ? run.calls.some((call) => call.stage === 'truth_confirm') : stage === 'archive' ? archived : count > 0
+            return (
+              <span key={stage} className={'rounded border px-1.5 py-0.5 text-[9px] ' + (present ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 bg-slate-950/60 text-slate-600')} title={stage === 'truth_confirm' ? '可选 HumanGate，默认停用' : ''}>
+                {stageLabel(stage)}{stage === 'turn' ? ' (' + count + ')' : present ? (count ? ' (' + count + ')' : ' ✓') : ' —'}
+              </span>
+            )
+          })}
+        </div>
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
