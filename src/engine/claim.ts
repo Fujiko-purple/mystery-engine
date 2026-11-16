@@ -190,7 +190,7 @@ export async function accuseWithClaim(session: GameSession, review: ClaimReview,
   }
   session.state = { ...session.state, pendingClaimVerdict: verdict }
   try {
-    return await accuse(session, review.rawText, callbacks)
+    return await accuse(session, review.rawText, callbacks, { citedClueIds: review.citedClueIds })
   } finally {
     if (session.state.phase !== 'ended') session.state = { ...session.state, pendingClaimVerdict: null }
   }
