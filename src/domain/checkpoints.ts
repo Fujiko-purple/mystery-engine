@@ -175,6 +175,13 @@ export class CheckpointStore {
     return record
   }
 
+  /** 删除案件实体(仅用于建案/开场事务回滚;正常游戏不删档) */
+  removeCase(caseInstanceId: string): boolean {
+    const ok = this.cases.delete(caseInstanceId)
+    if (ok) this.persist()
+    return ok
+  }
+
   getCase(caseInstanceId: string): CaseInstanceRecord | null {
     return this.cases.get(caseInstanceId) ?? null
   }

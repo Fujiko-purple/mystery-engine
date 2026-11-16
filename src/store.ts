@@ -47,6 +47,34 @@ import { TOOLS } from './engine/tools'
 
 export const checkpointStore = new CheckpointStore()
 
+/** 选场景时的内存快照:用于创建 scene Checkpoint(不落盘,刷新后由 truth 快照兜底) */
+type SceneSnapshot = { state: GameState; messages: LlmMessage[] }
+let pendingSceneSnapshot: SceneSnapshot | null = null
+
+/** 真相/开场事务快照:失败时恢复 state/messages/transcript/memory,并删除刚创建的 CaseInstance */
+type SessionSnapshot = Pick<GameSession, 'state' | 'messages' | 'transcript' | 'msgLogged' | 'narrativeMemory' | 'easterEggPool' | 'pipelinePause'>
+function snapshotSession(session: GameSession): SessionSnapshot {
+  return {
+    state: cloneGameState(session.state),
+    messages: session.messages.slice(),
+    transcript: session.transcript.slice(),
+    msgLogged: session.msgLogged,
+    narrativeMemory: session.narrativeMemory,
+    easterEggPool: session.easterEggPool,
+    pipelinePause: session.pipelinePause,
+  }
+}
+function restoreSession(session: GameSession, snap: SessionSnapshot): void {
+  session.state = cloneGameState(snap.state)
+  session.messages = snap.messages.slice()
+  session.transcript = snap.transcript.slice()
+  session.msgLogged = snap.msgLogged
+  session.narrativeMemory = snap.narrativeMemory
+  session.easterEggPool = snap.easterEggPool
+  session.pipelinePause = snap.pipelinePause
+  session.evidenceSnapshot = undefined
+}
+
 function hashText(value: string): string {
   let h = 2166136261
   for (let i = 0; i < value.length; i++) { h ^= value.charCodeAt(i); h = Math.imul(h, 16777619) }
@@ -382,6 +410,10 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           clues: st.ending.stats.cluesFound,
           keyClues: st.ending.stats.keyCluesFound,
           history: [...cur.history],
+          // 运行数据树关联(LC-11):档案可回溯到 CaseInstance/Branch/Run
+          caseInstanceId: cur.caseInstanceId ?? undefined,
+          branchId: cur.branchId ?? undefined,
+          runId: cur.session.runId,
         }
         // 真相随档案一起落盘(结局时才写文件;中途退出/切换场景不留文件)
         if (cur.session.state.caseTruth) {
@@ -428,19 +460,39 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
 
 type StoreSet = (fn: (s: GameStore) => Partial<GameStore>) => void
 
-/** 真相已确认后的共同落地下半段:建案 → RunManifest → 彩蛋池 → 开场 → opening 快照 */
+/**
+ * 真相已确认后的共同落地下半段:建案 → scene/truth 快照 → RunManifest → 彩蛋池 → 开场 → opening 快照。
+ * createdCase 由调用方持有:开场失败时用于删除刚创建的案件(事务回滚)。
+ */
 async function completeTruthSetup(
   set: StoreSet,
   session: GameSession,
   difficulty: Difficulty,
   list: ArchiveEntry[],
   callbacks: StreamCallbacks,
+  createdCase?: { id: string | null },
 ): Promise<GameState> {
   // 建立案件实体与原始分支:后续每个回合的 Checkpoint 都挂在这里
   if (session.state.caseTruth) {
     const rec = checkpointStore.createCase({ caseName: session.state.caseName || session.state.sceneName || '未命名案件', caseTruth: session.state.caseTruth, runId: session.runId })
+    if (createdCase) createdCase.id = rec.caseInstanceId
     set(() => ({ caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId, caseSceneDesc: session.state.sceneDesc }))
     checkpointStore.attachRunManifest(rec.caseInstanceId, rec.branches[0].branchId, session.runId, makeRunManifest(session.runId, session.state.caseTruth))
+    // LC-09:补 scene / truth 快照,让案件版本树覆盖开局前两个关键阶段
+    if (pendingSceneSnapshot) {
+      const sceneCp = createCheckpoint({
+        caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId, runId: session.runId,
+        kind: 'scene', turnNumber: 0, state: pendingSceneSnapshot.state,
+        messages: snapshotMessages(pendingSceneSnapshot.messages), narrativeMemory: null,
+      })
+      checkpointStore.appendCheckpoint(rec.caseInstanceId, rec.branches[0].branchId, session.runId, sceneCp)
+    }
+    const truthCp = createCheckpoint({
+      caseInstanceId: rec.caseInstanceId, branchId: rec.branches[0].branchId, runId: session.runId,
+      kind: 'truth', turnNumber: 0, state: session.state,
+      messages: snapshotMessages(session.messages), narrativeMemory: session.narrativeMemory ?? null,
+    })
+    checkpointStore.appendCheckpoint(rec.caseInstanceId, rec.branches[0].branchId, session.runId, truthCp)
   }
   // 完整版彩蛋:候选池注入游戏回合上下文(正文层客串,不污染真相结构)
   session.easterEggPool = buildEasterEggs(list)
@@ -455,6 +507,7 @@ async function completeTruthSetup(
     })
     checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, session.runId, cp)
   }
+  pendingSceneSnapshot = null
   return session.state
 }
 
@@ -694,6 +747,7 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
         sceneImage: { ...useGameStore.getState().sceneImage, status: 'idle', url: null, scene: '', message: null, allImages: [] },
       }))
       enterDifficultySelect(s.session)
+      pendingSceneSnapshot = { state: cloneGameState(s.session.state), messages: s.session.messages.slice() }
       set(() => ({}))
     },
 
@@ -713,6 +767,8 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
     chooseDifficulty(d: Difficulty) {
       if (useGameStore.getState().busy) return Promise.resolve()
       set(() => ({ pendingDifficulty: d }))
+      const before = snapshotSession(useGameStore.getState().session)
+      const createdCase: { id: string | null } = { id: null }
       return wrap(set, async (s) => {
         // 1. 真相预生成(带历史案件套路提示防同质化)
         // 真相只入内存(导演备忘录来源),落盘推迟到结局归档——中途退出不留文件
@@ -721,12 +777,24 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
         try {
           await generateTruth(s.session, d, buildHistoryTopics(list), truthStreamCallbacks())
         } catch (e) {
-          if (!s.session.pipelinePause) throw e
+          if (!s.session.pipelinePause) {
+            // 真相失败:恢复 AP/场景/caseTruth/messages,避免半成品进入下一次重试(LC-15)
+            restoreSession(s.session, before)
+            throw e
+          }
           // 人类闸门暂停是正常等待态,不是生成失败;快照供刷新后恢复。
           saveTruthPauseSnapshot(s.session)
           return s.session.state
         }
-        return completeTruthSetup(set, s.session, d, list, streamCallbacks())
+        try {
+          return await completeTruthSetup(set, s.session, d, list, streamCallbacks(), createdCase)
+        } catch (e) {
+          // 开场失败:回滚到选难度前,并删除刚创建的 CaseInstance(LC-15)
+          restoreSession(s.session, before)
+          if (createdCase.id) checkpointStore.removeCase(createdCase.id)
+          set(() => ({ caseInstanceId: null, branchId: null, caseSceneDesc: null }))
+          throw e
+        }
       }).finally(() => {
         // 开局成功(playing)后清除待重试难度;失败/暂停保留,供错误栏与恢复复用
         if (useGameStore.getState().session.state.phase === 'playing') {
@@ -745,12 +813,27 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
         set(() => ({ error: '无法恢复真相确认:缺少难度信息' }))
         return Promise.resolve()
       }
+      const before = snapshotSession(useGameStore.getState().session)
+      const createdCase: { id: string | null } = { id: null }
       return wrap(set, async (s) => {
-        await resumeGenerateTruth(s.session, decision, truthStreamCallbacks())
-        await completeTruthSetup(set, s.session, difficulty, useGameStore.getState().archive, streamCallbacks())
-        // 完整恢复(建案+开场)成功后才删除快照;开场失败时仍可刷新回到闸门重试。
-        clearTruthPauseSnapshot()
-        return s.session.state
+        try {
+          await resumeGenerateTruth(s.session, decision, truthStreamCallbacks())
+          await completeTruthSetup(set, s.session, difficulty, useGameStore.getState().archive, streamCallbacks(), createdCase)
+          // 完整恢复(建案+开场)成功后才删除快照;开场失败时仍可刷新回到闸门重试。
+          clearTruthPauseSnapshot()
+          return s.session.state
+        } catch (e) {
+          // 恢复过程中再次触发 HumanGate:保留新暂停点,不回滚
+          if (s.session.pipelinePause) {
+            saveTruthPauseSnapshot(s.session)
+            return s.session.state
+          }
+          // 恢复后开场失败:恢复暂停点与状态,删除刚建的 case,让玩家可再次确认
+          restoreSession(s.session, before)
+          if (createdCase.id) checkpointStore.removeCase(createdCase.id)
+          set(() => ({ caseInstanceId: null, branchId: null, caseSceneDesc: null }))
+          throw e
+        }
       }).finally(() => {
         if (useGameStore.getState().session.state.phase === 'playing') {
           set(() => ({ pendingDifficulty: null }))

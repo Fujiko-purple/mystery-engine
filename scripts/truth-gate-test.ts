@@ -238,6 +238,83 @@ async function main() {
   useGameStore.getState().cancelTruthPause()
   check('cancelTruthPause 清暂停点与快照且保持 difficulty-select', useGameStore.getState().session.pipelinePause === undefined && useGameStore.getState().session.state.phase === 'difficulty-select' && memory.getItem(TRUTH_PAUSE_STORAGE_KEY) === null)
 
+  console.log('\n── 6. LC-15 开场失败事务回滚 ──')
+  savePipelineTopology(createDefaultPipeline())
+  const { checkpointStore } = await import('../src/store')
+  const beforeCases = checkpointStore.listCases().length
+  const txSession = makePausedSession()
+  useGameStore.setState({ session: txSession, busy: false, error: null, history: [], pendingDifficulty: null, caseInstanceId: null, branchId: null, caseSceneDesc: null })
+  __setChatTransportForTest(async (_messages, _tools, opts) => {
+    if (opts.stage === 'truth_generate') return reply(null, [call('save_case_outline', { ...truth } as unknown as Record<string, unknown>, 'tx-truth')])
+    if (opts.stage === 'truth_review') return reply('审查结论:PASS\n修改意见:', [])
+    if (opts.stage === 'opening') throw new Error('模拟开局失败')
+    throw new Error('事务测试不应调用其他阶段: ' + opts.stage)
+  })
+  await useGameStore.getState().chooseDifficulty('标准')
+  const tx = useGameStore.getState()
+  check('开场失败:state 回滚到难度选择', tx.session.state.phase === 'difficulty-select' && tx.session.state.caseTruth == null, JSON.stringify({ phase: tx.session.state.phase, truth: !!tx.session.state.caseTruth }))
+  check('开场失败:caseInstanceId/branchId 清空', tx.caseInstanceId == null && tx.branchId == null)
+  check('开场失败:删除刚创建的 CaseInstance', checkpointStore.listCases().length === beforeCases, String(checkpointStore.listCases().length) + '/' + String(beforeCases))
+  check('开场失败:错误向上暴露给 UI', String(tx.error ?? '').includes('模拟开局失败'), String(tx.error))
+
+  console.log('\n── 7. LC-09 scene / truth Checkpoint ──')
+  const sceneSession = makePausedSession()
+  sceneSession.state.sceneOptions = [{ index: 1, category: '悬疑', name: truth.caseName, desc: '雾港旧灯塔' }]
+  useGameStore.setState({ session: sceneSession, busy: false, error: null, history: [], pendingDifficulty: null, caseInstanceId: null, branchId: null, caseSceneDesc: null })
+  __setChatTransportForTest(async (_messages, _tools, opts) => {
+    if (opts.stage === 'truth_generate') return reply(null, [call('save_case_outline', { ...truth } as unknown as Record<string, unknown>, 'cp-truth')])
+    if (opts.stage === 'truth_review') return reply('审查结论:PASS\n修改意见:', [])
+    if (opts.stage === 'opening') {
+      return reply(
+        '雾港的夜雾贴着礁石漫上来,灯塔的铜门在风里轻轻作响。你踏进塔内,看见旋梯扶手上凝着一层盐霜,老陈站在阴影里,手里攥着一串生锈的钥匙。',
+        [
+          call('start_game', { difficulty: '标准', sceneName: truth.caseName, sceneDesc: '雾港旧灯塔' }, 'cp-start'),
+          call('set_options', { options: [{ text: '调查灯塔透镜', cost: 1 }, { text: '询问老陈', cost: 1 }] }, 'cp-opts'),
+        ],
+      )
+    }
+    throw new Error('CP 测试不应调用其他阶段: ' + opts.stage)
+  })
+  useGameStore.getState().chooseScene(1)
+  await useGameStore.getState().chooseDifficulty('标准')
+  const cpState = useGameStore.getState()
+  const cpCase = cpState.caseInstanceId ? checkpointStore.getCase(cpState.caseInstanceId) : null
+  const cpKinds = cpCase?.branches[0]?.runs[0]?.checkpoints.map((cp) => cp.kind) ?? []
+  check('建案后生成 scene/truth/opening 快照', cpKinds.includes('scene') && cpKinds.includes('truth') && cpKinds.includes('opening'), cpKinds.join(','))
+  check('scene 快照在 truth 之前', cpKinds.indexOf('scene') < cpKinds.indexOf('truth') && cpKinds.indexOf('truth') < cpKinds.indexOf('opening'), cpKinds.join(','))
+  check('truth 快照带 caseTruth', !!cpCase?.branches[0]?.runs[0]?.checkpoints.find((cp) => cp.kind === 'truth')?.state.caseTruth)
+
+  console.log('\n── 8. truth_revise 使用独立修正提示词 ──')
+  savePipelineTopology(createDefaultPipeline())
+  const reviseSession = makePausedSession()
+  let revisePromptText = ''
+  let reviseCalls = 0
+  __setChatTransportForTest(async (messages, _tools, opts) => {
+    if (opts.stage === 'truth_generate') return reply(null, [call('save_case_outline', { ...truth } as unknown as Record<string, unknown>, 'rv-gen')])
+    if (opts.stage === 'truth_review') {
+      const reviewCalls = messages.filter((m) => String(m.content ?? '').startsWith('【真相审查】')).length
+      if (reviewCalls <= 1) return reply('审查结论:FAIL\n修改意见:缺少 accessPaths 与 minimalSolutionPath,请补全后再提交。', [])
+      return reply('审查结论:PASS\n修改意见:', [])
+    }
+    if (opts.stage === 'truth_revise') {
+      reviseCalls++
+      revisePromptText = String(messages[messages.length - 1]?.content ?? '')
+      const corrected = {
+        ...truth,
+        keyEvidence: truth.keyEvidence.map((e, i) => ({ ...e, accessPaths: [{ id: 'p' + (i + 1), sourceType: 'npc', sourceId: '程砚', conditionText: e.evidence }] })),
+        minimalSolutionPath: { description: '先问程砚,再查透镜与日志', requiredEvidenceIds: ['ev-lens', 'ev-log'], estimatedAp: 4 },
+      }
+      return reply(null, [call('save_case_outline', corrected as unknown as Record<string, unknown>, 'rv-fix')])
+    }
+    throw new Error('修正测试不应调用其他阶段: ' + opts.stage)
+  })
+  const revised = await generateTruth(reviseSession, '标准', '')
+  check('审查 FAIL 后进入 truth_revise', reviseCalls === 1, String(reviseCalls))
+  check('truth_revise 收到独立修正提示词', revisePromptText.includes('【真相修正】') && revisePromptText.includes('当前真相') && revisePromptText.includes('审查意见'), revisePromptText.slice(0, 200))
+  check('truth_revise 提示词包含审查意见原文', revisePromptText.includes('缺少 accessPaths 与 minimalSolutionPath'), revisePromptText.slice(0, 300))
+  check('修正后的真相被接受', !!revised.minimalSolutionPath && !!revised.keyEvidence[0]?.accessPaths?.length, JSON.stringify({ min: !!revised.minimalSolutionPath, paths: revised.keyEvidence[0]?.accessPaths?.length }))
+  check('修正完成后无暂停点', reviseSession.pipelinePause === undefined)
+
   clearTruthPauseSnapshot(memory)
   __setChatTransportForTest(null)
   console.log(`\n========== 结果: ${pass} 通过 / ${fail} 失败 ==========`)

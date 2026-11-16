@@ -8,6 +8,8 @@
 
 ## 0. 结论摘要
 > 2026-11-16 后续修复：LC-08（HumanGate/resume 仅库层）已补 store action、TruthGateModal、暂停快照刷新恢复与可选 truth_confirm 节点；LC-02 的 accessPaths/minimalSolutionPath 已进入 CaseTruth / save_case_outline / validateTruth / NarratorView；LC-12 的 judgeClaim 已带 runId/turn。LC-15 仍建议后续做真相/开场事务边界。详见 `docs/qa-e2e-final-signoff.md`、`docs/治理中心.md`。
+>
+> 2026-11-16 架构收尾：LC-15 已补 `chooseDifficulty`/`resumeTruth` 会话事务（失败恢复 state/messages/transcript 并删除刚建 CaseInstance）；LC-09 已补 scene / truth Checkpoint；LC-11 档案增加 caseInstanceId/branchId/runId。
 
 
 当前代码的主干是：

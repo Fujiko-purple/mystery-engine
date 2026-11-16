@@ -70,7 +70,7 @@ export const STAGE_CATALOG: StageDef[] = [
   { id: 'truth_generate', name: '真相生成', promptId: 'truth-protocol', role: 'director', description: '生成导演备忘录(结构校验最多 3 次)', kind: 'llm', icon: 'sparkles', segment: 'truth', executor: 'truth', runtime: true },
   { id: 'truth_confirm', name: '真相确认', promptId: '', role: 'human', description: '玩家确认生成的案件真相后继续审查(可选人类闸门)', kind: 'human', icon: 'users', segment: 'truth', executor: 'truth', runtime: true, removable: true },
   { id: 'truth_review', name: '真相审查', promptId: 'truth-review', role: 'reviewer', description: '独立审查官 PASS/FAIL', kind: 'llm', icon: 'shield', segment: 'truth', executor: 'truth', runtime: true },
-  { id: 'truth_revise', name: '真相修正', promptId: 'truth-protocol', role: 'director', description: '按审查意见修正,最多 2 次', kind: 'llm', icon: 'refresh', segment: 'truth', executor: 'truth', runtime: true },
+  { id: 'truth_revise', name: '真相修正', promptId: 'truth-revise', role: 'director', description: '按审查意见修正,最多 2 次', kind: 'llm', icon: 'refresh', segment: 'truth', executor: 'truth', runtime: true },
   { id: 'opening', name: '开场正文', promptId: 'start-game-prompt', role: 'narrator', description: 'start_game + 开场', kind: 'llm', icon: 'play', segment: 'play', executor: 'opening', runtime: false },
   { id: 'turn', name: '行动回合', promptId: 'action-protocol', role: 'narrator', description: '正文 + 工具 + 选项(循环)', kind: 'llm', icon: 'message', segment: 'play', executor: 'turn', runtime: false },
   { id: 'reasoning', name: '推理复盘', promptId: 'reasoning-prompt', role: 'narrator', description: '自洽性反馈', kind: 'llm', icon: 'brain', segment: 'play', executor: 'reasoning', runtime: false },

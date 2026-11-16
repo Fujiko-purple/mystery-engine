@@ -15,5 +15,5 @@ check('NarratorView 不含 verdictCriteria 字段', !view.includes('verdictCrite
 check('生成协议含共享契约', TRUTH_PROTOCOL.includes(CASE_DESIGN_CONTRACT))
 check('审查协议含共享契约', REVIEW_TRUTH_PROMPT.includes(CASE_DESIGN_CONTRACT))
 check('允许无 NPC 的案件', validateTruth({ ...truth, npcs: [] }) === null)
-check('提示词按数据流排序', PROMPT_DEFS.map((p) => p.id).join(',') === 'engine-skeleton,gm-rules,scene-protocol,truth-protocol,truth-review,start-game-prompt,action-protocol,reasoning-prompt,judge-claim,accuse-prompt,clue-graph')
+check('提示词按数据流排序', PROMPT_DEFS.map((p) => p.id).join(',') === 'engine-skeleton,gm-rules,scene-protocol,truth-protocol,truth-review,truth-revise,start-game-prompt,action-protocol,reasoning-prompt,judge-claim,accuse-prompt,clue-graph')
 console.log('\n========== 结果: '+pass+' 通过 / '+fail+' 失败 =========='); if(fail)process.exit(1)

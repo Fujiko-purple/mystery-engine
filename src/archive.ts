@@ -46,6 +46,10 @@ export interface ArchiveEntry {
   evidenceDiscovered?: string[]
   /** 本局场景图引用(结局时随案存到 <case>/images/,file 为文件名;档案库按需拉取) */
   images?: Array<{ scene: string; file: string }>
+  /** 运行数据树关联(旧档案缺省):CaseInstance / Branch / Run */
+  caseInstanceId?: string
+  branchId?: string
+  runId?: string
 }
 
 /** 旧版本 localStorage 存储键(仅迁移用) */

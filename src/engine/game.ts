@@ -246,12 +246,18 @@ const SCENE_IMAGE_HINT =
 /** 常规回合协议:注入到每条玩家行动消息末尾,约束模型行为 */
 export const ACTION_PROTOCOL = `
 【本回合协议】(引擎强制,必须逐条遵守)
-1. 单次提交:本回合**只调用一次 submit_turn**,在 body 里提交完整正文、在 options 里提交 1-4 个选项,以及所有新增线索/疑点/关系/AP/负面/场景变化。不要调用 set_options/add_clue 等分散工具。
+1. 单次提交:本回合**只调用一次 submit_turn**,在 body 里提交完整正文、在 options 里提交 1-4 个选项,以及所有状态变化。不要调用 set_options/add_clue/add_suspicion/add_link/award_ap/add_negative_impact 等分散工具。
 2. 正文:body 必须包含完整叙事,以玩家本回合行动开头转述过程——「你到了 X 之后…」「你推开 X 的门…」「你俯下身检查…」,先写过程,再写发现与结果:玩家翻开了什么、看到了什么细节、NPC 说了什么原话(用引号)、环境发生了什么变化。严禁跳过过程直接给结果、严禁以总结句或氛围句开场、严禁输出「已生成回应完毕」「等待玩家下一步行动」「请做出你的选择」等占位文本,严禁用「已登记…」「正文已在上一段呈现」「接下来…由你决定」「请继续调查」等总结-指导式文本代替叙事。
-3. 登记:本回合所有新发现/证言/物品 → clues;新疑问 → suspicions;线索之间的因果/矛盾/支持 → links(fromRef/toRef/relation/note);已查明疑点 → resolvedSuspicions;玩家的鲁莽行为 → negativeImpact;关键突破 → awardAp;场景移动 → scene;需要配图 → sceneImage。正文写了而字段没写,视为遗漏。
+3. 登记(按 submit_turn 字段):
+   - 预生成核心证据被查实 → unlockedEvidenceIds(填 CaseTruth.keyEvidence.id;必须满足解锁条件);
+   - 自由探索/风味线索/次要观察 → notes(category/text,最多 5 条,不绑定核心证据);
+   - 兼容字段 clues(可带 evidenceRef):仅在无法用 unlockedEvidenceIds/notes 表达时使用,不要与上面两项重复登记同一事实;
+   - 新疑问 → suspicions;线索间因果/矛盾/支持 → links(fromRef/toRef/relation/note);已查明疑点 → resolvedSuspicions;
+   - 关键突破 → awardAp(amount/reason);玩家鲁莽行为 → negativeImpact(reason);场景移动 → scene {name,desc};需要配图 → sceneImage。
+   正文写了而字段没写,视为遗漏。
 4. 选项:options 提供 1-4 个下一步行动,每项 cost 0 或 1;正文中严禁出现任何选项列表(「选项:」、数字/字母序号都不允许)。
 5. 节奏:一次玩家行动只推进一个剧情步骤——最多 2 条线索、最多 1 个疑点、最多推进 1 个事件;禁止一回合连续完成多个调查目标。
-6. 结案时机:当真相以「玩家眼前可见的关键揭示动作」当面揭示(凶手当面承认/人赃并获/铁证当众出示)时,正文完整描写揭示过程;不要自行调用 accuse——最终指控由玩家在界面自行发起,你只负责把揭示过程写完整。
+6. 结案时机:当真相以「玩家眼前可见的关键揭示动作」当面揭示(凶手当面承认/人赃并获/铁证当众出示)时,正文完整描写揭示过程;不要自行调用 accuse——最终指控由玩家在界面发起并确认,你只负责把揭示过程写完整。
 7. 校验失败:如果 submit_turn 返回错误,按错误修正字段后重新调用 submit_turn;不要改用旧工具。
 `
 
@@ -324,7 +330,8 @@ export const SCENE_PROTOCOL = `
 
 【本回合协议】(引擎强制)
 1. 正文:只输出 50-100 字的「开局导语」——以主持人口吻渲染氛围与期待(如「灯下,三份卷宗摊开在旧木桌上…」),**严禁展开任何具体剧情、人物对话或案件细节**。具体案件设定全部交给 set_scene_options 的场景描述。
-2. 调用 set_scene_options 提供 3 个类型各异、设定显著不同的场景选项(类别覆盖 日常/悬疑/犯罪 三种)。`
+2. 调用 set_scene_options 提供 3 个类型各异、设定显著不同的场景选项(类别覆盖 日常/悬疑/犯罪 三种)。
+3. 场景描述质量:每个候选 desc 必须简洁具体,包含明确时间与封闭/半封闭空间、1-2 个具体人物或身份关系钩子、一个令人在意的初始异常(反常对话/失踪物件/可疑痕迹);严禁写成空洞泛化的背景介绍。`
 
 /**
  * 核心回合循环(入口):发送 → 执行工具 → 回传结果 → 再发送,直到无工具调用
@@ -879,15 +886,31 @@ export const REVIEW_TRUTH_PROMPT = `【真相审查】请扮演独立的逻辑�
 
 ${CASE_DESIGN_CONTRACT}`
 
+/** 真相修正 prompt(治理中心可编辑;{{truthJson}} / {{reviewAdvice}} 会被替换) */
+export const TRUTH_REVISE_PROMPT = `【真相修正】你是案件作者,正在按独立审查官的 FAIL 意见修正当前真相。
+【当前真相】
+{{truthJson}}
+【审查意见】
+{{reviewAdvice}}
+修正要求:
+1. 只修改审查意见指出的问题;未被点名的设定、人物、证据 ID 尽量保持稳定,不要整篇重写或另起一套故事。
+2. 修正后仍必须是完整 CaseTruth:结构、事实自洽、证据闭环、NPC 知识边界、误导强度都要满足契约。
+3. accessPaths 与 minimalSolutionPath 必须同步修正,不能只改 truth 文本。
+4. 必须调用 save_case_outline 一次性提交完整修正版;禁止输出玩家可见正文、解释或其他工具。
+5. 不要为了通过审查而删掉关键证据/关键人物;如果审查意见本身与 CaseDesignContract 冲突,以契约为准并在修改中保持最小改动。
+
+${CASE_DESIGN_CONTRACT}`
+
 /** 推理复盘 prompt(治理中心可编辑;{{hypothesis}} 会被替换) */
 export const REASONING_PROMPT = `【推理复盘】玩家向主人公陈述了推理:{{hypothesis}}。
 正文:以主人公的视角**自然转述**这次推理——不是机械复述玩家原文,而是把推理融入当下的剧情语境:主人公是在什么情境下想到这些、以怎样的心理活动把线索串联起来,用符合他性格/口吻/文风的方式表达(「我认为凶手是X,因为…」的动机/手法/证据融入叙事)。然后辩证自洽性:引用的线索能否支撑结论、内部有无矛盾。若自洽,主人公确信这是真相(即使真相可能不同,主人公无从得知);若有明显矛盾,主人公自己发现。用 💭 内心描写,不直接说出真凶身份。
 反馈:调用 feedback_mind_palace 验证推理「自洽性」——判断玩家推理在已发现线索下是否说得通,不对照案件真相(真相取决于关键线索,由终局判定揭晓)。本回合无需提供选项。`
 
 /** 最终指控 prompt(治理中心可编辑;{{accusation}} 会被替换) */
-export const ACCUSE_PROMPT = `【最终指控】玩家指认:{{accusation}}。按凶手/手法/决定性证据三要素判定,调用 accuse 结算。
-本回合必须先输出正文,再调用 accuse——正文完整写出「真相揭示 + 事后收尾(后日谈)」:凶案:主角与凶手(如有)的对话、其他 NPC 的反应、主角与 NPC 的后续交流;无凶手的谜案:揭示真相的余韵(当事人的如释重负/遗憾/释然);指认错误:被冤枉者的反应与主角的愧疚。若想为后日谈配一张画面(如对峙/揭示真相的时刻),可调用 add_scene_image 描述。本回合无需提供选项。
-【判定纪律】最终胜负由引擎依据结构化真相与 EvidenceRegistry 判定,你的 result 只是兜底/叙事参考;必须在 accuse 中填写 citedClueIds(引用【玩家已发现证据】里的证据 ID,不得引用未发现证据)。summary 写完整结局摘要(剧情核心/手法/核心人物/结构特点)。`
+export const ACCUSE_PROMPT = `【最终指控】玩家已在确认卡确认主张:{{accusation}}。
+你的任务只有两件:①写完整结局正文;②调用 accuse 提交结局摘要与已发现证据引用。最终胜负已由 judge-claim 判定 AI 完成、由引擎应用,accuse 只负责结算与叙事,不要自行改判。
+【正文】完整写出「真相揭示 + 事后收尾(后日谈)」:凶案:主角与凶手(如有)的对话、其他 NPC 的反应、主角与 NPC 的后续交流;无凶手的谜案:揭示真相的余韵(当事人的如释重负/遗憾/释然);指认错误:被冤枉者的反应与主角的愧疚。若想为后日谈配一张画面(如对峙/揭示真相的时刻),可调用 add_scene_image 描述。本回合无需提供选项。
+【结算纪律】accuse 的 target/conclusion/evidence 按玩家主张填写;citedClueIds 必须引用【玩家已发现证据】里的证据 ID,不得引用未发现证据;summary 写完整结局摘要(剧情核心/手法/核心人物/结构特点),不要写胜负判断。`
 
 /** 开局 prompt(治理中心可编辑) */
 export const START_GAME_PROMPT = `【开局】玩家选择了场景《{{caseName}}》{{sceneDescPart}},难度:{{difficulty}}。请调用 start_game 开始游戏,并生成完整开场:初始环境描写(含第一个可观察的线索)、1-2 个主要疑点;然后必须调用 set_options 提供第一组行动选项(1-4 个,cost 0/1)。
@@ -1260,14 +1283,17 @@ function createTruthStageExecutors(deps: TruthExecutorDeps): StageExecutor[] {
       if (node.stageId === 'truth_revise') {
         const vars = readTruthFlowVars(ctx)
         if (!vars.truth) return { status: 'failed', message: '真相尚未生成,无法修正' }
+        const reviseBinding = resolvePipelineStageBinding(node, 'truth-revise')
+        const reviseTemplate = await loadPrompt(reviseBinding.promptId, TRUTH_REVISE_PROMPT)
         for (let attempt = 0; attempt < 2 && !vars.review.pass; attempt++) {
           vars.metrics.reviseAttempts++
-          session.messages.push({
-            role: 'user',
-            content: `【审查未通过】审查意见:\n${vars.review.advice}\n请根据意见修正真相,重新调用 ${truthToolName} 提交修正后的完整真相。`,
-          })
+          const truthJson = JSON.stringify(vars.truth, null, 1)
+          const reviseContent = reviseTemplate.includes('{{reviewAdvice}}')
+            ? reviseTemplate.replace('{{truthJson}}', truthJson).replace('{{reviewAdvice}}', vars.review.advice)
+            : reviseTemplate + '\n\n【审查意见】\n' + vars.review.advice
+          session.messages.push({ role: 'user', content: reviseContent })
           try {
-            const opts = nodeChatOptions(node, 'truth-protocol')
+            const opts = nodeChatOptions(node, 'truth-revise')
             const { toolCalls } = await chatCompletion(
               await buildMessages(session, node.stageId),
               await truthTools(),
