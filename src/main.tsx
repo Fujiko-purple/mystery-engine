@@ -1,11 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './style.css'
-import App from './App'
+import { V4App } from './v4/ui/V4App'
 
 // 应用入口
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <V4App />
   </StrictMode>,
 )

@@ -4,26 +4,27 @@
 
 > 本项目的原始设计来自用户的提示词文档(见「参考文档」),历经多版本迭代后,以「导图 -哈基米优化版本 - 2.md」为游戏规则蓝本,重构为引擎 + AI 分离架构。
 
-## 0. 当前版本（2026-11-15）
+## 0. 当前版本：V4（2026-11-16）
 
-> 这一节是当前真实状态；后面的章节保留历史设计细节，二者冲突时以本节和 `docs/` 为准。
+> 这一节是当前真实状态。V2/AP 章节保留为历史设计记录；与本节冲突时以本节、`docs/V4全链路运行文档.md` 和代码为准。
 
-- **Phase 1-6 已完成**：EvidenceRegistry / JudgmentEngine、PipelineRuntime、ContextBuilder / NPC Knowledge、v2 GameShell / Graph Artist、受控治理 Agent、全量 E2E。
-- **2026-11-16 增量**：完整 NarrativeTranscript（玩家原文 + AI 正文全量保留，工具协议不进上下文）、accessPaths / minimalSolutionPath 真相契约、HumanGate / truth resume（store + UI + 刷新恢复）、最终判定 reason / missingEvidenceIds 审计、第二轮视觉复测。
-- **2026-11-16 架构收尾**：真相/开场事务回滚（失败删 CaseInstance）、scene/truth Checkpoint、档案关联 CaseInstance/Branch/Run、truth-revise 独立提示词、`public/prompts/*.md` 提示词文件目录（代码只做 fallback）、提示词契约审计（55 项）与过期覆盖清理。
-- **测试**：`npm test` **661 通过 / 0 失败**（16 个脚本，含 pipeline 85、edge 62、schema-trace 56、turn 48、truth-gate 37、transcript 28、prompt-audit 55、context 53、operator 67、claim 27、access-paths 37、checkpoint 34）。
-- **真实模型**：`win-test`（deepseek-chat）历史通过；最终指控真实模型 E2E 的 **lose 路径**经本机 **wb2api**（`cn:deepseek-v4.1-flash`）**13/13 复测通过**；win 因真实模型未稳定登记 required 证据，尚未复签，详见 `docs/qa-e2e-final-signoff.md` 第 5 节。
-- **默认界面**：v2 GameShell（调查板 / 故事流 / 线索图 / 行动 Dock）；经典 MainPlay 可从 HUD 切回。
-- **视觉基线**：桌面 1440×900 / 移动 390×844 × 夜间/日间 50 张截图，0 页面错误、0 低对比度正文，见 `docs/qa-visual-full-v2.md`。
-- **治理中心**：13 个页面，含流程画布、提示词、输出 Schema、模型路由、Run/Trace、治理 Agent、案件版本。
-- **文档入口**：[`docs/README.md`](docs/README.md)（只列当前需要维护的文档；历史 QA/旧架构/重构计划/修复记录在 `docs/archive/`）。
+- **V4 已接管入口**：`src/main.tsx` -> `src/v4/ui/V4App.tsx`。旧 V2 引擎/旧 UI 仍在仓库中用于迁移与旧测试，不再承载新玩法。
+- **无 AP**：改为全局 `risk`（简单 4 / 标准 3 / 困难 2）+ NPC 态度（配合/戒备/敌对/已离开）；常规探索不扣分，只有无据污蔑、威胁、破坏现场等明确踩线才升高。
+- **6 个原子工具**：`set_scene_options` / `save_case_outline` / `start_game` / `submit_turn` / `feedback_mind_palace` / `submit_verdict`。
+- **四层视野**：PlayerView（零剧透）/ NarratorStatic+NarratorTurn / Reviewer / Judge；投影在 `src/v4/engine/projection.ts`。
+- **干净上下文**：system 固定 + 历史只含「玩家原文 -> AI 正文」+ 当前盘面单独注入；不夹带旧工具 JSON/options/状态快照。
+- **State-Sync 兜底**：漏调 submit_turn、漏填证据 ID、漏填 NPC/risk 增量时自动补丁，不丢好正文。
+- **案件/分支仓库**：`mystery-v4-cases-v1`，长文只存一份、state 去重、任意 checkpoint fork、导出/导入。
+- **测试**：`npm test` **1504 通过 / 0 失败**（旧 696 + V4 808）；`typecheck` / `typecheck:all` / `build` 通过。
+- **真实模型**：wb2api `cn:deepseek-v4.1-flash` 控制器链路（真相 131s -> 审查 28s -> 开局 11s）与真实 UI 冒烟（大厅 -> 三卷宗 -> 难度 -> 开局 -> 第一回合）已通过；截图见 `screenshots/v4-live-2026-11-16T12-34-52-698Z/`。
+- **真实模型终局**：fixture 蓝图 + 真实 LLM 回合/裁决/后日谈，win 与 lose 路径均通过（截图见 `screenshots/v4-live-verdict-2026-11-16T13-11-14-836Z/` 与 `...13-13-04-316Z/`）。
+- **尚未签收**：完整生成真相（非 fixture）的终局、social_fail、0 NPC 日常、单 NPC 激怒后转物证、25 回合长局、Turn 3 分支；V4 原始调用日志与提示词/Schema 治理页仍待接管。详见 `docs/V4全链路运行文档.md` 第 10 节。
 
-**已知设计边界**（不是当前阻塞项）：
+### 已知边界（不是阻塞项）
 
-- 流程画布只有 truth 段 / custom 节点真正由 PipelineRuntime 执行；opening/turn/reasoning/accuse/archive 是固定状态机，画布只读（标注「固定状态机 · 不可编排」）。
-- 当前局有 Checkpoint/journal 快照，可从「案件版本」恢复；但没有自动“继续上次进度”入口。
-- 日志 fail-open，档案写入非事务。
-- AI 生成真相的剧情判定以 target/conclusion 为主，测试夹具/旧存档仍走严格 requiredEvidence 门槛。
+- 旧 AP 工具与旧 UI 死代码尚未物理删除。
+- 旧治理中心「提示词 / Schema / 运行记录」仍指向 V2 注册表；V4 提示词读取已走 `src/v4/prompts`。
+- 真实模型生成一局需要数分钟（真相生成/审查/修正都是推理调用）；界面会显示当前阶段，不设任意输出上限。
 
 ---
 

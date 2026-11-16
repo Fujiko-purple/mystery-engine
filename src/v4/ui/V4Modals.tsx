@@ -1,0 +1,284 @@
+import { useRef, useState } from 'react'
+import { useV4Store } from '../store'
+import { ModalFrame } from '../../ui/ModalFrame'
+import { Icon } from '../../ui/Icon'
+import { cx } from '../../ui/cx'
+import { renderAiText } from '../../ui/renderText'
+
+const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '社交崩盘', abandoned: '已放弃' }
+
+const OUTCOME_META: Record<string, { title: string; icon: 'trophy' | 'moon' | 'door' | 'alert'; color: string; desc: string }> = {
+  win: { title: '真相大白', icon: 'trophy', color: 'text-amber-300', desc: '你以完整的证据链还原了真相。' },
+  lose_wrong_target: { title: '指认有误', icon: 'moon', color: 'text-red-300', desc: '你的结论与真相擦肩而过。' },
+  lose_insufficient: { title: '证据不足', icon: 'alert', color: 'text-red-300', desc: '你看到了方向，但还缺少能站住的证据。' },
+  social_fail: { title: '社交崩盘', icon: 'door', color: 'text-slate-300', desc: '现场的关系被推到了无法挽回的地步。' },
+}
+
+export function V4VerdictModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const view = useV4Store((s) => s.view)
+  const busy = useV4Store((s) => s.busy)
+  const pending = useV4Store((s) => s.pendingUnderstanding)
+  const prepare = useV4Store((s) => s.prepareAccusation)
+  const confirm = useV4Store((s) => s.confirmAccusation)
+  const cancel = useV4Store((s) => s.cancelAccusation)
+  const [text, setText] = useState('')
+  const [selected, setSelected] = useState<string[]>([])
+  if (!view) return null
+  const evidence = view.discoveredEvidence
+  function toggle(id: string) {
+    setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
+  }
+  return (
+    <ModalFrame open={open} onClose={onClose} cardClass="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
+      <div className="border-b border-slate-800 px-5 py-3">
+        <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-amber-200"><Icon name="scale" size={16} />{view.uiTerminology.actionLabel}</h3>
+        <p className="mt-1 text-[11px] text-slate-500">提交后本局即告结束。{view.uiTerminology.targetLabel}与{view.uiTerminology.conclusionLabel}都需要说清楚。</p>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {pending ? (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 p-4">
+              <div className="text-[10px] font-semibold tracking-[0.18em] text-violet-300">系统理解你的主张为</div>
+              <dl className="mt-3 space-y-3 text-sm">
+                <div><dt className="text-[10px] text-slate-500">{view.uiTerminology.targetLabel}</dt><dd className="mt-1 text-slate-200">{pending.targetText || '（未明确）'}</dd></div>
+                <div><dt className="text-[10px] text-slate-500">{view.uiTerminology.conclusionLabel}</dt><dd className="mt-1 leading-6 text-slate-200">{pending.conclusionText || '（未明确）'}</dd></div>
+                <div><dt className="text-[10px] text-slate-500">引用证据</dt><dd className="mt-1 flex flex-wrap gap-1">{pending.citedEvidenceIds.length ? pending.citedEvidenceIds.map((id) => <span key={id} className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">{id}</span>) : <span className="text-slate-500">无</span>}</dd></div>
+                {pending.unmappedQuotes.length > 0 && <div><dt className="text-[10px] text-slate-500">未匹配原句</dt><dd className="mt-1 text-[11px] leading-5 text-slate-400">{pending.unmappedQuotes.join(' / ')}</dd></div>}
+              </dl>
+            </div>
+            <p className="text-[11px] leading-6 text-slate-500">确认前不会显示胜负。返回修改会重新整理主张，不记失败次数。</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => { cancel(); }} className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:text-slate-100">返回修改</button>
+              <button type="button" disabled={busy} onClick={() => void confirm().then(onClose)} className="rounded-lg bg-amber-500 px-5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50">{busy ? '正在裁决…' : '确认并结算'}</button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div>
+              <label className="text-[10px] text-slate-500">你的主张</label>
+              <textarea value={text} onChange={(event) => setText(event.target.value)} rows={5} placeholder={'用自然语言说清楚：你指认谁/什么，真相是什么，依据是什么。'} className="mt-1 w-full resize-y rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2.5 text-sm leading-6 text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-500" />
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-500">点选你想援引的已发现证据（可选）</div>
+              {evidence.length === 0 ? <p className="mt-2 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] text-slate-500">你还没有发现核心证据。空手提交会被程序硬性拦截。</p> : (
+                <div className="mt-2 flex flex-wrap gap-1.5">{evidence.map((item) => (
+                  <button key={item.evidenceId} type="button" onClick={() => toggle(item.evidenceId)} className={cx('rounded-full border px-2.5 py-1 text-[10px] transition', selected.includes(item.evidenceId) ? 'border-amber-400/60 bg-amber-400/10 text-amber-200' : 'border-slate-700 bg-slate-950/60 text-slate-400 hover:text-slate-200')}>
+                    {selected.includes(item.evidenceId) ? '✓ ' : ''}{item.title}
+                  </button>
+                ))}</div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={onClose} className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-400 hover:text-slate-200">取消</button>
+              <button type="button" disabled={busy || !text.trim()} onClick={() => void prepare(text.trim(), selected)} className="rounded-lg bg-violet-600 px-5 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">{busy ? '正在整理…' : '整理主张'}</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </ModalFrame>
+  )
+}
+
+export function V4ReasoningModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const view = useV4Store((s) => s.view)
+  const busy = useV4Store((s) => s.busy)
+  const submit = useV4Store((s) => s.submitHypothesis)
+  const [text, setText] = useState('')
+  if (!view) return null
+  return (
+    <ModalFrame open={open} onClose={onClose} cardClass="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
+      <div className="border-b border-slate-800 px-5 py-3"><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-violet-200"><Icon name="brain" size={16} />思维殿堂</h3><p className="mt-1 text-[11px] text-slate-500">只基于已发现证据做逻辑复盘；不会对照真相判你对错，也不推进回合。</p></div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} placeholder="把你的推理写在这里……" className="w-full resize-y rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2.5 text-sm leading-6 text-slate-200 outline-none placeholder:text-slate-600 focus:border-violet-500" />
+        <button type="button" disabled={busy || !text.trim()} onClick={() => void submit(text.trim())} className="mt-3 rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">{busy ? '正在梳理…' : '提交推理'}</button>
+        {view.mindPalace.feedback && (
+          <div className="mt-5 rounded-xl border border-violet-500/25 bg-violet-500/5 p-4">
+            <div className="text-[10px] text-violet-300">思维反馈 · {view.mindPalace.mode === 'complete' ? '自洽' : view.mindPalace.mode === 'correct' ? '有矛盾' : '可继续'}</div>
+            <div className="mt-2 text-sm leading-7 text-slate-300">{renderAiText(view.mindPalace.feedback)}</div>
+          </div>
+        )}
+        {view.mindPalace.history.length > 1 && <div className="mt-4 space-y-2"><div className="text-[10px] text-slate-500">历史推理</div>{view.mindPalace.history.slice(0, -1).reverse().map((item, index) => <div key={item.turnId + index} className="rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2 text-[11px] leading-5 text-slate-400"><span className="text-slate-600">你：</span>{item.hypothesis}<br /><span className="text-violet-400/70">反馈：</span>{item.feedback}</div>)}</div>}
+      </div>
+    </ModalFrame>
+  )
+}
+
+export function V4TimelineModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const session = useV4Store((s) => s.session)
+  const branch = useV4Store((s) => s.branch)
+  const switchBranch = useV4Store((s) => s.switchBranch)
+  const [selected, setSelected] = useState<string | null>(null)
+  const caseId = session.caseInstanceId
+  const instance = caseId ? session.store.getCase(caseId) : null
+  const branches = caseId ? session.store.listBranches(caseId) : []
+  const journal = caseId ? session.store.getJournal(caseId) : []
+  const checkpoints = caseId && session.branchId ? session.store.getCheckpoints(caseId, session.branchId) : session.checkpoints
+  const selectedEntry = selected ? journal.find((item) => item.turnId === selected) : null
+  return (
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
+      <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
+        <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="network" size={16} />时间线分支</h3><p className="mt-1 text-[11px] text-slate-500">任意历史节点都能开辟新分支；原分支完整保留。</p></div>
+        <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {!instance ? <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">本局还没有建立案件快照。</p> : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">{branches.map((item, index) => <button key={item.branchId} type="button" onClick={() => switchBranch(item.branchId)} className={cx('rounded-full border px-3 py-1 text-[10px]', item.branchId === session.branchId ? 'border-amber-400/50 bg-amber-400/10 text-amber-200' : 'border-slate-700 text-slate-400 hover:text-slate-200')}>{item.title || (index === 0 ? '原始分支' : '分支 ' + (index + 1))} · {BRANCH_STATUS_LABEL[item.status] ?? item.status}</button>)}</div>
+            <section className="rounded-xl border border-slate-800 bg-slate-950/40">
+              <div className="border-b border-slate-800 px-3 py-2 text-[10px] text-slate-500">当前分支 · {checkpoints.length} 个快照</div>
+              <div className="space-y-1.5 p-3">
+                {checkpoints.map((item) => (
+                  <div key={item.turnId} className="flex items-stretch gap-2 rounded-lg border border-slate-800/70 bg-slate-900/30">
+                    <button type="button" onClick={() => setSelected(item.turnId)} className="min-w-0 flex-1 px-3 py-2 text-left">
+                      <span className="text-xs text-slate-300">{item.stepType === 'opening' ? '开场' : item.stepType === 'action' ? '第 ' + item.turnNumber + ' 回合' : item.stepType === 'reasoning' ? '推理复盘' : '结局'}</span>
+                      <span className="ml-2 text-[10px] text-slate-600">{new Date(item.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
+                      <span className="mt-0.5 block truncate text-[10px] text-slate-500">{item.actionSummary || '无摘要'}</span>
+                      <span className="mt-0.5 block text-[9px] tabular-nums text-slate-600">turnId {item.turnId} · 证据 {Object.keys(item.gameState.discoveredEvidence).length}</span>
+                    </button>
+                    <button type="button" onClick={() => { if (window.confirm('从这里新建分支？原分支会保留。')) { branch(item.turnId, '从 ' + (item.actionSummary.slice(0, 14) || '历史节点') + ' 分支'); onClose() } }} className="shrink-0 self-center rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 hover:bg-violet-500/10">从这里分支</button>
+                  </div>
+                ))}
+              </div>
+            </section>
+            {selectedEntry && <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3"><div className="text-[10px] text-amber-200">唯一记录 · {selectedEntry.turnId}</div><div className="mt-2 whitespace-pre-wrap text-xs leading-6 text-slate-400">{selectedEntry.playerInput}</div><div className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{selectedEntry.narratorBody}</div></div>}
+          </div>
+        )}
+      </div>
+    </ModalFrame>
+  )
+}
+
+export function V4ArchiveModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const session = useV4Store((s) => s.session)
+  const loadCase = useV4Store((s) => s.loadCase)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [, setRefresh] = useState(0)
+  const cases = session.store.listCases()
+  return (
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
+      <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
+        <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="archive" size={16} />案件档案</h3><p className="mt-1 text-[11px] text-slate-500">本机保存的案件与分支；可导出 JSON 携带到另一台机器。</p></div>
+        <div className="flex items-center gap-2">
+          <label className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-400 hover:text-slate-200">导入<input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={async (event) => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; try { const parsed = JSON.parse(await file.text()); session.store.importCase(parsed); setRefresh((n) => n + 1) } catch (error) { alert('导入失败：' + (error instanceof Error ? error.message : String(error))) } }} /></label>
+          <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {cases.length === 0 ? <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">还没有已保存的案件。</p> : (
+          <ul className="space-y-2">{cases.map((item) => (
+            <li key={item.caseInstanceId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
+              <div><div className="text-sm text-slate-200">{item.caseName}</div><div className="mt-0.5 text-[10px] text-slate-500">{item.caseType} · {new Date(item.createdAt).toLocaleString('zh-CN')}</div></div>
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => { loadCase(item.caseInstanceId); onClose() }} className="rounded-md bg-violet-600 px-2.5 py-1 text-[10px] text-white hover:bg-violet-500">继续</button>
+                <button type="button" onClick={() => { const json = session.store.exportCaseJson(item.caseInstanceId); const blob = new Blob([json], { type: 'application/json;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = item.caseName + '-' + item.caseInstanceId + '.json'; a.click(); URL.revokeObjectURL(a.href) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
+              </div>
+            </li>
+          ))}</ul>
+        )}
+      </div>
+    </ModalFrame>
+  )
+}
+
+export function V4EndingModal({ open, onClose, onTimeline }: { open: boolean; onClose: () => void; onTimeline: () => void }) {
+  const view = useV4Store((s) => s.view)
+  const truth = useV4Store((s) => s.truthView)
+  const reveal = useV4Store((s) => s.revealTruth)
+  const init = useV4Store((s) => s.init)
+  if (!view?.ending || !open) return null
+  const ending = view.ending
+  const meta = OUTCOME_META[ending.outcome] ?? OUTCOME_META.lose_insufficient
+  const failed = ending.outcome !== 'win'
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl sm:p-8">
+        <div className="mb-2 flex justify-end"><button type="button" onClick={onClose} className="rounded px-2 py-1 text-slate-500 hover:text-slate-300"><Icon name="x" size={14} className="mr-1 inline-block" />关闭</button></div>
+        <div className={cx('mb-3 text-center', meta.color)}><Icon name={meta.icon} size={50} strokeWidth={1.4} /></div>
+        <h2 className={cx('text-center text-2xl font-bold', meta.color)}>{ending.title}</h2>
+        <p className="mt-1 text-center text-sm text-slate-500">{meta.desc}</p>
+        <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-sm leading-7 text-slate-300">{renderAiText(ending.epilogueText || ending.summary)}</div>
+        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+          <Stat label="回合" value={view.turnCount} />
+          <Stat label="证据" value={view.discoveredEvidence.length} />
+          <Stat label="漏掉" value={ending.missedEvidenceCount} />
+        </div>
+        {failed && !ending.truthRevealedToPlayer && <button type="button" onClick={reveal} className="mt-5 w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20">揭晓完整真相档案</button>}
+        {truth && <div className="mt-4 rounded-xl border border-amber-500/25 bg-amber-500/5 p-4"><div className="text-[10px] font-semibold tracking-[0.18em] text-amber-300">完整真相</div><p className="mt-2 text-sm leading-7 text-slate-300">{truth.worldTruth.summary}</p><p className="mt-1 text-xs leading-6 text-slate-500">机制：{truth.worldTruth.coreMechanism}</p><p className="mt-1 text-xs leading-6 text-slate-500">成因：{truth.worldTruth.motiveOrRootCause}</p></div>}
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <button type="button" onClick={() => { init(); onClose() }} className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"><Icon name="refresh" size={14} className="mr-1 inline-block" />新游戏</button>
+          <button type="button" onClick={() => { onClose(); onTimeline() }} className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-300 hover:border-slate-500 hover:text-slate-100"><Icon name="network" size={14} className="mr-1 inline-block" />从关键回合分支</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return <div className="rounded-lg border border-slate-800 bg-slate-950/40 py-2"><div className="text-lg font-bold text-slate-200">{value}</div><div className="text-[10px] text-slate-500">{label}</div></div>
+}
+
+export function V4RunLogModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const session = useV4Store((s) => s.session)
+  const view = useV4Store((s) => s.view)
+  if (!session.blueprint) return null
+  const checkpoints = session.checkpoints
+  const rows = session.transcript.map((entry, index) => {
+    const cp = checkpoints.find((item) => item.turnId === entry.turnId)
+    const before = index > 0 ? checkpoints.find((item) => item.turnId === session.transcript[index - 1].turnId)?.gameState : undefined
+    const after = cp?.gameState ?? (index === session.transcript.length - 1 ? session.state : undefined)
+    const changes: string[] = []
+    if (before && after) {
+      if (before.risk !== after.risk) changes.push('警戒 ' + before.risk + '→' + after.risk)
+      const e0 = Object.keys(before.discoveredEvidence).length
+      const e1 = Object.keys(after.discoveredEvidence).length
+      if (e1 !== e0) changes.push('证据 ' + (e1 > e0 ? '+' : '') + (e1 - e0))
+      for (const npc of Object.values(after.npcStates)) {
+        const old = before.npcStates[npc.npcId]
+        if (old && old.attitude !== npc.attitude) changes.push(npc.npcId + '→' + npc.attitude)
+      }
+    }
+    return { entry, changes }
+  })
+  return (
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[86vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
+      <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
+        <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="scroll" size={16} />本局运行记录</h3><p className="mt-1 text-[11px] text-slate-500">按 turnId 排列的完整因果时间线；原始调用可在设置 → 运行记录查看。</p></div>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => { if (!session.caseInstanceId) return; const json = session.store.exportCaseJson(session.caseInstanceId); const blob = new Blob([json], { type: 'application/json;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (session.blueprint?.caseName || 'case') + '-run.json'; a.click(); URL.revokeObjectURL(a.href) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
+          <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div className="grid gap-2 sm:grid-cols-4">
+          <Kpi label="案件" value={session.blueprint.caseName} />
+          <Kpi label="回合" value={String(view?.turnCount ?? session.state.turnCount)} />
+          <Kpi label="证据" value={String(Object.keys(session.state.discoveredEvidence).length)} />
+          <Kpi label="结局" value={session.state.ending?.outcome ?? '进行中'} />
+        </div>
+        <div className="mt-4 space-y-2">
+          {rows.map(({ entry, changes }, index) => (
+            <details key={entry.turnId + index} className="rounded-xl border border-slate-800 bg-slate-950/45">
+              <summary className="cursor-pointer px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
+                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">{entry.stepType}</span>
+                  <span className="tabular-nums">{entry.turnId}</span>
+                  {changes.map((change) => <span key={change} className="rounded-full border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-amber-300/80">{change}</span>)}
+                </div>
+                <div className="mt-1 truncate text-xs text-slate-300">{entry.playerInput || '（开场）'}</div>
+                <div className="mt-0.5 truncate text-[11px] text-slate-500">{entry.narratorBody.slice(0, 120)}</div>
+              </summary>
+              <div className="border-t border-slate-800/70 px-3 py-3">
+                <div className="whitespace-pre-wrap text-xs leading-6 text-slate-400">{entry.playerInput}</div>
+                <div className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-300">{entry.narratorBody}</div>
+              </div>
+            </details>
+          ))}
+        </div>
+      </div>
+    </ModalFrame>
+  )
+}
+
+function Kpi({ label, value }: { label: string; value: string }) {
+  return <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2"><div className="text-[9px] text-slate-500">{label}</div><div className="mt-0.5 truncate text-xs text-slate-200">{value}</div></div>
+}

@@ -1,0 +1,1080 @@
+/**
+ * V4 游戏控制器：把「蓝图 -> 四层视图 -> 干净 prompt -> 六工具 -> 状态归约」串起来。
+ *
+ * 这是 runtime 层，不依赖 React；UI 只通过 PlayerView 与动作 API 使用它。
+ * 旧引擎仍保留用于迁移/回放，但新对局只走这里。
+ */
+
+import type { CaseBlueprint, Difficulty } from '../domain/blueprint'
+import { createInitialGameState } from '../domain/state'
+import type { GameState, EndingOutcome } from '../domain/state'
+import type { RunManifest, TurnCheckpoint } from '../domain/checkpoint'
+import { getV4CaseStore, type V4CaseStore } from './checkpoints'
+import type { TranscriptEntry } from '../domain/transcript'
+import { toJudgeView, toNarratorStaticView, toNarratorTurnView, toPlayerView } from '../engine/projection'
+import { toTruthRevealView } from '../engine/truth-reveal'
+import { applyMindPalace, applyStartGame, applyTurnPatch, applyVerdict, clearTurnFlags, StateReducerError } from '../engine/state-reducer'
+import type { NpcDeltaInput, RiskDeltaInput, TurnPatch } from '../engine/state-reducer'
+import { validateCaseBlueprint } from '../engine/blueprint-validation'
+import { buildJudgeMessages, buildNarratorMessages, buildReasoningMessages, DEFAULT_JUDGE_SYSTEM, DEFAULT_REASONING_SYSTEM, renderNarratorStatic } from '../engine/prompt-builder'
+import { auditTurnSubmission, buildStateSyncMessages, parseStateSyncResult } from '../engine/state-sync'
+import { getPrompt } from '../prompts'
+import { getStageTools, TOOL_DEFS } from '../engine/tool-defs'
+import type { ToolName, V4ToolDef } from '../engine/tool-defs'
+import { callV4Stage, findToolCall } from './llm-client'
+import type { StreamCallbacks } from '../../engine/llm'
+import { flowAppend, turnAppend } from '../../log'
+
+/* ------------------------------------------------------------------ */
+/* 会话与结果                                                          */
+/* ------------------------------------------------------------------ */
+
+export interface V4PendingVerdict {
+  rawText: string
+  targetText: string
+  conclusionText: string
+  citedEvidenceIds: string[]
+  unmappedQuotes: string[]
+  verdict: 'win' | 'lose'
+  loseReasonType?: 'wrong_target' | 'wrong_mechanism' | 'insufficient_evidence'
+  reason: string
+  missingEvidenceIds: string[]
+}
+
+export interface V4Session {
+  runId: string
+  /** V4 案件/分支/断点仓库；测试可注入 createV4CaseStore({storage:null}) */
+  store: V4CaseStore
+  caseInstanceId: string | null
+  branchId: string | null
+  state: GameState
+  blueprint: CaseBlueprint | null
+  /** 选场景时冻结的案件名；蓝图生成前用于 prompt */
+  selectedCaseName: string | null
+  transcript: TranscriptEntry[]
+  pendingVerdict: V4PendingVerdict | null
+  turnSeq: number
+  checkpoints: TurnCheckpoint[]
+  manifest: RunManifest | null
+  /** 供生成阶段注入的历史套路（人话短句即可） */
+  tropeHistory: string[]
+  /** 生成阶段用的历史案件摘要 */
+  historyTopics: string
+}
+
+export interface V4Callbacks extends StreamCallbacks {
+  /** 当前阶段变化（用于 UI 在长生成时显示进度） */
+  onStage?: (stage: string) => void
+  /** State-Sync 补全时的额外调用可见性 */
+  onStateSync?: (info: { issues: string[]; used: boolean }) => void
+}
+
+
+function cloneState(state: GameState): GameState {
+  return JSON.parse(JSON.stringify(state)) as GameState
+}
+
+function logTurn(session: V4Session, before: GameState, after: GameState, action: string, options: string[]): void {
+  try {
+    const last = session.transcript[session.transcript.length - 1]
+    void turnAppend({
+      ts: nowIso(),
+      runId: session.runId,
+      turnId: last?.turnId,
+      turn: after.turnCount,
+      phase: after.phase,
+      action,
+      options,
+      caseName: session.blueprint?.caseName ?? session.selectedCaseName ?? '',
+      sceneName: after.sceneName,
+      difficulty: after.difficulty,
+      ending: after.ending?.outcome ?? null,
+      stateBefore: before,
+      stateAfter: after,
+    })
+  } catch {
+    // 日志 fail-open
+  }
+}
+
+function logFlow(session: V4Session, stage: string, status: string, extra: Record<string, unknown> = {}): void {
+  try {
+    void flowAppend({
+      ts: nowIso(),
+      runId: session.runId,
+      turnId: session.transcript[session.transcript.length - 1]?.turnId,
+      turn: session.state.turnCount,
+      stage,
+      status,
+      caseName: session.blueprint?.caseName ?? session.selectedCaseName ?? '',
+      sceneName: session.state.sceneName,
+      ...extra,
+    })
+  } catch {
+    // 日志 fail-open
+  }
+}
+
+function id(prefix: string): string {
+  return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
+}
+
+function nowIso(): string {
+  return new Date().toISOString()
+}
+
+function hashText(value: string): string {
+  let h = 2166136261
+  for (let i = 0; i < value.length; i++) {
+    h ^= value.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return (h >>> 0).toString(16)
+}
+
+function promptText(id: string): string {
+  const def = getPrompt(id)
+  if (!def) throw new Error('缺少提示词: ' + id)
+  return def.defaultText
+}
+
+function replace(template: string, values: Record<string, string>): string {
+  let out = template
+  for (const [key, value] of Object.entries(values)) {
+    const token = key.startsWith('{{') && key.endsWith('}}') ? key : '{{' + key + '}}'
+    out = out.split(token).join(value)
+  }
+  return out
+}
+
+function skeleton(): string {
+  return promptText('engine-skeleton') + '\n\n' + promptText('gm-rules')
+}
+
+function stageTools(stage: string): V4ToolDef[] {
+  const names = new Set(getStageTools(stage))
+  return TOOL_DEFS.filter((tool) => names.has(tool.function.name))
+}
+
+
+function noteInputs(value: unknown): Array<{ category?: string; text: string }> {
+  if (!Array.isArray(value)) return []
+  return value.map((item) => {
+    if (typeof item === 'string') return { text: item }
+    if (item && typeof item === 'object') {
+      const raw = item as { category?: unknown; text?: unknown }
+      return { category: raw.category === undefined ? undefined : String(raw.category), text: String(raw.text ?? '') }
+    }
+    return { text: '' }
+  }).filter((item) => item.text.trim().length > 0)
+}
+
+function suspicionInputs(value: unknown): Array<{ text: string }> {
+  if (!Array.isArray(value)) return []
+  return value.map((item) => {
+    if (typeof item === 'string') return { text: item }
+    if (item && typeof item === 'object') return { text: String((item as { text?: unknown }).text ?? '') }
+    return { text: '' }
+  }).filter((item) => item.text.trim().length > 0)
+}
+
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  const raw = String(text ?? '').trim()
+  if (!raw) return null
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const candidate = fenced ? fenced[1].trim() : raw
+  const start = candidate.indexOf('{')
+  const end = candidate.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try {
+    const parsed = JSON.parse(candidate.slice(start, end + 1))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null
+  } catch {
+    return null
+  }
+}
+
+function saveOutlineArgs(result: Awaited<ReturnType<typeof callV4Stage>>): Record<string, unknown> | null {
+  return findToolCall(result, 'save_case_outline') ?? parseJsonObject(String(result.content ?? ''))
+}
+
+function mustTool<T extends Record<string, unknown>>(result: Awaited<ReturnType<typeof callV4Stage>>, name: ToolName, stage: string): T {
+  const call = findToolCall(result, name)
+  if (call) return call as T
+  if (result.toolCalls.length > 1) throw new Error(stage + ' 返回了多个工具调用，期望恰好一个 ' + name)
+  throw new Error(stage + ' 没有调用 ' + name)
+}
+
+function emptyLobbyBlueprint(): CaseBlueprint {
+  return {
+    caseId: 'case-lobby',
+    caseType: 'mystery',
+    caseName: '',
+    uiTerminology: { actionLabel: '揭晓谜底', targetLabel: '核心症结', conclusionLabel: '真实经过' },
+    premise: { sceneName: '', sceneDesc: '', openingHook: '', initialLocationId: 'loc-1' },
+    worldTruth: { summary: '', coreMechanism: '', motiveOrRootCause: '', timeline: [] },
+    locations: [{ id: 'loc-1', name: '', publicDesc: '', hiddenDetails: '', connectedIds: [] }],
+    npcs: [],
+    keyEvidence: [],
+    riskRules: { maxRisk: 3, protectedActions: [], triggers: [] },
+    verdictSpec: { target: '', coreConclusion: '', validProofPaths: [], minEvidenceFloor: 1 },
+    tropeFingerprint: { settingTag: '', mechanismTag: '', twistTag: '' },
+  }
+}
+
+export function newV4Session(): V4Session {
+  const blueprint = emptyLobbyBlueprint()
+  const state = createInitialGameState(blueprint, null)
+  state.phase = 'lobby'
+  state.caseBlueprint = null
+  state.currentLocationId = null
+  state.visitedLocationIds = []
+  state.sceneName = ''
+  state.sceneDesc = ''
+  state.options = []
+  return {
+    runId: id('run'),
+    store: getV4CaseStore(),
+    caseInstanceId: null,
+    branchId: null,
+    state,
+    blueprint: null,
+    selectedCaseName: null,
+    transcript: [],
+    pendingVerdict: null,
+    turnSeq: 0,
+    checkpoints: [],
+    manifest: null,
+    tropeHistory: [],
+    historyTopics: '',
+  }
+}
+
+export function playerView(session: V4Session) {
+  if (!session.blueprint) return null
+  return toPlayerView({ blueprint: session.blueprint, state: session.state })
+}
+
+function appendTranscript(
+  session: V4Session,
+  stepType: TranscriptEntry['stepType'],
+  playerInput: string,
+  narratorBody: string,
+  explicitTurnId?: string,
+): TranscriptEntry {
+  const seq = ++session.turnSeq
+  const entry: TranscriptEntry = {
+    turnId: explicitTurnId ?? session.runId + ':' + stepType + ':' + seq,
+    stepType,
+    turnSeq: seq,
+    playerInput,
+    narratorBody,
+    timestamp: nowIso(),
+  }
+  session.transcript = [...session.transcript, entry]
+  return entry
+}
+
+function checkpoint(session: V4Session, stepType: TurnCheckpoint['stepType'], turnNumber: number, actionSummary: string, stepTurnId?: string): TurnCheckpoint {
+  const created: TurnCheckpoint = {
+    turnId: stepTurnId ?? session.runId + ':checkpoint:' + (session.checkpoints.length + 1),
+    parentTurnId: session.checkpoints[session.checkpoints.length - 1]?.turnId ?? null,
+    stepType,
+    turnNumber,
+    actionSummary,
+    gameState: JSON.parse(JSON.stringify(session.state)) as GameState,
+    transcriptLength: session.transcript.length,
+    createdAt: nowIso(),
+  }
+  session.checkpoints = [...session.checkpoints, created]
+  return created
+}
+
+/** 本地 append 后同步到仓库；仓库失败只记日志，不破坏已提交的运行时状态。 */
+function persistStep(session: V4Session, entry: TranscriptEntry, cp: TurnCheckpoint): void {
+  if (!session.caseInstanceId || !session.branchId) return
+  try {
+    session.store.appendCheckpoint(session.caseInstanceId, session.branchId, cp, entry)
+  } catch (error) {
+    console.warn('[v4] checkpoint 持久化失败：', error instanceof Error ? error.message : error)
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 场景生成 / 选择                                                     */
+/* ------------------------------------------------------------------ */
+
+export async function requestSceneOptions(
+  session: V4Session,
+  callbacks: V4Callbacks = {},
+): Promise<GameState> {
+  const system = skeleton() + '\n\n' + promptText('scene-protocol')
+  const messages = [
+    { role: 'system' as const, content: system },
+    { role: 'user' as const, content: session.historyTopics ? '历史案件（只用于避重，不要照抄）：\n' + session.historyTopics : '请生成三份完全不同的卷宗候选。' },
+  ]
+  const result = await callV4Stage(messages, stageTools('scene_generate'), {
+    stage: 'scene_generate',
+    promptId: 'scene-protocol',
+    runId: session.runId,
+    turnId: session.runId + ':scene_generate',
+    callbacks,
+  })
+  const args = mustTool<{ intro?: unknown; options?: unknown }>(result, 'set_scene_options', 'scene_generate')
+  const options = Array.isArray(args.options) ? args.options : []
+  const scenes = options.map((item) => {
+    const raw = item && typeof item === 'object' ? item as Record<string, unknown> : {}
+    return {
+      caseName: String(raw.caseName ?? '').trim(),
+      sceneName: String(raw.sceneName ?? '').trim(),
+      sceneDesc: String(raw.sceneDesc ?? '').trim(),
+      genreHint: String(raw.genreHint ?? '').trim(),
+    }
+  }).filter((item) => item.caseName && item.sceneName && item.sceneDesc)
+  if (scenes.length !== 3) throw new Error('场景生成必须恰好返回 3 个有效候选')
+  logFlow(session, 'scene_generate', 'done', { count: scenes.length })
+  session.state = {
+    ...session.state,
+    phase: 'scene-select',
+    sceneOptions: scenes,
+    lastText: String(args.intro ?? '').trim(),
+    lastAction: '',
+  }
+  return session.state
+}
+
+export function chooseScene(session: V4Session, index: number): GameState {
+  const option = session.state.sceneOptions[index]
+  if (!option) throw new Error('场景下标越界')
+  session.selectedCaseName = option.caseName
+  logFlow(session, 'scene_select', 'done', { caseName: option.caseName, sceneName: option.sceneName })
+  session.state = {
+    ...session.state,
+    phase: 'difficulty-select',
+    sceneName: option.sceneName,
+    sceneDesc: option.sceneDesc,
+    lastText: option.sceneDesc,
+    lastAction: '',
+  }
+  return session.state
+}
+
+/* ------------------------------------------------------------------ */
+/* 真相生成 / 审查 / 修正                                              */
+/* ------------------------------------------------------------------ */
+
+function difficultyRiskMax(difficulty: Difficulty): number {
+  return difficulty === '简单' ? 4 : difficulty === '困难' ? 2 : 3
+}
+
+function normalizeBlueprintForDifficulty(raw: CaseBlueprint, difficulty: Difficulty): CaseBlueprint {
+  return {
+    ...raw,
+    riskRules: { ...raw.riskRules, maxRisk: raw.riskRules.maxRisk || difficultyRiskMax(difficulty) },
+  }
+}
+
+function buildGenerationMessages(session: V4Session, difficulty: Difficulty, extraError = ''): { role: 'system' | 'user'; content: string }[] {
+  const protocol = replace(promptText('truth-protocol'), {
+    '{{difficulty}}': difficulty,
+    '{{tropeHistory}}': session.tropeHistory.join('\n') || '（无历史案件）',
+  })
+  const user = [
+    '【玩家选择】',
+    '案件名：' + (session.selectedCaseName ?? session.blueprint?.caseName ?? ''),
+    '场景：' + session.state.sceneName,
+    '场景描述：' + session.state.sceneDesc,
+    '难度：' + difficulty,
+    '',
+    '【硬提醒】玩家可见字段零剧透；0 NPC / 日常案件合法；每条证据必须有可达 accessPath；minEvidenceFloor 不得高于最短合法路径。',
+    extraError ? '\n【上次提交的错误】\n' + extraError : '',
+  ].join('\n')
+  return [
+    { role: 'system', content: protocol },
+    { role: 'user', content: user },
+  ]
+}
+
+async function generateBlueprintOnce(
+  session: V4Session,
+  difficulty: Difficulty,
+  callbacks: V4Callbacks,
+  extraError = '',
+): Promise<CaseBlueprint> {
+  const result = await callV4Stage(buildGenerationMessages(session, difficulty, extraError), stageTools('truth_generate'), {
+    stage: 'truth_generate',
+    promptId: 'truth-protocol',
+    runId: session.runId,
+    turnId: session.runId + ':truth_generate',
+    callbacks,
+  })
+  const args = saveOutlineArgs(result)
+  if (!args) throw new Error('truth_generate 没有提交 CaseBlueprint（既没有调用 save_case_outline，也没有可解析的 JSON）')
+  const checked = validateCaseBlueprint(args)
+  if (!checked.ok || !checked.blueprint) {
+    throw new Error('案件蓝图结构不合法：' + checked.errors.slice(0, 8).join('；'))
+  }
+  return normalizeBlueprintForDifficulty(checked.blueprint, difficulty)
+}
+
+async function reviewBlueprint(
+  session: V4Session,
+  blueprint: CaseBlueprint,
+  callbacks: V4Callbacks,
+): Promise<{ pass: boolean; advice: string }> {
+  const protocol = replace(promptText('truth-review'), {
+    '{{blueprintJson}}': JSON.stringify(blueprint, null, 2),
+    '{{tropeHistory}}': session.tropeHistory.join('\n') || '（无历史案件）',
+  })
+  const messages = [
+    { role: 'system' as const, content: protocol },
+    { role: 'user' as const, content: '请按七条契约审查这份蓝图。' },
+  ]
+  const result = await callV4Stage(messages, [], {
+    stage: 'truth_review',
+    promptId: 'truth-review',
+    runId: session.runId,
+    turnId: session.runId + ':truth_review',
+    callbacks,
+  })
+  const content = String(result.content ?? '')
+  const pass = /审查结论\s*[:：]\s*PASS/i.test(content)
+  const adviceMatch = content.match(/修改意见\s*[:：]\s*([\s\S]*)/)
+  const advice = String(adviceMatch?.[1] ?? '').trim()
+  return { pass, advice: advice || (pass ? '' : '审查未通过，请按七条契约逐项修正。') }
+}
+
+async function reviseBlueprint(
+  session: V4Session,
+  blueprint: CaseBlueprint,
+  advice: string,
+  difficulty: Difficulty,
+  callbacks: V4Callbacks,
+): Promise<CaseBlueprint> {
+  const protocol = replace(promptText('truth-revise'), {
+    '{{blueprintJson}}': JSON.stringify(blueprint, null, 2),
+    '{{reviewAdvice}}': advice,
+  })
+  const messages = [
+    { role: 'system' as const, content: protocol },
+    { role: 'user' as const, content: '请提交完整修正版蓝图。' },
+  ]
+  const result = await callV4Stage(messages, stageTools('truth_revise'), {
+    stage: 'truth_revise',
+    promptId: 'truth-revise',
+    runId: session.runId,
+    turnId: session.runId + ':truth_revise',
+    callbacks,
+  })
+  const args = saveOutlineArgs(result)
+  if (!args) throw new Error('truth_revise 没有提交 CaseBlueprint（既没有调用 save_case_outline，也没有可解析的 JSON）')
+  const checked = validateCaseBlueprint(args)
+  if (!checked.ok || !checked.blueprint) throw new Error('修正后的蓝图结构不合法：' + checked.errors.slice(0, 8).join('；'))
+  return normalizeBlueprintForDifficulty(checked.blueprint, difficulty)
+}
+
+/** 生成并审查一份完整蓝图；最多 3 次生成、2 次定向修正。 */
+export async function generateBlueprint(
+  session: V4Session,
+  difficulty: Difficulty,
+  callbacks: V4Callbacks = {},
+): Promise<CaseBlueprint> {
+  let errors = ''
+  let blueprint: CaseBlueprint | null = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      blueprint = await generateBlueprintOnce(session, difficulty, callbacks, errors)
+      break
+    } catch (error) {
+      errors = error instanceof Error ? error.message : String(error)
+    }
+  }
+  if (!blueprint) throw new Error('真相生成连续失败：' + errors)
+  for (let revise = 0; revise < 2; revise++) {
+    const review = await reviewBlueprint(session, blueprint, callbacks)
+    if (review.pass) break
+    if (revise === 1) throw new Error('真相审查连续未通过：' + review.advice.slice(0, 500))
+    blueprint = await reviseBlueprint(session, blueprint, review.advice, difficulty, callbacks)
+  }
+  session.blueprint = blueprint
+  const caseInstanceId = id('case')
+  const branchId = id('branch')
+  const manifest: RunManifest = {
+    runId: session.runId,
+    caseInstanceId,
+    engineVersion: 'v4',
+    provider: 'configured',
+    model: 'configured',
+    routingSnapshot: {},
+    promptHashes: { blueprint: hashText(JSON.stringify(blueprint)) },
+    schemaHashes: { tools: hashText(JSON.stringify(TOOL_DEFS)) },
+    topologyHash: hashText('v4-default'),
+    blueprintHash: hashText(JSON.stringify(blueprint)),
+    createdAt: nowIso(),
+  }
+  const instance = session.store.createCaseInstance(blueprint, {
+    manifest,
+    runId: session.runId,
+    caseInstanceId,
+    branchId,
+  })
+  session.caseInstanceId = instance.caseInstanceId
+  session.branchId = instance.activeBranchId
+  session.manifest = manifest
+  session.state = createInitialGameState(blueprint, difficulty)
+  session.state.phase = 'difficulty-select'
+  logFlow(session, 'truth_locked', 'done', { caseId: caseInstanceId, blueprintHash: hashText(JSON.stringify(blueprint)) })
+  return blueprint
+}
+
+/* ------------------------------------------------------------------ */
+/* 开场                                                                */
+/* ------------------------------------------------------------------ */
+
+export async function startGame(
+  session: V4Session,
+  callbacks: V4Callbacks = {},
+): Promise<GameState> {
+  if (!session.blueprint) throw new Error('尚未生成案件蓝图')
+  if (session.state.phase !== 'difficulty-select') throw new Error('当前阶段不能开局')
+  const staticView = toNarratorStaticView(session.blueprint)
+  const prompt = replace(promptText('start-game-prompt'), {
+    '{{caseName}}': session.blueprint.caseName,
+    '{{sceneDesc}}': session.blueprint.premise.sceneDesc,
+    '{{difficulty}}': session.state.difficulty ?? '标准',
+  })
+  const messages = [
+    { role: 'system' as const, content: skeleton() + '\n\n' + renderNarratorStatic(staticView) },
+    { role: 'user' as const, content: prompt },
+  ]
+  let result = await callV4Stage(messages, stageTools('opening'), {
+    stage: 'opening',
+    promptId: 'start-game-prompt',
+    runId: session.runId,
+    turnId: session.runId + ':opening',
+    callbacks,
+  })
+  let args = findToolCall(result, 'start_game')
+  if (!args) {
+    // 正文已写但漏调工具：不丢正文，补一次只要求调用工具的回合
+    const fallbackBody = String(result.content ?? '').trim()
+    result = await callV4Stage([
+      ...messages,
+      { role: 'assistant' as const, content: fallbackBody },
+      { role: 'user' as const, content: '你还没有调用 start_game。请立即调用 start_game，把刚才的完整正文放进 body，并补全 options/首批证据/笔记/疑点。' },
+    ], stageTools('opening'), {
+      stage: 'opening', promptId: 'start-game-prompt', runId: session.runId,
+      turnId: session.runId + ':opening', callbacks,
+    })
+    args = findToolCall(result, 'start_game')
+    if (!args) {
+      if (!fallbackBody) throw new Error('开场没有返回任何正文')
+      args = { body: fallbackBody, options: ['观察四周', '询问在场的人', '检查最近异常的地方'], unlockedEvidenceIds: [], notes: [], suspicions: [] }
+    }
+  }
+  const body = String(args.body ?? '').trim()
+  if (!body) throw new Error('start_game.body 不能为空')
+  const options = Array.isArray(args.options) ? args.options.map((item) => String(item ?? '').trim()).filter(Boolean) : []
+  if (options.length === 0) options.push('观察四周', '询问在场的人', '检查最近异常的地方')
+  const beforeOpening = cloneState(session.state)
+  session.state = applyStartGame(session.state, session.blueprint, {
+    body,
+    options,
+    unlockedEvidenceIds: (Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id)),
+    notes: noteInputs(args.notes),
+    suspicions: suspicionInputs(args.suspicions),
+    sceneLocationId: args.sceneLocationId && session.blueprint!.locations.some((item) => item.id === String(args.sceneLocationId)) ? String(args.sceneLocationId) : undefined,
+    sceneImage: args.sceneImage ? String(args.sceneImage) : undefined,
+  })
+  session.state = { ...session.state, lastAction: '' }
+  const openingTurnId = session.runId + ':opening:1'
+  const openingEntry = appendTranscript(session, 'opening', '', body, openingTurnId)
+  persistStep(session, openingEntry, checkpoint(session, 'opening', 0, '开场', openingTurnId))
+  logTurn(session, beforeOpening, session.state, '开场', session.state.options)
+  logFlow(session, 'opening', 'done')
+  return session.state
+}
+
+/** 完整开局面:生成蓝图 + 原子开场。UI 的「选择难度」直接调它。 */
+export async function chooseDifficulty(
+  session: V4Session,
+  difficulty: Difficulty,
+  callbacks: V4Callbacks = {},
+): Promise<GameState> {
+  if (session.state.phase !== 'difficulty-select') throw new Error('当前阶段不能选择难度')
+  session.state = { ...session.state, difficulty }
+  await generateBlueprint(session, difficulty, callbacks)
+  session.state = { ...session.state, difficulty }
+  return startGame(session, callbacks)
+}
+
+/* ------------------------------------------------------------------ */
+/* 普通行动                                                            */
+/* ------------------------------------------------------------------ */
+
+function evidenceCandidates(session: V4Session) {
+  if (!session.blueprint) return []
+  const discovered = new Set(Object.keys(session.state.discoveredEvidence))
+  return session.blueprint.keyEvidence
+    .filter((item) => !discovered.has(item.id))
+    .map((item) => ({ id: item.id, title: item.title, evidence: item.evidence }))
+}
+
+function normalizeNpcDeltas(value: unknown): NpcDeltaInput[] {
+  if (!Array.isArray(value)) return []
+  return value.map((item) => item && typeof item === 'object' ? item as NpcDeltaInput : null)
+    .filter((item): item is NpcDeltaInput => !!item && typeof item.npcId === 'string')
+}
+
+function normalizeRiskDelta(value: unknown): RiskDeltaInput | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return { delta: value }
+  if (value && typeof value === 'object') {
+    const raw = value as { delta?: unknown; reason?: unknown }
+    const delta = Number(raw.delta)
+    if (Number.isFinite(delta)) return { delta, reason: raw.reason === undefined ? undefined : String(raw.reason) }
+  }
+  return undefined
+}
+
+function mergeSyncPatch(args: Record<string, unknown>, patch: ReturnType<typeof parseStateSyncResult>): Record<string, unknown> {
+  const next = { ...args }
+  if (patch) {
+    if (patch.unlockedEvidenceIds.length) {
+      const existing = Array.isArray(next.unlockedEvidenceIds) ? next.unlockedEvidenceIds.map(String) : []
+      next.unlockedEvidenceIds = [...new Set([...existing, ...patch.unlockedEvidenceIds])]
+    }
+    if (patch.options.length && (!Array.isArray(next.options) || next.options.length === 0)) next.options = patch.options
+    if (patch.npcDeltas.length) {
+      const existing = normalizeNpcDeltas(next.npcDeltas)
+      const byId = new Map(existing.map((item) => [item.npcId, item]))
+      for (const item of patch.npcDeltas) byId.set(item.npcId, { ...(byId.get(item.npcId) ?? { npcId: item.npcId }), ...item })
+      next.npcDeltas = [...byId.values()]
+    }
+    if (patch.riskDelta && next.riskDelta === undefined) next.riskDelta = patch.riskDelta
+  }
+  return next
+}
+
+async function syncTurnPatch(
+  session: V4Session,
+  args: Record<string, unknown>,
+  body: string,
+  hasSubmitTurn: boolean,
+  callbacks: V4Callbacks,
+): Promise<Record<string, unknown>> {
+  if (!session.blueprint) return args
+  const available = evidenceCandidates(session)
+  const issues = auditTurnSubmission({
+    body,
+    hasSubmitTurn,
+    submitTurn: hasSubmitTurn ? { body } : null,
+    unlockedEvidenceIds: Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : [],
+    npcDeltas: normalizeNpcDeltas(args.npcDeltas),
+    riskDelta: normalizeRiskDelta(args.riskDelta) as never,
+    availableEvidence: available,
+    npcs: session.blueprint.npcs.map((npc) => ({ id: npc.id, name: npc.name })),
+    riskRules: session.blueprint.riskRules.triggers.map((text) => ({ text })),
+    discoveredEvidenceIds: Object.keys(session.state.discoveredEvidence),
+  })
+  if (issues.length === 0) return args
+  callbacks.onStateSync?.({ issues: issues.map((item) => item.code + ':' + item.message), used: true })
+  const messages = buildStateSyncMessages({
+    body,
+    hasSubmitTurn,
+    unlockedEvidenceIds: Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : [],
+    npcDeltas: normalizeNpcDeltas(args.npcDeltas),
+    riskDelta: normalizeRiskDelta(args.riskDelta) as never,
+    availableEvidence: available,
+    npcs: session.blueprint.npcs.map((npc) => ({ id: npc.id, name: npc.name })),
+    riskRules: session.blueprint.riskRules.triggers.map((text) => ({ text })),
+    discoveredEvidenceIds: Object.keys(session.state.discoveredEvidence),
+  })
+  try {
+    const result = await callV4Stage(messages.map((m) => ({ role: m.role, content: m.content })), [], {
+      stage: 'state_sync', promptId: 'action-protocol', runId: session.runId,
+      turnId: session.runId + ':state_sync', callbacks,
+    })
+    const patch = parseStateSyncResult(String(result.content ?? ''), {
+      evidenceIds: session.blueprint.keyEvidence.map((item) => item.id),
+      npcIds: session.blueprint.npcs.map((item) => item.id),
+    })
+    if (patch) return mergeSyncPatch(args, patch)
+  } catch {
+    // State-Sync 失败不阻塞：下方确定性兜底仍可补齐正文提到的证据。
+  }
+  // 确定性兜底：正文出现了未解锁证据标题，但补丁调用失败时，按标题直接补 ID。
+  const next = { ...args }
+  const existing = new Set(Array.isArray(next.unlockedEvidenceIds) ? next.unlockedEvidenceIds.map(String) : [])
+  for (const evidence of available) {
+    if (evidence.title.length >= 2 && body.includes(evidence.title)) existing.add(evidence.id)
+  }
+  if (existing.size) next.unlockedEvidenceIds = [...existing]
+  if (!Array.isArray(next.options) || next.options.length === 0) {
+    next.options = session.state.options.length ? [...session.state.options] : ['继续观察四周', '与在场人物交谈', '整理已有线索']
+  }
+  return next
+}
+
+export async function act(session: V4Session, playerInput: string, callbacks: V4Callbacks = {}): Promise<GameState> {
+  if (!session.blueprint) throw new Error('尚未生成案件蓝图')
+  if (session.state.phase !== 'playing') throw new Error('当前阶段不能行动')
+  session.pendingVerdict = null
+  const clean = String(playerInput ?? '').trim()
+  if (!clean) throw new Error('玩家行动不能为空')
+  const beforeTurn = cloneState(session.state)
+  const turnNumber = session.state.turnCount + 1
+  const turnSeq = session.turnSeq + 1
+  const turnId = session.runId + ':turn:' + turnSeq
+  const staticView = toNarratorStaticView(session.blueprint)
+  const turnView = toNarratorTurnView({ blueprint: session.blueprint, state: session.state })
+  const messages = buildNarratorMessages({
+    skeleton: skeleton() + '\n\n' + promptText('action-protocol'),
+    staticView,
+    turnView,
+    transcript: session.transcript,
+    playerInput: clean,
+  })
+  const result = await callV4Stage(messages, stageTools('turn'), {
+    stage: 'turn', promptId: 'action-protocol', runId: session.runId,
+    turn: turnNumber, turnId, callbacks,
+  })
+  const rawArgs = findToolCall(result, 'submit_turn')
+  const contentBody = String(result.content ?? '').trim()
+  const hasSubmitTurn = !!rawArgs
+  const toolBody = rawArgs ? String(rawArgs.body ?? '').trim() : ''
+  const body = toolBody || contentBody
+  if (!body) throw new Error('本回合没有正文，无法提交')
+  let args: Record<string, unknown> = rawArgs ? { ...rawArgs } : { body, options: [] }
+  args.body = body
+  args = await syncTurnPatch(session, args, body, hasSubmitTurn, callbacks)
+  const options = Array.isArray(args.options) ? args.options.map(String).map((item) => item.trim()).filter(Boolean) : []
+  if (options.length === 0) options.push(...(session.state.options.length ? session.state.options : ['继续观察四周', '与在场人物交谈', '整理已有线索']))
+  const patch: TurnPatch = {
+    body,
+    options,
+    unlockedEvidenceIds: (Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id)),
+    notes: noteInputs(args.notes) as TurnPatch['notes'],
+    suspicions: suspicionInputs(args.suspicions) as TurnPatch['suspicions'],
+    resolvedSuspicions: Array.isArray(args.resolvedSuspicions) ? args.resolvedSuspicions as TurnPatch['resolvedSuspicions'] : [],
+    links: Array.isArray(args.links) ? args.links as TurnPatch['links'] : [],
+    npcDeltas: normalizeNpcDeltas(args.npcDeltas).filter((item) => session.blueprint!.npcs.some((npc) => npc.id === item.npcId)),
+    riskDelta: normalizeRiskDelta(args.riskDelta),
+    sceneLocationId: args.sceneLocationId ? String(args.sceneLocationId) : undefined,
+    sceneImage: args.sceneImage ? String(args.sceneImage) : undefined,
+  }
+  try {
+    session.state = clearTurnFlags(session.state)
+    session.state = applyTurnPatch(session.state, session.blueprint, patch, {
+      turnId, turnNumber, playerAction: clean,
+    })
+  } catch (error) {
+    if (error instanceof StateReducerError) throw new Error('状态归约失败：' + error.message)
+    throw error
+  }
+  const actionEntry = appendTranscript(session, 'action', clean, body, turnId)
+  persistStep(session, actionEntry, checkpoint(session, 'action', turnNumber, clean, turnId))
+  logTurn(session, beforeTurn, session.state, clean, session.state.options)
+  logFlow(session, 'turn', session.state.phase === 'ended' ? 'ended' : 'done')
+  if (session.state.phase === 'ended' && session.state.ending?.outcome === 'social_fail') {
+    await writeEpilogue(session, callbacks)
+    if (session.caseInstanceId && session.branchId) {
+      session.store.setBranchStatus(session.caseInstanceId, session.branchId, 'social_fail')
+    }
+  }
+  return session.state
+}
+
+/* ------------------------------------------------------------------ */
+/* 思维殿堂                                                            */
+/* ------------------------------------------------------------------ */
+
+export async function submitHypothesis(
+  session: V4Session,
+  hypothesis: string,
+  callbacks: V4Callbacks = {},
+): Promise<GameState> {
+  if (!session.blueprint) throw new Error('尚未生成案件蓝图')
+  if (session.state.phase !== 'playing') throw new Error('当前阶段不能推理')
+  session.pendingVerdict = null
+  const clean = String(hypothesis ?? '').trim()
+  if (!clean) throw new Error('推理内容不能为空')
+  const beforeReasoning = cloneState(session.state)
+  const view = toPlayerView({ blueprint: session.blueprint, state: session.state })
+  const protocol = replace(promptText('reasoning-prompt'), { '{{hypothesis}}': clean })
+  const messages = buildReasoningMessages({
+    view,
+    hypothesis: clean,
+    system: DEFAULT_REASONING_SYSTEM,
+    protocol,
+  })
+  const result = await callV4Stage(messages, stageTools('reasoning'), {
+    stage: 'reasoning', promptId: 'reasoning-prompt', runId: session.runId,
+    turn: session.state.turnCount, turnId: session.runId + ':reasoning:' + (session.turnSeq + 1), callbacks,
+  })
+  const args = mustTool<{ mode?: unknown; feedback?: unknown }>(result, 'feedback_mind_palace', 'reasoning')
+  const mode = String(args.mode ?? '')
+  if (mode !== 'guide' && mode !== 'correct' && mode !== 'complete') throw new Error('feedback_mind_palace.mode 非法：' + mode)
+  const feedback = String(args.feedback ?? '').trim()
+  if (!feedback) throw new Error('feedback_mind_palace.feedback 不能为空')
+  const turnId = session.runId + ':reasoning:' + (session.turnSeq + 1)
+  session.state = applyMindPalace(session.state, { mode, feedback, turnId, hypothesis: clean })
+  const reasoningEntry = appendTranscript(session, 'reasoning', clean, feedback, turnId)
+  persistStep(session, reasoningEntry, checkpoint(session, 'reasoning', session.state.turnCount, '推理复盘', turnId))
+  logTurn(session, beforeReasoning, session.state, '推理复盘', [])
+  return session.state
+}
+
+/* ------------------------------------------------------------------ */
+/* 终局裁决                                                            */
+/* ------------------------------------------------------------------ */
+
+function normalizeCited(value: unknown, allowed: Set<string>): string[] {
+  if (!Array.isArray(value)) return []
+  return [...new Set(value.map(String).map((item) => item.trim()).filter((item) => allowed.has(item)))]
+}
+
+export async function prepareVerdict(
+  session: V4Session,
+  rawClaim: string,
+  attachedEvidenceIds: string[] = [],
+  callbacks: V4Callbacks = {},
+): Promise<V4PendingVerdict> {
+  if (!session.blueprint) throw new Error('尚未生成案件蓝图')
+  if (session.state.phase !== 'playing') throw new Error('当前阶段不能发起终局裁决')
+  const rawText = String(rawClaim ?? '').trim()
+  if (!rawText) throw new Error('终局主张不能为空')
+  const discovered = Object.keys(session.state.discoveredEvidence)
+  const allowed = new Set(discovered)
+  const attached = normalizeCited(attachedEvidenceIds, allowed)
+  const view = toJudgeView({
+    blueprint: session.blueprint,
+    state: session.state,
+    claim: {
+      targetText: rawText,
+      conclusionText: rawText,
+      citedEvidenceIds: attached,
+      unmappedQuotes: [],
+    },
+  })
+  const protocol = replace(promptText('verdict-judge-prompt'), {
+    '{{playerClaim}}': rawText,
+    '{{selectedEvidenceIds}}': attached.join(', ') || '（无）',
+  })
+  const messages = buildJudgeMessages({
+    view,
+    system: DEFAULT_JUDGE_SYSTEM + '\n\n' + protocol,
+  })
+  const result = await callV4Stage(messages, stageTools('accuse'), {
+    stage: 'accuse', promptId: 'verdict-judge-prompt', runId: session.runId,
+    turn: session.state.turnCount, turnId: session.runId + ':accuse:' + (session.turnSeq + 1), callbacks,
+  })
+  const args = mustTool<Record<string, unknown>>(result, 'submit_verdict', 'accuse')
+  const cited = normalizeCited([
+    ...attached,
+    ...(Array.isArray(args.citedEvidenceIds) ? args.citedEvidenceIds : []),
+  ], allowed)
+  const verdict = args.verdict === 'win' ? 'win' : 'lose'
+  const loseReasonType = args.loseReasonType === 'wrong_target' || args.loseReasonType === 'wrong_mechanism' || args.loseReasonType === 'insufficient_evidence'
+    ? args.loseReasonType : undefined
+  const pending: V4PendingVerdict = {
+    rawText,
+    targetText: String(args.targetText ?? '').trim(),
+    conclusionText: String(args.conclusionText ?? '').trim(),
+    citedEvidenceIds: cited,
+    unmappedQuotes: Array.isArray(args.unmappedQuotes) ? args.unmappedQuotes.map(String).filter(Boolean) : [],
+    verdict,
+    ...(loseReasonType ? { loseReasonType } : {}),
+    reason: String(args.reason ?? '').trim() || (verdict === 'win' ? '指控成立' : '指控不成立'),
+    missingEvidenceIds: Array.isArray(args.missingEvidenceIds) ? args.missingEvidenceIds.map(String) : [],
+  }
+  session.pendingVerdict = pending
+  return pending
+}
+
+function branchStatusOfOutcome(outcome: EndingOutcome): 'win' | 'lose' | 'social_fail' {
+  if (outcome === 'win') return 'win'
+  if (outcome === 'social_fail') return 'social_fail'
+  return 'lose'
+}
+
+function outcomeOfVerdict(pending: V4PendingVerdict): EndingOutcome {
+  if (pending.verdict === 'win') return 'win'
+  if (pending.loseReasonType === 'insufficient_evidence') return 'lose_insufficient'
+  return 'lose_wrong_target'
+}
+
+async function writeEpilogue(session: V4Session, callbacks: V4Callbacks = {}): Promise<void> {
+  if (!session.blueprint || !session.state.ending) return
+  const ending = session.state.ending
+  if (ending.epilogueText.trim()) return
+  const staticView = toNarratorStaticView(session.blueprint)
+  const prompt = replace(promptText('epilogue-prompt'), {
+    '{{outcome}}': ending.outcome,
+    '{{endingSummary}}': ending.summary,
+  })
+  const messages = [
+    { role: 'system' as const, content: skeleton() + '\n\n' + JSON.stringify(staticView) },
+    { role: 'user' as const, content: prompt },
+  ]
+  let text = ''
+  try {
+    const result = await callV4Stage(messages, [], {
+      stage: 'epilogue', promptId: 'epilogue-prompt', runId: session.runId,
+      turnId: session.runId + ':epilogue', callbacks,
+    })
+    text = String(result.content ?? '').trim()
+  } catch {
+    text = ''
+  }
+  session.state = {
+    ...session.state,
+    ending: {
+      ...session.state.ending,
+      epilogueText: text || ending.summary,
+    },
+  }
+  const epilogueTurnId = session.runId + ':epilogue:1'
+  const epilogueEntry = appendTranscript(session, 'epilogue', '', ending.epilogueText, epilogueTurnId)
+  persistStep(session, epilogueEntry, checkpoint(session, 'accuse', session.state.turnCount, '结局后日谈', epilogueTurnId))
+}
+
+/** 玩家在确认卡点击「确认并结算」后才真正应用 pending verdict。 */
+export async function confirmVerdict(session: V4Session, callbacks: V4Callbacks = {}): Promise<GameState> {
+  if (!session.blueprint) throw new Error('尚未生成案件蓝图')
+  const pending = session.pendingVerdict
+  if (!pending) throw new Error('没有待确认的终局裁决')
+  const beforeVerdict = cloneState(session.state)
+  const outcome = outcomeOfVerdict(pending)
+  session.state = applyVerdict(session.state, session.blueprint, {
+    outcome,
+    summary: pending.reason,
+    missingEvidenceIds: pending.missingEvidenceIds,
+    citedEvidenceIds: pending.citedEvidenceIds,
+  })
+  session.pendingVerdict = null
+  await writeEpilogue(session, callbacks)
+  if (session.caseInstanceId && session.branchId && session.state.ending) {
+    session.store.setBranchStatus(session.caseInstanceId, session.branchId, branchStatusOfOutcome(session.state.ending.outcome))
+  }
+  logTurn(session, beforeVerdict, session.state, '终局裁决', [])
+  logFlow(session, 'accuse', 'done', { outcome: session.state.ending?.outcome })
+  return session.state
+}
+
+/** 放弃当前终局裁决，保留 pending 但不结算；UI 返回修改时调用。 */
+export function discardPendingVerdict(session: V4Session): void {
+  session.pendingVerdict = null
+}
+
+/* ------------------------------------------------------------------ */
+/* 失败后揭晓真相 / 分支                                               */
+/* ------------------------------------------------------------------ */
+
+export function revealTruth(session: V4Session): GameState {
+  if (!session.state.ending) throw new Error('本局还没有结局')
+  session.state = {
+    ...session.state,
+    ending: { ...session.state.ending, truthRevealedToPlayer: true },
+  }
+  return session.state
+}
+
+export function availableCheckpoints(session: V4Session): TurnCheckpoint[] {
+  return [...session.checkpoints]
+}
+
+export function branchFromCheckpoint(session: V4Session, checkpointId: string, title = '分支'): V4Session {
+  const source = session.checkpoints.find((item) => item.turnId === checkpointId)
+  if (!source || !session.blueprint) throw new Error('找不到可分支的快照')
+  const runId = id('run')
+  if (session.caseInstanceId && session.branchId) {
+    try {
+      const branch = session.store.forkBranch(session.caseInstanceId, checkpointId, runId, title)
+      session.store.switchBranch(session.caseInstanceId, branch.branchId)
+      const last = branch.checkpoints[branch.checkpoints.length - 1]
+      return {
+        ...session,
+        runId: branch.runId,
+        branchId: branch.branchId,
+        state: JSON.parse(JSON.stringify(last.gameState)) as GameState,
+        transcript: [...branch.transcript],
+        pendingVerdict: null,
+        turnSeq: branch.transcript.length,
+        checkpoints: [...branch.checkpoints],
+        manifest: { ...branch.manifest },
+      }
+    } catch (error) {
+      console.warn('[v4] 仓库分支失败，回退到本地快照：', error instanceof Error ? error.message : error)
+    }
+  }
+  const branchId = id('branch')
+  const next: V4Session = {
+    ...session,
+    runId,
+    branchId,
+    state: JSON.parse(JSON.stringify(source.gameState)) as GameState,
+    transcript: session.transcript.slice(0, source.transcriptLength),
+    pendingVerdict: null,
+    turnSeq: source.transcriptLength,
+    checkpoints: [{
+      ...source,
+      turnId: runId + ':checkpoint:1',
+      parentTurnId: null,
+      actionSummary: title + '：从 ' + source.actionSummary,
+      createdAt: nowIso(),
+    }],
+    manifest: session.manifest ? { ...session.manifest, runId } : null,
+  }
+  return next
+}
+
+/** 失败后点击「揭晓完整真相」时才可拿到的视图；普通 PlayerView 永不包含。 */
+export function truthRevealView(session: V4Session) {
+  if (!session.blueprint || !session.state.ending?.truthRevealedToPlayer) return null
+  return toTruthRevealView(session.blueprint, true)
+}
+
+/** 从 V4 案件仓库恢复一个案件（刷新/档案继续）。优先 activeBranchId。 */
+export function resumeV4Case(session: V4Session, caseInstanceId: string, branchId?: string): V4Session {
+  const instance = session.store.getCase(caseInstanceId)
+  if (!instance) throw new Error('案件不存在：' + caseInstanceId)
+  const targetBranchId = branchId || instance.activeBranchId
+  const branch = instance.branches[targetBranchId]
+  if (!branch) throw new Error('分支不存在：' + targetBranchId)
+  const last = branch.checkpoints[branch.checkpoints.length - 1]
+  const state = last
+    ? JSON.parse(JSON.stringify(last.gameState)) as GameState
+    : createInitialGameState(instance.blueprint, null)
+  if (!last) state.phase = 'difficulty-select'
+  return {
+    ...session,
+    runId: branch.runId,
+    caseInstanceId: instance.caseInstanceId,
+    branchId: branch.branchId,
+    state,
+    blueprint: instance.blueprint,
+    selectedCaseName: instance.blueprint.caseName,
+    transcript: [...branch.transcript],
+    pendingVerdict: null,
+    turnSeq: branch.transcript.length,
+    checkpoints: [...branch.checkpoints],
+    manifest: { ...branch.manifest },
+    historyTopics: '',
+  }
+}
+
+/** 恢复最近一局；没有存档返回 null。 */
+export function resumeLatestV4Case(session: V4Session): V4Session | null {
+  const cases = session.store.listCases()
+  if (!cases.length) return null
+  const latest = [...cases].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0]
+  return resumeV4Case(session, latest.caseInstanceId)
+}
+
+/** 切换分支并从最后断点恢复。 */
+export function switchV4Branch(session: V4Session, branchId: string): V4Session {
+  if (!session.caseInstanceId) throw new Error('当前没有案件')
+  session.store.switchBranch(session.caseInstanceId, branchId)
+  return resumeV4Case(session, session.caseInstanceId, branchId)
+}

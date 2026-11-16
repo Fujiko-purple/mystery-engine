@@ -1,0 +1,274 @@
+/**
+ * V4 前端状态绑定：唯一连接 UI 与 GameController 的桥。
+ *
+ * UI 只读 PlayerView；pending verdict 只暴露「理解卡」字段，verdict 在确认前不出现。
+ */
+
+import { create } from 'zustand'
+import type { PlayerView } from './domain/views'
+import type { TruthRevealView } from './engine/truth-reveal'
+import type { V4Session, V4PendingVerdict } from './runtime/game-controller'
+import {
+  newV4Session,
+  playerView,
+  requestSceneOptions,
+  chooseScene as chooseSceneController,
+  chooseDifficulty as chooseDifficultyController,
+  act as actController,
+  submitHypothesis as submitHypothesisController,
+  prepareVerdict,
+  confirmVerdict,
+  discardPendingVerdict,
+  revealTruth as revealTruthController,
+  truthRevealView,
+  branchFromCheckpoint,
+  resumeV4Case,
+  resumeLatestV4Case,
+  switchV4Branch,
+} from './runtime/game-controller'
+import type { TranscriptEntry } from './domain/transcript'
+import type { TurnCheckpoint } from './domain/checkpoint'
+import type { V4Callbacks } from './runtime/game-controller'
+
+export interface PendingUnderstanding {
+  rawText: string
+  targetText: string
+  conclusionText: string
+  citedEvidenceIds: string[]
+  unmappedQuotes: string[]
+  reason: string
+  missingEvidenceIds: string[]
+}
+
+interface V4StoreState {
+  session: V4Session
+  view: PlayerView | null
+  history: TranscriptEntry[]
+  busy: boolean
+  error: string | null
+  thinkingStream: string
+  streamText: string
+  stageLabel: string
+  pendingUnderstanding: PendingUnderstanding | null
+  truthView: TruthRevealView | null
+  checkpoints: TurnCheckpoint[]
+
+  init(): void
+  restoreLatest(): boolean
+  loadCase(caseInstanceId: string): void
+  requestScenes(): Promise<void>
+  chooseScene(index: number): void
+  chooseDifficulty(difficulty: '简单' | '标准' | '复杂' | '困难' | string): Promise<void>
+  act(text: string): Promise<void>
+  submitHypothesis(text: string): Promise<void>
+  prepareAccusation(text: string, attachedIds: string[]): Promise<void>
+  confirmAccusation(): Promise<void>
+  cancelAccusation(): void
+  revealTruth(): void
+  branch(checkpointId: string, title?: string): void
+  switchBranch(branchId: string): void
+  clearError(): void
+}
+
+
+function stageLabelOf(stage: string): string {
+  const labels: Record<string, string> = {
+    scene_generate: '正在生成三份卷宗…',
+    truth_generate: '正在构思案件真相…',
+    truth_review: '正在独立审查案件逻辑…',
+    truth_revise: '正在按审查意见修正…',
+    opening: '正在写开场…',
+    turn: '正在推演你的行动…',
+    reasoning: '正在梳理已知证据…',
+    accuse: '正在整理你的主张…',
+    epilogue: '正在写后日谈…',
+    state_sync: '正在同步状态…',
+  }
+  return labels[stage] ?? '正在处理…'
+}
+
+function understandingOf(pending: V4PendingVerdict | null): PendingUnderstanding | null {
+  if (!pending) return null
+  return {
+    rawText: pending.rawText,
+    targetText: pending.targetText,
+    conclusionText: pending.conclusionText,
+    citedEvidenceIds: [...pending.citedEvidenceIds],
+    unmappedQuotes: [...pending.unmappedQuotes],
+    reason: pending.reason,
+    missingEvidenceIds: [...pending.missingEvidenceIds],
+  }
+}
+
+function safeSnapshot(session: V4Session) {
+  try {
+    return snapshot(session)
+  } catch (error) {
+    return {
+      session,
+      view: null,
+      history: [...session.transcript],
+      checkpoints: [...session.checkpoints],
+      pendingUnderstanding: understandingOf(session.pendingVerdict),
+      truthView: null,
+    }
+  }
+}
+
+function snapshot(session: V4Session) {
+  return {
+    session,
+    view: playerView(session),
+    history: [...session.transcript],
+    checkpoints: [...session.checkpoints],
+    pendingUnderstanding: understandingOf(session.pendingVerdict),
+    truthView: truthRevealView(session),
+  }
+}
+
+const initialSession = newV4Session()
+
+export const useV4Store = create<V4StoreState>((set, get) => {
+  /** 统一异步包装：busy/错误/流式状态，失败保留 controller 已回滚的状态。 */
+  async function run(fn: (session: V4Session, callbacks: V4Callbacks) => Promise<unknown>): Promise<void> {
+    if (get().busy) return
+    set({ busy: true, error: null, thinkingStream: '', streamText: '', stageLabel: '准备中…' })
+    const session = get().session
+    const callbacks: V4Callbacks = {
+      onText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
+      onReasoning: (delta) => set((state) => ({ thinkingStream: state.thinkingStream + delta })),
+      onStage: (stage) => set({ stageLabel: stageLabelOf(stage) }),
+      onStateSync: () => set({}),
+    }
+    try {
+      await fn(session, callbacks)
+      set({ ...safeSnapshot(session), busy: false, thinkingStream: '', streamText: '', stageLabel: '' })
+    } catch (error) {
+      set({
+        ...safeSnapshot(session),
+        busy: false,
+        error: error instanceof Error ? error.message : String(error),
+        thinkingStream: '',
+        streamText: '',
+        stageLabel: '',
+      })
+    }
+  }
+
+  return {
+    session: initialSession,
+    view: playerView(initialSession),
+    history: [],
+    busy: false,
+    error: null,
+    thinkingStream: '',
+    streamText: '',
+    stageLabel: '',
+    pendingUnderstanding: null,
+    truthView: null,
+    checkpoints: [],
+
+    init() {
+      const session = newV4Session()
+      set({ ...snapshot(session), busy: false, error: null, thinkingStream: '', streamText: '', stageLabel: '' })
+    },
+
+    restoreLatest() {
+      const current = get().session
+      try {
+        const restored = resumeLatestV4Case(current)
+        if (!restored) return false
+        set({ ...snapshot(restored), busy: false, error: null })
+        return true
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+        return false
+      }
+    },
+
+    loadCase(caseInstanceId) {
+      const current = get().session
+      try {
+        const restored = resumeV4Case(current, caseInstanceId)
+        set({ ...snapshot(restored), busy: false, error: null })
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
+    },
+
+    async requestScenes() {
+      await run((session, callbacks) => requestSceneOptions(session, callbacks))
+    },
+
+    chooseScene(index) {
+      const session = get().session
+      chooseSceneController(session, index)
+      set({ ...snapshot(session) })
+    },
+
+    async chooseDifficulty(difficulty) {
+      await run((session, callbacks) => chooseDifficultyController(session, difficulty as never, callbacks))
+    },
+
+    async act(text) {
+      await run((session, callbacks) => actController(session, text, callbacks))
+    },
+
+    async submitHypothesis(text) {
+      await run((session, callbacks) => submitHypothesisController(session, text, callbacks))
+    },
+
+    async prepareAccusation(text, attachedIds) {
+      await run((session, callbacks) => prepareVerdict(session, text, attachedIds, callbacks))
+    },
+
+    async confirmAccusation() {
+      await run((session, callbacks) => confirmVerdict(session, callbacks))
+    },
+
+    cancelAccusation() {
+      const session = get().session
+      discardPendingVerdict(session)
+      set({ ...snapshot(session) })
+    },
+
+    revealTruth() {
+      const session = get().session
+      try {
+        revealTruthController(session)
+        set({ ...snapshot(session) })
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
+    },
+
+    branch(checkpointId, title) {
+      const session = get().session
+      try {
+        const branched = branchFromCheckpoint(session, checkpointId, title)
+        set({ ...snapshot(branched), error: null })
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
+    },
+
+    switchBranch(branchId) {
+      const session = get().session
+      try {
+        const switched = switchV4Branch(session, branchId)
+        set({ ...snapshot(switched), error: null })
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
+    },
+
+    clearError() {
+      set({ error: null })
+    },
+  }
+})
+
+/** 便捷选择器：只给 UI 的玩家视图。 */
+export function selectV4View(state: V4StoreState): PlayerView | null {
+  return state.view
+}

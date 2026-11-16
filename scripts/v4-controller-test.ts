@@ -1,0 +1,173 @@
+import { __setChatTransportForTest } from '../src/engine/llm'
+import {
+  newV4Session,
+  requestSceneOptions,
+  chooseScene,
+  chooseDifficulty,
+  act,
+  submitHypothesis,
+  prepareVerdict,
+  confirmVerdict,
+  revealTruth,
+  branchFromCheckpoint,
+  playerView,
+  truthRevealView,
+} from '../src/v4/runtime/game-controller'
+import type { CaseBlueprint } from '../src/v4/domain/blueprint'
+
+let pass = 0
+let fail = 0
+function check(name: string, ok: boolean) {
+  if (ok) { pass++; console.log('  ✅ ' + name) }
+  else { fail++; console.log('  ❌ ' + name) }
+}
+
+function fixtureBlueprint(): CaseBlueprint {
+  return {
+    caseId: 'case-mock',
+    caseType: 'mystery',
+    caseName: '雨夜旧书店',
+    scale: 'standard',
+    uiTerminology: { actionLabel: '揭晓谜底', targetLabel: '核心症结', conclusionLabel: '真实经过' },
+    premise: { sceneName: '旧书店', sceneDesc: '雨夜,一本旧书里夹着陌生人的车票。', openingHook: '车票为什么在这里?', initialLocationId: 'loc-1' },
+    worldTruth: {
+      summary: '店主把借书登记写错了一行,车票是常客落下的。',
+      coreMechanism: '借书登记错行,导致书与车票被误认。',
+      motiveOrRootCause: '一场粗心造成的误会。',
+      timeline: [{ time: '傍晚', event: '常客借书,店主写错登记', actors: ['npc-1'] }],
+    },
+    locations: [
+      { id: 'loc-1', name: '旧书店', publicDesc: '潮湿的旧书与木梯。', hiddenDetails: '柜台下有借书登记。', connectedIds: ['loc-2'] },
+      { id: 'loc-2', name: '后巷', publicDesc: '雨水顺着铁皮棚落下。', hiddenDetails: '垃圾桶里有撕碎的收据。', connectedIds: ['loc-1'] },
+    ],
+    npcs: [{
+      id: 'npc-1', name: '老周', publicIdentity: '旧书店店主', initialLocationId: 'loc-1',
+      personality: { traits: ['谨慎', '自尊心强', '护短'], speechStyle: '慢吞吞,爱反问', valuesAndFears: '看重书店名声,怕被当成骗子' },
+      secret: '登记写错行,他怕被追究。', knowledgeScope: '知道借书登记与常客;不知道车票主人后来的行踪。',
+      initialAttitude: 'guarded',
+      pressureRule: { calm: '敷衍几句', pressed: '反复搓手', exposed: '沉默后承认', wronglyAccused: '涨红脸赶人' },
+      relationships: [],
+      antagonistSpec: { logic: '保护书店', breakingPoint: '登记错行被当面指出', escapeCondition: '被当众羞辱' },
+    }],
+    keyEvidence: [
+      { id: 'ev-1', title: '借书登记上的错行', category: '记录', evidence: '登记表第七行与第八行写反了。', pointsTo: '书被常客借走。', isRedHerring: false, accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查柜台下的借书登记' }] },
+      { id: 'ev-2', title: '车票上的日期', category: '物证', evidence: '车票日期与借书日期相同。', pointsTo: '车票是当日借书时落下的。', isRedHerring: false, accessPaths: [{ id: 'ap-2', sourceType: 'npc', sourceId: 'npc-1', conditionText: '向老周出示借书登记并追问' }] },
+    ],
+    riskRules: { maxRisk: 3, protectedActions: ['常规探索', '基于已发现证据的质疑'], triggers: ['无据污蔑', '暴力威胁', '破坏现场'] },
+    verdictSpec: { target: '借书登记错行', coreConclusion: '常客误拿', validProofPaths: [{ description: '找到登记错行', requiredEvidenceIds: ['ev-1'] }], minEvidenceFloor: 1 },
+    tropeFingerprint: { settingTag: '旧书店', mechanismTag: '登记错误', twistTag: '误会' },
+  }
+}
+
+const bp = fixtureBlueprint()
+const scenes = [
+  { caseName: '雨夜旧书店', sceneName: '旧书店', sceneDesc: '雨夜,一本旧书里夹着陌生人的车票。', genreHint: '悬疑' },
+  { caseName: '午后的猫', sceneName: '社团教室', sceneDesc: '放学后,教室里的猫粮少了一半。', genreHint: '日常' },
+  { caseName: '最后一班车', sceneName: '公交总站', sceneDesc: '末班车回站时,座位上多了一只湿透的箱子。', genreHint: '犯罪' },
+]
+
+__setChatTransportForTest(async (_messages, _tools, opts) => {
+  const raw = (name: string, args: Record<string, unknown>) => ({
+    content: null, reasoning: null, toolCalls: [{ id: 'call-' + name, name, args, raw: { id: 'call-' + name, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } } }],
+  })
+  switch (opts.stage) {
+    case 'scene_generate':
+      return raw('set_scene_options', { intro: '三份卷宗在雨声里等你翻开。', options: scenes })
+    case 'truth_generate':
+      return raw('save_case_outline', JSON.parse(JSON.stringify(bp)))
+    case 'truth_review':
+      return { content: '审查结论:PASS\n修改意见:', reasoning: null, toolCalls: [] }
+    case 'opening':
+      return raw('start_game', {
+        body: '你推开门,雨水味和旧纸味一起涌上来。老周站在柜台后,手指压着一张借书登记。',
+        options: ['检查柜台下的借书登记', '问老周车票的事', '去后巷看看'],
+        unlockedEvidenceIds: [], notes: [{ category: '环境', text: '门铃坏了,没人修。' }],
+        suspicions: ['登记上为什么有涂改痕迹?'], sceneLocationId: 'loc-1',
+      })
+    case 'turn':
+      return raw('submit_turn', {
+        body: '你俯身检查柜台下的借书登记。第七行与第八行明显写反了,墨迹还新。老周的手停在半空,慢慢收了回去。',
+        options: ['把登记推到老周面前', '继续翻找车票', '去后巷看看'],
+        unlockedEvidenceIds: ['ev-1'], notes: [], suspicions: [], npcDeltas: [{ npcId: 'npc-1', attitude: 'guarded', hostilityDelta: 10, reason: '被你看到登记' }],
+        riskDelta: { delta: 0, reason: '' }, sceneLocationId: 'loc-1',
+      })
+    case 'reasoning':
+      return raw('feedback_mind_palace', { mode: 'correct', feedback: '你的推理跳过了登记与车票日期的对应关系,先把两件已知事实放在一起。' })
+    case 'accuse':
+      return raw('submit_verdict', {
+        targetText: '借书登记错行', conclusionText: '常客误拿,车票是当日落下的', citedEvidenceIds: ['ev-1'], unmappedQuotes: [],
+        verdict: 'win', reason: '登记错行与车票日期相互印证。', missingEvidenceIds: [],
+      })
+    case 'epilogue':
+      return { content: '雨停时,老周把登记本合上,低声说了一句「是我写错了」。你把车票放回书页,门外的水洼映着天光。', reasoning: null, toolCalls: [] }
+    default:
+      return { content: 'ok', reasoning: null, toolCalls: [] }
+  }
+})
+
+const session = newV4Session()
+check('初始 lobby', session.state.phase === 'lobby')
+check('无 AP 字段', !('ap' in session.state))
+const sceneState = await requestSceneOptions(session)
+check('场景生成进入 scene-select', sceneState.phase === 'scene-select')
+check('场景为 3 个', sceneState.sceneOptions.length === 3)
+chooseScene(session, 0)
+check('选场景进入 difficulty-select', session.state.phase === 'difficulty-select')
+check('选中案件名', session.selectedCaseName === '雨夜旧书店')
+
+await chooseDifficulty(session, '标准')
+check('蓝图生成', session.blueprint?.caseName === '雨夜旧书店')
+check('开局进入 playing', session.state.phase === 'playing')
+check('开局 risk=0', session.state.risk === 0)
+check('开局 maxRisk=3', session.state.maxRisk === 3)
+check('开局有 3 个选项', session.state.options.length === 3)
+check('开局 transcript', session.transcript.length === 1)
+check('开局有案件实例', !!session.caseInstanceId)
+
+const view0 = playerView(session)!
+check('PlayerView 有案件名', view0.caseName === '雨夜旧书店')
+check('PlayerView 无 secret', !JSON.stringify(view0).includes('登记写错行'))
+check('PlayerView 有 risk', view0.risk === 0 && view0.maxRisk === 3)
+
+const turnState = await act(session, '检查柜台下的借书登记')
+check('回合进入 turnCount=1', turnState.turnCount === 1)
+check('回合发现 ev-1', !!turnState.discoveredEvidence['ev-1'])
+check('回合风险仍 0', turnState.risk === 0)
+check('回合 transcript 2 条', session.transcript.length === 2)
+check('回合 transcript turnId 唯一', session.transcript[1].turnId.includes(':turn:'))
+check('回合 checkpoint 2 个', session.checkpoints.length === 2)
+check('NPC 态度 guarded', turnState.npcStates['npc-1']?.attitude === 'guarded')
+
+await submitHypothesis(session, '老周把书借给了常客,但登记写错了。')
+check('推理不推进回合', session.state.turnCount === 1)
+check('推理反馈写入', session.state.mindPalace.mode === 'correct')
+check('推理 transcript 3 条', session.transcript.length === 3)
+
+const pending = await prepareVerdict(session, '登记错行导致常客误拿,车票是当天落下的。', ['ev-1'])
+check('预裁决 pending', !!pending)
+check('预裁决还没结束', session.state.phase === 'playing')
+check('预裁决解析 target', pending.targetText === '借书登记错行')
+check('预裁决引用 ev-1', pending.citedEvidenceIds.includes('ev-1'))
+
+await confirmVerdict(session)
+check('确认后结局 win', session.state.ending?.outcome === 'win')
+check('确认后 phase ended', session.state.phase === 'ended')
+check('后日谈非空', (session.state.ending?.epilogueText ?? '').length > 20)
+check('后日谈 transcript 4 条', session.transcript.length === 4)
+check('结局前 PlayerView 不含世界真相', !('worldTruth' in (playerView(session) ?? {})))
+check('未授权真相视图为空', truthRevealView(session) === null)
+revealTruth(session)
+check('授权后真相视图可用', !!truthRevealView(session))
+check('真相视图含世界真相', truthRevealView(session)?.worldTruth.summary.includes('登记写错') === true)
+
+const branched = branchFromCheckpoint(session, session.checkpoints[1].turnId, '回到第一回合')
+check('分支有新 runId', branched.runId !== session.runId)
+check('分支保留 ev-1', !!branched.state.discoveredEvidence['ev-1'])
+check('分支 transcript 截断到检查点', branched.transcript.length === 2)
+check('原 session 未被分支修改', session.state.phase === 'ended')
+check('分支 checkpoint 只有 1 个', branched.checkpoints.length === 1)
+
+__setChatTransportForTest(null)
+console.log('\n========== 结果 ==========')
+console.log('通过: ' + pass + '，失败: ' + fail)
+if (fail > 0) process.exit(1)

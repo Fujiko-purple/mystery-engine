@@ -19,7 +19,6 @@ import { ApiSettingsPanel } from './ApiSettings'
 import { AppearancePanel } from './AppearanceModal'
 import { ArchivePanel } from './ArchiveModal'
 import { CaseTimelinePanel } from './CaseTimelineModal'
-import { useGameStore, selectState } from '../store'
 import { Icon, type IconName } from './Icon'
 import { ModalFrame } from './ModalFrame'
 import { PipelinePanel } from './PipelinePanel'
@@ -74,7 +73,17 @@ interface PromptOverride {
   updatedAt?: string
 }
 
-export function SettingsModal({ open, onClose, initialTab }: { open: boolean; onClose: () => void; initialTab?: TabId }) {
+export interface SettingsGameSummary {
+  caseName?: string
+  sceneName?: string
+  phase?: string
+  turnCount?: number
+  risk?: number
+  maxRisk?: number
+  evidenceCount?: number
+}
+
+export function SettingsModal({ open, onClose, initialTab, gameSummary }: { open: boolean; onClose: () => void; initialTab?: TabId; gameSummary?: SettingsGameSummary }) {
   const [tab, setTab] = useState<TabId>(initialTab ?? 'overview')
   useEffect(() => { if (open) setTab(initialTab ?? 'overview') }, [open, initialTab])
 
@@ -152,7 +161,7 @@ export function SettingsModal({ open, onClose, initialTab }: { open: boolean; on
             </select>
             <button onClick={onClose} className="rounded border border-slate-700 px-2 py-1.5 text-xs text-slate-400">关闭</button>
           </div>
-          {tab === 'overview' && <OverviewPanel onOpenTrace={() => setTab('trace')} />}
+          {tab === 'overview' && <OverviewPanel onOpenTrace={() => setTab('trace')} gameSummary={gameSummary} />}
           {tab === 'guide' && <GuidePanel />}
           {tab === 'agent' && <OperatorAgentPanel />}
           {tab === 'pipeline' && <PipelinePanel />}
@@ -180,8 +189,16 @@ function SectionTitle({ title, desc }: { title: string; desc?: string }) {
   )
 }
 
-function OverviewPanel({ onOpenTrace }: { onOpenTrace: () => void }) {
-  const state = useGameStore(selectState)
+function OverviewPanel({ onOpenTrace, gameSummary }: { onOpenTrace: () => void; gameSummary?: SettingsGameSummary }) {
+  const state = {
+    caseName: gameSummary?.caseName ?? '',
+    sceneName: gameSummary?.sceneName ?? '',
+    phase: gameSummary?.phase ?? 'lobby',
+    turnCount: gameSummary?.turnCount ?? 0,
+    risk: gameSummary?.risk ?? 0,
+    maxRisk: gameSummary?.maxRisk ?? 3,
+    evidenceCount: gameSummary?.evidenceCount ?? 0,
+  }
   const [prompts, setPrompts] = useState<Record<string, PromptOverride>>({})
   const [schemaCount, setSchemaCount] = useState<number | null>(null)
   const [traceCount, setTraceCount] = useState<number | null>(null)
@@ -202,7 +219,7 @@ function OverviewPanel({ onOpenTrace }: { onOpenTrace: () => void }) {
           <div className="text-xs text-slate-500">当前案件</div>
           <div className="mt-1 text-lg font-semibold text-slate-200">《{state.caseName || state.sceneName || '未开始'}》</div>
           <div className="mt-2 text-xs text-slate-500">
-            {state.phase} · 回合 {state.turnCount} · AP {state.ap}/{state.maxAp} · 线索 {state.clues.length}
+            {state.phase} · 回合 {state.turnCount} · 警戒 {state.risk}/{state.maxRisk} · 证据 {state.evidenceCount}
           </div>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
@@ -213,9 +230,9 @@ function OverviewPanel({ onOpenTrace }: { onOpenTrace: () => void }) {
           </div>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
-          <div className="text-xs text-slate-500">提示词覆盖</div>
+          <div className="text-xs text-slate-500">V2 提示词覆盖</div>
           <div className="mt-1 text-lg font-semibold text-slate-200">{Object.keys(prompts).length} / {PROMPT_DEFS.length}</div>
-          <div className="mt-2 text-xs text-slate-500">输出 Schema 覆盖 {schemaCount ?? '—'} 个；未覆盖项使用代码默认值</div>
+          <div className="mt-2 text-xs text-slate-500">V4 默认 11 份在 src/v4/prompts（只读）；输出 Schema 覆盖 {schemaCount ?? '—'} 个</div>
         </div>
         <button onClick={onOpenTrace} className="rounded-xl border border-slate-800 bg-slate-950/40 p-4 text-left transition hover:border-violet-500/40">
           <div className="text-xs text-slate-500">最近调用记录</div>

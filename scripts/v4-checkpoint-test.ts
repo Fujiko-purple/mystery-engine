@@ -1,0 +1,788 @@
+/**
+ * V4 运行时：回合事务 + CaseInstance 检查点持久化 确定性测试（纯逻辑，不调 API、不碰网络）
+ * 运行：npx tsx scripts/v4-checkpoint-test.ts
+ *
+ * 覆盖：
+ * 1. 事务：快照白名单/深拷贝/不可序列化字段/回滚恢复/幂等/提交不可回滚/同步与异步包裹/嵌套拒绝
+ * 2. 建案：聚合键、根分支、manifest 归一化、落盘键
+ * 3. 追加：journalSeq/stateSeq 指针、非叙事步骤、重复/未知父/串案蓝图拒绝
+ * 4. 分支：任意 checkpoint fork、分支独立、父分支不受影响、孙分支链、切换活跃分支
+ * 5. 导出/导入：roundtrip、重复导入、非法 payload
+ * 6. 损坏隔离：单条损坏跳过、引用越界跳过、整段损坏保留原文件、防覆盖守卫
+ * 7. 持久化体积：长正文只存一份、蓝图只存一份、checkpoint 不存 gameState
+ * 8. state 去重 + 刷新重建：transcript 由 seqs 回填、gameState 由 stateSeq 回填
+ * 9. V4 类型字段：无 AP/final-call、枚举合法、manifest 字段齐全
+ */
+
+import type { CaseBlueprint } from '../src/v4/domain/blueprint'
+import { defaultUiTerminology } from '../src/v4/domain/blueprint'
+import type { CheckpointStepType, RunManifest, TurnCheckpoint } from '../src/v4/domain/checkpoint'
+import { BRANCH_STATUSES, CHECKPOINT_STEP_TYPES } from '../src/v4/domain/checkpoint'
+import type { GameState } from '../src/v4/domain/state'
+import { createInitialGameState } from '../src/v4/domain/state'
+import type { TranscriptEntry, TranscriptStepType } from '../src/v4/domain/transcript'
+import { TRANSCRIPT_STEP_TYPES } from '../src/v4/domain/transcript'
+import type { TurnTransactionSession } from '../src/v4/runtime/transaction'
+import {
+  TRANSACTION_NON_SERIALIZABLE_FIELDS,
+  TRANSACTION_SNAPSHOT_FIELDS,
+  TransactionError,
+  beginTransaction,
+  commit,
+  rollback,
+  runInTransaction,
+} from '../src/v4/runtime/transaction'
+import type { V4StorageLike } from '../src/v4/runtime/checkpoints'
+import { V4CaseStore, V4StoreError, V4_CASE_STORAGE_KEY } from '../src/v4/runtime/checkpoints'
+
+let pass = 0
+let fail = 0
+
+function check(label: string, ok: boolean, detail = ''): void {
+  if (ok) {
+    pass++
+    console.log('  ✅ ' + label)
+  } else {
+    fail++
+    console.log('  ❌ ' + label + (detail ? '  ' + detail : ''))
+  }
+}
+
+function hasKey(value: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(value, key)
+}
+
+function json(value: unknown): string {
+  return JSON.stringify(value)
+}
+
+function errorCode(error: unknown): string {
+  if (error instanceof TransactionError) return 'tx:' + error.code
+  if (error instanceof V4StoreError) return 'store:' + error.code
+  return error instanceof Error ? 'error:' + error.message : 'unknown'
+}
+
+function section(title: string): void {
+  console.log('\n── ' + title + ' ──')
+}
+
+/* ------------------------------------------------------------------ */
+/* 夹具                                                                */
+/* ------------------------------------------------------------------ */
+
+const BLUEPRINT_SENTINEL = '蓝图真相-只应存一份'
+
+const blueprint: CaseBlueprint = {
+  caseId: 'case-v4-ckpt',
+  caseType: 'murder',
+  caseName: '事务与分支测试案',
+  uiTerminology: defaultUiTerminology('murder'),
+  premise: {
+    sceneName: '旧钟楼',
+    sceneDesc: '钟摆停在三点十七分。',
+    openingHook: '有人把钟拨停了。',
+    initialLocationId: 'loc-1',
+    caseName: '事务与分支测试案',
+  },
+  worldTruth: {
+    summary: BLUEPRINT_SENTINEL,
+    coreMechanism: '用钟摆卡住门闩制造密室',
+    motiveOrRootCause: '掩盖账目',
+    timeline: [{ time: '凌晨三点', event: '钟被拨停', actors: ['守钟人'] }],
+  },
+  locations: [
+    { id: 'loc-1', name: '钟楼底层', publicDesc: '一张工作台。', hiddenDetails: '抽屉夹层有账本', connectedIds: ['loc-2'] },
+    { id: 'loc-2', name: '钟楼顶层', publicDesc: '钟摆在风里晃。', hiddenDetails: '摆锤上有新划痕', connectedIds: ['loc-1'] },
+  ],
+  npcs: [],
+  keyEvidence: [
+    {
+      id: 'ev-1',
+      title: '被拨停的钟',
+      category: '物证',
+      evidence: '钟摆被卡在三点十七分。',
+      pointsTo: '有人刻意制造时间错觉',
+      isRedHerring: false,
+      accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查钟摆' }],
+    },
+  ],
+  riskRules: { maxRisk: 3, protectedActions: ['常规探索'], triggers: ['无据污蔑'] },
+  verdictSpec: {
+    target: '守钟人',
+    coreConclusion: '他为了让账目消失而停钟',
+    validProofPaths: [{ description: '账本 + 停钟', requiredEvidenceIds: ['ev-1'] }],
+    minEvidenceFloor: 1,
+  },
+  tropeFingerprint: { settingTag: '钟楼', mechanismTag: '时间错觉', twistTag: '账目' },
+}
+
+function makeManifest(runId: string, caseInstanceId = ''): RunManifest {
+  return {
+    runId,
+    caseInstanceId,
+    engineVersion: '0.0.0-test',
+    provider: 'test-provider',
+    model: 'test-model',
+    routingSnapshot: { turn: 'test-model' },
+    promptHashes: { turn: 'hash-turn' },
+    schemaHashes: { submit_turn: 'hash-schema' },
+    topologyHash: 'topo-hash',
+    blueprintHash: 'blueprint-hash',
+    createdAt: '2026-11-16T00:00:00.000Z',
+  }
+}
+
+class FakeStorage implements V4StorageLike {
+  private map = new Map<string, string>()
+  getItem(key: string): string | null {
+    return this.map.get(key) ?? null
+  }
+  setItem(key: string, value: string): void {
+    this.map.set(key, value)
+  }
+  removeItem(key: string): void {
+    this.map.delete(key)
+  }
+}
+
+let turnSeq = 0
+
+function transcriptEntry(
+  turnId: string,
+  stepType: TranscriptStepType,
+  playerInput: string,
+  narratorBody: string,
+): TranscriptEntry {
+  turnSeq += 1
+  return {
+    turnId,
+    stepType,
+    turnSeq,
+    playerInput,
+    narratorBody,
+    timestamp: new Date(Date.UTC(2026, 10, 16, 12, 0, turnSeq)).toISOString(),
+  }
+}
+
+function checkpointFor(
+  turnId: string,
+  stepType: CheckpointStepType,
+  turnNumber: number,
+  state: GameState,
+  parentTurnId: string | null = null,
+  actionSummary = '',
+): TurnCheckpoint {
+  return {
+    turnId,
+    parentTurnId,
+    stepType,
+    turnNumber,
+    actionSummary,
+    gameState: state,
+    transcriptLength: 0,
+    createdAt: new Date(Date.UTC(2026, 10, 16, 12, 0, turnNumber)).toISOString(),
+  }
+}
+
+function freshState(): GameState {
+  return createInitialGameState(blueprint, '标准')
+}
+
+/* ------------------------------------------------------------------ */
+/* 1. 事务                                                             */
+/* ------------------------------------------------------------------ */
+
+function makeSession(): TurnTransactionSession {
+  return {
+    state: freshState(),
+    transcript: [],
+    checkpoint: { turnId: 'bootstrap', branchId: 'branch-root', transcriptLength: 0 },
+    turnId: 'turn-bootstrap',
+    callCount: 0,
+    abortController: new AbortController(),
+    onToken: () => undefined,
+  }
+}
+
+function txSection(): void {
+  section('1. 回合事务')
+
+  const session = makeSession()
+  const tx = beginTransaction(session, 'turn-1')
+  const snapshot = tx.snapshot
+
+  check('begin 返回 active 事务', tx.status === 'active')
+  check(
+    '快照字段与白名单一致',
+    json(Object.keys(snapshot).sort()) === json([...TRANSACTION_SNAPSHOT_FIELDS].sort()),
+    json(Object.keys(snapshot)),
+  )
+  check('快照 state 是深拷贝', snapshot.state !== session.state && json(snapshot.state) === json(session.state))
+  check('快照不含不可序列化字段', !hasKey(snapshot, 'abortController') && !hasKey(snapshot, 'onToken') && !hasKey(snapshot, 'emit'))
+  check(
+    '不可序列化字段清单含 AbortController/回调',
+    TRANSACTION_NON_SERIALIZABLE_FIELDS.includes('abortController') &&
+      TRANSACTION_NON_SERIALIZABLE_FIELDS.includes('onToken') &&
+      TRANSACTION_NON_SERIALIZABLE_FIELDS.includes('emit'),
+  )
+
+  const abortRef = session.abortController
+  const onTokenRef = session.onToken
+  session.state = { ...session.state, risk: 3, lastText: '半截正文' }
+  session.transcript.push(transcriptEntry('turn-1', 'action', '推门', '门开了'))
+  session.callCount = 4
+  session.turnId = 'turn-1'
+  const result = rollback(tx)
+  check('回滚:state 恢复到操作前', session.state.risk === 0 && session.state.lastText === '')
+  check('回滚:transcript 清空', session.transcript.length === 0)
+  check('回滚:callCount 归零', session.callCount === 0)
+  check('回滚:turnId 恢复', session.turnId === 'turn-bootstrap' && session.checkpoint?.turnId === 'bootstrap')
+  check('回滚:原地恢复同一 session', result.session === session && session.state === session.state)
+  check('回滚:自检 verified', result.verified === true)
+  check('回滚:不可序列化字段引用不变', session.abortController === abortRef && session.onToken === onTokenRef)
+
+  // 外部持有旧 state 引用:回滚后继续改旧对象不应污染基线
+  const staleRef = session.state
+  staleRef.risk = 99
+  const secondRollback = rollback(tx)
+  check('回滚:幂等且基线不被外部引用污染', secondRollback.verified && session.state.risk === 0)
+
+  const tx2 = beginTransaction(session, 'turn-2')
+  session.state = { ...session.state, risk: 2 }
+  const committed = commit(tx2)
+  check('提交:状态保留', session.state.risk === 2 && committed.status === 'committed')
+  check('提交:返回操作前快照', committed.before.state.risk === 0)
+
+  let doubleCommit: unknown
+  try {
+    commit(tx2)
+  } catch (error) {
+    doubleCommit = error
+  }
+  check('提交:重复提交抛 already_settled', errorCode(doubleCommit) === 'tx:already_settled')
+
+  let rollbackAfterCommit: unknown
+  try {
+    rollback(tx2)
+  } catch (error) {
+    rollbackAfterCommit = error
+  }
+  check('提交:提交后不可回滚', errorCode(rollbackAfterCommit) === 'tx:already_settled')
+
+  let nested: unknown
+  const tx3 = beginTransaction(session, 'turn-3')
+  try {
+    beginTransaction(session, 'turn-3-nested')
+  } catch (error) {
+    nested = error
+  }
+  check('嵌套:同 session 二次 begin 被拒绝', errorCode(nested) === 'tx:session_busy')
+  rollback(tx3)
+  check('嵌套:回滚后 session 可再次开启事务', beginTransaction(session, 'turn-3b').status === 'active')
+
+  const badSession = makeSession()
+  ;(badSession.state as unknown as Record<string, unknown>).onSomething = () => undefined
+  let notSerializable: unknown
+  try {
+    beginTransaction(badSession, 'turn-bad')
+  } catch (error) {
+    notSerializable = error
+  }
+  check('快照:state 内含函数时抛 not_serializable', errorCode(notSerializable) === 'tx:not_serializable')
+
+  let emptyTurnId: unknown
+  try {
+    beginTransaction(makeSession(), '   ')
+  } catch (error) {
+    emptyTurnId = error
+  }
+  check('校验:空 turnId 被拒', errorCode(emptyTurnId) === 'tx:invalid_turn_id')
+
+  const events: string[] = []
+  const eventSession = makeSession()
+  eventSession.emit = (event) => events.push(event.type)
+  commit(beginTransaction(eventSession, 'turn-events'))
+  check('生命周期事件:begin + commit 都发出', json(events) === json(['begin', 'commit']))
+
+  return
+}
+
+async function asyncSection(): Promise<void> {
+  section('1b. 事务异步包裹')
+
+  const session = makeSession()
+  const okResult = await runInTransaction(session, 'turn-ok', async (sess) => {
+    sess.callCount = 1
+    return 'done'
+  })
+  check('成功:返回 fn 结果', okResult === 'done')
+  check('成功:状态保留', session.callCount === 1)
+
+  let caught: unknown
+  try {
+    await runInTransaction(session, 'turn-fail', async (sess) => {
+      sess.state = { ...sess.state, risk: 3 }
+      sess.callCount = 7
+      await Promise.resolve()
+      throw new Error('boom')
+    })
+  } catch (error) {
+    caught = error
+  }
+  check('失败:原样抛出原始错误', caught instanceof Error && caught.message === 'boom')
+  check('失败:整回合回滚(状态/计数)', session.state.risk === 0 && session.callCount === 1)
+
+  await runInTransaction(session, 'turn-async', async (sess) => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    sess.state = { ...sess.state, turnCount: 5 }
+  })
+  check('异步:await 后仍能提交', session.state.turnCount === 5)
+  const probeTx = beginTransaction(session, 'turn-after')
+  check('异步:事务结束后无残留锁', probeTx.status === 'active')
+  rollback(probeTx)
+
+  let postCommit: unknown
+  try {
+    await runInTransaction(session, 'turn-post', async (_sess, tx) => {
+      tx.commit()
+      throw new Error('late')
+    })
+  } catch (error) {
+    postCommit = error
+  }
+  check('提交后抛错归为 post_commit_failure', errorCode(postCommit) === 'tx:post_commit_failure')
+}
+
+/* ------------------------------------------------------------------ */
+/* 2-9. 检查点仓库                                                     */
+/* ------------------------------------------------------------------ */
+
+const storage = new FakeStorage()
+const store = new V4CaseStore({ storage })
+const instance = store.createCaseInstance(blueprint, { manifest: makeManifest('run-root'), runId: 'run-root' })
+const root = instance.branches[instance.activeBranchId]
+
+function storeSection(): void {
+  section('2. 建案')
+
+  check('caseInstanceId 自动生成', instance.caseInstanceId.startsWith('case-'))
+  check('案件名/形态来自蓝图', instance.caseName === blueprint.caseName && instance.caseType === 'murder')
+  check('只有一个根分支', Object.keys(instance.branches).length === 1)
+  check('根分支无父/无分叉点/active', root.parentBranchId === null && root.forkFromTurnId === null && root.status === 'active')
+  check(
+    'manifest 归一化 runId/caseInstanceId',
+    root.manifest.runId === 'run-root' && root.manifest.caseInstanceId === instance.caseInstanceId,
+  )
+  check('activeBranchId 指向根分支', instance.activeBranchId === root.branchId)
+  check('根分支标题为原始分支', store.listBranches(instance)[0]?.title === '原始分支')
+  check('listCases/getCase 可读', store.listCases().length === 1 && store.getCase(instance.caseInstanceId) === instance)
+  check('落盘键为 ' + V4_CASE_STORAGE_KEY, (storage.getItem(V4_CASE_STORAGE_KEY) ?? '').includes(instance.caseInstanceId))
+
+  let manifestMismatch: unknown
+  try {
+    store.createCaseInstance(blueprint, { manifest: makeManifest('run-other'), runId: 'run-root-2' })
+  } catch (error) {
+    manifestMismatch = error
+  }
+  check('manifest.runId 与 runId 不一致被拒', errorCode(manifestMismatch) === 'store:manifest_mismatch')
+
+  let invalidBlueprint: unknown
+  try {
+    store.createCaseInstance({ ...blueprint, locations: 'oops' } as unknown as CaseBlueprint, {
+      manifest: makeManifest('run-bad'),
+      runId: 'run-bad',
+    })
+  } catch (error) {
+    invalidBlueprint = error
+  }
+  check('蓝图结构不合法被拒', errorCode(invalidBlueprint) === 'store:invalid_blueprint')
+
+  section('3. 追加检查点')
+
+  const s0 = freshState()
+  const cp1 = store.appendCheckpoint(instance, root.branchId, checkpointFor('case-turn-1', 'opening', 0, s0), transcriptEntry('case-turn-1', 'opening', '', '开场正文'))
+  check('opening:journalSeq=0', cp1.journalSeq === 0)
+  check('opening:stateSeq=0', cp1.stateSeq === 0)
+  check('opening:transcriptLength=1', cp1.transcriptLength === 1)
+  check('opening:分支 transcript/checkpoint 同步', root.transcript.length === 1 && root.checkpoints.length === 1)
+
+  const sceneCp = store.appendCheckpoint(instance, root.branchId, checkpointFor('case-turn-scene', 'scene_select', 0, s0))
+  check('非叙事步骤:无 journalSeq', sceneCp.journalSeq === undefined)
+  check('非叙事步骤:transcriptLength 不涨', sceneCp.transcriptLength === 1)
+
+  let missingTranscript: unknown
+  try {
+    store.appendCheckpoint(instance, root.branchId, checkpointFor('case-turn-no-body', 'action', 1, s0))
+  } catch (error) {
+    missingTranscript = error
+  }
+  check('叙事步骤缺正文被拒', errorCode(missingTranscript) === 'store:missing_transcript')
+
+  let duplicate: unknown
+  try {
+    store.appendCheckpoint(instance, root.branchId, checkpointFor('case-turn-1', 'action', 1, s0))
+  } catch (error) {
+    duplicate = error
+  }
+  check('重复 turnId 被拒', errorCode(duplicate) === 'store:duplicate_turn')
+
+  let unknownParent: unknown
+  try {
+    store.appendCheckpoint(instance, root.branchId, checkpointFor('case-turn-x', 'action', 1, s0, 'ghost-turn'))
+  } catch (error) {
+    unknownParent = error
+  }
+  check('未知 parentTurnId 被拒', errorCode(unknownParent) === 'store:unknown_parent')
+
+  let blueprintMismatch: unknown
+  try {
+    const alienState = { ...s0, caseBlueprint: { ...blueprint, caseId: 'case-other' } }
+    store.appendCheckpoint(instance, root.branchId, checkpointFor('case-turn-x', 'action', 1, alienState))
+  } catch (error) {
+    blueprintMismatch = error
+  }
+  check('状态引用别的案件蓝图被拒', errorCode(blueprintMismatch) === 'store:blueprint_mismatch')
+
+  let turnIdMismatch: unknown
+  try {
+    store.appendCheckpoint(
+      instance,
+      root.branchId,
+      checkpointFor('case-turn-y', 'action', 1, s0),
+      transcriptEntry('case-turn-y2', 'action', 'a', 'b'),
+    )
+  } catch (error) {
+    turnIdMismatch = error
+  }
+  check('流水与 checkpoint turnId 不一致被拒', errorCode(turnIdMismatch) === 'store:turn_id_mismatch')
+
+  let missingCase: unknown
+  try {
+    store.appendCheckpoint('case-missing', root.branchId, checkpointFor('case-turn-z', 'action', 1, s0))
+  } catch (error) {
+    missingCase = error
+  }
+  check('未知案件被拒', errorCode(missingCase) === 'store:case_not_found')
+
+  let missingBranch: unknown
+  try {
+    store.appendCheckpoint(instance, 'branch-missing', checkpointFor('case-turn-z', 'action', 1, s0))
+  } catch (error) {
+    missingBranch = error
+  }
+  check('未知分支被拒', errorCode(missingBranch) === 'store:branch_not_found')
+
+  const s1 = { ...s0, turnCount: 1, risk: 1, lastText: '' }
+  const cp2 = store.appendCheckpoint(
+    instance,
+    root.branchId,
+    checkpointFor('case-turn-2', 'action', 1, s1, 'case-turn-1', '检查抽屉'),
+    transcriptEntry('case-turn-2', 'action', '打开抽屉', '抽屉里有钥匙'),
+  )
+  check('回合链:parentTurnId 保留', cp2.parentTurnId === 'case-turn-1')
+  check('回合链:journal 两条正文', store.getJournal(instance.caseInstanceId).length === 2)
+  check('回合链:分支 transcript 两条', root.transcript.length === 2)
+
+  section('4. 分支')
+
+  const child = store.forkBranch(instance, 'case-turn-1', 'run-child-1', '分支测试')
+  check('fork:复制到分叉点', child.checkpoints.length === 1 && child.checkpoints[0].turnId === 'case-turn-1')
+  check('fork:继承 transcript 前缀', child.transcript.length === 1 && child.transcript[0].narratorBody === '开场正文')
+  check('fork:父子关系正确', child.parentBranchId === root.branchId && child.forkFromTurnId === 'case-turn-1')
+  check(
+    'fork:manifest 换新 Run',
+    child.manifest.runId === 'run-child-1' && child.manifest.caseInstanceId === instance.caseInstanceId,
+  )
+  check('fork:标题落库', store.listBranches(instance).find((item) => item.branchId === child.branchId)?.title === '分支测试')
+
+  const s2 = { ...s0, turnCount: 1, risk: 2, lastText: '' }
+  store.appendCheckpoint(
+    instance,
+    child.branchId,
+    checkpointFor('case-child-turn-2', 'action', 1, s2, 'case-turn-1', '换个问法'),
+    transcriptEntry('case-child-turn-2', 'action', '再问一次', '守钟人改口了'),
+  )
+  check('分支独立:子分支可继续追加', child.checkpoints.length === 2)
+  check('父分支不受影响:快照数', root.checkpoints.length === 3)
+  check('父分支不受影响:transcript 长度', root.transcript.length === 2)
+  check('父分支不受影响:末条 checkpoint 未变', root.checkpoints[root.checkpoints.length - 1].turnId === 'case-turn-2')
+  check('子分支状态与父状态互不共享', child.checkpoints[1].gameState !== root.checkpoints[2].gameState)
+  check('蓝图引用全分支共享', child.checkpoints[1].gameState.caseBlueprint === instance.blueprint)
+
+  const early = store.forkBranch(instance, 'case-turn-1', 'run-early', '早分叉')
+  check('任意 checkpoint fork:opening 处只有 1 条', early.checkpoints.length === 1 && early.transcript.length === 1)
+
+  const grand = store.forkBranch(instance, 'case-child-turn-2', 'run-grand', '孙分支')
+  check('孙分支:父分支链正确', grand.parentBranchId === child.branchId && grand.forkFromTurnId === 'case-child-turn-2')
+  check('孙分支:继承两段前缀', grand.transcript.length === 2 && grand.checkpoints.length === 1)
+
+  let runConflict: unknown
+  try {
+    store.forkBranch(instance, 'case-turn-1', 'run-child-1')
+  } catch (error) {
+    runConflict = error
+  }
+  check('分叉:runId 冲突被拒', errorCode(runConflict) === 'store:branch_exists')
+
+  let turnMissing: unknown
+  try {
+    store.forkBranch(instance, 'case-turn-none', 'run-none')
+  } catch (error) {
+    turnMissing = error
+  }
+  check('分叉:checkpoint 不存在被拒', errorCode(turnMissing) === 'store:turn_not_found')
+
+  const switched = store.switchBranch(instance, child.branchId)
+  check('切换活跃分支', instance.activeBranchId === child.branchId && switched.branchId === child.branchId)
+
+  section('5. 导出 / 导入')
+
+  const exported = store.exportCase(instance)
+  check(
+    '导出:信封字段齐全',
+    exported.schemaVersion === 1 &&
+      typeof exported.exportedAt === 'string' &&
+      exported.case.caseInstanceId === instance.caseInstanceId,
+  )
+  const exportedJson = store.exportCaseJson(instance)
+  const parsedExport = JSON.parse(exportedJson) as { exportedAt: string }
+  check(
+    '导出:JSON 与对象等价(忽略导出时间)',
+    json({ ...parsedExport, exportedAt: '' }) === json({ ...exported, exportedAt: '' }),
+  )
+
+  const storage2 = new FakeStorage()
+  const store2 = new V4CaseStore({ storage: storage2 })
+  const imported = store2.importCase(exportedJson)
+  check('导入:案件数一致', store2.listCases().length === 1)
+  check('导入:分支数一致', Object.keys(imported.branches).length === Object.keys(instance.branches).length)
+  const importedRoot = imported.branches[imported.activeBranchId]
+  check('导入:transcript 重建', importedRoot.transcript.length === 2 && importedRoot.transcript[0].narratorBody === '开场正文')
+  check('导入:活跃分支保留', imported.activeBranchId === instance.activeBranchId)
+  check('导入:蓝图引用共享', importedRoot.checkpoints[0].gameState.caseBlueprint === imported.blueprint)
+  const importedRootBranch = imported.branches[root.branchId]
+  check(
+    '导入:指针保留',
+    importedRootBranch.checkpoints[1].journalSeq === root.checkpoints[1].journalSeq &&
+      importedRootBranch.checkpoints[1].stateSeq === root.checkpoints[1].stateSeq,
+  )
+
+  let importConflict: unknown
+  try {
+    store2.importCase(exportedJson)
+  } catch (error) {
+    importConflict = error
+  }
+  check('导入:同 id 冲突被拒', errorCode(importConflict) === 'store:case_exists')
+
+  const overwritten = store2.importCase(exportedJson, { overwrite: true })
+  check('导入:overwrite 覆盖成功', overwritten.caseInstanceId === imported.caseInstanceId && store2.listCases().length === 1)
+
+  let badJson: unknown
+  try {
+    store2.importCase('{not json')
+  } catch (error) {
+    badJson = error
+  }
+  check('导入:非法 JSON 被拒', errorCode(badJson) === 'store:invalid_payload')
+
+  let badSchema: unknown
+  try {
+    store2.importCase({ schemaVersion: 99 })
+  } catch (error) {
+    badSchema = error
+  }
+  check('导入:schema 不符被拒', errorCode(badSchema) === 'store:invalid_payload')
+
+  section('6. 损坏隔离 / 防覆盖')
+
+  const storage3 = new FakeStorage()
+  const store3 = new V4CaseStore({ storage: storage3 })
+  for (const name of ['案一', '案二', '案三']) {
+    const caseBlueprint: CaseBlueprint = { ...blueprint, caseId: 'case-' + name, caseName: name }
+    store3.createCaseInstance(caseBlueprint, { manifest: makeManifest('run-' + name), runId: 'run-' + name })
+  }
+  const database = JSON.parse(storage3.getItem(V4_CASE_STORAGE_KEY) ?? '{}') as { cases: Array<Record<string, unknown>> }
+  check('损坏隔离:三案已落盘', database.cases.length === 3)
+  database.cases[1].branches = 'oops'
+  storage3.setItem(V4_CASE_STORAGE_KEY, json(database))
+
+  const reloaded = new V4CaseStore({ storage: storage3 })
+  const report = reloaded.getLoadReport()
+  check('损坏隔离:好案照常加载', report.loaded === 2 && report.skipped === 1, json({ loaded: report.loaded, skipped: report.skipped }))
+  check('损坏隔离:warning 指明序号', report.warnings.some((warning) => warning.includes('#1')))
+  check('损坏隔离:内存只剩好案', reloaded.listCases().length === 2)
+
+  const storage4 = new FakeStorage()
+  const store4 = new V4CaseStore({ storage: storage4 })
+  const instance4 = store4.createCaseInstance(blueprint, { manifest: makeManifest('run-4'), runId: 'run-4' })
+  store4.appendCheckpoint(
+    instance4,
+    instance4.activeBranchId,
+    checkpointFor('turn-4', 'opening', 0, freshState()),
+    transcriptEntry('turn-4', 'opening', '', '开场'),
+  )
+  const database4 = JSON.parse(storage4.getItem(V4_CASE_STORAGE_KEY) ?? '{}') as {
+    cases: Array<{ branches: Array<{ checkpoints: Array<Record<string, unknown>> }> }>
+  }
+  database4.cases[0].branches[0].checkpoints[0].stateSeq = 999
+  storage4.setItem(V4_CASE_STORAGE_KEY, json(database4))
+  const reloaded4 = new V4CaseStore({ storage: storage4 })
+  check('损坏隔离:引用越界按损坏跳过', reloaded4.getLoadReport().loaded === 0 && reloaded4.getLoadReport().skipped === 1)
+
+  const storage5 = new FakeStorage()
+  storage5.setItem(V4_CASE_STORAGE_KEY, '{broken json')
+  const store5 = new V4CaseStore({ storage: storage5 })
+  check('损坏隔离:整段损坏不抛错', store5.getLoadReport().hasUnreadableStorage === true && store5.listCases().length === 0)
+
+  let blocked: unknown
+  try {
+    store5.createCaseInstance(blueprint, { manifest: makeManifest('run-5'), runId: 'run-5' })
+  } catch (error) {
+    blocked = error
+  }
+  check('防覆盖:内存空 + 本地有数据时拒绝写入', errorCode(blocked) === 'store:storage_blocked')
+  check('防覆盖:原文件未被清空', storage5.getItem(V4_CASE_STORAGE_KEY) === '{broken json')
+
+  const store5b = new V4CaseStore({ storage: storage5, overwriteGuard: false })
+  store5b.createCaseInstance(blueprint, { manifest: makeManifest('run-5b'), runId: 'run-5b' })
+  check('防覆盖:显式关闭守卫后可重建', (storage5.getItem(V4_CASE_STORAGE_KEY) ?? '').includes('run-5b'))
+
+  section('7. 持久化体积 / state 去重')
+
+  const storage6 = new FakeStorage()
+  const store6 = new V4CaseStore({ storage: storage6 })
+  const instance6 = store6.createCaseInstance(blueprint, { manifest: makeManifest('run-6'), runId: 'run-6' })
+  const longBody = 'LONG-MARKER-' + 'x'.repeat(1200)
+  let state6 = freshState()
+  let parent6: string | null = null
+  for (let index = 1; index <= 3; index++) {
+    const turnId = 'case-turn-' + index
+    state6 = { ...state6, turnCount: index, risk: index % 3, lastText: '' }
+    store6.appendCheckpoint(
+      instance6,
+      instance6.activeBranchId,
+      checkpointFor(turnId, index === 1 ? 'opening' : 'action', index, state6, parent6, '行动' + index),
+      transcriptEntry(turnId, index === 1 ? 'opening' : 'action', '玩家' + index, longBody + '-' + index),
+    )
+    parent6 = turnId
+  }
+  const payload6 = storage6.getItem(V4_CASE_STORAGE_KEY) ?? ''
+  check('体积:长正文只存一份(3 条正文 = 3 次)', payload6.split('LONG-MARKER').length - 1 === 3)
+  check('体积:蓝图只存一份', payload6.split(BLUEPRINT_SENTINEL).length - 1 === 1)
+  check('体积:落盘 checkpoint 不含 gameState', !payload6.includes('"gameState"'))
+  check('体积:落盘状态剥离蓝图引用', payload6.includes('"caseBlueprint":null'))
+  const stats6 = store6.getStats(instance6)
+  check('体积:journal/checkpoint 数量', stats6.journalEntries === 3 && stats6.checkpoints === 3)
+
+  const storage7 = new FakeStorage()
+  const store7 = new V4CaseStore({ storage: storage7 })
+  const instance7 = store7.createCaseInstance(blueprint, { manifest: makeManifest('run-7'), runId: 'run-7' })
+  const sameState = freshState()
+  store7.appendCheckpoint(instance7, instance7.activeBranchId, checkpointFor('t7-1', 'opening', 0, sameState), transcriptEntry('t7-1', 'opening', '', 'a'))
+  store7.appendCheckpoint(instance7, instance7.activeBranchId, checkpointFor('t7-2', 'action', 1, sameState), transcriptEntry('t7-2', 'action', 'b', 'c'))
+  const stats7 = store7.getStats(instance7)
+  check('去重:相同状态只占 1 个槽位', stats7.stateEntries === 1 && stats7.checkpoints === 2)
+  const branch7 = instance7.branches[instance7.activeBranchId]
+  check('去重:相同状态共享同一快照引用', branch7.checkpoints[0].gameState === branch7.checkpoints[1].gameState)
+  store7.appendCheckpoint(
+    instance7,
+    instance7.activeBranchId,
+    checkpointFor('t7-3', 'action', 2, { ...sameState, risk: 2 }),
+    transcriptEntry('t7-3', 'action', 'd', 'e'),
+  )
+  check('去重:不同状态新增槽位', store7.getStats(instance7).stateEntries === 2)
+
+  section('8. 刷新重建')
+
+  const refreshed = new V4CaseStore({ storage })
+  const refreshedInstance = refreshed.getCase(instance.caseInstanceId)
+  check('刷新:案件仍在', refreshedInstance !== null)
+  check('刷新:分支数一致', Object.keys(refreshedInstance?.branches ?? {}).length === Object.keys(instance.branches).length)
+  const refreshedRoot = refreshedInstance?.branches[root.branchId]
+  check('刷新:checkpoint 数一致', refreshedRoot?.checkpoints.length === root.checkpoints.length)
+  check(
+    '刷新:transcript 由 seqs 重建',
+    refreshedRoot?.transcript.length === root.transcript.length && refreshedRoot?.transcript[0]?.narratorBody === '开场正文',
+  )
+  check(
+    '刷新:gameState 由 stateSeq 回填',
+    json({ ...refreshedRoot?.checkpoints[1].gameState, caseBlueprint: null }) ===
+      json({ ...root.checkpoints[1].gameState, caseBlueprint: null }),
+  )
+  check('刷新:蓝图引用共享', refreshedRoot?.checkpoints[1].gameState.caseBlueprint === refreshedInstance?.blueprint)
+  check(
+    '刷新:指针保留',
+    refreshedRoot?.checkpoints[1].journalSeq === root.checkpoints[1].journalSeq &&
+      refreshedRoot?.checkpoints[1].stateSeq === root.checkpoints[1].stateSeq,
+  )
+  check('刷新:fork 分支前缀保留', refreshedInstance?.branches[child.branchId]?.transcript.length === child.transcript.length)
+  check('刷新:活跃分支保留', refreshedInstance?.activeBranchId === instance.activeBranchId)
+  const journal = refreshed.getJournal(instance.caseInstanceId)
+  check('刷新:journal seq 连续', journal.every((entry, index) => entry.seq === index))
+  check(
+    '刷新:journal 标注分支归属',
+    journal[0]?.branchIds.includes(root.branchId) === true && journal[0]?.branchIds.includes(child.branchId) === true,
+  )
+
+  section('9. V4 类型字段')
+
+  check('类型:stepType 全在枚举内', root.checkpoints.every((item) => CHECKPOINT_STEP_TYPES.includes(item.stepType)))
+  check('类型:transcript stepType 全在枚举内', root.transcript.every((item) => TRANSCRIPT_STEP_TYPES.includes(item.stepType)))
+  check('类型:分支状态全在枚举内', Object.values(instance.branches).every((branch) => BRANCH_STATUSES.includes(branch.status)))
+  const state0 = root.checkpoints[0].gameState
+  check(
+    '类型:GameState 无 AP/final-call 字段',
+    !hasKey(state0, 'ap') && !hasKey(state0, 'maxAp') && !hasKey(state0, 'finalCall') && !hasKey(state0, 'negativeImpacts'),
+  )
+  check(
+    '类型:GameState 有 risk/证据分层/地点',
+    typeof state0.risk === 'number' &&
+      typeof state0.maxRisk === 'number' &&
+      hasKey(state0, 'discoveredEvidence') &&
+      hasKey(state0, 'notes') &&
+      hasKey(state0, 'suspicions') &&
+      hasKey(state0, 'links') &&
+      hasKey(state0, 'visitedLocationIds'),
+  )
+  check('类型:checkpoint 无 legacy kind 字段', !hasKey(root.checkpoints[0], 'kind'))
+  check(
+    '类型:RunManifest 字段齐全',
+    [
+      'runId',
+      'caseInstanceId',
+      'engineVersion',
+      'provider',
+      'model',
+      'routingSnapshot',
+      'promptHashes',
+      'schemaHashes',
+      'topologyHash',
+      'blueprintHash',
+      'createdAt',
+    ].every((key) => hasKey(root.manifest, key)),
+  )
+  check('类型:setBranchStatus 生效', store.setBranchStatus(instance, child.branchId, 'win').status === 'win')
+  let badStatus: unknown
+  try {
+    store.setBranchStatus(instance, child.branchId, 'nope' as never)
+  } catch (error) {
+    badStatus = error
+  }
+  check('类型:非法分支状态被拒', errorCode(badStatus) === 'store:invalid_payload')
+}
+
+/* ------------------------------------------------------------------ */
+/* 主流程                                                              */
+/* ------------------------------------------------------------------ */
+
+async function main(): Promise<void> {
+  txSection()
+  await asyncSection()
+  storeSection()
+
+  console.log('\n========== 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ==========')
+  if (fail > 0) process.exit(1)
+}
+
+void main()

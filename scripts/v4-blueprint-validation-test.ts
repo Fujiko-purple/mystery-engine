@@ -1,0 +1,118 @@
+import { validateCaseBlueprint, containsLikelySpoiler } from '../src/v4/engine/blueprint-validation'
+
+let pass = 0
+let fail = 0
+function check(name: string, ok: boolean) {
+  if (ok) { pass++; console.log('  ✅ ' + name) }
+  else { fail++; console.log('  ❌ ' + name) }
+}
+function base(): Record<string, unknown> {
+  return {
+    caseId: 'case-test',
+    caseType: 'daily',
+    caseName: '雨天的失物',
+    scale: 'micro',
+    uiTerminology: { actionLabel: '说出真相', targetLabel: '关键缘由', conclusionLabel: '事情原委' },
+    premise: { sceneName: '旧书店', sceneDesc: '雨夜,一本旧书里夹着陌生人的车票。', openingHook: '车票为什么在这里?', initialLocationId: 'loc-1' },
+    worldTruth: { summary: '店主误把书借给了常客。', coreMechanism: '借书登记写错行。', motiveOrRootCause: '一场误会。', timeline: [{ time: '傍晚', event: '常客借书', actors: [] }] },
+    locations: [{ id: 'loc-1', name: '旧书店', publicDesc: '潮湿的旧书与木梯。', hiddenDetails: '柜台下有借书登记。', connectedIds: [] }],
+    npcs: [],
+    keyEvidence: [{
+      id: 'ev-1', title: '借书登记上的错行', category: '记录', evidence: '登记表第七行与第八行写反了。', pointsTo: '书被常客借走。', isRedHerring: false,
+      accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查柜台下的借书登记' }],
+    }],
+    riskRules: { maxRisk: 3, protectedActions: ['常规探索'], triggers: ['破坏登记表'] },
+    verdictSpec: { target: '借书登记错误', coreConclusion: '常客误拿', validProofPaths: [{ description: '找到登记错行', requiredEvidenceIds: ['ev-1'] }], minEvidenceFloor: 1 },
+    tropeFingerprint: { settingTag: '旧书店', mechanismTag: '登记错误', twistTag: '误会' },
+  }
+}
+
+console.log('\n── 1. 合法蓝图 ──')
+{
+  const r = validateCaseBlueprint(base())
+  check('合法蓝图通过', r.ok)
+  check('返回蓝图', !!r.blueprint)
+  check('0 NPC 允许', r.blueprint?.npcs.length === 0)
+  check('证据保留', r.blueprint?.keyEvidence[0]?.id === 'ev-1')
+  check('accessPath 保留', r.blueprint?.keyEvidence[0]?.accessPaths.length === 1)
+  check('minEvidenceFloor 保留', r.blueprint?.verdictSpec.minEvidenceFloor === 1)
+}
+
+console.log('\n── 2. 结构错误 ──')
+{
+  const r = validateCaseBlueprint(null)
+  check('null 拒绝', !r.ok && r.errors.length > 0)
+}
+{
+  const b = base(); b.caseType = 'romance'
+  const r = validateCaseBlueprint(b)
+  check('非法 caseType 拒绝', !r.ok)
+}
+{
+  const b = base(); (b.premise as Record<string, unknown>).initialLocationId = 'loc-x'
+  const r = validateCaseBlueprint(b)
+  check('初始地点不存在拒绝', !r.ok && r.errors.some((e) => e.includes('initialLocationId')))
+}
+{
+  const b = base(); (b.keyEvidence as Array<Record<string, unknown>>)[0].accessPaths = [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-x', conditionText: '看' }]
+  const r = validateCaseBlueprint(b)
+  check('accessPath 地点不存在拒绝', !r.ok)
+}
+{
+  const b = base(); (b.keyEvidence as Array<Record<string, unknown>>)[0].accessPaths = []
+  const r = validateCaseBlueprint(b)
+  check('证据无 accessPath 拒绝', !r.ok)
+}
+{
+  const b = base(); (b.verdictSpec as Record<string, unknown>).validProofPaths = [{ description: 'x', requiredEvidenceIds: ['ev-x'] }]
+  const r = validateCaseBlueprint(b)
+  check('证明路径引用不存在证据拒绝', !r.ok)
+}
+{
+  const b = base(); (b.verdictSpec as Record<string, unknown>).minEvidenceFloor = 3
+  const r = validateCaseBlueprint(b)
+  check('门槛高于最短路径拒绝', !r.ok)
+}
+{
+  const b = base(); (b.keyEvidence as Array<Record<string, unknown>>).push({ ...(b.keyEvidence as Array<Record<string, unknown>>)[0] })
+  const r = validateCaseBlueprint(b)
+  check('重复证据 ID 拒绝', !r.ok)
+}
+
+console.log('\n── 3. NPC 与引用 ──')
+{
+  const b = base(); b.locations = [
+    { id: 'loc-1', name: '书店', publicDesc: '', hiddenDetails: '', connectedIds: ['loc-2'] },
+    { id: 'loc-2', name: '后巷', publicDesc: '', hiddenDetails: '', connectedIds: ['loc-1'] },
+  ]
+  b.npcs = [{ id: 'npc-1', name: '店主', publicIdentity: '旧书店老板', initialLocationId: 'loc-1', personality: { traits: ['谨慎'], speechStyle: '慢吞吞', valuesAndFears: '怕麻烦' }, secret: '写错了登记', knowledgeScope: '知道借书', initialAttitude: 'guarded', pressureRule: { calm: '敷衍', pressed: '紧张', exposed: '承认', wronglyAccused: '生气' }, relationships: [] }]
+  const r = validateCaseBlueprint(b)
+  check('合法 NPC 通过', r.ok)
+  check('NPC 性格保留', r.blueprint?.npcs[0]?.personality.traits[0] === '谨慎')
+}
+{
+  const b = base(); b.npcs = [{ id: 'npc-1', name: '店主', publicIdentity: '旧书店老板', initialLocationId: 'loc-1', personality: { traits: [], speechStyle: '', valuesAndFears: '' }, secret: '', knowledgeScope: '', initialAttitude: 'cooperative', pressureRule: { calm: '', pressed: '', exposed: '', wronglyAccused: '' }, relationships: [] }]
+  const r = validateCaseBlueprint(b)
+  check('NPC 缺性格/边界拒绝', !r.ok && r.errors.length >= 5)
+}
+
+console.log('\n── 4. 剧透词 ──')
+check('标题含凶手视为疑似剧透', containsLikelySpoiler('凶手留下的杯子'))
+check('中性标题不误报', !containsLikelySpoiler('杯底干涸的茶渍'))
+{
+  const b = base(); (b.keyEvidence as Array<Record<string, unknown>>)[0].title = '凶手留下的杯子'
+  const r = validateCaseBlueprint(b)
+  check('剧透标题只警告不硬失败', r.ok && r.warnings.some((w) => w.includes('剧透')))
+}
+
+console.log('\n── 5. 规范化 ──')
+{
+  const b = base(); (b.keyEvidence as Array<Record<string, unknown>>)[0].title = '  错行  '
+  const r = validateCaseBlueprint(b)
+  check('标题 trim', r.blueprint?.keyEvidence[0]?.title === '错行')
+  check('caseId 保留', r.blueprint?.caseId === 'case-test')
+}
+
+console.log('\n========== 结果 ==========')
+console.log('通过: ' + pass + '，失败: ' + fail)
+if (fail > 0) process.exit(1)

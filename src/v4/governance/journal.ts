@@ -1,0 +1,757 @@
+/**
+ * V4 RunJournal — 人话运行记录（纯逻辑）。
+ *
+ * 设计约束：
+ * - 本文件不依赖 V4 尚未完成的领域类型，也不依赖 React / 网络；
+ * - 归并键只有 turnId：turnNumber 相同不代表同一步（推理与行动会复用回合号）；
+ * - 所有“变化胶囊”从 stateDiff 计算，不读取 AI 正文；
+ * - 原始 JSON 只在 formatCallForDisplay 的不可解析分支兜底，markdown 不输出 JSON 墙。
+ */
+
+export type JournalStepType = 'opening' | 'turn' | 'reasoning' | 'verdict' | 'epilogue' | 'unknown'
+
+export type RunStatusV4 =
+  | 'win'
+  | 'lose_wrong_target'
+  | 'lose_insufficient'
+  | 'social_fail'
+  | 'playing'
+  | 'abandoned'
+
+export type JournalEventKind =
+  | 'scene_select'
+  | 'difficulty_select'
+  | 'confirm_claim'
+  | 'branch'
+  | 'archive'
+
+export interface JournalTokenUsage {
+  promptTokens: number
+  completionTokens: number
+  cachedTokens: number
+  totalTokens: number
+}
+
+export interface JournalMessage {
+  role: string
+  content: string | null
+  name?: string
+}
+
+export interface JournalRequest {
+  messages: JournalMessage[]
+  params?: Record<string, unknown>
+}
+
+export interface JournalToolCall {
+  name: string
+  args: Record<string, unknown>
+}
+
+export interface JournalResponse {
+  content?: string | null
+  reasoning?: string | null
+  toolCalls?: JournalToolCall[]
+}
+
+/** 一次 LLM 调用。turnId 是唯一归并键，禁止退回 turnNumber。 */
+export interface JournalCall {
+  /** 可选：多 Run 输入时用于过滤；缺省视为属于当前 Run */
+  runId?: string
+  turnId: string
+  stage: string
+  promptId: string
+  model: string
+  startedAt: string
+  durationMs: number
+  ok: boolean
+  tools?: string[]
+  tokenUsage?: Partial<JournalTokenUsage>
+  request?: JournalRequest
+  response?: JournalResponse
+  /** 1 = 首次调用；>1 = 重试 */
+  attempt?: number
+}
+
+export interface JournalStateDiffEntry {
+  path: string
+  kind: 'added' | 'removed' | 'changed'
+  before?: unknown
+  after?: unknown
+  /** 可选的人类可读主体名（如 NPC 名），用于变化胶囊 */
+  label?: string
+}
+
+/** 一个可复盘步骤（回合/推理/裁决等），turnId 唯一。 */
+export interface JournalTurn {
+  runId?: string
+  turnId: string
+  turnNumber: number
+  stepType: JournalStepType
+  action: string
+  body: string
+  options: string[]
+  stateBefore: Record<string, unknown> | null
+  stateAfter: Record<string, unknown> | null
+  stateDiff: JournalStateDiffEntry[]
+  ending?: string | null
+  ts?: string
+}
+
+/** 非 LLM 事件（选场景/选难度/确认主张/分叉/归档）。 */
+export interface JournalEvent {
+  runId?: string
+  turnId?: string
+  ts: string
+  kind: JournalEventKind
+  label?: string
+  detail?: Record<string, unknown>
+}
+
+/** Run 冻结指纹；全部字符串，避免依赖未完成的 V4 domain 类型。 */
+export interface RunManifestV4 {
+  runId: string
+  caseInstanceId: string
+  branchId: string
+  provider: string
+  model: string
+  promptHash: string
+  schemaHash: string
+  topologyHash: string
+  rulesetVersion: string
+  engineVersion: string
+  truthHash: string
+  createdAt: string
+}
+
+export interface BuildRunJournalInput {
+  runId: string
+  manifest?: RunManifestV4 | null
+  calls?: JournalCall[]
+  turns?: JournalTurn[]
+  events?: JournalEvent[]
+}
+
+export interface JournalStep {
+  turnId: string
+  turnNumber: number | null
+  stepType: JournalStepType
+  turn: JournalTurn | null
+  calls: JournalCall[]
+  events: JournalEvent[]
+  startedAt: string
+  durationMs: number
+}
+
+export interface RunJournal {
+  runId: string
+  manifest: RunManifestV4 | null
+  status: RunStatusV4
+  steps: JournalStep[]
+  /** 没有对应 JournalTurn 的调用（未知/空 turnId），不丢弃 */
+  unattributedCalls: JournalCall[]
+  /** 没有对应 JournalTurn 的非 LLM 事件 */
+  globalEvents: JournalEvent[]
+  calls: JournalCall[]
+  turns: JournalTurn[]
+  events: JournalEvent[]
+  startTs: string
+  endTs: string
+  totalDurationMs: number
+}
+
+export interface TimelineRow {
+  turnId: string
+  stepType: JournalStepType
+  icon: string
+  label: string
+  action: string
+  bodySummary: string
+  changes: string[]
+  callCount: number
+  durationMs: number
+  line: string
+}
+
+export interface RunKpi {
+  status: RunStatusV4
+  badge: { icon: string; label: string; tone: string }
+  totalDurationMs: number
+  peakStep: { turnId: string; label: string; durationMs: number } | null
+  callCount: number
+  failedCallCount: number
+  retryCount: number
+  tokenUsage: {
+    promptTokens: number
+    completionTokens: number
+    cachedTokens: number
+    totalTokens: number
+    cacheHitRate: number
+  }
+  model: string
+  provider: string
+  promptHash: string
+  schemaHash: string
+  topologyHash: string
+  turnCount: number
+  stepCount: number
+}
+
+const STEP_META: Record<JournalStepType, { icon: string; label: string }> = {
+  opening: { icon: '🎬', label: '开场' },
+  turn: { icon: '🔍', label: '探索' },
+  reasoning: { icon: '💭', label: '推理' },
+  verdict: { icon: '⚖️', label: '终局裁决' },
+  epilogue: { icon: '📖', label: '后日谈' },
+  unknown: { icon: '❓', label: '未知步骤' },
+}
+
+const STEP_ORDER: Record<JournalStepType, number> = {
+  opening: 0,
+  turn: 1,
+  reasoning: 2,
+  verdict: 3,
+  epilogue: 4,
+  unknown: 5,
+}
+
+export const STATUS_BADGES: Record<RunStatusV4, { icon: string; label: string; tone: string }> = {
+  win: { icon: '✓', label: '破案成功', tone: 'success' },
+  lose_wrong_target: { icon: '✗', label: '裁决失败 · 指认错误', tone: 'danger' },
+  lose_insufficient: { icon: '✗', label: '裁决失败 · 证据不足', tone: 'danger' },
+  social_fail: { icon: '⚠', label: '社交崩盘', tone: 'warning' },
+  playing: { icon: '⏳', label: '进行中', tone: 'info' },
+  abandoned: { icon: '⚪', label: '未入局试跑', tone: 'muted' },
+}
+
+const STATUS_ALIASES: Record<string, RunStatusV4> = {
+  win: 'win',
+  lose: 'lose_wrong_target',
+  lose_wrong_target: 'lose_wrong_target',
+  lose_insufficient: 'lose_insufficient',
+  'social-fail': 'social_fail',
+  social_fail: 'social_fail',
+  playing: 'playing',
+  abandoned: 'abandoned',
+}
+
+function asText(value: unknown): string {
+  return String(value ?? '').trim()
+}
+
+function timeOf(value: string | undefined): number {
+  const parsed = Date.parse(String(value ?? ''))
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+function safeDuration(value: number): number {
+  return Number.isFinite(value) && value > 0 ? value : 0
+}
+
+function normalizeStatus(value: string | null | undefined): RunStatusV4 | null {
+  const key = asText(value)
+  return key ? STATUS_ALIASES[key] ?? null : null
+}
+
+export function getStatusBadge(status: RunStatusV4): { icon: string; label: string; tone: string } {
+  return STATUS_BADGES[status] ?? STATUS_BADGES.abandoned
+}
+
+export function formatDuration(ms: number): string {
+  const value = safeDuration(ms)
+  if (value < 1000) return Math.round(value) + 'ms'
+  if (value < 60_000) return (value / 1000).toFixed(value < 10_000 ? 1 : 0) + 's'
+  return Math.floor(value / 60_000) + 'm' + Math.round((value % 60_000) / 1000) + 's'
+}
+
+function formatValue(value: unknown): string {
+  if (value === null || value === undefined) return '∅'
+  if (typeof value === 'string') return value.trim() || '空'
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (Array.isArray(value)) return '[' + value.length + ']'
+  return JSON.stringify(value)
+}
+
+function arrayDelta(before: unknown, after: unknown): number {
+  const beforeLength = Array.isArray(before) ? before.length : 0
+  const afterLength = Array.isArray(after) ? after.length : 0
+  return afterLength - beforeLength
+}
+
+/**
+ * 从原始 stateDiff 生成人话变化胶囊。
+ * 只认确定性路径，不依赖 AI 正文；无法识别的路径不硬翻译。
+ */
+export function buildChangeCapsules(diff: readonly JournalStateDiffEntry[] | null | undefined): string[] {
+  const capsules: string[] = []
+  const push = (value: string) => {
+    if (value && !capsules.includes(value)) capsules.push(value)
+  }
+
+  for (const entry of diff ?? []) {
+    const path = String(entry.path ?? '')
+    const before = entry.before
+    const after = entry.after
+
+    if (/^risk(\.|$)/.test(path)) {
+      push('警戒 ' + formatValue(before) + '→' + formatValue(after))
+      continue
+    }
+
+    if (/^evidenceDiscovered(\[|\.|$)/.test(path)) {
+      const delta = entry.kind === 'added' && !Array.isArray(before) && !Array.isArray(after)
+        ? 1
+        : entry.kind === 'removed' && !Array.isArray(before) && !Array.isArray(after)
+          ? -1
+          : arrayDelta(before, after)
+      if (delta !== 0) push('证据 ' + (delta > 0 ? '+' : '') + delta)
+      continue
+    }
+
+    if (/^evidence\.[^.]+\.discovered$/.test(path) && entry.kind === 'changed') {
+      if (after === true && before !== true) push('证据 +1')
+      if (after === false && before === true) push('证据 -1')
+      continue
+    }
+
+    if (/^clues(\[|\.|$)/.test(path)) {
+      if (entry.kind !== 'changed') {
+        const delta = entry.kind === 'added' ? 1 : -1
+        push('线索 ' + (delta > 0 ? '+' : '') + delta)
+      }
+      continue
+    }
+
+    const npcMatch = /^(?:npcStates|npcs)\.([^.[\]]+)\.attitude$/.exec(path)
+    if (npcMatch || /^npcs\[\d+\]\.attitude$/.test(path)) {
+      const name = asText(entry.label) || npcMatch?.[1] || 'NPC'
+      push(name + '→' + formatValue(after))
+      continue
+    }
+
+    if (/^ending(\.|$)/.test(path)) {
+      const result = path === 'ending' && isRecord(after) ? after.result : after
+      push('结局 ' + formatValue(result))
+      continue
+    }
+
+    if (/^(currentLocationName|currentLocationId|sceneName|location)(\.|$)/.test(path)) {
+      push('地点 ' + formatValue(before) + '→' + formatValue(after))
+      continue
+    }
+
+    if (/^notes(\[|\.|$)/.test(path) && entry.kind !== 'changed') {
+      const delta = entry.kind === 'added' ? 1 : -1
+      push('笔记 ' + (delta > 0 ? '+' : '') + delta)
+      continue
+    }
+
+    if (/^suspicions(\[|\.|$)/.test(path) && entry.kind !== 'changed') {
+      const delta = entry.kind === 'added' ? 1 : -1
+      push('疑点 ' + (delta > 0 ? '+' : '') + delta)
+    }
+  }
+
+  return capsules
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function inferStepType(turn: JournalTurn | null, calls: readonly JournalCall[]): JournalStepType {
+  if (turn && STEP_META[turn.stepType]) return turn.stepType
+  const stages = calls.map((call) => asText(call.stage).toLowerCase())
+  if (stages.some((stage) => /verdict|judge|accuse/.test(stage))) return 'verdict'
+  if (stages.some((stage) => /reason|mind/.test(stage))) return 'reasoning'
+  if (stages.some((stage) => /opening|start_game/.test(stage))) return 'opening'
+  if (stages.some((stage) => /epilogue|archive/.test(stage))) return 'epilogue'
+  return 'turn'
+}
+
+function stepLabel(stepType: JournalStepType, turnNumber: number | null): string {
+  const meta = STEP_META[stepType] ?? STEP_META.unknown
+  if ((stepType === 'turn' || stepType === 'reasoning') && turnNumber !== null && turnNumber > 0) {
+    return meta.label + ' #' + turnNumber
+  }
+  return meta.label
+}
+
+function summarizeBody(body: string): string {
+  const text = String(body ?? '').replace(/\s+/g, ' ').trim()
+  if (!text) return '—'
+  return text.length > 80 ? text.slice(0, 80) + '…' : text
+}
+
+function stepDuration(calls: readonly JournalCall[]): number {
+  return calls.reduce((sum, call) => sum + safeDuration(call.durationMs), 0)
+}
+
+function compareSteps(a: JournalStep, b: JournalStep): number {
+  const an = a.turnNumber ?? Number.MAX_SAFE_INTEGER
+  const bn = b.turnNumber ?? Number.MAX_SAFE_INTEGER
+  if (an !== bn) return an - bn
+  const ao = STEP_ORDER[a.stepType] ?? STEP_ORDER.unknown
+  const bo = STEP_ORDER[b.stepType] ?? STEP_ORDER.unknown
+  if (ao !== bo) return ao - bo
+  return timeOf(a.startedAt) - timeOf(b.startedAt)
+}
+
+function resolveRunStatus(turns: readonly JournalTurn[]): RunStatusV4 {
+  const ordered = [...turns].sort((a, b) => {
+    if (a.turnNumber !== b.turnNumber) return a.turnNumber - b.turnNumber
+    return timeOf(a.ts) - timeOf(b.ts)
+  })
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const status = normalizeStatus(ordered[i].ending)
+    if (status) return status
+  }
+  if (ordered.length === 0) return 'abandoned'
+  return ordered.length >= 2 ? 'playing' : 'abandoned'
+}
+
+/** 按 runId 过滤 + 按 turnId 归并 calls / turn / events。 */
+export function buildRunJournal(input: BuildRunJournalInput): RunJournal {
+  const runId = asText(input.runId)
+  const belongs = (record: { runId?: string }) => !record.runId || record.runId === runId
+
+  const turns = (input.turns ?? []).filter(belongs)
+  const calls = (input.calls ?? []).filter(belongs)
+  const events = (input.events ?? []).filter(belongs)
+
+  const turnMap = new Map<string, JournalTurn>()
+  for (const turn of [...turns].sort((a, b) => timeOf(a.ts) - timeOf(b.ts))) {
+    const id = asText(turn.turnId)
+    if (id) turnMap.set(id, turn)
+  }
+
+  const stepMap = new Map<string, JournalStep>()
+  for (const turn of turnMap.values()) {
+    stepMap.set(turn.turnId, {
+      turnId: turn.turnId,
+      turnNumber: Number.isFinite(turn.turnNumber) ? turn.turnNumber : null,
+      stepType: turn.stepType,
+      turn,
+      calls: [],
+      events: [],
+      startedAt: turn.ts ?? '',
+      durationMs: 0,
+    })
+  }
+
+  const unattributedCalls: JournalCall[] = []
+  for (const call of calls) {
+    const turnId = asText(call.turnId)
+    const step = turnId ? stepMap.get(turnId) : undefined
+    if (!step) {
+      unattributedCalls.push(call)
+      continue
+    }
+    step.calls.push(call)
+  }
+
+  const globalEvents: JournalEvent[] = []
+  for (const event of events) {
+    const turnId = asText(event.turnId)
+    const step = turnId ? stepMap.get(turnId) : undefined
+    if (!step) {
+      globalEvents.push(event)
+      continue
+    }
+    step.events.push(event)
+  }
+
+  for (const step of stepMap.values()) {
+    step.calls.sort((a, b) => timeOf(a.startedAt) - timeOf(b.startedAt))
+    step.events.sort((a, b) => timeOf(a.ts) - timeOf(b.ts))
+    step.stepType = inferStepType(step.turn, step.calls)
+    step.durationMs = stepDuration(step.calls)
+    step.startedAt = asText(step.turn?.ts) || asText(step.calls[0]?.startedAt) || asText(step.events[0]?.ts)
+  }
+
+  const steps = [...stepMap.values()].sort(compareSteps)
+  const orderedTurns = [...turnMap.values()].sort((a, b) => {
+    if (a.turnNumber !== b.turnNumber) return a.turnNumber - b.turnNumber
+    return timeOf(a.ts) - timeOf(b.ts)
+  })
+  const orderedCalls = [...calls].sort((a, b) => timeOf(a.startedAt) - timeOf(b.startedAt))
+  const orderedEvents = [...events].sort((a, b) => timeOf(a.ts) - timeOf(b.ts))
+  const timestamps = [
+    ...orderedCalls.map((call) => asText(call.startedAt)),
+    ...orderedTurns.map((turn) => asText(turn.ts)),
+    ...orderedEvents.map((event) => asText(event.ts)),
+  ].filter(Boolean).sort()
+
+  return {
+    runId,
+    manifest: input.manifest && (!input.manifest.runId || input.manifest.runId === runId) ? input.manifest : null,
+    status: resolveRunStatus(orderedTurns),
+    steps,
+    unattributedCalls,
+    globalEvents,
+    calls: orderedCalls,
+    turns: orderedTurns,
+    events: orderedEvents,
+    startTs: timestamps[0] ?? '',
+    endTs: timestamps[timestamps.length - 1] ?? '',
+    totalDurationMs: orderedCalls.reduce((sum, call) => sum + safeDuration(call.durationMs), 0),
+  }
+}
+
+/** 因果时间线：每一步一行，turnId 唯一；变化全部来自 stateDiff。 */
+export function toHumanTimeline(run: RunJournal): TimelineRow[] {
+  return run.steps.map((step) => {
+    const meta = STEP_META[step.stepType] ?? STEP_META.unknown
+    const action = asText(step.turn?.action) || '—'
+    const bodySummary = summarizeBody(step.turn?.body ?? '')
+    const changes = buildChangeCapsules(step.turn?.stateDiff ?? [])
+    const eventLabels = step.events.map((event) => asText(event.label) || event.kind).filter(Boolean)
+    const label = stepLabel(step.stepType, step.turnNumber)
+    const parts = [
+      meta.icon + ' ' + label,
+      'turnId=' + step.turnId,
+      '行动:' + action,
+      '正文:' + bodySummary,
+    ]
+    if (changes.length) parts.push('变化:' + changes.join('、'))
+    if (eventLabels.length) parts.push('事件:' + eventLabels.join('、'))
+    parts.push('调用 ' + step.calls.length + ' 次 / ' + formatDuration(step.durationMs))
+    return {
+      turnId: step.turnId,
+      stepType: step.stepType,
+      icon: meta.icon,
+      label,
+      action,
+      bodySummary,
+      changes,
+      callCount: step.calls.length,
+      durationMs: step.durationMs,
+      line: parts.join(' · '),
+    }
+  })
+}
+
+/** KPI：总耗时、峰值步骤、调用数、token/缓存、重试数、环境指纹。 */
+export function summarizeRun(run: RunJournal): RunKpi {
+  let promptTokens = 0
+  let completionTokens = 0
+  let cachedTokens = 0
+  let totalTokens = 0
+  let failedCallCount = 0
+  let retryCount = 0
+
+  for (const call of run.calls) {
+    const usage = call.tokenUsage
+    const prompt = safeDuration(Number(usage?.promptTokens ?? 0))
+    const completion = safeDuration(Number(usage?.completionTokens ?? 0))
+    const cached = safeDuration(Number(usage?.cachedTokens ?? 0))
+    promptTokens += prompt
+    completionTokens += completion
+    cachedTokens += cached
+    totalTokens += safeDuration(Number(usage?.totalTokens ?? prompt + completion))
+    if (call.ok === false) failedCallCount++
+    if ((call.attempt ?? 1) > 1) retryCount++
+  }
+
+  let peakStep: RunKpi['peakStep'] = null
+  for (const step of run.steps) {
+    if (!peakStep || step.durationMs > peakStep.durationMs) {
+      peakStep = {
+        turnId: step.turnId,
+        label: stepLabel(step.stepType, step.turnNumber),
+        durationMs: step.durationMs,
+      }
+    }
+  }
+
+  const firstCall = run.calls[0]
+  const model = asText(run.manifest?.model) || asText(firstCall?.model)
+  return {
+    status: run.status,
+    badge: getStatusBadge(run.status),
+    totalDurationMs: run.totalDurationMs,
+    peakStep,
+    callCount: run.calls.length,
+    failedCallCount,
+    retryCount,
+    tokenUsage: {
+      promptTokens,
+      completionTokens,
+      cachedTokens,
+      totalTokens,
+      cacheHitRate: promptTokens > 0 ? cachedTokens / promptTokens : 0,
+    },
+    model,
+    provider: asText(run.manifest?.provider),
+    promptHash: asText(run.manifest?.promptHash),
+    schemaHash: asText(run.manifest?.schemaHash),
+    topologyHash: asText(run.manifest?.topologyHash),
+    turnCount: run.turns.length,
+    stepCount: run.steps.length,
+  }
+}
+
+function normalizeMultiline(text: string): string {
+  return String(text ?? '')
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+}
+
+function roleLabel(role: string): string {
+  const key = asText(role).toLowerCase()
+  if (key === 'system') return 'System'
+  if (key === 'user') return 'User'
+  if (key === 'assistant') return 'Assistant'
+  if (key === 'tool') return 'Tool'
+  return asText(role) || 'Message'
+}
+
+function indentBlock(text: string): string {
+  return normalizeMultiline(text)
+    .split('\n')
+    .map((line) => (line ? '  ' + line : ''))
+    .join('\n')
+}
+
+function formatToolValue(value: unknown): string {
+  if (typeof value === 'string') return normalizeMultiline(value).replace(/\n/g, ' ⏎ ')
+  if (value === null || value === undefined) return '∅'
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return JSON.stringify(value)
+}
+
+/** 把 request.messages 渲染成带换行/段落的可读块；工具参数单独标记。 */
+export function formatCallForDisplay(call: JournalCall): string {
+  const lines: string[] = []
+  lines.push('【调用】' + (asText(call.stage) || 'unknown') + ' · ' + (asText(call.promptId) || '—') + ' · ' + (asText(call.model) || '—'))
+  lines.push('【结果】' + (call.ok ? '成功' : '失败') + ' · ' + formatDuration(call.durationMs))
+
+  const messages = call.request?.messages ?? []
+  if (messages.length === 0) {
+    lines.push('')
+    lines.push('【请求】(无消息)')
+  }
+  for (const message of messages) {
+    lines.push('')
+    lines.push('【' + roleLabel(message.role) + (message.name ? ' · ' + message.name : '') + '】')
+    const content = message.content
+    if (typeof content === 'string') {
+      lines.push(indentBlock(content))
+    } else if (content === null) {
+      lines.push('  (空)')
+    } else {
+      // 非字符串消息只在这里做原始 JSON fallback，不污染正常正文气泡
+      lines.push(indentBlock(JSON.stringify(content, null, 2)))
+    }
+  }
+
+  const toolCalls = call.response?.toolCalls ?? []
+  if (toolCalls.length > 0) {
+    lines.push('')
+    lines.push('【工具调用】')
+    for (const tool of toolCalls) {
+      lines.push('▸ ' + (asText(tool.name) || 'unknown'))
+      for (const [key, value] of Object.entries(tool.args ?? {})) {
+        lines.push('  ' + key + ': ' + formatToolValue(value))
+      }
+    }
+  }
+
+  const responseText = call.response?.content
+  if (typeof responseText === 'string' && responseText.trim()) {
+    lines.push('')
+    lines.push('【回复正文】')
+    lines.push(indentBlock(responseText))
+  }
+
+  return lines.join('\n')
+}
+
+function markdownCell(value: unknown): string {
+  return String(value ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ')
+}
+
+/** 导出：JSON 保留完整 RunJournal；markdown 是人话复盘，不出现 JSON 墙。 */
+export function exportRunJournal(run: RunJournal, format: 'json' | 'markdown' = 'json'): string {
+  if (format === 'json') return JSON.stringify(run, null, 2)
+
+  const kpi = summarizeRun(run)
+  const lines: string[] = []
+  lines.push('# Run 复盘 · ' + (run.runId || '未标记 Run'))
+  lines.push('')
+  lines.push('- 状态：' + kpi.badge.icon + ' ' + kpi.badge.label)
+  lines.push('- 案件：' + markdownCell(run.manifest?.caseInstanceId || '未记录'))
+  lines.push('- 分支：' + markdownCell(run.manifest?.branchId || '未记录'))
+  lines.push('- 模型：' + markdownCell(kpi.model || '未记录'))
+  lines.push('')
+  lines.push('## KPI')
+  lines.push('')
+  lines.push('| 指标 | 值 |')
+  lines.push('| --- | --- |')
+  lines.push('| 总耗时 | ' + formatDuration(kpi.totalDurationMs) + ' |')
+  lines.push('| 峰值步骤 | ' + (kpi.peakStep ? kpi.peakStep.label + ' / ' + formatDuration(kpi.peakStep.durationMs) : '—') + ' |')
+  lines.push('| 调用数 | ' + kpi.callCount + '（失败 ' + kpi.failedCallCount + '，重试 ' + kpi.retryCount + '） |')
+  lines.push('| Token | 输入 ' + kpi.tokenUsage.promptTokens + ' / 输出 ' + kpi.tokenUsage.completionTokens + ' / 缓存 ' + kpi.tokenUsage.cachedTokens + '（命中率 ' + (kpi.tokenUsage.cacheHitRate * 100).toFixed(1) + '%） |')
+  lines.push('| 环境指纹 | 模型 ' + markdownCell(kpi.model || '—') + ' · prompt ' + markdownCell(kpi.promptHash || '—') + ' · schema ' + markdownCell(kpi.schemaHash || '—') + ' · 拓扑 ' + markdownCell(kpi.topologyHash || '—') + ' |')
+  lines.push('')
+  lines.push('## 因果时间线')
+  lines.push('')
+  for (const row of toHumanTimeline(run)) lines.push('- ' + row.line)
+  lines.push('')
+  lines.push('## 状态变化')
+  lines.push('')
+  const diffRows: string[] = []
+  for (const step of run.steps) {
+    const capsules = buildChangeCapsules(step.turn?.stateDiff ?? [])
+    if (capsules.length) diffRows.push('- ' + step.turnId + '：' + capsules.join('、'))
+  }
+  lines.push(diffRows.length ? diffRows.join('\n') : '- 无结构化变化')
+  lines.push('')
+  lines.push('## 调用明细')
+  lines.push('')
+  for (const step of run.steps) {
+    if (step.calls.length === 0) continue
+    lines.push('### ' + stepLabel(step.stepType, step.turnNumber) + ' · ' + step.turnId)
+    lines.push('')
+    for (const call of step.calls) {
+      lines.push('~~~text')
+      lines.push(formatCallForDisplay(call))
+      lines.push('~~~')
+      lines.push('')
+    }
+  }
+  if (run.unattributedCalls.length > 0) {
+    lines.push('### 未归因调用')
+    lines.push('')
+    for (const call of run.unattributedCalls) {
+      lines.push('~~~text')
+      lines.push(formatCallForDisplay(call))
+      lines.push('~~~')
+      lines.push('')
+    }
+  }
+  if (run.globalEvents.length > 0) {
+    lines.push('## 非 LLM 事件')
+    lines.push('')
+    for (const event of run.globalEvents) lines.push('- ' + event.kind + (event.label ? '：' + event.label : ''))
+  }
+
+  return lines.join('\n')
+}
+
+/** 0 回合废局与 1 回合未入局试跑默认隐藏；已完成的一回合结局保留。 */
+export function isPlayableRun(run: RunJournal): boolean {
+  if (run.turns.length === 0) return false
+  if (run.turns.length >= 2) return true
+  // 1 回合只有在真正产生结局时才保留；1 回合仍 playing 属于试跑
+  return run.status === 'win'
+    || run.status === 'lose_wrong_target'
+    || run.status === 'lose_insufficient'
+    || run.status === 'social_fail'
+}
+
+export function filterPlayableRuns(runs: readonly RunJournal[]): RunJournal[] {
+  return runs.filter(isPlayableRun)
+}

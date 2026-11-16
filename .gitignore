@@ -43,3 +43,6 @@ memory/
 screenshots/
 
 .archify/
+
+# 本地测试夹具/临时数据
+tmp/

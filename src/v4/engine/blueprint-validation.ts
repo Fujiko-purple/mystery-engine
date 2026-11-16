@@ -1,0 +1,383 @@
+/**
+ * CaseBlueprint 结构校验与规范化（纯函数）。
+ *
+ * 生成 AI 的 save_case_outline 必须先过这里：错误直接返回给模型重试，
+ * 不在运行时静默修补世界事实。合法输入返回一份去空白、去重、ID 稳定的新蓝图。
+ *
+ * 依赖铁律：只依赖 domain 的纯类型与守卫，零 React / 零网络。
+ */
+
+import type {
+  AccessPath,
+  AccessSourceType,
+  CaseBlueprint,
+  CaseScale,
+  CaseType,
+  EvidenceCategory,
+  KeyEvidence,
+  Location,
+  NpcDefinition,
+  NpcInitialAttitude,
+  PressureRule,
+  Relationship,
+  RiskRules,
+  TimelineEvent,
+  TropeFingerprint,
+  UITerminology,
+  VerdictProofPath,
+  VerdictSpec,
+  WorldTruth,
+} from '../domain/blueprint'
+import {
+  defaultUiTerminology,
+  isAccessSourceType,
+  isCaseScale,
+  isCaseType,
+  isEvidenceCategory,
+} from '../domain/blueprint'
+
+type Rec = Record<string, unknown>
+
+export interface BlueprintValidationResult {
+  ok: boolean
+  blueprint: CaseBlueprint | null
+  errors: string[]
+  warnings: string[]
+}
+
+function isRecord(value: unknown): value is Rec {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function asRecord(value: unknown): Rec {
+  return isRecord(value) ? value : {}
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function list(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+
+function stringList(value: unknown): string[] {
+  return [...new Set(list(value).map((item) => text(item)).filter(Boolean))]
+}
+
+function integer(value: unknown, fallback: number): number {
+  const n = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(n) ? Math.trunc(n) : fallback
+}
+
+function bool(value: unknown): boolean {
+  return value === true
+}
+
+function nonEmpty(value: unknown, field: string, errors: string[]): string {
+  const out = text(value)
+  if (!out) errors.push(field + ' 不能为空')
+  return out
+}
+
+function normalizeUiTerminology(value: unknown, caseType: CaseType): UITerminology {
+  const raw = asRecord(value)
+  const fallback = defaultUiTerminology(caseType)
+  return {
+    actionLabel: text(raw.actionLabel) || fallback.actionLabel,
+    targetLabel: text(raw.targetLabel) || fallback.targetLabel,
+    conclusionLabel: text(raw.conclusionLabel) || fallback.conclusionLabel,
+  }
+}
+
+function normalizeTimeline(value: unknown, errors: string[]): TimelineEvent[] {
+  const out: TimelineEvent[] = []
+  for (const [index, item] of list(value).entries()) {
+    const raw = asRecord(item)
+    const time = text(raw.time)
+    const event = text(raw.event)
+    if (!time || !event) {
+      errors.push('worldTruth.timeline[' + index + '] 需要 time 与 event')
+      continue
+    }
+    out.push({ time, event, actors: stringList(raw.actors) })
+  }
+  return out
+}
+
+function normalizeWorldTruth(value: unknown, errors: string[]): WorldTruth {
+  const raw = asRecord(value)
+  return {
+    summary: nonEmpty(raw.summary, 'worldTruth.summary', errors),
+    coreMechanism: nonEmpty(raw.coreMechanism, 'worldTruth.coreMechanism', errors),
+    motiveOrRootCause: nonEmpty(raw.motiveOrRootCause, 'worldTruth.motiveOrRootCause', errors),
+    timeline: normalizeTimeline(raw.timeline, errors),
+  }
+}
+
+function normalizeLocations(value: unknown, errors: string[]): Location[] {
+  const out: Location[] = []
+  const ids = new Set<string>()
+  for (const [index, item] of list(value).entries()) {
+    const raw = asRecord(item)
+    const id = text(raw.id)
+    const name = text(raw.name)
+    if (!id) errors.push('locations[' + index + '].id 不能为空')
+    if (!name) errors.push('locations[' + index + '].name 不能为空')
+    if (id && ids.has(id)) errors.push('地点 ID 重复: ' + id)
+    if (id) ids.add(id)
+    out.push({
+      id,
+      name,
+      publicDesc: text(raw.publicDesc),
+      hiddenDetails: text(raw.hiddenDetails),
+      connectedIds: stringList(raw.connectedIds),
+    })
+  }
+  if (out.length === 0) errors.push('locations 至少需要一个地点')
+  for (const location of out) {
+    for (const connected of location.connectedIds) {
+      if (!ids.has(connected)) errors.push('地点 ' + location.id + ' 的 connectedIds 指向不存在的地点: ' + connected)
+      if (connected === location.id) errors.push('地点 ' + location.id + ' 不能连接自身')
+    }
+  }
+  return out
+}
+
+function normalizePersonality(value: unknown, field: string, errors: string[]): NpcDefinition['personality'] {
+  const raw = asRecord(value)
+  const traits = stringList(raw.traits)
+  if (traits.length === 0) errors.push(field + '.traits 至少一个关键词')
+  if (traits.length > 6) errors.push(field + '.traits 最多 6 个关键词')
+  return {
+    traits,
+    speechStyle: nonEmpty(raw.speechStyle, field + '.speechStyle', errors),
+    valuesAndFears: nonEmpty(raw.valuesAndFears, field + '.valuesAndFears', errors),
+  }
+}
+
+function normalizePressureRule(value: unknown, field: string, errors: string[]): PressureRule {
+  const raw = asRecord(value)
+  return {
+    calm: nonEmpty(raw.calm, field + '.calm', errors),
+    pressed: nonEmpty(raw.pressed, field + '.pressed', errors),
+    exposed: nonEmpty(raw.exposed, field + '.exposed', errors),
+    wronglyAccused: nonEmpty(raw.wronglyAccused, field + '.wronglyAccused', errors),
+  }
+}
+
+function normalizeNpcs(value: unknown, locations: Location[], errors: string[]): NpcDefinition[] {
+  const out: NpcDefinition[] = []
+  const ids = new Set<string>()
+  const locationIds = new Set(locations.map((item) => item.id))
+  for (const [index, item] of list(value).entries()) {
+    const raw = asRecord(item)
+    const field = 'npcs[' + index + ']'
+    const id = text(raw.id)
+    const name = text(raw.name)
+    if (!id) errors.push(field + '.id 不能为空')
+    if (!name) errors.push(field + '.name 不能为空')
+    if (id && ids.has(id)) errors.push('NPC ID 重复: ' + id)
+    if (id) ids.add(id)
+    const initialLocationId = text(raw.initialLocationId)
+    if (!locationIds.has(initialLocationId)) errors.push(field + '.initialLocationId 指向不存在的地点: ' + initialLocationId)
+    const initialAttitude = text(raw.initialAttitude)
+    if (initialAttitude !== 'cooperative' && initialAttitude !== 'guarded') errors.push(field + '.initialAttitude 只能是 cooperative/guarded')
+    out.push({
+      id,
+      name,
+      publicIdentity: nonEmpty(raw.publicIdentity, field + '.publicIdentity', errors),
+      initialLocationId,
+      personality: normalizePersonality(raw.personality, field + '.personality', errors),
+      secret: text(raw.secret),
+      knowledgeScope: nonEmpty(raw.knowledgeScope, field + '.knowledgeScope', errors),
+      initialAttitude: (initialAttitude === 'guarded' ? 'guarded' : 'cooperative') as NpcInitialAttitude,
+      pressureRule: normalizePressureRule(raw.pressureRule, field + '.pressureRule', errors),
+      relationships: [],
+    })
+  }
+  for (const [index, item] of list(value).entries()) {
+    const raw = asRecord(item)
+    const id = text(raw.id)
+    const rels: Relationship[] = []
+    for (const [ri, rel] of list(raw.relationships).entries()) {
+      const r = asRecord(rel)
+      const targetNpcId = text(r.targetNpcId)
+      if (!ids.has(targetNpcId)) {
+        errors.push('npcs[' + index + '].relationships[' + ri + '] 指向不存在的 NPC: ' + targetNpcId)
+        continue
+      }
+      if (targetNpcId === id) errors.push('npcs[' + index + '] 不能与自己建立关系')
+      rels.push({ targetNpcId, relation: text(r.relation), attitudeNote: text(r.attitudeNote) })
+    }
+    const npc = out.find((item) => item.id === id)
+    if (npc) npc.relationships = rels
+  }
+  return out
+}
+
+function normalizeAccessPaths(value: unknown, evidenceId: string, locationIds: Set<string>, npcIds: Set<string>, errors: string[]): AccessPath[] {
+  const out: AccessPath[] = []
+  const ids = new Set<string>()
+  for (const [index, item] of list(value).entries()) {
+    const raw = asRecord(item)
+    const field = 'keyEvidence[' + evidenceId + '].accessPaths[' + index + ']'
+    const sourceType = text(raw.sourceType)
+    if (!isAccessSourceType(sourceType)) {
+      errors.push(field + '.sourceType 非法: ' + sourceType)
+      continue
+    }
+    const sourceId = text(raw.sourceId)
+    if (sourceType === 'location' && !locationIds.has(sourceId)) errors.push(field + '.sourceId 指向不存在的地点: ' + sourceId)
+    if (sourceType === 'npc' && !npcIds.has(sourceId)) errors.push(field + '.sourceId 指向不存在的 NPC: ' + sourceId)
+    if (!sourceId) errors.push(field + '.sourceId 不能为空')
+    const conditionText = text(raw.conditionText)
+    if (!conditionText) errors.push(field + '.conditionText 不能为空')
+    const id = text(raw.id) || 'ap-' + evidenceId + '-' + (index + 1)
+    if (ids.has(id)) errors.push(field + '.id 重复: ' + id)
+    ids.add(id)
+    out.push({ id, sourceType: sourceType as AccessSourceType, sourceId, conditionText })
+  }
+  if (out.length === 0) errors.push('keyEvidence[' + evidenceId + '] 至少需要一条 accessPath')
+  return out
+}
+
+function normalizeEvidence(value: unknown, locationIds: Set<string>, npcIds: Set<string>, errors: string[], warnings: string[]): KeyEvidence[] {
+  const out: KeyEvidence[] = []
+  const ids = new Set<string>()
+  for (const [index, item] of list(value).entries()) {
+    const raw = asRecord(item)
+    const field = 'keyEvidence[' + index + ']'
+    const id = text(raw.id) || 'ev-' + (index + 1)
+    if (ids.has(id)) errors.push('证据 ID 重复: ' + id)
+    ids.add(id)
+    const category = text(raw.category)
+    if (!isEvidenceCategory(category)) errors.push(field + '.category 非法: ' + category)
+    const title = nonEmpty(raw.title, field + '.title', errors)
+    if (/凶手|真凶|死者|作案|毒杀|伪造|密室手法/.test(title)) {
+      warnings.push(field + '.title 可能剧透: ' + title)
+    }
+    const evidence = nonEmpty(raw.evidence, field + '.evidence', errors)
+    const pointsTo = nonEmpty(raw.pointsTo, field + '.pointsTo', errors)
+    const debunkedByIds = stringList(raw.debunkedByIds)
+    if (debunkedByIds.some((target) => target === id)) errors.push(field + '.debunkedByIds 不能引用自身')
+    out.push({
+      id,
+      title,
+      category: (isEvidenceCategory(category) ? category : '物证') as EvidenceCategory,
+      evidence,
+      pointsTo,
+      isRedHerring: bool(raw.isRedHerring),
+      ...(debunkedByIds.length ? { debunkedByIds } : {}),
+      accessPaths: normalizeAccessPaths(raw.accessPaths, id, locationIds, npcIds, errors),
+    })
+  }
+  if (out.length === 0) errors.push('keyEvidence 至少需要一条核心证据')
+  for (const item of out) {
+    for (const target of item.debunkedByIds ?? []) {
+      if (!ids.has(target)) errors.push('证据 ' + item.id + ' 的 debunkedByIds 指向不存在的证据: ' + target)
+    }
+  }
+  return out
+}
+
+function normalizeRiskRules(value: unknown, errors: string[]): RiskRules {
+  const raw = asRecord(value)
+  const maxRisk = integer(raw.maxRisk, 3)
+  if (maxRisk < 1 || maxRisk > 10) errors.push('riskRules.maxRisk 必须在 1-10 之间')
+  return {
+    maxRisk,
+    protectedActions: stringList(raw.protectedActions),
+    triggers: stringList(raw.triggers),
+  }
+}
+
+function normalizeVerdictSpec(value: unknown, evidenceIds: Set<string>, errors: string[], warnings: string[]): VerdictSpec {
+  const raw = asRecord(value)
+  const paths: VerdictProofPath[] = []
+  for (const [index, item] of list(raw.validProofPaths).entries()) {
+    const p = asRecord(item)
+    const required = stringList(p.requiredEvidenceIds)
+    for (const id of required) {
+      if (!evidenceIds.has(id)) errors.push('verdictSpec.validProofPaths[' + index + '] 引用不存在的证据: ' + id)
+    }
+    if (!text(p.description)) errors.push('verdictSpec.validProofPaths[' + index + '].description 不能为空')
+    if (required.length === 0) warnings.push('verdictSpec.validProofPaths[' + index + '] 没有必需证据（仅适用于明确允许零证据的案件）')
+    paths.push({ description: text(p.description), requiredEvidenceIds: required })
+  }
+  if (paths.length === 0) errors.push('verdictSpec.validProofPaths 至少一条合法证明路径')
+  const minEvidenceFloor = integer(raw.minEvidenceFloor, 1)
+  if (minEvidenceFloor < 0) errors.push('verdictSpec.minEvidenceFloor 不能为负')
+  const minPathLength = paths.length ? Math.min(...paths.map((p) => p.requiredEvidenceIds.length)) : 0
+  if (minEvidenceFloor > minPathLength) errors.push('verdictSpec.minEvidenceFloor 高于最短合法路径的证据数，案件不可解')
+  return {
+    target: nonEmpty(raw.target, 'verdictSpec.target', errors),
+    coreConclusion: nonEmpty(raw.coreConclusion, 'verdictSpec.coreConclusion', errors),
+    validProofPaths: paths,
+    minEvidenceFloor,
+  }
+}
+
+function normalizeTrope(value: unknown): TropeFingerprint {
+  const raw = asRecord(value)
+  return { settingTag: text(raw.settingTag), mechanismTag: text(raw.mechanismTag), twistTag: text(raw.twistTag) }
+}
+
+/**
+ * 校验并规范化一份 CaseBlueprint。
+ * 错误是硬失败（应回给生成 AI 重试）；warnings 不阻塞，但会进入审查/运行记录。
+ */
+export function validateCaseBlueprint(input: unknown): BlueprintValidationResult {
+  const errors: string[] = []
+  const warnings: string[] = []
+  if (!isRecord(input)) {
+    return { ok: false, blueprint: null, errors: ['蓝图不是对象'], warnings }
+  }
+  const raw = input
+  const caseType = text(raw.caseType)
+  if (!isCaseType(caseType)) errors.push('caseType 只能是 murder/mystery/daily')
+  const caseName = nonEmpty(raw.caseName, 'caseName', errors)
+  const rawPremise = asRecord(raw.premise)
+  const locations = normalizeLocations(raw.locations, errors)
+  const locationIds = new Set(locations.map((item) => item.id))
+  if (!locationIds.size) locationIds.add('loc-1')
+  const initialLocationId = text(rawPremise.initialLocationId)
+  if (!locationIds.has(initialLocationId)) errors.push('premise.initialLocationId 指向不存在的地点: ' + initialLocationId)
+  const npcs = normalizeNpcs(raw.npcs, locations, errors)
+  const npcIds = new Set(npcs.map((item) => item.id))
+  const keyEvidence = normalizeEvidence(raw.keyEvidence, locationIds, npcIds, errors, warnings)
+  const evidenceIds = new Set(keyEvidence.map((item) => item.id))
+  const verdictSpec = normalizeVerdictSpec(raw.verdictSpec, evidenceIds, errors, warnings)
+  const riskRules = normalizeRiskRules(raw.riskRules, errors)
+  const scaleRaw = text(raw.scale)
+  const scale: CaseScale | undefined = isCaseScale(scaleRaw) ? scaleRaw : undefined
+
+  const blueprint: CaseBlueprint = {
+    caseId: text(raw.caseId) || 'case-' + (caseName || 'untitled').replace(/\s+/g, '-').slice(0, 40),
+    caseType: (isCaseType(caseType) ? caseType : 'mystery') as CaseType,
+    caseName,
+    ...(scale ? { scale } : {}),
+    uiTerminology: normalizeUiTerminology(raw.uiTerminology, (isCaseType(caseType) ? caseType : 'mystery') as CaseType),
+    premise: {
+      sceneName: nonEmpty(rawPremise.sceneName, 'premise.sceneName', errors),
+      sceneDesc: nonEmpty(rawPremise.sceneDesc, 'premise.sceneDesc', errors),
+      openingHook: text(rawPremise.openingHook),
+      initialLocationId,
+      ...(text(rawPremise.caseName) ? { caseName: text(rawPremise.caseName) } : {}),
+    },
+    worldTruth: normalizeWorldTruth(raw.worldTruth, errors),
+    locations,
+    npcs,
+    keyEvidence,
+    riskRules,
+    verdictSpec,
+    tropeFingerprint: normalizeTrope(raw.tropeFingerprint),
+  }
+  return { ok: errors.length === 0, blueprint, errors, warnings }
+}
+
+/** 判断一段玩家可见文本是否包含明显剧透词（审查提示用，不做运行时拦截）。 */
+export function containsLikelySpoiler(value: unknown): boolean {
+  const content = text(value)
+  return /凶手|真凶|死者就是|作案手法|毒杀|伪造现场|密室手法/.test(content)
+}
