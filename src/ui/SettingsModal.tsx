@@ -611,7 +611,91 @@ function humanDiffValue(path: string, value: unknown): string | null {
   return null
 }
 
+function asCallMessages(value: unknown): Array<{ role: string; content: string; toolCalls: Array<{ name: string; args: string }> }> {
+  if (!Array.isArray(value)) return []
+  return value.map((item) => {
+    const raw = item as { role?: unknown; content?: unknown; tool_calls?: unknown }
+    const toolCalls = Array.isArray(raw?.tool_calls)
+      ? raw.tool_calls.map((tc) => {
+          const call = tc as { function?: { name?: unknown; arguments?: unknown } }
+          return { name: String(call?.function?.name ?? 'unknown'), args: String(call?.function?.arguments ?? '') }
+        })
+      : []
+    return { role: String(raw?.role ?? '?'), content: String(raw?.content ?? ''), toolCalls }
+  })
+}
+
+function CallDetail({ call }: { call: TraceCall }) {
+  const messages = asCallMessages(call.request?.messages)
+  const systems = messages.filter((m) => m.role === 'system')
+  const users = messages.filter((m) => m.role === 'user')
+  const toolMessages = messages.filter((m) => m.role === 'tool')
+  const lastUser = users[users.length - 1]
+  const responseTools = Array.isArray(call.response?.toolCalls)
+    ? (call.response?.toolCalls as Array<Record<string, unknown>>)
+    : []
+  return (
+    <div className="space-y-2 border-t border-slate-800 p-2">
+      {lastUser && (
+        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+          <div className="mb-1 text-[9px] font-semibold text-slate-500">本轮玩家输入</div>
+          <div className="whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-300">{lastUser.content}</div>
+        </div>
+      )}
+      {systems.length > 0 && (
+        <details className="rounded-lg border border-slate-800 bg-slate-950/40">
+          <summary className="cursor-pointer px-2 py-1 text-[10px] text-slate-500">System / 规则（{systems.length} 条，默认折叠）</summary>
+          <div className="space-y-1 p-2">
+            {systems.map((message, i) => <pre key={i} className="max-h-56 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-relaxed text-slate-400">{message.content}</pre>)}
+          </div>
+        </details>
+      )}
+      {users.length > 1 && (
+        <details className="rounded-lg border border-slate-800 bg-slate-950/40">
+          <summary className="cursor-pointer px-2 py-1 text-[10px] text-slate-500">历史输入（{users.length - 1} 条）</summary>
+          <div className="space-y-1 p-2">
+            {users.slice(0, -1).map((message, i) => <pre key={i} className="max-h-40 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-relaxed text-slate-400">{message.content}</pre>)}
+          </div>
+        </details>
+      )}
+      {(call.response?.content || call.response?.reasoning) && (
+        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+          <div className="mb-1 text-[9px] font-semibold text-slate-500">AI 返回</div>
+          {call.response.reasoning && <details className="mb-1"><summary className="cursor-pointer text-[10px] text-slate-500">思维链</summary><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-relaxed text-slate-400">{call.response.reasoning}</pre></details>}
+          {call.response.content && <div className="whitespace-pre-wrap break-words text-[11px] leading-relaxed text-slate-300">{call.response.content}</div>}
+        </div>
+      )}
+      {responseTools.length > 0 && (
+        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+          <div className="mb-1 text-[9px] font-semibold text-slate-500">工具调用（{responseTools.length}）</div>
+          <div className="space-y-1">
+            {responseTools.map((tool, i) => (
+              <details key={i} className="rounded border border-slate-800 bg-slate-900/40">
+                <summary className="cursor-pointer px-2 py-1 text-[10px] text-slate-300">{String(tool.name ?? 'unknown')}</summary>
+                <pre className="max-h-56 overflow-auto whitespace-pre-wrap border-t border-slate-800 p-2 font-mono text-[10px] leading-relaxed text-slate-400">{JSON.stringify(tool.args ?? tool, null, 2)}</pre>
+              </details>
+            ))}
+          </div>
+        </div>
+      )}
+      {toolMessages.length > 0 && (
+        <details className="rounded-lg border border-slate-800 bg-slate-950/40">
+          <summary className="cursor-pointer px-2 py-1 text-[10px] text-slate-500">工具返回（{toolMessages.length} 条）</summary>
+          <div className="space-y-1 p-2">
+            {toolMessages.map((message, i) => <pre key={i} className="max-h-40 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-relaxed text-slate-400">{message.content}</pre>)}
+          </div>
+        </details>
+      )}
+      <details className="rounded-lg border border-slate-800 bg-slate-950/40">
+        <summary className="cursor-pointer px-2 py-1 text-[10px] text-slate-600">原始 JSON（调试用）</summary>
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t border-slate-800 p-2 font-mono text-[10px] leading-relaxed text-slate-400">{JSON.stringify(call, null, 2)}</pre>
+      </details>
+    </div>
+  )
+}
+
 function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void }) {
+  const [stageFilter, setStageFilter] = useState<string | null>(null)
   const actionTurns = run.turns.filter((turn) => Number(turn.turn) > 0)
   const callsOf = (turn: TraceTurn | undefined) => {
     if (!turn) return []
@@ -621,6 +705,11 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
   }
   const turnDuration = (turn: TraceTurn | undefined) => callsOf(turn).reduce((sum, call) => sum + (Number(call.durationMs) || 0), 0)
   const failedCalls = run.calls.filter((call) => call.ok === false).length
+  const visibleCalls = stageFilter ? run.calls.filter((call) => call.stage === stageFilter) : run.calls
+  const stageStats = (stage: string) => {
+    const calls = run.calls.filter((call) => call.stage === stage)
+    return { count: stage === 'turn' ? actionTurns.length : calls.length, duration: calls.reduce((sum, call) => sum + (Number(call.durationMs) || 0), 0) }
+  }
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
@@ -661,14 +750,21 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/40 px-2 py-2">
           <span className="mr-1 text-[9px] font-semibold tracking-wider text-slate-600">流程链路</span>
+          <button onClick={() => setStageFilter(null)} className={'rounded border px-1.5 py-0.5 text-[9px] ' + (stageFilter === null ? 'border-violet-500/50 bg-violet-500/10 text-violet-200' : 'border-slate-700 bg-slate-950/60 text-slate-500')}>全部</button>
           {(['scene_generate', 'truth_generate', 'truth_confirm', 'truth_review', 'truth_revise', 'opening', 'turn', 'reasoning', 'accuse', 'archive'] as const).map((stage) => {
-            const count = stage === 'turn' ? actionTurns.length : run.calls.filter((call) => call.stage === stage).length
+            const stats = stageStats(stage)
             const archived = stage === 'archive' ? run.turns.some((turn) => !!turn.ending) || run.calls.some((call) => call.stage === 'accuse') : false
-            const present = stage === 'truth_confirm' ? run.calls.some((call) => call.stage === 'truth_confirm') : stage === 'archive' ? archived : count > 0
+            const present = stage === 'truth_confirm' ? stats.count > 0 : stage === 'archive' ? archived : stats.count > 0
             return (
-              <span key={stage} className={'rounded border px-1.5 py-0.5 text-[9px] ' + (present ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 bg-slate-950/60 text-slate-600')} title={stage === 'truth_confirm' ? '可选 HumanGate，默认停用' : ''}>
-                {stageLabel(stage)}{stage === 'turn' ? ' (' + count + ')' : present ? (count ? ' (' + count + ')' : ' ✓') : ' —'}
-              </span>
+              <button
+                key={stage}
+                onClick={() => setStageFilter(present && stats.count > 0 ? stage : null)}
+                disabled={!present || stats.count === 0}
+                className={'rounded border px-1.5 py-0.5 text-[9px] ' + (stageFilter === stage ? 'border-violet-500/60 bg-violet-500/15 text-violet-200' : present ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:border-emerald-400/60' : 'border-slate-700 bg-slate-950/60 text-slate-600')}
+                title={stage === 'truth_confirm' ? '可选 HumanGate，默认停用' : stats.count ? stats.count + ' 次调用' : '无记录'}
+              >
+                {stageLabel(stage)}{stats.count ? ' (' + stats.count + (stats.duration ? ' · ' + fmtDuration(stats.duration) : '') + ')' : present ? ' ✓' : ' —'}
+              </button>
             )
           })}
         </div>
@@ -746,7 +842,7 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
                               <span className="ml-2 text-slate-500">{call.promptId || '—'}{call.promptVersion ? ' v' + call.promptVersion : ''}</span>
                               <span className="ml-2 text-slate-600">{call.model || '—'} · {fmtDuration(call.durationMs)}</span>
                             </summary>
-                            <pre className="max-h-72 overflow-auto whitespace-pre-wrap border-t border-slate-800 p-2 font-mono text-[10px] leading-relaxed text-slate-400">{JSON.stringify(call, null, 2)}</pre>
+                            <CallDetail call={call} />
                           </details>
                         )) : <div className="text-[10px] text-slate-600">无调用记录。</div>}
                       </div>
@@ -761,11 +857,11 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
 
       <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="text-xs font-semibold text-slate-400">全部 LLM 调用（{run.calls.length}）</div>
-          <span className="text-[10px] text-slate-600">按时间顺序 · 点击展开完整请求/响应</span>
+          <div className="text-xs font-semibold text-slate-400">全部 LLM 调用（{visibleCalls.length}{stageFilter ? ' / ' + run.calls.length : ''}）</div>
+          <span className="text-[10px] text-slate-600">{stageFilter ? '已筛选阶段：' + stageLabel(stageFilter) : '按时间顺序 · 点击展开请求/响应'}</span>
         </div>
         <div className="space-y-1.5">
-          {run.calls.map((call, i) => (
+          {visibleCalls.map((call, i) => (
             <details key={(call.ts ?? '') + i} className="rounded-lg border border-slate-800 bg-slate-900/40">
               <summary className="cursor-pointer list-none px-2 py-1.5 text-[11px] text-slate-300">
                 <span className={call.ok === false ? 'text-red-400' : 'text-emerald-400'}>{call.ok === false ? '✕' : '✓'}</span>
@@ -773,7 +869,7 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
                 <span className="ml-2 text-slate-500">{call.turn != null ? '回合 ' + call.turn : '未标回合'}{call.promptId ? ' · ' + call.promptId + (call.promptVersion ? ' v' + call.promptVersion : '') : ''}</span>
                 <span className="ml-2 text-slate-600">{call.model || '—'} · {fmtDuration(call.durationMs)}</span>
               </summary>
-              <pre className="max-h-80 overflow-auto whitespace-pre-wrap border-t border-slate-800 p-2 font-mono text-[10px] leading-relaxed text-slate-400">{JSON.stringify(call, null, 2)}</pre>
+              <CallDetail call={call} />
             </details>
           ))}
           {run.calls.length === 0 && <div className="text-[11px] text-slate-600">本 Run 没有调用记录。</div>}
