@@ -26,6 +26,7 @@ export function CaseTimelinePanel({ onClose }: { onClose?: () => void }) {
   const activeCaseId = selectedCaseId ?? caseInstanceId ?? cases[0]?.caseInstanceId ?? null
   // turnCount 变化触发重新读取内存树;没有当前局时也允许查看持久化的历史案件
   const record = useMemo(() => activeCaseId ? checkpointStore.getCase(activeCaseId) : null, [activeCaseId, turnCount])
+  const journal = useMemo(() => activeCaseId ? checkpointStore.getJournal(activeCaseId) : [], [activeCaseId, turnCount])
   const selected = selectedId && record ? record.branches.flatMap((b) => b.runs.flatMap((r) => r.checkpoints)).find((cp) => cp.checkpointId === selectedId) : null
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -46,6 +47,27 @@ export function CaseTimelinePanel({ onClose }: { onClose?: () => void }) {
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-6 text-sm text-slate-500">本局还没有建立案件快照。生成真相并进入调查后会自动出现。</div>
         ) : (
           <div className="space-y-4">
+            <details open className="rounded-xl border border-slate-800 bg-slate-950/45">
+              <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-300">
+                唯一记录 · journal（{journal.length} 条）
+                <span className="ml-2 font-normal text-[10px] text-slate-500">玩家输入 + AI 正文，按顺序追加</span>
+              </summary>
+              <div className="max-h-64 space-y-1.5 overflow-y-auto border-t border-slate-800/80 p-3">
+                {journal.length === 0 ? (
+                  <div className="text-[11px] text-slate-500">还没有正文记录；进入开场后会自动出现。</div>
+                ) : journal.map((entry) => (
+                  <div key={entry.seq} className="rounded-lg border border-slate-800/70 bg-slate-900/30 px-2.5 py-1.5">
+                    <div className="flex items-center gap-2 text-[10px] text-slate-500">
+                      <span className="tabular-nums">#{entry.seq}</span>
+                      <span>回合 {entry.turnNumber}</span>
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">{entry.kind}</span>
+                    </div>
+                    <div className="mt-1 whitespace-pre-wrap break-words text-[11px] leading-5 text-slate-300">{entry.player}</div>
+                    {entry.body && <div className="mt-1 whitespace-pre-wrap break-words text-[11px] leading-5 text-slate-400">{entry.body}</div>}
+                  </div>
+                ))}
+              </div>
+            </details>
             {record.branches.map((branch, bi) => (
               <section key={branch.branchId} className="rounded-xl border border-slate-800 bg-slate-950/45">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-3 py-2">
