@@ -3,7 +3,7 @@
 - 日期：2026-11-16
 - 基线：master（本文件同批次提交）
 - 目标：真实模型跑通 win / lose 两条最终指控路径，并签收
-- 结论：**未签收（外部额度阻断）**
+- 结论：**未签收（真实链路已跑通，但 E2E 行动策略未解锁全部核心证据；DeepSeek 账户 402 为历史记录）**
 
 ## 1. 本轮已完成的代码修复
 
@@ -38,14 +38,15 @@
 - 2026-11-16 09:14 第二次复跑仍为 402（request_id f7767f72-a480-4c9d-b2fe-86e2b7213036），余额未恢复。
 - 2026-11-16 09:40 第三次复跑仍为 402（request_id 394f811e-93ab-417b-91db-012adc45abc7）；若账户已充值，请确认项目根目录 `.env` 的 `DEEPSEEK_API_KEY` 就是已充值账户的 Key。
 - 2026-11-16 10:15 改用本机 wb2api（`http://127.0.0.1:7863/v1`，`cn:deepseek-v4.1-flash`）跑 win：真实完成场景/真相/6 回合/推理/final-call/judgeClaim，但测试行动未发现 `ev-home`，review.success=false（缺少核心证据 `ev-home`），脚本断言失败。判定链路正常，失败原因是 E2E 行动策略未覆盖该证据，不是判定 bug。
+- 2026-11-16 10:25 再次用 wb2api 跑 win（E2E_MAX_TURNS=8）：真实完成 8 回合，但只发现 `ev-shirt`/`ev-dajie`，未解锁 required `ev-machine`/`ev-record`，AP 未归零，脚本以「行动轮数超过 8」失败。两次都说明模型/测试行动没有稳定点亮核心证据；需要按 accessPaths/minimalSolutionPath 设计定向行动，或由产品侧加强 unlockedEvidenceIds 引导。
 
 ## 3. 为什么不能签收
 
-签收标准是「真实模型 win + lose 均符合预期」。本轮只验证到：
+签收标准是「真实模型 win + lose 均符合预期」。本轮验证到：
 
 - 静态门禁：npm run typecheck:all、npm test、npm run build 全通过；
 - 判定审计单测：reason / missingEvidenceIds / floor=0 / runId-turn 全部通过；
-- 真实模型：被 402 Insufficient Balance 阻断。
+- 真实模型：DeepSeek 官方 Key 402；改用本机 wb2api 后真实链路跑通到 final-call/judgeClaim，但 E2E 行动策略未解锁全部 required 证据，断言失败。
 
 因此 **不写「签收通过」**，也不伪造 win/lose 报告。
 

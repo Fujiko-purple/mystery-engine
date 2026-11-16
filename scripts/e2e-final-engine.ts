@@ -140,7 +140,7 @@ async function main(): Promise<void> {
         const label = evidence?.evidence ?? id
         const unlockedScene = evidence?.unlock?.requiredScene
         const npc = evidence?.unlock?.requiredNpc
-        const sceneHint = unlockedScene && unlockedScene !== session.state.sceneName ? '我前往「' + unlockedScene + '」,在那里' : '我'
+        const sceneHint = unlockedScene && unlockedScene !== session.state.sceneName ? '我前往「' + unlockedScene + '」,在那里' : '我前往这条线索指向的地点(如果不在当前场景),在那里'
         return (
           '自由行动:' + sceneHint + '针对「' + label + '」展开调查:检查相关物品、痕迹和记录,' +
           (npc ? '找到' + npc + '追问' : '并向在场的人追问') +
