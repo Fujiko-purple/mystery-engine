@@ -8,9 +8,11 @@
  *  - config/prompt-overrides.json 不再残留旧版/未知 promptId;
  *  - action/accuse/skeleton/judge 提示词与当前工具协议和判定架构一致。
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PROMPT_DEFS } from '../src/governance/prompt-defs'
+import { PROMPT_FILES, PROMPT_DIR } from '../src/governance/prompt-files'
+import { loadPrompt } from '../src/engine/prompt-loader'
 import { STAGE_CATALOG, TRUTH_STAGE_IDS } from '../src/governance/stage-catalog'
 import { createDefaultPipeline, getPipelineNode } from '../src/governance/stage-registry'
 import { ACTION_PROTOCOL, ACCUSE_PROMPT, TRUTH_REVISE_PROMPT, TRUTH_PROTOCOL, REVIEW_TRUTH_PROMPT } from '../src/engine/game'
@@ -25,7 +27,7 @@ function check(name: string, ok: boolean, detail = ''): void {
   else { failed++; console.log('  ❌ ' + name + (detail ? ' — ' + detail : '')) }
 }
 
-function main(): void {
+async function main(): Promise<void> {
   console.log('========== 提示词契约审计 ==========\n')
 
   console.log('── 1. 提示词目录 ──')
@@ -38,7 +40,22 @@ function main(): void {
   const reviseDef = PROMPT_DEFS.find((d) => d.id === 'truth-revise')
   check('truth-revise 变量含 truthJson/reviewAdvice', !!reviseDef && reviseDef.variables.includes('{{truthJson}}') && reviseDef.variables.includes('{{reviewAdvice}}'), JSON.stringify(reviseDef?.variables))
 
-  console.log('\n── 2. 阶段目录 ↔ 提示词目录 ──')
+  console.log('\n── 2. 提示词文件目录 ──')
+  const nonGm = PROMPT_DEFS.filter((d) => d.id !== 'gm-rules')
+  check('每个默认提示词都有文件映射', nonGm.every((d) => !!PROMPT_FILES[d.id]), nonGm.filter((d) => !PROMPT_FILES[d.id]).map((d) => d.id).join(','))
+  check('没有多余的文件映射', Object.keys(PROMPT_FILES).every((id) => ids.includes(id)), Object.keys(PROMPT_FILES).filter((id) => !ids.includes(id)).join(','))
+  for (const d of nonGm) {
+    const file = join(ROOT, PROMPT_DIR, PROMPT_FILES[d.id])
+    check('文件存在:' + d.id, existsSync(file), file)
+    if (existsSync(file)) {
+      const text = readFileSync(file, 'utf8').trim()
+      check('文件与默认值同步:' + d.id, text === String(d.defaultText ?? '').trim(), 'file=' + text.length + ' default=' + String(d.defaultText ?? '').length)
+    }
+  }
+  const loaded = await loadPrompt('action-protocol', 'FALLBACK_SHOULD_NOT_BE_USED')
+  check('loadPrompt 运行时读取文件默认值', loaded.includes('submit_turn') && loaded !== 'FALLBACK_SHOULD_NOT_BE_USED')
+
+  console.log('\n── 3. 阶段目录 ↔ 提示词目录 ──')
   for (const stage of STAGE_CATALOG) {
     if (!stage.promptId) continue
     check('阶段 ' + stage.id + ' 的 promptId 存在', ids.includes(stage.promptId), stage.promptId)
@@ -48,7 +65,7 @@ function main(): void {
   check('默认拓扑 truth_revise 绑定 truth-revise', reviseNode?.promptId === 'truth-revise', String(reviseNode?.promptId))
   check('TRUTH_STAGE_IDS 仍包含四段', TRUTH_STAGE_IDS.join(',') === 'truth_generate,truth_confirm,truth_review,truth_revise', TRUTH_STAGE_IDS.join(','))
 
-  console.log('\n── 3. 配置文件不残留旧覆盖 ──')
+  console.log('\n── 4. 配置文件不残留旧覆盖 ──')
   const overrideRaw = readFileSync(join(ROOT, 'config', 'prompt-overrides.json'), 'utf8')
   let overrides: Record<string, unknown> = {}
   try { overrides = JSON.parse(overrideRaw) as Record<string, unknown> } catch { /* 下面断言会失败 */ }
@@ -57,7 +74,7 @@ function main(): void {
   check('没有未知 promptId 覆盖', overrideIds.every((id) => ids.includes(id)), overrideIds.filter((id) => !ids.includes(id)).join(','))
   check('没有旧版 action-protocol/truth-protocol/truth-review/accuse-prompt 覆盖', ['action-protocol', 'truth-protocol', 'truth-review', 'accuse-prompt'].every((id) => !overrideIds.includes(id)), overrideIds.join(','))
 
-  console.log('\n── 4. 提示词内容与当前框架 ──')
+  console.log('\n── 5. 提示词内容与当前框架 ──')
   check('ACTION_PROTOCOL 使用 submit_turn 单次提交', ACTION_PROTOCOL.includes('只调用一次 submit_turn'))
   check('ACTION_PROTOCOL 告知 unlockedEvidenceIds/notes', ACTION_PROTOCOL.includes('unlockedEvidenceIds') && ACTION_PROTOCOL.includes('notes'))
   check('ACTION_PROTOCOL 不再要求独立 award_ap/add_negative_impact', !/调 award_ap|调 add_negative_impact|调用 award_ap|调用 add_negative_impact/.test(ACTION_PROTOCOL))

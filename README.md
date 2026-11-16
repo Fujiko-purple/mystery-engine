@@ -10,8 +10,8 @@
 
 - **Phase 1-6 已完成**：EvidenceRegistry / JudgmentEngine、PipelineRuntime、ContextBuilder / NPC Knowledge、v2 GameShell / Graph Artist、受控治理 Agent、全量 E2E。
 - **2026-11-16 增量**：完整 NarrativeTranscript（玩家原文 + AI 正文全量保留，工具协议不进上下文）、accessPaths / minimalSolutionPath 真相契约、HumanGate / truth resume（store + UI + 刷新恢复）、最终判定 reason / missingEvidenceIds 审计、第二轮视觉复测。
-- **2026-11-16 架构收尾**：真相/开场事务回滚（失败删 CaseInstance）、scene/truth Checkpoint、档案关联 CaseInstance/Branch/Run、truth-revise 独立提示词、提示词契约审计（30 项）与过期覆盖清理。
-- **测试**：`npm test` **605 通过 / 0 失败**（16 个脚本，含 pipeline 85、edge 62、schema-trace 56、turn 48、truth-gate 37、transcript 28、prompt-audit 30、context 53、operator 67、claim 27、access-paths 35）。
+- **2026-11-16 架构收尾**：真相/开场事务回滚（失败删 CaseInstance）、scene/truth Checkpoint、档案关联 CaseInstance/Branch/Run、truth-revise 独立提示词、`public/prompts/*.md` 提示词文件目录（代码只做 fallback）、提示词契约审计（55 项）与过期覆盖清理。
+- **测试**：`npm test` **630 通过 / 0 失败**（16 个脚本，含 pipeline 85、edge 62、schema-trace 56、turn 48、truth-gate 37、transcript 28、prompt-audit 55、context 53、operator 67、claim 27、access-paths 35）。
 - **真实模型**：`win-test`（deepseek-chat）历史通过；最终指控真实模型 E2E 因本机 Key **402 Insufficient Balance 未签收**，修复与复跑命令见 `docs/qa-e2e-final-signoff.md`。
 - **默认界面**：v2 GameShell（调查板 / 故事流 / 线索图 / 行动 Dock）；经典 MainPlay 可从 HUD 切回。
 - **视觉基线**：桌面 1440×900 / 移动 390×844 × 夜间/日间 48 张截图，0 页面错误、0 低对比度正文，见 `docs/qa-visual-full-v2.md`。
@@ -480,4 +480,4 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
 
 ---
 
-*项目状态：Phase 1-6 + 四方向 QA + 2026-11-16 五个缺口修复与架构收尾完成；605 项测试通过；真实模型最终 E2E 因 Key 余额不足未签收（见 docs/qa-e2e-final-signoff.md）。当前边界见第九节。*
+*项目状态：Phase 1-6 + 四方向 QA + 2026-11-16 五个缺口修复与架构收尾完成；630 项测试通过；真实模型最终 E2E 因 Key 余额不足未签收（见 docs/qa-e2e-final-signoff.md）。当前边界见第九节。*

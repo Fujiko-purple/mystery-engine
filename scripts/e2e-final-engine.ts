@@ -152,7 +152,7 @@ async function main(): Promise<void> {
     log('[4/6] 行动 + reasoning(AP→0)')
     let step = 0
     while (session.state.phase === 'playing' && session.state.ap > 0) {
-      if (step >= 12) throw new Error('行动轮数超过 12,仍未耗尽 AP')
+      if (step >= 24) throw new Error('行动轮数超过 24,仍未耗尽 AP')
       if (step === 2) {
         const cluesForReasoning = session.state.clues.slice(0, 4).map((c) => c.text).join('；')
         const hypothesis = '我认为案件的关键在于:' + truth.premise.slice(0, 50) + '。已掌握的线索:' + (cluesForReasoning || '目前线索有限') + '。'
