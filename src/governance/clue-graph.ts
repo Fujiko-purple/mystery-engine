@@ -112,7 +112,7 @@ export async function generateClueGraph(clues: Clue[], links: ClueLink[], caseNa
       { role: 'user', content: JSON.stringify(input) },
     ],
     [],
-    { stage: 'clue_graph', promptId: 'clue-graph', temperature: 0.2, maxTokens: 3000 },
+    { stage: 'clue_graph', promptId: 'clue-graph', temperature: 0.2 },
   )
   return parseClueGraph(result.content ?? '', clues) ?? fallbackClueGraph(clues, links)
 }

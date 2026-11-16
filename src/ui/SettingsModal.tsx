@@ -18,6 +18,7 @@ import { PIPELINE_STAGES, PROMPT_DEFS } from '../governance/prompt-defs'
 import { ApiSettingsPanel } from './ApiSettings'
 import { AppearancePanel } from './AppearanceModal'
 import { ArchivePanel } from './ArchiveModal'
+import { CaseTimelinePanel } from './CaseTimelineModal'
 import { useGameStore, selectState } from '../store'
 import { Icon, type IconName } from './Icon'
 import { ModalFrame } from './ModalFrame'
@@ -27,7 +28,7 @@ import { ToolSchemaPanel } from './ToolSchemaPanel'
 import { GuidePanel } from './GuidePanel'
 import { buildRuns, createRunExport, runExportFilename, searchRuns, type RunSummary, type TraceCall, type TraceTurn } from '../governance/trace'
 
-type TabId = 'overview' | 'guide' | 'agent' | 'pipeline' | 'prompts' | 'schemas' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive'
+type TabId = 'overview' | 'guide' | 'agent' | 'pipeline' | 'prompts' | 'schemas' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive' | 'versions'
 
 const ROLE_LABELS: Record<string, string> = {
   director: '导演',
@@ -86,6 +87,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
     { id: 'providers', label: '提供商 / 模型目录', icon: 'key' },
     { id: 'appearance', label: '外观', icon: 'picture' },
     { id: 'archive', label: '档案库', icon: 'book' },
+    { id: 'versions', label: '案件版本', icon: 'network' },
   ]
 
   return (
@@ -148,6 +150,7 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
           {tab === 'providers' && <ApiSettingsPanel />}
           {tab === 'appearance' && <AppearancePanel />}
           {tab === 'archive' && <ArchivePanel />}
+          {tab === 'versions' && <CaseTimelinePanel />}
         </section>
       </div>
     </ModalFrame>
@@ -707,8 +710,11 @@ function TracePanel() {
   }
 
   const selectedRun = runs.find((r) => r.runId === selectedRunId) ?? null
-  const selectedCall = selected !== null ? visibleCalls[selected] : undefined
-  const selectedTurn = selected !== null ? visibleTurns[selected] : undefined
+  // 调用/回合 tab 以当前选中的 Run 为范围;未选 Run 时才回退到当前案件筛选
+  const scopedCalls = selectedRun ? selectedRun.calls : visibleCalls
+  const scopedTurns = selectedRun ? selectedRun.turns : visibleTurns
+  const selectedCall = selected !== null ? scopedCalls[selected] : undefined
+  const selectedTurn = selected !== null ? scopedTurns[selected] : undefined
 
   async function exportRun(run: RunSummary) {
     try {
@@ -761,8 +767,8 @@ function TracePanel() {
           {caseNames.map((name) => <option key={name} value={name}>{name}</option>)}
         </select>
         <button onClick={() => switchMode('runs')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'runs' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>Run ({runs.length})</button>
-        <button onClick={() => switchMode('calls')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'calls' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>调用记录 ({visibleCalls.length})</button>
-        <button onClick={() => switchMode('turns')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'turns' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>回合记录 ({visibleTurns.length})</button>
+        <button onClick={() => switchMode('calls')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'calls' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>调用记录 ({scopedCalls.length})</button>
+        <button onClick={() => switchMode('turns')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'turns' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>回合记录 ({scopedTurns.length})</button>
         <input
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
@@ -786,8 +792,8 @@ function TracePanel() {
               <div className="truncate text-[10px] text-slate-600">{run.startTs?.slice(11, 19) || '—'} · {run.stages.map(stageLabel).join(' / ') || '无阶段'}</div>
             </button>
           ))}
-          {mode === 'calls' && visibleCalls.map((e, i) => {
-            const prev = visibleCalls[i - 1]
+          {mode === 'calls' && scopedCalls.map((e, i) => {
+            const prev = scopedCalls[i - 1]
             const groupChanged = !prev || prev.runId !== e.runId || prev.turn !== e.turn
             return (
               <div key={i}>
@@ -806,7 +812,7 @@ function TracePanel() {
               </div>
             )
           })}
-          {mode === 'turns' && visibleTurns.map((e, i) => (
+          {mode === 'turns' && scopedTurns.map((e, i) => (
             <button
               key={i}
               onClick={() => setSelected(i)}
@@ -820,7 +826,7 @@ function TracePanel() {
               <div className="truncate text-[10px] text-slate-600">线索 {e.cluesBefore}→{e.cluesAfter} · 疑点 {e.suspicionsBefore}→{e.suspicionsAfter} · diff {e.stateDiff?.length ?? 0}</div>
             </button>
           ))}
-          {((mode === 'runs' && runs.length === 0) || (mode === 'calls' && visibleCalls.length === 0) || (mode === 'turns' && visibleTurns.length === 0)) && (
+          {((mode === 'runs' && runs.length === 0) || (mode === 'calls' && scopedCalls.length === 0) || (mode === 'turns' && scopedTurns.length === 0)) && (
             <div className="rounded-lg border border-dashed border-slate-700 p-4 text-center text-xs text-slate-500">
               {mode === 'runs' ? '还没有 Run 记录' : mode === 'calls' ? '还没有调用记录' : '还没有回合记录'}
             </div>

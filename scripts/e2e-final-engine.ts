@@ -21,8 +21,10 @@ function loadEnv(): void {
     if (!m) continue
     if (!process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '')
   }
-  process.env.LLM_ENDPOINT = process.env.LLM_ENDPOINT || 'https://api.deepseek.com/chat/completions'
-  process.env.LLM_MODEL = process.env.LLM_MODEL || 'deepseek-chat'
+  // 不预置厂商/模型:由调用方通过 LLM_ENDPOINT / LLM_MODEL / LLM_API_KEY 指定
+  if (!process.env.LLM_ENDPOINT || !process.env.LLM_MODEL) {
+    throw new Error('请设置 LLM_ENDPOINT / LLM_MODEL / LLM_API_KEY(不再有默认 DeepSeek 环境)')
+  }
 }
 loadEnv()
 

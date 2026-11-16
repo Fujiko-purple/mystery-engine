@@ -106,7 +106,7 @@ export async function judgeClaim(
         promptId: 'judge-claim',
         // 判定调用需要同时输出结构字段;默认 4096 是「单次输出上限」,可由模型路由 judge_claim 阶段覆盖
         temperature: getLlmStageParams('judge_claim').temperature ?? 0,
-        maxTokens: getLlmStageParams('judge_claim').maxTokens ?? 4096,
+        maxTokens: getLlmStageParams('judge_claim').maxTokens,
         runId: session.runId,
         turn: session.state.turnCount,
       },

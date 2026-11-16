@@ -13,7 +13,7 @@ function checkpointLabel(kind: string, turnNumber: number): string {
   return kind
 }
 
-export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CaseTimelinePanel({ onClose }: { onClose?: () => void }) {
   const caseInstanceId = useGameStore((s) => s.caseInstanceId)
   const branchId = useGameStore((s) => s.branchId)
   const turnCount = useGameStore((s) => s.session.state.turnCount)
@@ -22,13 +22,13 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(caseInstanceId)
   useEffect(() => { if (caseInstanceId) setSelectedCaseId(caseInstanceId) }, [caseInstanceId])
-  const cases = useMemo(() => checkpointStore.listCases(), [open, caseInstanceId, turnCount])
+  const cases = useMemo(() => checkpointStore.listCases(), [caseInstanceId, turnCount])
   const activeCaseId = selectedCaseId ?? caseInstanceId ?? cases[0]?.caseInstanceId ?? null
   // turnCount 变化触发重新读取内存树;没有当前局时也允许查看持久化的历史案件
-  const record = useMemo(() => activeCaseId ? checkpointStore.getCase(activeCaseId) : null, [activeCaseId, turnCount, open])
+  const record = useMemo(() => activeCaseId ? checkpointStore.getCase(activeCaseId) : null, [activeCaseId, turnCount])
   const selected = selectedId && record ? record.branches.flatMap((b) => b.runs.flatMap((r) => r.checkpoints)).find((cp) => cp.checkpointId === selectedId) : null
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[82vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/90 backdrop-blur-md">
+    <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
         <div>
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200"><Icon name="network" size={16} />案件版本</h3>
@@ -39,7 +39,7 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
             </select>
           )}
         </div>
-        <button onClick={onClose} className="rounded px-2 py-1 text-xs text-slate-500 hover:text-slate-200">关闭</button>
+        {onClose && <button onClick={onClose} className="rounded px-2 py-1 text-xs text-slate-500 hover:text-slate-200">关闭</button>}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {!record ? (
@@ -52,7 +52,7 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
                   <div className="flex items-center gap-2">
                     <span className="rounded bg-violet-500/15 px-2 py-0.5 text-[10px] text-violet-200">{bi === 0 ? '原始分支' : '分支 ' + (bi + 1)}</span>
                     <span className="text-xs text-slate-400">{branch.title}</span>
-                    {branch.branchId === branchId ? <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-200">当前</span> : <button onClick={() => { switchBranch(branch.branchId); onClose() }} className="rounded-md border border-slate-700 px-2 py-0.5 text-[10px] text-slate-400 hover:text-violet-300">切换到此分支</button>}
+                    {branch.branchId === branchId ? <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-200">当前</span> : <button onClick={() => { switchBranch(branch.branchId); onClose?.() }} className="rounded-md border border-slate-700 px-2 py-0.5 text-[10px] text-slate-400 hover:text-violet-300">切换到此分支</button>}
                   </div>
                   <span className="text-[10px] text-slate-500">{branch.runs.flatMap((r) => r.checkpoints).length} 个快照</span>
                 </div>
@@ -69,7 +69,7 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
                         onClick={() => {
                           if (!window.confirm('从这里新建分支？原分支会保留，新分支从该快照继续。')) return
                           branchFromCheckpoint(cp.checkpointId)
-                          onClose()
+                          onClose?.()
                         }}
                         className="shrink-0 self-center rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 hover:bg-violet-500/10"
                       >
@@ -89,6 +89,14 @@ export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: (
           <div className="whitespace-pre-wrap text-xs leading-6 text-slate-300">{selected.state.lastText || selected.state.lastAction || '无正文'}</div>
         </div>
       )}
+    </div>
+  )
+}
+
+export function CaseTimelineModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[82vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/90 backdrop-blur-md">
+      <CaseTimelinePanel onClose={onClose} />
     </ModalFrame>
   )
 }

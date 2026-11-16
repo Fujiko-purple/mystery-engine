@@ -83,50 +83,21 @@ export interface StreamCallbacks {
  * 请求超时(毫秒)
  * 注意:推理模型的 thinking 计入输出 token,思考可能长达数分钟、
  * 输出可达数万 token,超时只是「无响应保护」——默认 15 分钟,
- * 与 max_tokens=128K 的预算匹配(输出 128K 约需 10-15 分钟)。
+ * 与各类厂商默认输出上限匹配,避免长思考被过早切断。
  */
 const REQUEST_TIMEOUT = 900_000
 
 /**
- * 输出上限的候选阶梯:不同端点支持的 max_tokens 差异极大(4K/8K/16K/64K/128K 都有),
- * 按厂商或模型名写死既不准也不通用。策略:从高到低尝试,只有错误信息明确是
- * 「上限过大」时才降级重试;成功的值按「端点+模型」缓存在内存,后续请求直接用。
+ * 不再替模型猜输出上限:未显式配置 maxTokens 时直接省略请求体字段,由厂商默认值决定。
+ * 只有治理中心/阶段参数显式配置 maxTokens 时才发送该值。
  */
-const MAX_TOKEN_STEPS = [65_536, 16_384, 8_192, 4_096]
-const learnedMaxTokens = new Map<string, number>()
-
-/** 判断是否为「max_tokens 超过端点上限」类错误(各家文案不同,用宽松特征) */
-function isMaxTokensError(e: unknown): boolean {
-  const msg = e instanceof Error ? e.message : String(e)
-  return /max[_ ]?tokens|maximum.*token|too many tokens|context length|output tokens?/i.test(msg)
-}
-
-/** 按阶梯执行;显式指定 maxTokens 时只用该值,不做降级 */
 async function withTokenFallback<T>(
   explicit: number | undefined,
   cacheKey: string,
-  run: (maxTokens: number) => Promise<T>,
+  run: (maxTokens: number | undefined) => Promise<T>,
 ): Promise<T> {
-  const learned = explicit === undefined ? learnedMaxTokens.get(cacheKey) : undefined
-  const steps =
-    explicit !== undefined
-      ? [explicit]
-      : learned !== undefined
-        ? [learned, ...MAX_TOKEN_STEPS.filter((n) => n < learned)]
-        : [...MAX_TOKEN_STEPS]
-  let lastError: unknown
-  for (let i = 0; i < steps.length; i++) {
-    try {
-      const result = await run(steps[i])
-      if (explicit === undefined) learnedMaxTokens.set(cacheKey, steps[i])
-      return result
-    } catch (e) {
-      lastError = e
-      const retry = explicit === undefined && isMaxTokensError(e) && i < steps.length - 1
-      if (!retry) throw e
-    }
-  }
-  throw lastError
+  void cacheKey
+  return run(explicit)
 }
 
 /** 运行环境探测 */
@@ -145,9 +116,8 @@ function buildOpenAiBody(messages: LlmMessage[], tools: LlmTool[], opts: ChatOpt
     })),
     ...(tools.length ? { tools } : {}),
     temperature: opts.temperature ?? 0.7,
-    // 输出上限按模型给默认值(见 defaultMaxTokens):thinking 与正文共享预算,
-    // 设高只为留足预算防截断;按实际生成计费,设高不增加成本
-    max_tokens: opts.maxTokens ?? 32_768,
+    // 不设默认输出上限:未显式配置时省略 max_tokens,使用厂商默认值
+    ...(opts.maxTokens !== undefined ? { max_tokens: opts.maxTokens } : {}),
   }
 }
 
@@ -216,6 +186,7 @@ function toAnthropic(messages: LlmMessage[], tools: LlmTool[], opts: ChatOptions
 
   return {
     model: undefined as string | undefined,
+    // Anthropic Messages API 要求 max_tokens 必填,无法省略;仅在未配置时给其厂商常见上限
     max_tokens: opts.maxTokens ?? 64_000,
     temperature: opts.temperature ?? 0.7,
     ...(system ? { system } : {}),
@@ -474,7 +445,7 @@ async function recordTrace(
   startedAt: number,
   promptVersion: number | null,
   effectiveOpts: ChatOptions,
-  actualMaxTokens: number,
+  actualMaxTokens: number | null,
 ): Promise<void> {
   void traceAppend({
     ts: new Date().toISOString(),
@@ -522,7 +493,7 @@ export async function chatCompletion(
   if (!model) throw new Error('未配置模型:请在「API」设置里填写或选择模型')
   /** 同一端点+模型共享学习到的输出上限 */
   const cacheKey = `${cfg.baseUrl}|${model}`
-  const call = <T,>(run: (maxTokens: number) => Promise<T>) => withTokenFallback(effectiveOpts.maxTokens, cacheKey, run)
+  const call = <T,>(run: (maxTokens: number | undefined) => Promise<T>) => withTokenFallback(effectiveOpts.maxTokens, cacheKey, run)
 
   // Node 直连模式(测试脚本):OpenAI 兼容协议非流式直连
   const nodeEndpoint = g.process?.env?.LLM_ENDPOINT
@@ -542,7 +513,7 @@ export async function chatCompletion(
         const result = await handleResponse(res, false)
         if (!opts.silent) {
           void recordPrompt(messages, tools, model, result.reasoning)
-          recordTrace(result, messages, tools, model, opts, startedAt, promptVersion, effectiveOpts, maxTokens)
+          recordTrace(result, messages, tools, model, opts, startedAt, promptVersion, effectiveOpts, maxTokens ?? null)
         }
         return result
       } catch (e) {
@@ -574,7 +545,7 @@ export async function chatCompletion(
         const result = await handleResponse(res, true)
         if (!opts.silent) {
           void recordPrompt(messages, tools, model, result.reasoning)
-          recordTrace(result, messages, tools, model, opts, startedAt, promptVersion, effectiveOpts, maxTokens)
+          recordTrace(result, messages, tools, model, opts, startedAt, promptVersion, effectiveOpts, maxTokens ?? null)
         }
         return result
       } catch (e) {
@@ -600,7 +571,7 @@ export async function chatCompletion(
       )
       if (!opts.silent) {
         void recordPrompt(messages, tools, model, result.reasoning)
-        recordTrace(result, messages, tools, model, opts, startedAt, promptVersion, effectiveOpts, maxTokens)
+        recordTrace(result, messages, tools, model, opts, startedAt, promptVersion, effectiveOpts, maxTokens ?? null)
       }
       return result
     } catch (e) {

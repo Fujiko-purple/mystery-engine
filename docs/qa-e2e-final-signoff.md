@@ -60,7 +60,7 @@
 | LC-12 judgeClaim 未进 Run/Trace | judgeClaim 传 runId/turn | claim-test 断言 |
 | floor=0 被抬到 1 | resolveEvidenceFloor 保留 0 | claim-test 覆盖 |
 | 模型不登记核心证据 | NarratorView 暴露证据 ID；回合注入「可发现证据菜单」；ACTION_PROTOCOL 要求 unlockedEvidenceIds；save_case_outline 清理冲突 alias | evidence-turn 8 通过 / access-paths 37 通过 |
-| judge 输出被 max_tokens 截断 | judgeClaim maxTokens 900 → 4096 | win/lose 真实运行 |
+| judge 输出被 max_tokens 截断 | judgeClaim 不再写死 900/4096；未配置时省略 `max_tokens`，使用厂商默认值 | win/lose 真实运行 |
 
 ## 4. 历史记录（非当前状态）
 
