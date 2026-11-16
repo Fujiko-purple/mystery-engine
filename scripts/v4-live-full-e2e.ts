@@ -36,7 +36,9 @@ import type { EndingOutcome } from '../src/v4/domain/state'
 const DEFAULT_KEY_FILE = 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json'
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:7863/v1/chat/completions'
 const DEFAULT_MODEL = 'cn:deepseek-v4.1-flash'
-const REPORT_PATH = join(process.cwd(), 'logs', 'e2e-final', 'v4-full.json')
+const REPORT_PATH = process.env.V4_REPORT_PATH
+  ? join(process.cwd(), process.env.V4_REPORT_PATH)
+  : join(process.cwd(), 'logs', 'e2e-final', 'v4-full.json')
 const DIFFICULTIES: readonly Difficulty[] = ['简单', '标准', '困难']
 const VALID_OUTCOMES: readonly EndingOutcome[] = ['win', 'lose_wrong_target', 'lose_insufficient']
 
@@ -442,9 +444,10 @@ async function main(): Promise<void> {
   const seenInputs = new Set<string>([primaryInput])
   let extraActions = 0
   // 沿着一条合法证明路径做真实补查：每一步都是真实模型 act，不注入证据。
+  const maxExtraActions = process.env.V4_STOP_EARLY === '1' ? 0 : 6
   while (
     targetPath &&
-    extraActions < 6 &&
+    extraActions < maxExtraActions &&
     String(session.state.phase) === 'playing' &&
     targetPath.requiredEvidenceIds.some((id) => !discoveredSet.has(id))
   ) {
@@ -501,6 +504,7 @@ async function main(): Promise<void> {
   const outcome = String(ending?.outcome ?? '')
   check('ending.outcome', (VALID_OUTCOMES as readonly string[]).includes(outcome), 'outcome=' + outcome)
   if (process.env.V4_EXPECT_WIN === '1') check('ending.win', outcome === 'win', 'expected win, got ' + outcome + '; cited=' + JSON.stringify(picked.cited))
+  if (process.env.V4_EXPECT_LOSE === '1') check('ending.lose', outcome.startsWith('lose_'), 'expected lose_*, got ' + outcome + '; cited=' + JSON.stringify(picked.cited))
   check('ending.epilogue', !!ending && ending.epilogueText.trim().length > 0, 'prologue empty')
   const steps = session.transcript.map((entry) => entry.stepType)
   check('transcript.opening', steps.includes('opening'), JSON.stringify(steps))
