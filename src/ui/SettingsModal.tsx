@@ -28,7 +28,7 @@ import { ToolSchemaPanel } from './ToolSchemaPanel'
 import { GuidePanel } from './GuidePanel'
 import { buildRuns, createRunExport, runExportFilename, searchRuns, type RunSummary, type TraceCall, type TraceTurn } from '../governance/trace'
 
-type TabId = 'overview' | 'guide' | 'agent' | 'pipeline' | 'prompts' | 'schemas' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive' | 'versions'
+export type TabId = 'overview' | 'guide' | 'agent' | 'pipeline' | 'prompts' | 'schemas' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive' | 'versions'
 
 const ROLE_LABELS: Record<string, string> = {
   director: '导演',
@@ -71,8 +71,9 @@ interface PromptOverride {
   updatedAt?: string
 }
 
-export function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [tab, setTab] = useState<TabId>('overview')
+export function SettingsModal({ open, onClose, initialTab }: { open: boolean; onClose: () => void; initialTab?: TabId }) {
+  const [tab, setTab] = useState<TabId>(initialTab ?? 'overview')
+  useEffect(() => { if (open) setTab(initialTab ?? 'overview') }, [open, initialTab])
 
   const tabs: Array<{ id: TabId; label: string; icon: IconName; group: string }> = [
     { id: 'overview', label: '概览', icon: 'gamepad', group: '游戏' },

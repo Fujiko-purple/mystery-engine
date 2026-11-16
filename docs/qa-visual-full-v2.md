@@ -6,14 +6,14 @@
 - 桌面视口：1440×900 DPR1
 - 移动视口：390×844 DPR2（isMobile/hasTouch）
 - 主题：夜间 `data-theme=dark` / 日间 `data-theme=light`
-- 截图：`screenshots/qa-visual-v2/`（48 张）
+- 截图：`screenshots/qa-visual-v2/`（50 张）
 - 机器审计：`screenshots/qa-visual-v2-audit.json`
 
 ## 1. 方法
 
 复用上一轮的页面内 Vite 模块注入方案：通过 `/src/store.ts`、`/src/engine/game.ts` 注入固定案件（雾港旧灯塔）、档案与检查点夹具；所有 `/api/*` 在浏览器侧只读 mock，不调用真实模型、不写本地存档。本轮新增 v2 行动 Dock「推理 / 指控」页签的点击路径，覆盖最终指控确认卡。
 
-## 2. 截图索引（48 张）
+## 2. 截图索引（50 张）
 
 ### 桌面 · 夜间 / 日间各 21 张
 
@@ -22,7 +22,7 @@
 - `{dark|light}-03-difficulty-select.png`
 - `{dark|light}-04-v2-three-column.png`
 - `{dark|light}-05-classic.png`
-- `{dark|light}-06-settings-01-overview.png` … `{dark|light}-06-settings-12-archive.png`（12 页签）
+- `{dark|light}-06-settings-01-overview.png` … `{dark|light}-06-settings-13-versions.png`（13 页签）
 - `{dark|light}-07-archive-list.png`
 - `{dark|light}-08-archive-detail.png`
 - `{dark|light}-09-case-timeline.png`
@@ -48,7 +48,7 @@
 
 - 现状：`text-slate-500/600` 的 9–12px 辅助文字在深色卡片上低于 4.5:1。
 - 修复：`src/style.css` 夜间主题覆盖 `text-slate-500 → #a8b3c4`、`text-slate-600 → #94a3b8`；本轮同时把日间 `text-slate-400/500/600` 提升到 `#5f584e`，并补齐 `text-yellow-*` / `bg-emerald-950` 的日间主题覆盖。
-- 复测：48 张截图 `lowCount=0`（审计按 4.5:1 阈值统计正文/小字），夜间最小可读比 4.7+；日间普通文字最小 4.55+。
+- 复测：50 张截图 `lowCount=0`（审计按 4.5:1 阈值统计正文/小字），夜间最小可读比 4.7+；日间普通文字最小 4.55+。
 
 ## 4. 覆盖结果
 
@@ -57,7 +57,7 @@
 | 大厅 / 场景选择 / 难度选择 | 两主题桌面与移动端均正常 |
 | v2 三栏 + 行动 Dock | 两主题正常；移动端单栏、HUD 单行 |
 | 经典界面 | 两主题正常，无横向滚动 |
-| 设置 12 页签 | 两主题逐页点击并截图；无 pageerror / console error |
+| 设置 13 页签 | 两主题逐页点击并截图；无 pageerror / console error |
 | 档案库列表 / 详情 | 夹具 1 个完结案件；结果徽标、真相摘要、回放、按钮可见 |
 | 案件版本 | 原始分支 + 1 个响应后快照；分支/切换按钮可见 |
 | 最终指控确认卡 | 两主题 1440×900 均完成「推理 / 指控」页签 → 输入 → 整理主张 → 确认卡截图 |
@@ -66,7 +66,7 @@
 
 ## 5. 机器审计
 
-- 截图：48
+- 截图：50
 - pageerror / console error：0
 - 横向溢出：0（所有截图 `document.documentElement.scrollWidth === innerWidth`）
 - 低对比度文本：0
@@ -82,4 +82,4 @@
 
 ## 7. 结论
 
-**复测通过。** 上一轮两个 P1（移动端 HUD 换行、夜间弱化文字对比度）已修复并由 48 张新截图 + 审计 JSON 验证；桌面/移动、夜间/日间核心页面无脚本错误、无横向滚动、无低对比度正文。
+**复测通过。** 上一轮两个 P1（移动端 HUD 换行、夜间弱化文字对比度）已修复并由 50 张新截图 + 审计 JSON 验证；桌面/移动、夜间/日间核心页面无脚本错误、无横向滚动、无低对比度正文。

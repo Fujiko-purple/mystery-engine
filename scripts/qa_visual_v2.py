@@ -525,14 +525,16 @@ def capture_theme(browser, theme, rec):
     tabs = [
         ('overview', '概览'), ('guide', '操作手册'), ('agent', '治理 Agent'), ('pipeline', '流程'),
         ('prompts', '提示词'), ('schemas', '输出 Schema'), ('models', '模型路由'), ('trace', '运行记录'),
-        ('data', '数据'), ('providers', '提供商 / 模型目录'), ('appearance', '外观'), ('archive', '档案库'),
+        ('data', '数据'), ('providers', '提供商 / 模型目录'), ('appearance', '外观'), ('archive', '档案库'), ('versions', '案件版本'),
     ]
     for i, (slug, label) in enumerate(tabs, 1):
         page.get_by_role('button', name=label, exact=True).click()
         page.wait_for_timeout(650)
         rec.shot(page, f'{theme}-06-settings-{i:02d}-{slug}', f'设置页签：{label}')
 
-    # 档案库列表（设置第 12 页签当前视图）
+    # 回到档案库页签（后面新增了案件版本页，不能假设最后一个页签是档案库）
+    page.get_by_role('button', name='档案库', exact=True).click()
+    page.wait_for_timeout(500)
     rec.shot(page, f'{theme}-07-archive-list', '档案库列表：1 个完结案件')
     page.locator('button', has_text='《雾港旧灯塔》').first.click()
     page.wait_for_timeout(500)
@@ -541,11 +543,11 @@ def capture_theme(browser, theme, rec):
     page.wait_for_timeout(400)
     close_settings(page)
 
-    page.locator('button[title="查看当前/历史案件的版本与快照"]').first.click()
+    open_settings(page)
+    page.get_by_role('button', name='案件版本', exact=True).click()
     page.wait_for_timeout(500)
     rec.shot(page, f'{theme}-09-case-timeline', '案件版本：原始分支 + 1 个响应后快照')
-    page.get_by_role('button', name='关闭', exact=True).click()
-    page.wait_for_timeout(400)
+    close_settings(page)
 
     inject(page, 'final', theme)
     page.wait_for_timeout(800)
@@ -620,8 +622,8 @@ def main():
     with open(AUDIT_PATH, 'w', encoding='utf-8') as f:
         json.dump(result, f, ensure_ascii=False, indent=1)
     log('[done] %d screenshots, %d errors, audit -> %s' % (len(pngs), len(rec.errors), AUDIT_PATH))
-    if len(pngs) != 48:
-        raise RuntimeError(f'截图数量异常：{len(pngs)}，期望 48')
+    if len(pngs) != 50:
+        raise RuntimeError(f'截图数量异常：{len(pngs)}，期望 50')
     if rec.errors:
         raise RuntimeError('浏览器出现 pageerror/console error，详见审计 JSON')
 

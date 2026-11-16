@@ -9,7 +9,7 @@ import { useGameStore, selectState } from '../store'
 import { getLlmConfig } from '../config'
 import { Icon } from './Icon'
 import { ModelSwitcher } from './ModelSwitcher'
-import { SettingsModal } from './SettingsModal'
+import { SettingsModal, type TabId } from './SettingsModal'
 
 /** 全局背景(渐变 + 暗角;可换用户壁纸,卡片透明度由外观设置控制) */
 export function GameBackground({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
@@ -86,6 +86,7 @@ export function Hud() {
   const theme = useGameStore((s) => s.theme)
   const setTheme = useGameStore((s) => s.setTheme)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<TabId>('overview')
   const contextStats = useGameStore((s) => s.session.lastContextStats)
   const turnCfg = getLlmConfig('turn')
   const contextWindow = turnCfg.models.find((m) => m.id === turnCfg.model)?.contextWindow ?? 128_000
@@ -138,9 +139,19 @@ export function Hud() {
             <span className="hidden sm:inline">{uiMode === 'v2' ? '经典界面' : 'v2 调查板'}</span>
           </button>
         )}
+        {inGame && (
+          <button
+            onClick={() => { setSettingsTab('trace'); setSettingsOpen(true) }}
+            className="hidden rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200 sm:inline-flex sm:items-center sm:px-3"
+            title="复盘本局运行时间线"
+          >
+            <Icon name="scroll" size={14} className="sm:mr-1.5" />
+            复盘
+          </button>
+        )}
         {/* 设置 / 治理中心:模型、提示词、流程、运行记录、外观、档案库 */}
         <button
-          onClick={() => setSettingsOpen(true)}
+          onClick={() => { setSettingsTab('overview'); setSettingsOpen(true) }}
           className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 sm:px-3 text-xs text-slate-400 transition hover:text-slate-200"
           title="设置 / 治理中心"
         >
@@ -149,7 +160,7 @@ export function Hud() {
         </button>
       </div>
 
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab={settingsTab} />
     </div>
   )
 }
