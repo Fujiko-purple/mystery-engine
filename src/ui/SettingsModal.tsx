@@ -74,21 +74,22 @@ interface PromptOverride {
 export function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [tab, setTab] = useState<TabId>('overview')
 
-  const tabs: Array<{ id: TabId; label: string; icon: IconName }> = [
-    { id: 'overview', label: '概览', icon: 'gamepad' },
-    { id: 'guide', label: '操作手册', icon: 'book' },
-    { id: 'agent', label: '治理 Agent', icon: 'shield' },
-    { id: 'pipeline', label: '流程', icon: 'network' },
-    { id: 'prompts', label: '提示词', icon: 'note' },
-    { id: 'schemas', label: '输出 Schema', icon: 'shield' },
-    { id: 'models', label: '模型路由', icon: 'brain' },
-    { id: 'trace', label: '运行记录', icon: 'scroll' },
-    { id: 'data', label: '数据', icon: 'book' },
-    { id: 'providers', label: '提供商 / 模型目录', icon: 'key' },
-    { id: 'appearance', label: '外观', icon: 'picture' },
-    { id: 'archive', label: '档案库', icon: 'book' },
-    { id: 'versions', label: '案件版本', icon: 'network' },
+  const tabs: Array<{ id: TabId; label: string; icon: IconName; group: string }> = [
+    { id: 'overview', label: '概览', icon: 'gamepad', group: '游戏' },
+    { id: 'archive', label: '档案库', icon: 'book', group: '游戏' },
+    { id: 'versions', label: '案件版本', icon: 'network', group: '游戏' },
+    { id: 'appearance', label: '外观', icon: 'picture', group: '游戏' },
+    { id: 'guide', label: '操作手册', icon: 'book', group: '治理' },
+    { id: 'agent', label: '治理 Agent', icon: 'shield', group: '治理' },
+    { id: 'pipeline', label: '流程', icon: 'network', group: '治理' },
+    { id: 'prompts', label: '提示词', icon: 'note', group: '治理' },
+    { id: 'schemas', label: '输出 Schema', icon: 'shield', group: '治理' },
+    { id: 'models', label: '模型路由', icon: 'brain', group: '治理' },
+    { id: 'trace', label: '运行记录', icon: 'scroll', group: '治理' },
+    { id: 'data', label: '数据', icon: 'book', group: '治理' },
+    { id: 'providers', label: '提供商 / 模型目录', icon: 'key', group: '接入' },
   ]
+  const groups = ['游戏', '治理', '接入']
 
   return (
     <ModalFrame
@@ -109,18 +110,23 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
             </button>
           </div>
           <nav className="space-y-1">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                className={
-                  'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition ' +
-                  (tab === t.id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200')
-                }
-              >
-                <Icon name={t.icon} size={14} />
-                {t.label}
-              </button>
+            {groups.map((group) => (
+              <div key={group}>
+                <div className="px-2.5 pb-1 pt-3 text-[9px] font-semibold tracking-[0.18em] text-slate-600">{group}</div>
+                {tabs.filter((t) => t.group === group).map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => setTab(t.id)}
+                    className={
+                      'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition ' +
+                      (tab === t.id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200')
+                    }
+                  >
+                    <Icon name={t.icon} size={14} />
+                    {t.label}
+                  </button>
+                ))}
+              </div>
             ))}
           </nav>
 
@@ -134,7 +140,11 @@ export function SettingsModal({ open, onClose }: { open: boolean; onClose: () =>
               onChange={(e) => setTab(e.target.value as TabId)}
               className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
             >
-              {tabs.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+              {groups.map((group) => (
+                <optgroup key={group} label={group}>
+                  {tabs.filter((item) => item.group === group).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                </optgroup>
+              ))}
             </select>
             <button onClick={onClose} className="rounded border border-slate-700 px-2 py-1.5 text-xs text-slate-400">关闭</button>
           </div>
