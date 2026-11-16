@@ -406,7 +406,8 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
             }
             const calls = readLines(TRACE_FILE) as Parameters<typeof buildRuns>[0]
             const turns = readLines(TURNS_FILE) as Parameters<typeof buildRuns>[1]
-            const allRuns = buildRuns(calls, turns)
+            const flow = readLines(FLOW_FILE) as Parameters<typeof buildRuns>[2]
+            const allRuns = buildRuns(calls, turns, flow)
             res.setHeader('Content-Type', 'application/json; charset=utf-8')
             if (runId) {
               const run = allRuns.find((r) => r.runId === runId)

@@ -47,7 +47,7 @@ export const set_scene_options: ToolDef = {
     }))
     return {
       // 场景选项就绪 → 进入场景选择(不能停留在 lobby)
-      state: { ...createInitialState(), phase: 'scene-select', sceneOptions },
+      state: { ...createInitialState(), phase: 'scene-select', sceneOptions, turnId: state.turnId },
       result: { ok: true },
     }
   },

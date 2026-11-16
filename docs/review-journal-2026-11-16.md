@@ -1,5 +1,8 @@
 # RunJournal 数据层重构审查报告（目标提交 3438762）
 
+> **修复状态（2026-11-16）**：P0-1/P0-2/P0-3、P1-1～P1-5 已在 `55a560d` 及后续提交修复；回归断言已补入 `scripts/checkpoint-test.ts`（28 项）。本报告保留原始审查证据。
+
+
 - 审查对象：`3438762 feat(journal): RunJournal 文本真源 + checkpoint journalSeq;archive 从 journal 投影;642 tests`
 - 基线：`3a9e9fb`（`git diff 3a9e9fb..3438762`，7 文件 +167/-12）
 - 重点文件：`src/domain/checkpoints.ts`、`src/store.ts`（journal/archive 接入）、`scripts/checkpoint-test.ts`

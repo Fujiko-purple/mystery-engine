@@ -48,14 +48,14 @@ import { TOOLS } from './engine/tools'
 export const checkpointStore = new CheckpointStore()
 
 /** 记录一条全流程事件(非 LLM 阶段);失败静默,不阻塞游戏 */
-function flow(stage: string, status: string, extra: Record<string, unknown> = {}): void {
+function flow(stage: string, status: string, extra: Record<string, unknown> = {}, identity: { runId?: string; turnId?: string; turn?: number } = {}): void {
   try {
     const current = useGameStore.getState().session
     void flowAppend({
       ts: new Date().toISOString(),
-      runId: current.runId,
-      turnId: current.state.turnId,
-      turn: current.state.turnCount,
+      runId: identity.runId ?? current.runId,
+      turnId: identity.turnId ?? current.state.turnId,
+      turn: identity.turn ?? current.state.turnCount,
       stage,
       status,
       ...extra,
@@ -909,24 +909,22 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
     /** 常规行动(选项/自由行动)——busy 时直接忽略,防连点 */
     act(text: string) {
       if (useGameStore.getState().busy) return Promise.resolve()
-      flow('turn', 'start', { action: text })
       const task = wrap(set, async (s) => {
         await playerAction(s.session, text, streamCallbacks())
         return s.session.state
       }, 'turn')
-      void task.finally(() => flow('turn', 'end', { action: text, phase: useGameStore.getState().session.state.phase }))
+      void task.finally(() => flow('turn', useGameStore.getState().error ? 'failed' : 'end', { action: text, phase: useGameStore.getState().session.state.phase }))
       return task
     },
 
     /** 提交推理(AI 验证反馈,0 AP) */
     submitHypothesis(hypothesis: string) {
       if (useGameStore.getState().busy) return Promise.resolve()
-      flow('reasoning', 'start', { hypothesis })
       const task = wrap(set, async (s) => {
         await mindPalaceSubmit(s.session, hypothesis, streamCallbacks())
         return s.session.state
       }, 'reasoning')
-      void task.finally(() => flow('reasoning', 'end', { mode: useGameStore.getState().session.state.mindPalace.mode }))
+      void task.finally(() => flow('reasoning', useGameStore.getState().error ? 'failed' : 'end', { mode: useGameStore.getState().session.state.mindPalace.mode }))
       return task
     },
 
@@ -939,7 +937,12 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
       flow('judge_claim', 'start', { claim: text.slice(0, 200) })
       set(() => ({ busy: true, error: null }))
       try {
-        return await judgeClaim(s.session, text, streamCallbacks(), attachedEvidenceIds)
+        const review = await judgeClaim(s.session, text, streamCallbacks(), attachedEvidenceIds)
+        flow('judge_claim', 'end', { success: review.success, confidence: review.confidence })
+        return review
+      } catch (e) {
+        flow('judge_claim', 'failed')
+        throw e
       } finally {
         set(() => ({ busy: false }))
       }
@@ -949,7 +952,6 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
     branchFromCheckpoint(checkpointId: string) {
       const cp = checkpointStore.findCheckpoint(checkpointId)
       if (!cp) return
-      flow('branch', 'created', { checkpointId, turn: cp.turnNumber })
       const branch = checkpointStore.forkBranch({ caseInstanceId: cp.caseInstanceId, checkpointId, title: '从回合 ' + cp.turnNumber + ' 分支' })
       const runId = branch.runs[0].runId
       checkpointStore.attachRunManifest(cp.caseInstanceId, branch.branchId, runId, makeRunManifest(runId, cp.state.caseTruth))
@@ -974,19 +976,19 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
         branchId: branch.branchId,
         error: null,
       }))
+      flow('branch', 'created', { checkpointId, turn: cp.turnNumber }, { runId, turnId: useGameStore.getState().session.state.turnId })
     },
 
     /** 切换到同一案件下已有分支的最新快照 */
     switchBranch(branchId: string) {
       const current = useGameStore.getState()
       if (!current.caseInstanceId) return
-      flow('branch', 'switched', { branchId })
       const record = checkpointStore.getCase(current.caseInstanceId)
       const branch = record?.branches.find((b) => b.branchId === branchId)
       if (!branch) return
       const run = branch.runs[branch.runs.length - 1]
       const cp = run?.checkpoints[run.checkpoints.length - 1]
-      if (!cp) return
+      if (!cp) { set(() => ({ error: '该分支还没有可恢复的快照' })); return }
       const messages: LlmMessage[] = cp.messages.map((m) => ({
         role: m.role,
         content: m.content,
@@ -1003,17 +1005,17 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
         session: { ...s.session, state: cloneGameState(cp.state), messages, transcript: transcriptFromMessages(messages), runId: run.runId, msgLogged: 0, turnSeq: cp.turnNumber, narrativeMemory: cp.narrativeMemory ?? undefined, pipelinePause: undefined, evidenceSnapshot: undefined },
         history, archived: false, endingOpen: false, branchId, error: null,
       }))
+      flow('branch', 'switched', { branchId }, { runId: run.runId, turnId: useGameStore.getState().session.state.turnId })
     },
 
     /** 玩家确认判定结果后再写结局 */
     doAccuseReview(review: ClaimReview) {
       if (useGameStore.getState().busy) return Promise.resolve()
-      flow('accuse', 'start', { success: review.success })
       const task = wrap(set, async (s) => {
         await accuseWithClaim(s.session, review, streamCallbacks())
         return s.session.state
       }, 'accuse')
-      void task.finally(() => flow('accuse', 'end', { result: useGameStore.getState().session.state.ending?.result ?? null }))
+      void task.finally(() => flow('accuse', useGameStore.getState().error ? 'failed' : 'end', { result: useGameStore.getState().session.state.ending?.result ?? null }))
       return task
     },
 
@@ -1031,19 +1033,38 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
       if (useGameStore.getState().busy) return Promise.resolve()
       return wrap(set, async (s) => {
         const previousState = s.session.state
+        const previousRunId = s.session.runId
+        const previousTurnSeq = s.session.turnSeq
+        const newRunId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+        const active = useGameStore.getState()
+        // 先补新 RunRecord,再让引擎用新 runId 生成 turnId/Trace;否则 call 与 turn 会落在两个 Run
+        if (active.caseInstanceId && active.branchId) checkpointStore.ensureRun(active.caseInstanceId, active.branchId, newRunId)
+        s.session.runId = newRunId
+        s.session.turnSeq = 0
         try {
-          // 不清空 messages/runId,直到 switchScene 成功;失败要保留旧局可回滚
           await switchScene(s.session, streamCallbacks())
         } catch (e) {
           s.session.state = previousState
+          s.session.runId = previousRunId
+          s.session.turnSeq = previousTurnSeq
           throw e
         }
         // 切换成功后再清空旧局消息与 transcript;旧局正文/结局不能泄漏进新场景
         s.session.messages = []
         s.session.transcript = []
-        s.session.runId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-        const active = useGameStore.getState()
-        if (active.caseInstanceId && active.branchId) checkpointStore.ensureRun(active.caseInstanceId, active.branchId, s.session.runId)
+        if (active.caseInstanceId && active.branchId) {
+          const cp = createCheckpoint({
+            caseInstanceId: active.caseInstanceId,
+            branchId: active.branchId,
+            runId: newRunId,
+            kind: 'scene',
+            turnNumber: 0,
+            state: s.session.state,
+            messages: [],
+          })
+          checkpointStore.appendCheckpoint(active.caseInstanceId, active.branchId, newRunId, cp)
+        }
+        flow('scene_switch', 'ok', { fromRun: previousRunId, toRun: newRunId }, { runId: newRunId, turnId: s.session.state.turnId, turn: 0 })
         set(() => ({ history: [], archived: false, endingOpen: false }))
         return s.session.state
       })

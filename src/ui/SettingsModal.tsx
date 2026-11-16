@@ -43,6 +43,9 @@ const STAGE_LABELS: Record<string, string> = {
   system: '系统提示',
   scene_generate: '场景生成',
   scene_select: '玩家选择',
+  difficulty_select: '选择难度',
+  branch: '分支',
+  scene_switch: '切换场景',
   truth_generate: '真相生成',
   truth_confirm: '真相确认',
   truth_review: '真相审查',
@@ -760,18 +763,24 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
           <button onClick={() => setStageFilter(null)} className={'rounded border px-1.5 py-0.5 text-[9px] ' + (stageFilter === null ? 'border-violet-500/50 bg-violet-500/10 text-violet-200' : 'border-slate-700 bg-slate-950/60 text-slate-500')}>全部</button>
           {(['scene_select', 'difficulty_select', 'scene_generate', 'truth_generate', 'truth_confirm', 'truth_review', 'truth_revise', 'opening', 'turn', 'reasoning', 'accuse', 'archive'] as const).map((stage) => {
             const stats = stageStats(stage)
-            const archived = stage === 'archive' ? run.turns.some((turn) => !!turn.ending) || run.calls.some((call) => call.stage === 'accuse') || stats.events > 0 : false
-            const present = stage === 'archive' ? archived : stats.count > 0
+            const archiveEvent = stage === 'archive' ? run.events.find((event) => event.stage === 'archive') : undefined
+            const archived = stage === 'archive'
+              ? archiveEvent
+                ? archiveEvent.status === 'ok'
+                : run.turns.some((turn) => !!turn.ending) || run.calls.some((call) => call.stage === 'accuse')
+              : false
+            const archiveFailed = stage === 'archive' && archiveEvent?.status === 'failed'
+            const present = stage === 'archive' ? archived || archiveFailed : stats.count > 0
             const filterable = stats.calls > 0
             return (
               <button
                 key={stage}
                 onClick={() => setStageFilter(filterable ? (stageFilter === stage ? null : stage) : null)}
                 disabled={!present || !filterable}
-                className={'rounded border px-1.5 py-0.5 text-[9px] ' + (stageFilter === stage ? 'border-violet-500/60 bg-violet-500/15 text-violet-200' : present ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:border-emerald-400/60' : 'border-slate-700 bg-slate-950/60 text-slate-600')}
+                className={'rounded border px-1.5 py-0.5 text-[9px] ' + (archiveFailed ? 'border-red-500/40 bg-red-500/10 text-red-300' : stageFilter === stage ? 'border-violet-500/60 bg-violet-500/15 text-violet-200' : present ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:border-emerald-400/60' : 'border-slate-700 bg-slate-950/60 text-slate-600')}
                 title={stage === 'truth_confirm' ? '可选 HumanGate，默认停用' : filterable ? stats.calls + ' 次调用' : stats.events ? stats.events + ' 条 flow 事件' : '无记录'}
               >
-                {stageLabel(stage)}{stats.count ? ' (' + stats.count + (stats.duration ? ' · ' + fmtDuration(stats.duration) : '') + ')' : present ? ' ✓' : ' —'}
+                {stageLabel(stage)}{archiveFailed ? ' ✕' : stats.count ? ' (' + stats.count + (stats.duration ? ' · ' + fmtDuration(stats.duration) : '') + ')' : present ? ' ✓' : ' —'}
               </button>
             )
           })}

@@ -80,6 +80,8 @@ export interface TraceFlowEvent {
   turn?: number
   stage: string
   status: string
+  caseName?: string
+  sceneName?: string
   detail?: Record<string, unknown>
 }
 
@@ -198,7 +200,7 @@ export function buildRuns(calls: TraceCall[], turns: TraceTurn[], flow: TraceFlo
     bucket.calls.sort((a, b) => timeOf(a) - timeOf(b))
     bucket.turns.sort((a, b) => timeOf(a) - timeOf(b))
     bucket.events.sort((a, b) => timeOf(a) - timeOf(b))
-    const all = [...bucket.calls, ...bucket.turns]
+    const all = [...bucket.calls, ...bucket.turns, ...bucket.events]
     const tsList = all.map((x) => String(x.ts ?? '')).filter(Boolean).sort()
     const lastTurn = bucket.turns[bucket.turns.length - 1]
     const result = lastTurn?.ending
@@ -215,11 +217,11 @@ export function buildRuns(calls: TraceCall[], turns: TraceTurn[], flow: TraceFlo
       events: bucket.events,
       startTs: tsList[0] ?? '',
       endTs: tsList[tsList.length - 1] ?? '',
-      caseName: lastTurn?.caseName ?? '',
-      sceneName: lastTurn?.sceneName ?? '',
+      caseName: lastTurn?.caseName ?? bucket.events.find((event) => event.caseName)?.caseName ?? '',
+      sceneName: lastTurn?.sceneName ?? bucket.events.find((event) => event.sceneName)?.sceneName ?? '',
       difficulty: lastTurn?.difficulty ?? '',
       models: unique(bucket.calls.map((c) => String(c.model ?? ''))),
-      stages: unique(bucket.calls.map((c) => String(c.stage ?? ''))),
+      stages: unique([...bucket.calls.map((c) => String(c.stage ?? '')), ...bucket.events.map((event) => event.stage)].filter(Boolean)),
       totalDurationMs: bucket.calls.reduce((sum, c) => sum + (Number.isFinite(c.durationMs) ? Number(c.durationMs) : 0), 0),
       status,
     })
