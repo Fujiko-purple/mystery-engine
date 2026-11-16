@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useGameStore, checkpointStore } from '../store'
 import { ModalFrame } from './ModalFrame'
 import { Icon } from './Icon'
@@ -21,11 +21,14 @@ export function CaseTimelinePanel({ onClose }: { onClose?: () => void }) {
   const switchBranch = useGameStore((s) => s.switchBranch)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(caseInstanceId)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [importMsg, setImportMsg] = useState('')
+  const importRef = useRef<HTMLInputElement | null>(null)
   useEffect(() => { if (caseInstanceId) setSelectedCaseId(caseInstanceId) }, [caseInstanceId])
-  const cases = useMemo(() => checkpointStore.listCases(), [caseInstanceId, turnCount])
+  const cases = useMemo(() => checkpointStore.listCases(), [caseInstanceId, turnCount, refreshKey])
   const activeCaseId = selectedCaseId ?? caseInstanceId ?? cases[0]?.caseInstanceId ?? null
   // turnCount 变化触发重新读取内存树;没有当前局时也允许查看持久化的历史案件
-  const record = useMemo(() => activeCaseId ? checkpointStore.getCase(activeCaseId) : null, [activeCaseId, turnCount])
+  const record = useMemo(() => activeCaseId ? checkpointStore.getCase(activeCaseId) : null, [activeCaseId, turnCount, refreshKey])
   const journal = useMemo(() => activeCaseId ? checkpointStore.getJournal(activeCaseId) : [], [activeCaseId, turnCount])
   const selected = selectedId && record ? record.branches.flatMap((b) => b.runs.flatMap((r) => r.checkpoints)).find((cp) => cp.checkpointId === selectedId) : null
   return (
@@ -34,13 +37,55 @@ export function CaseTimelinePanel({ onClose }: { onClose?: () => void }) {
         <div>
           <h3 className="inline-flex items-center gap-1.5 font-semibold text-slate-200"><Icon name="network" size={16} />案件版本</h3>
           <p className="mt-0.5 text-[11px] text-slate-500">同一案件下的时间线；每个回合都有行动前/响应后快照</p>
+          {importMsg && <p className="mt-1 text-[10px] text-amber-300/80">{importMsg}</p>}
           {cases.length > 1 && (
             <select value={activeCaseId ?? ''} onChange={(e) => { setSelectedCaseId(e.target.value); setSelectedId(null) }} className="mt-2 max-w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-300">
               {cases.map((c) => <option key={c.caseInstanceId} value={c.caseInstanceId}>{c.caseName} · {c.branches.length} 分支</option>)}
             </select>
           )}
         </div>
-        {onClose && <button onClick={onClose} className="rounded px-2 py-1 text-xs text-slate-500 hover:text-slate-200">关闭</button>}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {record && activeCaseId && (
+            <button
+              onClick={() => {
+                const exported = checkpointStore.exportCase(activeCaseId)
+                if (!exported) return
+                const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json;charset=utf-8' })
+                const a = document.createElement('a')
+                a.href = URL.createObjectURL(blob)
+                a.download = (record.caseName || 'case') + '-journal-' + new Date().toISOString().slice(0, 10) + '.json'
+                a.click()
+                URL.revokeObjectURL(a.href)
+              }}
+              className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-violet-300"
+            >导出唯一记录</button>
+          )}
+          <label className="cursor-pointer rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-violet-300">
+            导入记录
+            <input
+              ref={importRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (!file) return
+                try {
+                  const payload = JSON.parse(await file.text())
+                  const imported = checkpointStore.importCase(payload)
+                  setSelectedCaseId(imported.caseInstanceId)
+                  setSelectedId(null)
+                  setRefreshKey((n) => n + 1)
+                  setImportMsg('已导入：' + imported.caseName + ' · ' + (imported.journal?.length ?? 0) + ' 条记录')
+                } catch (err) {
+                  setImportMsg('导入失败：' + (err instanceof Error ? err.message : String(err)))
+                }
+              }}
+            />
+          </label>
+          {onClose && <button onClick={onClose} className="rounded px-2 py-1 text-xs text-slate-500 hover:text-slate-200">关闭</button>}
+        </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {!record ? (

@@ -146,4 +146,15 @@ switchStore.appendCheckpoint(switchCase.caseInstanceId, switchBranch.branchId, '
 check('切场景后新 runId 有 RunRecord,可继续 append', switchStore.findCheckpoint(switchCp.checkpointId) !== null)
 
 
+
+// 导出/导入唯一记录:完整上下文可跨实例继续
+const exported = journalStore.exportCase(jc.caseInstanceId)
+if (!exported) throw new Error('export failed')
+const imported = journalStore.importCase(exported)
+check('导出/导入保留 journal 条数', (imported.journal?.length ?? 0) === journalStore.getJournal(jc.caseInstanceId).length)
+check('导出/导入保留 stateJournal/分支/快照', (imported.stateJournal?.length ?? 0) > 0 && imported.branches.length > 0 && imported.branches[0].runs[0].checkpoints.length > 0)
+const importedCp = imported.branches[0].runs[0].checkpoints[1]
+check('导出/导入后 checkpoint 可从 journal+state 恢复', importedCp.messages.length > 0 && importedCp.state.ap >= 0)
+
+
 console.log('\n========== 结果: '+pass+' 通过 / '+fail+' 失败 =========='); if(fail)process.exit(1)

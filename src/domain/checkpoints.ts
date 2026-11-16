@@ -108,6 +108,12 @@ export interface CaseInstanceRecord {
   createdAt: number
 }
 
+export interface CaseExport {
+  schemaVersion: 1
+  exportedAt: string
+  case: CaseInstanceRecord
+}
+
 function id(prefix: string): string {
   return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
 }
@@ -375,6 +381,91 @@ export class CheckpointStore {
 
   listCases(): CaseInstanceRecord[] {
     return [...this.cases.values()]
+  }
+
+  /** 导出唯一真源:journal + stateJournal + 分支/Checkpoint 元数据;messages/state 不重复导出 */
+  exportCase(caseInstanceId: string): CaseExport | null {
+    const record = this.cases.get(caseInstanceId)
+    if (!record) return null
+    const cloned = JSON.parse(JSON.stringify(record)) as CaseInstanceRecord
+    for (const branch of cloned.branches) {
+      for (const run of branch.runs) {
+        for (const checkpoint of run.checkpoints) {
+          checkpoint.messages = []
+          checkpoint.state = undefined as unknown as GameState
+        }
+      }
+    }
+    return { schemaVersion: 1, exportedAt: new Date().toISOString(), case: cloned }
+  }
+
+  /** 导入唯一真源:分配新 ID,保留 journal/state 序号与分支树,可直接继续分支游玩 */
+  importCase(payload: CaseExport | CaseInstanceRecord): CaseInstanceRecord {
+    const input = (payload as CaseExport).schemaVersion === 1 ? (payload as CaseExport).case : payload as CaseInstanceRecord
+    if (!input || !Array.isArray(input.branches) || !Array.isArray(input.journal) || !Array.isArray(input.stateJournal)) {
+      throw new Error('导入文件缺少 journal/stateJournal/branches')
+    }
+    const newCaseId = id('case')
+    const branchMap = new Map<string, string>()
+    const runMap = new Map<string, string>()
+    const checkpointMap = new Map<string, string>()
+    for (const branch of input.branches) {
+      branchMap.set(branch.branchId, id('branch'))
+      for (const run of branch.runs) {
+        runMap.set(run.runId, id('run'))
+        for (const checkpoint of run.checkpoints) checkpointMap.set(checkpoint.checkpointId, id('cp'))
+      }
+    }
+    const journal = input.journal.map((entry) => ({
+      ...entry,
+      caseInstanceId: newCaseId,
+      branchId: branchMap.get(entry.branchId) ?? entry.branchId,
+      runId: runMap.get(entry.runId) ?? entry.runId,
+    }))
+    const stateJournal = input.stateJournal.map((entry) => ({ ...entry, state: cloneState(entry.state) }))
+    const branches = input.branches.map((branch) => ({
+      ...branch,
+      branchId: branchMap.get(branch.branchId)!,
+      parentBranchId: branch.parentBranchId ? branchMap.get(branch.parentBranchId) ?? null : null,
+      forkCheckpointId: branch.forkCheckpointId ? checkpointMap.get(branch.forkCheckpointId) ?? null : null,
+      runs: branch.runs.map((run) => ({
+        ...run,
+        runId: runMap.get(run.runId)!,
+        manifest: run.manifest ? { ...run.manifest, runId: runMap.get(run.runId)! } : null,
+        checkpoints: run.checkpoints.map((checkpoint) => {
+          const state = stateJournal.find((entry) => entry.seq === checkpoint.stateSeq)?.state
+          if (!state) throw new Error('导入失败:checkpoint 缺少 stateJournal')
+          return {
+            ...checkpoint,
+            checkpointId: checkpointMap.get(checkpoint.checkpointId)!,
+            caseInstanceId: newCaseId,
+            branchId: branchMap.get(checkpoint.branchId)!,
+            runId: runMap.get(checkpoint.runId)!,
+            state: cloneState(state),
+            messages: [],
+          }
+        }),
+      })),
+    }))
+    const record: CaseInstanceRecord = {
+      ...input,
+      caseInstanceId: newCaseId,
+      caseTruth: JSON.parse(JSON.stringify(input.caseTruth)) as CaseTruth,
+      branches,
+      journal,
+      stateJournal,
+      createdAt: Date.now(),
+    }
+    for (const branch of record.branches) {
+      for (const run of branch.runs) {
+        for (const checkpoint of run.checkpoints) {
+          if (checkpoint.journalSeq != null) checkpoint.messages = messagesFromJournal(record, checkpoint)
+        }
+      }
+    }
+    this.cases.set(newCaseId, record)
+    this.persist()
+    return record
   }
 
   /** 唯一文本真源(只读) */
