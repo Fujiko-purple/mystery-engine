@@ -41,6 +41,13 @@ export interface JournalEntry {
   body: string
 }
 
+export interface StateJournalEntry {
+  seq: number
+  ts: number
+  hash: string
+  state: GameState
+}
+
 export interface Checkpoint {
   checkpointId: string
   caseInstanceId: string
@@ -55,6 +62,8 @@ export interface Checkpoint {
   calls: SnapshotCall[]
   /** 指向案件 RunJournal 的文本序号;持久化时 messages 由它重建 */
   journalSeq?: number
+  /** 指向案件状态日志;持久化时 state 由它重建 */
+  stateSeq?: number
 }
 
 export interface RunManifestSnapshot {
@@ -94,6 +103,8 @@ export interface CaseInstanceRecord {
   branches: BranchRecord[]
   /** 唯一文本真源:玩家输入 + AI 正文,追加式;messages 从它重建 */
   journal?: JournalEntry[]
+  /** 唯一状态真源:相同状态只存一份,checkpoint 用 stateSeq 引用 */
+  stateJournal?: StateJournalEntry[]
   createdAt: number
 }
 
@@ -116,6 +127,7 @@ export function createCheckpoint(input: {
   narrativeMemory?: NarrativeMemory | null
   calls?: SnapshotCall[]
   journalSeq?: number
+  stateSeq?: number
 }): Checkpoint {
   return {
     checkpointId: id('cp'),
@@ -134,6 +146,7 @@ export function createCheckpoint(input: {
     narrativeMemory: input.narrativeMemory ? JSON.parse(JSON.stringify(input.narrativeMemory)) : null,
     calls: (input.calls ?? []).map((c) => ({ ...c, toolNames: c.toolNames ? [...c.toolNames] : undefined })),
     ...(input.journalSeq != null ? { journalSeq: input.journalSeq } : {}),
+    ...(input.stateSeq != null ? { stateSeq: input.stateSeq } : {}),
   }
 }
 
@@ -222,11 +235,17 @@ export class CheckpointStore {
           const validBranches = record.branches.every((b) => b && typeof b.branchId === 'string' && Array.isArray(b.runs) && b.runs.every((r) => r && typeof r.runId === 'string' && Array.isArray(r.checkpoints)))
           if (!validBranches) { skipped++; continue }
           record.journal = Array.isArray(record.journal) ? record.journal : []
+          record.stateJournal = Array.isArray(record.stateJournal) ? record.stateJournal : []
           if (!record.journal.length) this.migrateJournal(record)
+          if (!record.stateJournal.length) this.migrateStateJournal(record)
           for (const branch of record.branches) {
             for (const run of branch.runs) {
               for (const checkpoint of run.checkpoints) {
                 if (checkpoint.journalSeq != null) checkpoint.messages = messagesFromJournal(record, checkpoint)
+                if (checkpoint.stateSeq != null) {
+                  const savedState = record.stateJournal?.find((entry) => entry.seq === checkpoint.stateSeq)
+                  if (savedState) checkpoint.state = cloneState(savedState.state)
+                }
               }
             }
           }
@@ -293,7 +312,11 @@ export class CheckpointStore {
           ...branch,
           runs: branch.runs.map((run) => ({
             ...run,
-            checkpoints: run.checkpoints.map((checkpoint) => checkpoint.journalSeq != null ? { ...checkpoint, messages: [] } : checkpoint),
+            checkpoints: run.checkpoints.map((checkpoint) => ({
+              ...checkpoint,
+              ...(checkpoint.journalSeq != null ? { messages: [] } : {}),
+              ...(checkpoint.stateSeq != null ? { state: undefined } : {}),
+            })),
           })),
         })),
       }))
@@ -319,6 +342,7 @@ export class CheckpointStore {
       caseTruth: JSON.parse(JSON.stringify(input.caseTruth)) as CaseTruth,
       branches: [branch],
       journal: [],
+      stateJournal: [],
       createdAt: Date.now(),
     }
     this.cases.set(caseInstanceId, record)
@@ -358,6 +382,28 @@ export class CheckpointStore {
     return (this.cases.get(caseInstanceId)?.journal ?? []).map((entry) => ({ ...entry }))
   }
 
+  /** 把状态快照追加到状态日志;相同状态只存一份 */
+  private appendStateJournal(record: CaseInstanceRecord, state: GameState): number {
+    const journal = record.stateJournal ?? (record.stateJournal = [])
+    const hash = JSON.stringify(state)
+    const hit = journal.find((entry) => entry.hash === hash)
+    if (hit) return hit.seq
+    const seq = (journal[journal.length - 1]?.seq ?? 0) + 1
+    journal.push({ seq, ts: Date.now(), hash, state: cloneState(state) })
+    return seq
+  }
+
+  /** 旧快照没有状态日志:按 checkpoint 顺序迁移一次 */
+  private migrateStateJournal(record: CaseInstanceRecord): void {
+    for (const branch of record.branches) {
+      for (const run of branch.runs) {
+        for (const checkpoint of run.checkpoints) {
+          if (checkpoint.stateSeq == null) checkpoint.stateSeq = this.appendStateJournal(record, checkpoint.state)
+        }
+      }
+    }
+  }
+
   /** 把一条玩家输入/AI 正文追加到唯一文本真源;返回它对应的 seq */
   private appendJournal(record: CaseInstanceRecord, checkpoint: Checkpoint, previousPairs: number): number | undefined {
     const journal = record.journal ?? (record.journal = [])
@@ -395,6 +441,7 @@ export class CheckpointStore {
     if (!run) throw new Error('Run 不存在')
     const previous = run.checkpoints[run.checkpoints.length - 1]
     const previousPairs = previous ? narrativePairs(previous.messages).length : 0
+    checkpoint.stateSeq = this.appendStateJournal(record, checkpoint.state)
     const journalSeq = this.appendJournal(record, checkpoint, previousPairs)
     if (journalSeq != null) checkpoint.journalSeq = journalSeq
     run.checkpoints.push(checkpoint)
@@ -446,6 +493,7 @@ export class CheckpointStore {
       narrativeMemory: checkpoint.narrativeMemory,
       calls: [],
       journalSeq: checkpoint.journalSeq,
+      stateSeq: checkpoint.stateSeq,
     }))
     record.branches.push(branch)
     this.persist()

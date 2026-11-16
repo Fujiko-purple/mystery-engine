@@ -49,9 +49,12 @@ const saved = JSON.parse(mem.get('mystery-checkpoint-cases-v1') ?? '[]')
 const savedCase = saved.find((x:any)=>x.caseInstanceId===jc.caseInstanceId)
 const savedAfter = savedCase.branches[0].runs[0].checkpoints[1]
 check('持久化时 checkpoint 不再重复保存 messages', Array.isArray(savedAfter.messages) && savedAfter.messages.length === 0)
+check('持久化时 checkpoint 不再重复保存 state', savedAfter.state === undefined && Array.isArray(savedCase.stateJournal) && savedCase.stateJournal.length > 0)
+check('相同状态只存一份', savedCase.stateJournal.length === 1)
 const reloaded = new CheckpointStore()
 const rcp = reloaded.findCheckpoint(ja1.checkpointId)
 check('重新加载后 messages 从 journal 还原', rcp?.messages.length === 4 && rcp?.messages[3]?.content === '里面有一张纸条。')
+check('重新加载后 state 从 stateJournal 还原', rcp?.state.ap === ja1.state.ap)
 const journalFork = reloaded.forkBranch({ caseInstanceId:jc.caseInstanceId, checkpointId:ja1.checkpointId, title:'分支' })
 const forkCp = journalFork.runs[0].checkpoints[0]
 check('分支起点引用 journal,不再复制正文', forkCp.journalSeq === 2)
