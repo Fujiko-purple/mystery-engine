@@ -428,7 +428,17 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           turns: st.ending.stats.turnCount,
           clues: st.ending.stats.cluesFound,
           keyClues: st.ending.stats.keyCluesFound,
-          history: [...cur.history],
+          history: (() => {
+            const journal = cur.caseInstanceId ? checkpointStore.getJournal(cur.caseInstanceId) : []
+            if (!journal.length) return [...cur.history]
+            return journal.map((entry) => ({
+              turn: entry.turnNumber,
+              action: entry.player.replace(/^【行动】玩家:/, ''),
+              text: entry.body,
+              reward: null,
+              warning: null,
+            }))
+          })(),
           // 运行数据树关联(LC-11):档案可回溯到 CaseInstance/Branch/Run
           caseInstanceId: cur.caseInstanceId ?? undefined,
           branchId: cur.branchId ?? undefined,

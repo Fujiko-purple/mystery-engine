@@ -26,6 +26,21 @@ export interface SnapshotCall {
   toolNames?: string[]
 }
 
+export interface JournalEntry {
+  seq: number
+  ts: number
+  caseInstanceId: string
+  branchId: string
+  runId: string
+  turnNumber: number
+  turnId?: string
+  kind: 'opening' | 'turn' | 'reasoning' | 'accuse'
+  /** 玩家完整输入 */
+  player: string
+  /** AI 完整正文 */
+  body: string
+}
+
 export interface Checkpoint {
   checkpointId: string
   caseInstanceId: string
@@ -38,6 +53,8 @@ export interface Checkpoint {
   messages: SnapshotMessage[]
   narrativeMemory: NarrativeMemory | null
   calls: SnapshotCall[]
+  /** 指向案件 RunJournal 的文本序号;持久化时 messages 由它重建 */
+  journalSeq?: number
 }
 
 export interface RunManifestSnapshot {
@@ -73,6 +90,8 @@ export interface CaseInstanceRecord {
   caseName: string
   caseTruth: CaseTruth
   branches: BranchRecord[]
+  /** 唯一文本真源:玩家输入 + AI 正文,追加式;messages 从它重建 */
+  journal?: JournalEntry[]
   createdAt: number
 }
 
@@ -94,6 +113,7 @@ export function createCheckpoint(input: {
   messages?: SnapshotMessage[]
   narrativeMemory?: NarrativeMemory | null
   calls?: SnapshotCall[]
+  journalSeq?: number
 }): Checkpoint {
   return {
     checkpointId: id('cp'),
@@ -111,7 +131,43 @@ export function createCheckpoint(input: {
     })),
     narrativeMemory: input.narrativeMemory ? JSON.parse(JSON.stringify(input.narrativeMemory)) : null,
     calls: (input.calls ?? []).map((c) => ({ ...c, toolNames: c.toolNames ? [...c.toolNames] : undefined })),
+    ...(input.journalSeq != null ? { journalSeq: input.journalSeq } : {}),
   }
+}
+
+function dialoguePairs(messages: SnapshotMessage[]): Array<{ player: string; body: string }> {
+  const pairs: Array<{ player: string; body: string }> = []
+  for (let i = 0; i < messages.length; i++) {
+    if (messages[i].role !== 'user') continue
+    const player = String(messages[i].content ?? '')
+    const body = String(messages.slice(i + 1).find((m) => m.role === 'assistant')?.content ?? '')
+    if (player || body) pairs.push({ player, body })
+  }
+  return pairs
+}
+
+
+function branchChain(record: CaseInstanceRecord, branchId: string): Set<string> {
+  const chain = new Set<string>()
+  let current = record.branches.find((b) => b.branchId === branchId)
+  while (current) {
+    chain.add(current.branchId)
+    current = current.parentBranchId ? record.branches.find((b) => b.branchId === current!.parentBranchId) : undefined
+  }
+  return chain
+}
+
+function messagesFromJournal(record: CaseInstanceRecord, checkpoint: Checkpoint): SnapshotMessage[] {
+  if (checkpoint.journalSeq == null || !record.journal?.length) return checkpoint.messages
+  const chain = branchChain(record, checkpoint.branchId)
+  const entries = record.journal
+    .filter((entry) => entry.seq <= checkpoint.journalSeq! && chain.has(entry.branchId))
+    .sort((a, b) => a.seq - b.seq)
+  if (!entries.length) return checkpoint.messages
+  return entries.flatMap((entry) => ([
+    { role: 'user' as const, content: entry.player },
+    { role: 'assistant' as const, content: entry.body },
+  ]))
 }
 
 /**
@@ -137,7 +193,16 @@ export class CheckpointStore {
         if (!item || typeof item !== 'object') continue
         if (typeof item.caseInstanceId !== 'string' || !Array.isArray(item.branches)) continue
         const validBranches = item.branches.every((b) => b && typeof b.branchId === 'string' && Array.isArray(b.runs))
-        if (validBranches) this.cases.set(item.caseInstanceId, item)
+        if (!validBranches) continue
+        const record = { ...item, journal: Array.isArray(item.journal) ? item.journal : [] }
+        for (const branch of record.branches) {
+          for (const run of branch.runs) {
+            for (const checkpoint of run.checkpoints) {
+              if (checkpoint.journalSeq != null) checkpoint.messages = messagesFromJournal(record, checkpoint)
+            }
+          }
+        }
+        this.cases.set(item.caseInstanceId, record)
       }
     } catch {
       // 损坏的本地树不阻塞游戏;下一次写入会覆盖
@@ -147,7 +212,17 @@ export class CheckpointStore {
   private persist(): void {
     try {
       if (typeof localStorage === 'undefined') return
-      localStorage.setItem(CheckpointStore.STORAGE_KEY, JSON.stringify([...this.cases.values()]))
+      const serialized = [...this.cases.values()].map((record) => ({
+        ...record,
+        branches: record.branches.map((branch) => ({
+          ...branch,
+          runs: branch.runs.map((run) => ({
+            ...run,
+            checkpoints: run.checkpoints.map((checkpoint) => checkpoint.journalSeq != null ? { ...checkpoint, messages: [] } : checkpoint),
+          })),
+        })),
+      }))
+      localStorage.setItem(CheckpointStore.STORAGE_KEY, JSON.stringify(serialized))
     } catch {
       // 快照体积超限/隐私模式失败时不阻塞游戏
     }
@@ -168,6 +243,7 @@ export class CheckpointStore {
       caseName: input.caseName,
       caseTruth: JSON.parse(JSON.stringify(input.caseTruth)) as CaseTruth,
       branches: [branch],
+      journal: [],
       createdAt: Date.now(),
     }
     this.cases.set(caseInstanceId, record)
@@ -190,6 +266,35 @@ export class CheckpointStore {
     return [...this.cases.values()]
   }
 
+  /** 唯一文本真源(只读) */
+  getJournal(caseInstanceId: string): JournalEntry[] {
+    return this.cases.get(caseInstanceId)?.journal ?? []
+  }
+
+  /** 把一条玩家输入/AI 正文追加到唯一文本真源;返回它对应的 seq */
+  private appendJournal(record: CaseInstanceRecord, checkpoint: Checkpoint): number | undefined {
+    const journal = record.journal ?? (record.journal = [])
+    if (checkpoint.kind === 'fork') return checkpoint.journalSeq ?? journal[journal.length - 1]?.seq
+    const pairs = dialoguePairs(checkpoint.messages)
+    const kind: JournalEntry['kind'] = checkpoint.kind === 'opening' ? 'opening' : checkpoint.kind === 'reasoning' ? 'reasoning' : checkpoint.kind === 'accuse' ? 'accuse' : 'turn'
+    for (const pair of pairs) {
+      // 同一段正文已经在父分支/当前分支出现过,不重复写
+      if (journal.some((entry) => entry.player === pair.player && entry.body === pair.body)) continue
+      journal.push({
+        seq: (journal[journal.length - 1]?.seq ?? 0) + 1,
+        ts: Date.now(),
+        caseInstanceId: checkpoint.caseInstanceId,
+        branchId: checkpoint.branchId,
+        runId: checkpoint.runId,
+        turnNumber: checkpoint.turnNumber,
+        kind,
+        player: pair.player,
+        body: pair.body,
+      })
+    }
+    return journal[journal.length - 1]?.seq
+  }
+
   appendCheckpoint(caseInstanceId: string, branchId: string, runId: string, checkpoint: Checkpoint): void {
     const record = this.cases.get(caseInstanceId)
     if (!record) throw new Error('案件不存在')
@@ -200,6 +305,8 @@ export class CheckpointStore {
     if (checkpoint.runId !== runId) throw new Error('检查点 Run 不匹配')
     const run = branch.runs.find((r) => r.runId === runId)
     if (!run) throw new Error('Run 不存在')
+    const journalSeq = this.appendJournal(record, checkpoint)
+    if (journalSeq != null) checkpoint.journalSeq = journalSeq
     run.checkpoints.push(checkpoint)
     this.persist()
   }
@@ -247,6 +354,7 @@ export class CheckpointStore {
       messages: checkpoint.messages,
       narrativeMemory: checkpoint.narrativeMemory,
       calls: [],
+      journalSeq: checkpoint.journalSeq,
     }))
     record.branches.push(branch)
     this.persist()
