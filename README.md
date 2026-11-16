@@ -12,24 +12,16 @@
 - **2026-11-16 增量**：完整 NarrativeTranscript（玩家原文 + AI 正文全量保留，工具协议不进上下文）、accessPaths / minimalSolutionPath 真相契约、HumanGate / truth resume（store + UI + 刷新恢复）、最终判定 reason / missingEvidenceIds 审计、第二轮视觉复测。
 - **2026-11-16 架构收尾**：真相/开场事务回滚（失败删 CaseInstance）、scene/truth Checkpoint、档案关联 CaseInstance/Branch/Run、truth-revise 独立提示词、`public/prompts/*.md` 提示词文件目录（代码只做 fallback）、提示词契约审计（55 项）与过期覆盖清理。
 - **测试**：`npm test` **661 通过 / 0 失败**（16 个脚本，含 pipeline 85、edge 62、schema-trace 56、turn 48、truth-gate 37、transcript 28、prompt-audit 55、context 53、operator 67、claim 27、access-paths 37、checkpoint 34）。
-- **真实模型**：`win-test`（deepseek-chat）历史通过；最终指控真实模型 E2E 经本机 **wb2api**（`cn:deepseek-v4.1-flash`）win / lose 均 **13/13 断言通过，已签收**，详见 `docs/qa-e2e-final-signoff.md`。
+- **真实模型**：`win-test`（deepseek-chat）历史通过；最终指控真实模型 E2E 的 **lose 路径**经本机 **wb2api**（`cn:deepseek-v4.1-flash`）**13/13 复测通过**；win 因真实模型未稳定登记 required 证据，尚未复签，详见 `docs/qa-e2e-final-signoff.md` 第 5 节。
 - **默认界面**：v2 GameShell（调查板 / 故事流 / 线索图 / 行动 Dock）；经典 MainPlay 可从 HUD 切回。
-- **视觉基线**：桌面 1440×900 / 移动 390×844 × 夜间/日间 48 张截图，0 页面错误、0 低对比度正文，见 `docs/qa-visual-full-v2.md`。
+- **视觉基线**：桌面 1440×900 / 移动 390×844 × 夜间/日间 50 张截图，0 页面错误、0 低对比度正文，见 `docs/qa-visual-full-v2.md`。
 - **治理中心**：13 个页面，含流程画布、提示词、输出 Schema、模型路由、Run/Trace、治理 Agent、案件版本。
-- **架构文档**：
-  - `docs/架构全景.html`（全中文可交互全景）
-  - `docs/新架构.md`
-  - `docs/架构审查文档.md`
-  - `docs/重构执行计划.md`
-  - `docs/参考项目研究.md`
-  - `docs/提示词全集.md`
-  - `docs/操作手册.md`
-  - `docs/QA总报告.md` + `docs/qa-*.md`
+- **文档入口**：[`docs/README.md`](docs/README.md)（只列当前需要维护的文档；历史 QA/旧架构/重构计划/修复记录在 `docs/archive/`）。
 
 **已知设计边界**（不是当前阻塞项）：
 
 - 流程画布只有 truth 段 / custom 节点真正由 PipelineRuntime 执行；opening/turn/reasoning/accuse/archive 是固定状态机，画布只读（标注「固定状态机 · 不可编排」）。
-- 活动 GameState 不落盘，刷新浏览器回到大厅。
+- 当前局有 Checkpoint/journal 快照，可从「案件版本」恢复；但没有自动“继续上次进度”入口。
 - 日志 fail-open，档案写入非事务。
 - AI 生成真相的剧情判定以 target/conclusion 为主，测试夹具/旧存档仍走严格 requiredEvidence 门槛。
 
