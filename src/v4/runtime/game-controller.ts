@@ -18,11 +18,12 @@ import type { NpcDeltaInput, RiskDeltaInput, TurnPatch } from '../engine/state-r
 import { validateCaseBlueprint } from '../engine/blueprint-validation'
 import { buildJudgeMessages, buildNarratorMessages, buildReasoningMessages, DEFAULT_JUDGE_SYSTEM, DEFAULT_REASONING_SYSTEM, renderNarratorStatic } from '../engine/prompt-builder'
 import { auditTurnSubmission, buildStateSyncMessages, parseStateSyncResult } from '../engine/state-sync'
-import { getPrompt } from '../prompts'
+import { getV4PromptText } from '../prompts/overrides'
 import { getStageTools, TOOL_DEFS } from '../engine/tool-defs'
 import type { ToolName, V4ToolDef } from '../engine/tool-defs'
-import { callV4Stage, findToolCall } from './llm-client'
-import type { StreamCallbacks } from '../../engine/llm'
+import { callV4Stage, findToolCall, type V4CallHooks } from './llm-client'
+import type { JournalCall, JournalEvent, JournalEventKind, JournalStepType, JournalTurn } from '../governance/journal'
+import { diffJson } from '../governance/journal'
 import { flowAppend, turnAppend } from '../../log'
 
 /* ------------------------------------------------------------------ */
@@ -39,6 +40,13 @@ export interface V4PendingVerdict {
   loseReasonType?: 'wrong_target' | 'wrong_mechanism' | 'insufficient_evidence'
   reason: string
   missingEvidenceIds: string[]
+}
+
+/** 本 Run 的人话运行记录容器：调用 / 回合 / 非 LLM 事件。 */
+export interface V4Journal {
+  calls: JournalCall[]
+  turns: JournalTurn[]
+  events: JournalEvent[]
 }
 
 export interface V4Session {
@@ -60,9 +68,11 @@ export interface V4Session {
   tropeHistory: string[]
   /** 生成阶段用的历史案件摘要 */
   historyTopics: string
+  /** 人话运行记录：callV4Stage 产出的调用 + 控制器写入的回合/事件 */
+  journal: V4Journal
 }
 
-export interface V4Callbacks extends StreamCallbacks {
+export interface V4Callbacks extends V4CallHooks {
   /** 当前阶段变化（用于 UI 在长生成时显示进度） */
   onStage?: (stage: string) => void
   /** State-Sync 补全时的额外调用可见性 */
@@ -72,6 +82,75 @@ export interface V4Callbacks extends StreamCallbacks {
 
 function cloneState(state: GameState): GameState {
   return JSON.parse(JSON.stringify(state)) as GameState
+}
+
+/** 把权威状态转成可 JSON 序列化的普通对象（journal 只存快照，不持有领域引用）。 */
+function jsonState(state: GameState): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(state)) as Record<string, unknown>
+}
+
+/** store 的 onCall 与测试共用：append 后替换 container，避免多处共享同一数组引用。 */
+export function appendJournalCall(session: V4Session, call: JournalCall): void {
+  session.journal = { ...session.journal, calls: [...session.journal.calls, call] }
+}
+
+/** 记录非 LLM 事件（选场景/选难度/确认主张/分支/归档）。 */
+export function recordJournalEvent(
+  session: V4Session,
+  kind: JournalEventKind,
+  label: string,
+  detail: Record<string, unknown> = {},
+  turnId?: string,
+): JournalEvent {
+  const event: JournalEvent = {
+    runId: session.runId,
+    ...(turnId ? { turnId } : {}),
+    ts: nowIso(),
+    kind,
+    label,
+    ...(Object.keys(detail).length > 0 ? { detail } : {}),
+  }
+  session.journal = { ...session.journal, events: [...session.journal.events, event] }
+  return event
+}
+
+/** 归档事件：UI 导出档案时调用（不改变游戏状态）。 */
+export function recordArchiveEvent(session: V4Session, label: string, detail: Record<string, unknown> = {}): JournalEvent {
+  return recordJournalEvent(session, 'archive', label, detail)
+}
+
+interface JournalTurnInput {
+  turnId: string
+  turnNumber: number
+  stepType: JournalStepType
+  action: string
+  body: string
+  options: string[]
+  stateBefore: GameState
+  stateAfter: GameState
+  ending?: string | null
+}
+
+/** 写入一个可复盘步骤；stateDiff 由通用 JSON diff 生成，不依赖旧 GameState 类型。 */
+function recordJournalTurn(session: V4Session, input: JournalTurnInput): JournalTurn {
+  const stateBefore = jsonState(input.stateBefore)
+  const stateAfter = jsonState(input.stateAfter)
+  const turn: JournalTurn = {
+    runId: session.runId,
+    turnId: input.turnId,
+    turnNumber: Number.isFinite(input.turnNumber) ? input.turnNumber : session.state.turnCount,
+    stepType: input.stepType,
+    action: input.action,
+    body: input.body,
+    options: [...input.options],
+    stateBefore,
+    stateAfter,
+    stateDiff: diffJson(stateBefore, stateAfter),
+    ending: input.ending ?? input.stateAfter.ending?.outcome ?? null,
+    ts: nowIso(),
+  }
+  session.journal = { ...session.journal, turns: [...session.journal.turns, turn] }
+  return turn
 }
 
 function logTurn(session: V4Session, before: GameState, after: GameState, action: string, options: string[]): void {
@@ -132,10 +211,9 @@ function hashText(value: string): string {
   return (h >>> 0).toString(16)
 }
 
-function promptText(id: string): string {
-  const def = getPrompt(id)
-  if (!def) throw new Error('缺少提示词: ' + id)
-  return def.defaultText
+/** 测试/诊断用：当前生效的提示词（治理覆盖优先，其次默认）；未知 id 抛错。 */
+export function promptText(id: string): string {
+  return getV4PromptText(id)
 }
 
 function replace(template: string, values: Record<string, string>): string {
@@ -248,6 +326,7 @@ export function newV4Session(): V4Session {
     manifest: null,
     tropeHistory: [],
     historyTopics: '',
+    journal: { calls: [], turns: [], events: [] },
   }
 }
 
@@ -357,6 +436,10 @@ export function chooseScene(session: V4Session, index: number): GameState {
     lastText: option.sceneDesc,
     lastAction: '',
   }
+  recordJournalEvent(session, 'scene_select', option.caseName, {
+    sceneName: option.sceneName,
+    genreHint: option.genreHint,
+  })
   return session.state
 }
 
@@ -548,11 +631,12 @@ export async function startGame(
     { role: 'system' as const, content: skeleton() + '\n\n' + renderNarratorStatic(staticView) },
     { role: 'user' as const, content: prompt },
   ]
+  const openingTurnId = session.runId + ':opening:1'
   let result = await callV4Stage(messages, stageTools('opening'), {
     stage: 'opening',
     promptId: 'start-game-prompt',
     runId: session.runId,
-    turnId: session.runId + ':opening',
+    turnId: openingTurnId,
     callbacks,
   })
   let args = findToolCall(result, 'start_game')
@@ -565,7 +649,7 @@ export async function startGame(
       { role: 'user' as const, content: '你还没有调用 start_game。请立即调用 start_game，把刚才的完整正文放进 body，并补全 options/首批证据/笔记/疑点。' },
     ], stageTools('opening'), {
       stage: 'opening', promptId: 'start-game-prompt', runId: session.runId,
-      turnId: session.runId + ':opening', callbacks,
+      turnId: openingTurnId, callbacks,
     })
     args = findToolCall(result, 'start_game')
     if (!args) {
@@ -588,11 +672,20 @@ export async function startGame(
     sceneImage: args.sceneImage ? String(args.sceneImage) : undefined,
   })
   session.state = { ...session.state, lastAction: '' }
-  const openingTurnId = session.runId + ':opening:1'
   const openingEntry = appendTranscript(session, 'opening', '', body, openingTurnId)
   persistStep(session, openingEntry, checkpoint(session, 'opening', 0, '开场', openingTurnId))
   logTurn(session, beforeOpening, session.state, '开场', session.state.options)
   logFlow(session, 'opening', 'done')
+  recordJournalTurn(session, {
+    turnId: openingTurnId,
+    turnNumber: 0,
+    stepType: 'opening',
+    action: '开场',
+    body,
+    options: session.state.options,
+    stateBefore: beforeOpening,
+    stateAfter: session.state,
+  })
   return session.state
 }
 
@@ -604,6 +697,7 @@ export async function chooseDifficulty(
 ): Promise<GameState> {
   if (session.state.phase !== 'difficulty-select') throw new Error('当前阶段不能选择难度')
   session.state = { ...session.state, difficulty }
+  recordJournalEvent(session, 'difficulty_select', difficulty, { difficulty })
   await generateBlueprint(session, difficulty, callbacks)
   session.state = { ...session.state, difficulty }
   return startGame(session, callbacks)
@@ -776,6 +870,16 @@ export async function act(session: V4Session, playerInput: string, callbacks: V4
   persistStep(session, actionEntry, checkpoint(session, 'action', turnNumber, clean, turnId))
   logTurn(session, beforeTurn, session.state, clean, session.state.options)
   logFlow(session, 'turn', session.state.phase === 'ended' ? 'ended' : 'done')
+  recordJournalTurn(session, {
+    turnId,
+    turnNumber,
+    stepType: 'turn',
+    action: clean,
+    body,
+    options,
+    stateBefore: beforeTurn,
+    stateAfter: session.state,
+  })
   if (session.state.phase === 'ended' && session.state.ending?.outcome === 'social_fail') {
     await writeEpilogue(session, callbacks)
     if (session.caseInstanceId && session.branchId) {
@@ -808,20 +912,30 @@ export async function submitHypothesis(
     system: DEFAULT_REASONING_SYSTEM,
     protocol,
   })
+  const reasoningTurnId = session.runId + ':reasoning:' + (session.turnSeq + 1)
   const result = await callV4Stage(messages, stageTools('reasoning'), {
     stage: 'reasoning', promptId: 'reasoning-prompt', runId: session.runId,
-    turn: session.state.turnCount, turnId: session.runId + ':reasoning:' + (session.turnSeq + 1), callbacks,
+    turn: session.state.turnCount, turnId: reasoningTurnId, callbacks,
   })
   const args = mustTool<{ mode?: unknown; feedback?: unknown }>(result, 'feedback_mind_palace', 'reasoning')
   const mode = String(args.mode ?? '')
   if (mode !== 'guide' && mode !== 'correct' && mode !== 'complete') throw new Error('feedback_mind_palace.mode 非法：' + mode)
   const feedback = String(args.feedback ?? '').trim()
   if (!feedback) throw new Error('feedback_mind_palace.feedback 不能为空')
-  const turnId = session.runId + ':reasoning:' + (session.turnSeq + 1)
-  session.state = applyMindPalace(session.state, { mode, feedback, turnId, hypothesis: clean })
-  const reasoningEntry = appendTranscript(session, 'reasoning', clean, feedback, turnId)
-  persistStep(session, reasoningEntry, checkpoint(session, 'reasoning', session.state.turnCount, '推理复盘', turnId))
+  session.state = applyMindPalace(session.state, { mode, feedback, turnId: reasoningTurnId, hypothesis: clean })
+  const reasoningEntry = appendTranscript(session, 'reasoning', clean, feedback, reasoningTurnId)
+  persistStep(session, reasoningEntry, checkpoint(session, 'reasoning', session.state.turnCount, '推理复盘', reasoningTurnId))
   logTurn(session, beforeReasoning, session.state, '推理复盘', [])
+  recordJournalTurn(session, {
+    turnId: reasoningTurnId,
+    turnNumber: session.state.turnCount,
+    stepType: 'reasoning',
+    action: clean,
+    body: feedback,
+    options: [],
+    stateBefore: beforeReasoning,
+    stateAfter: session.state,
+  })
   return session.state
 }
 
@@ -865,9 +979,10 @@ export async function prepareVerdict(
     view,
     system: DEFAULT_JUDGE_SYSTEM + '\n\n' + protocol,
   })
+  const accuseTurnId = session.runId + ':accuse:' + (session.turnSeq + 1)
   const result = await callV4Stage(messages, stageTools('accuse'), {
     stage: 'accuse', promptId: 'verdict-judge-prompt', runId: session.runId,
-    turn: session.state.turnCount, turnId: session.runId + ':accuse:' + (session.turnSeq + 1), callbacks,
+    turn: session.state.turnCount, turnId: accuseTurnId, callbacks,
   })
   const args = mustTool<Record<string, unknown>>(result, 'submit_verdict', 'accuse')
   const cited = normalizeCited([
@@ -889,6 +1004,16 @@ export async function prepareVerdict(
     missingEvidenceIds: Array.isArray(args.missingEvidenceIds) ? args.missingEvidenceIds.map(String) : [],
   }
   session.pendingVerdict = pending
+  recordJournalTurn(session, {
+    turnId: accuseTurnId,
+    turnNumber: session.state.turnCount,
+    stepType: 'verdict',
+    action: rawText,
+    body: [pending.targetText, pending.conclusionText].filter(Boolean).join('｜') || pending.reason,
+    options: [],
+    stateBefore: cloneState(session.state),
+    stateAfter: cloneState(session.state),
+  })
   return pending
 }
 
@@ -908,6 +1033,8 @@ async function writeEpilogue(session: V4Session, callbacks: V4Callbacks = {}): P
   if (!session.blueprint || !session.state.ending) return
   const ending = session.state.ending
   if (ending.epilogueText.trim()) return
+  const beforeEpilogue = cloneState(session.state)
+  const epilogueTurnId = session.runId + ':epilogue:' + (session.turnSeq + 1)
   const staticView = toNarratorStaticView(session.blueprint)
   const prompt = replace(promptText('epilogue-prompt'), {
     '{{outcome}}': ending.outcome,
@@ -921,7 +1048,7 @@ async function writeEpilogue(session: V4Session, callbacks: V4Callbacks = {}): P
   try {
     const result = await callV4Stage(messages, [], {
       stage: 'epilogue', promptId: 'epilogue-prompt', runId: session.runId,
-      turnId: session.runId + ':epilogue', callbacks,
+      turnId: epilogueTurnId, callbacks,
     })
     text = String(result.content ?? '').trim()
   } catch {
@@ -934,9 +1061,19 @@ async function writeEpilogue(session: V4Session, callbacks: V4Callbacks = {}): P
       epilogueText: text || ending.summary,
     },
   }
-  const epilogueTurnId = session.runId + ':epilogue:1'
   const epilogueEntry = appendTranscript(session, 'epilogue', '', ending.epilogueText, epilogueTurnId)
   persistStep(session, epilogueEntry, checkpoint(session, 'accuse', session.state.turnCount, '结局后日谈', epilogueTurnId))
+  recordJournalTurn(session, {
+    turnId: epilogueTurnId,
+    turnNumber: session.state.turnCount,
+    stepType: 'epilogue',
+    action: '结局后日谈',
+    body: session.state.ending?.epilogueText ?? '',
+    options: [],
+    stateBefore: beforeEpilogue,
+    stateAfter: session.state,
+    ending: session.state.ending?.outcome ?? null,
+  })
 }
 
 /** 玩家在确认卡点击「确认并结算」后才真正应用 pending verdict。 */
@@ -953,6 +1090,23 @@ export async function confirmVerdict(session: V4Session, callbacks: V4Callbacks 
     citedEvidenceIds: pending.citedEvidenceIds,
   })
   session.pendingVerdict = null
+  const verdictState = cloneState(session.state)
+  const confirmTurnId = session.runId + ':verdict:confirm:' + (session.turnSeq + 1)
+  recordJournalTurn(session, {
+    turnId: confirmTurnId,
+    turnNumber: session.state.turnCount,
+    stepType: 'verdict',
+    action: '确认终局裁决',
+    body: pending.reason,
+    options: [],
+    stateBefore: beforeVerdict,
+    stateAfter: verdictState,
+  })
+  recordJournalEvent(session, 'confirm_claim', pending.targetText || '终局裁决', {
+    outcome: verdictState.ending?.outcome ?? outcome,
+    citedEvidenceIds: [...pending.citedEvidenceIds],
+    missingEvidenceIds: [...pending.missingEvidenceIds],
+  }, confirmTurnId)
   await writeEpilogue(session, callbacks)
   if (session.caseInstanceId && session.branchId && session.state.ending) {
     session.store.setBranchStatus(session.caseInstanceId, session.branchId, branchStatusOfOutcome(session.state.ending.outcome))
@@ -993,7 +1147,7 @@ export function branchFromCheckpoint(session: V4Session, checkpointId: string, t
       const branch = session.store.forkBranch(session.caseInstanceId, checkpointId, runId, title)
       session.store.switchBranch(session.caseInstanceId, branch.branchId)
       const last = branch.checkpoints[branch.checkpoints.length - 1]
-      return {
+      const branched: V4Session = {
         ...session,
         runId: branch.runId,
         branchId: branch.branchId,
@@ -1003,7 +1157,13 @@ export function branchFromCheckpoint(session: V4Session, checkpointId: string, t
         turnSeq: branch.transcript.length,
         checkpoints: [...branch.checkpoints],
         manifest: { ...branch.manifest },
+        journal: { calls: [], turns: [], events: [] },
       }
+      recordJournalEvent(branched, 'branch', title, {
+        fromCheckpointId: checkpointId,
+        parentBranchId: source.parentTurnId ? session.branchId : null,
+      })
+      return branched
     } catch (error) {
       console.warn('[v4] 仓库分支失败，回退到本地快照：', error instanceof Error ? error.message : error)
     }
@@ -1025,7 +1185,12 @@ export function branchFromCheckpoint(session: V4Session, checkpointId: string, t
       createdAt: nowIso(),
     }],
     manifest: session.manifest ? { ...session.manifest, runId } : null,
+    journal: { calls: [], turns: [], events: [] },
   }
+  recordJournalEvent(next, 'branch', title, {
+    fromCheckpointId: checkpointId,
+    parentBranchId: session.branchId,
+  })
   return next
 }
 
@@ -1061,6 +1226,7 @@ export function resumeV4Case(session: V4Session, caseInstanceId: string, branchI
     checkpoints: [...branch.checkpoints],
     manifest: { ...branch.manifest },
     historyTopics: '',
+    journal: { calls: [], turns: [], events: [] },
   }
 }
 

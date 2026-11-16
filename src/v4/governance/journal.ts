@@ -52,6 +52,8 @@ export interface JournalResponse {
   content?: string | null
   reasoning?: string | null
   toolCalls?: JournalToolCall[]
+  /** 调用失败时的可读错误（不进入模型上下文，只给运行记录） */
+  error?: string
 }
 
 /** 一次 LLM 调用。turnId 是唯一归并键，禁止退回 turnNumber。 */
@@ -80,6 +82,76 @@ export interface JournalStateDiffEntry {
   after?: unknown
   /** 可选的人类可读主体名（如 NPC 名），用于变化胶囊 */
   label?: string
+}
+
+/**
+ * 通用 JSON 结构化 diff：只比较可序列化的 JSON 值，不依赖任何旧 GameState 类型。
+ * 输出路径形如 risk / npcStates.npc-1.attitude / discoveredEvidence.ev-1，
+ * 供人话变化胶囊与状态对比复用。
+ */
+export function diffJson(
+  before: unknown,
+  after: unknown,
+  options: { maxEntries?: number } = {},
+): JournalStateDiffEntry[] {
+  const entries: JournalStateDiffEntry[] = []
+  const maxEntries = Math.max(1, Math.trunc(options.maxEntries ?? 400))
+  walkJson('', before, after, entries, maxEntries, 0)
+  return entries
+}
+
+function asPlainRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function walkJson(
+  path: string,
+  before: unknown,
+  after: unknown,
+  entries: JournalStateDiffEntry[],
+  maxEntries: number,
+  depth: number,
+): void {
+  if (entries.length >= maxEntries) return
+  if (Object.is(before, after)) return
+  const pathValue = path || '$'
+  if (before === undefined) {
+    entries.push({ path: pathValue, kind: 'added', after })
+    return
+  }
+  if (after === undefined) {
+    entries.push({ path: pathValue, kind: 'removed', before })
+    return
+  }
+  const beforeRecord = asPlainRecord(before)
+  const afterRecord = asPlainRecord(after)
+  if (beforeRecord && afterRecord) {
+    if (depth > 8) {
+      entries.push({ path: pathValue, kind: 'changed', before, after })
+      return
+    }
+    const keys = new Set([...Object.keys(beforeRecord), ...Object.keys(afterRecord)])
+    for (const key of keys) {
+      if (entries.length >= maxEntries) return
+      walkJson(path ? path + '.' + key : key, beforeRecord[key], afterRecord[key], entries, maxEntries, depth + 1)
+    }
+    return
+  }
+  if (Array.isArray(before) && Array.isArray(after)) {
+    if (depth > 8) {
+      entries.push({ path: pathValue, kind: 'changed', before, after })
+      return
+    }
+    const length = Math.max(before.length, after.length)
+    for (let index = 0; index < length; index++) {
+      if (entries.length >= maxEntries) return
+      walkJson(path + '[' + index + ']', before[index], after[index], entries, maxEntries, depth + 1)
+    }
+    return
+  }
+  entries.push({ path: pathValue, kind: 'changed', before, after })
 }
 
 /** 一个可复盘步骤（回合/推理/裁决等），turnId 唯一。 */

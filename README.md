@@ -15,10 +15,10 @@
 - **干净上下文**：system 固定 + 历史只含「玩家原文 -> AI 正文」+ 当前盘面单独注入；不夹带旧工具 JSON/options/状态快照。
 - **State-Sync 兜底**：漏调 submit_turn、漏填证据 ID、漏填 NPC/risk 增量时自动补丁，不丢好正文。
 - **案件/分支仓库**：`mystery-v4-cases-v1`，长文只存一份、state 去重、任意 checkpoint fork、导出/导入。
-- **测试**：`npm test` **1504 通过 / 0 失败**（旧 696 + V4 808）；`typecheck` / `typecheck:all` / `build` 通过。
+- **测试**：`npm test` **1739 通过 / 0 失败**（旧 696 + V4 1043）；`typecheck` / `typecheck:all` / `build` 通过。
 - **真实模型**：wb2api `cn:deepseek-v4.1-flash` 控制器链路（真相 131s -> 审查 28s -> 开局 11s）与真实 UI 冒烟（大厅 -> 三卷宗 -> 难度 -> 开局 -> 第一回合）已通过；截图见 `screenshots/v4-live-2026-11-16T12-34-52-698Z/`。
 - **真实模型终局**：fixture 蓝图 + 真实 LLM 回合/裁决/后日谈，win 与 lose 路径均通过（截图见 `screenshots/v4-live-verdict-2026-11-16T13-11-14-836Z/` 与 `...13-13-04-316Z/`）。
-- **尚未签收**：完整生成真相（非 fixture）的终局、social_fail、0 NPC 日常、单 NPC 激怒后转物证、25 回合长局、Turn 3 分支；V4 原始调用日志与提示词/Schema 治理页仍待接管。详见 `docs/V4全链路运行文档.md` 第 10 节。
+- **尚未签收**：完整生成真相（非 fixture）的终局、social_fail、0 NPC 日常、单 NPC 激怒后转物证、25 回合长局、Turn 3 分支；V4 journal 持久化与完整生成真相的终局仍待补齐；V4 提示词治理页已接入。详见 `docs/V4全链路运行文档.md` 第 10 节。
 
 ### 已知边界（不是阻塞项）
 

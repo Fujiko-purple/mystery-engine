@@ -15,6 +15,15 @@ import {
   type LlmProfilesState,
 } from '../config'
 import { PIPELINE_STAGES, PROMPT_DEFS } from '../governance/prompt-defs'
+import { PROMPT_DEFS as V4_PROMPT_DEFS } from '../v4/prompts'
+import {
+  listV4PromptVersions,
+  loadV4PromptOverrides,
+  resetV4PromptOverride,
+  setV4PromptOverride,
+  type V4PromptOverride,
+  type V4PromptVersion,
+} from '../v4/prompts/overrides'
 import { ApiSettingsPanel } from './ApiSettings'
 import { AppearancePanel } from './AppearanceModal'
 import { ArchivePanel } from './ArchiveModal'
@@ -27,7 +36,7 @@ import { ToolSchemaPanel } from './ToolSchemaPanel'
 import { GuidePanel } from './GuidePanel'
 import { buildRuns, createRunExport, runExportFilename, searchRuns, type RunSummary, type TraceCall, type TraceFlowEvent, type TraceTurn } from '../governance/trace'
 
-export type TabId = 'overview' | 'guide' | 'agent' | 'pipeline' | 'prompts' | 'schemas' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive' | 'versions'
+export type TabId = 'overview' | 'guide' | 'agent' | 'pipeline' | 'prompts' | 'v4-prompts' | 'schemas' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive' | 'versions'
 
 const ROLE_LABELS: Record<string, string> = {
   director: '导演',
@@ -96,6 +105,7 @@ export function SettingsModal({ open, onClose, initialTab, gameSummary }: { open
     { id: 'agent', label: '治理 Agent', icon: 'shield', group: '治理' },
     { id: 'pipeline', label: '流程', icon: 'network', group: '治理' },
     { id: 'prompts', label: '提示词', icon: 'note', group: '治理' },
+    { id: 'v4-prompts', label: 'V4 提示词', icon: 'note', group: '治理' },
     { id: 'schemas', label: '输出 Schema', icon: 'shield', group: '治理' },
     { id: 'models', label: '模型路由', icon: 'brain', group: '治理' },
     { id: 'trace', label: '运行记录', icon: 'scroll', group: '治理' },
@@ -166,6 +176,7 @@ export function SettingsModal({ open, onClose, initialTab, gameSummary }: { open
           {tab === 'agent' && <OperatorAgentPanel />}
           {tab === 'pipeline' && <PipelinePanel />}
           {tab === 'prompts' && <PromptPanel focusId={null} />}
+          {tab === 'v4-prompts' && <V4PromptPanel />}
           {tab === 'schemas' && <ToolSchemaPanel />}
           {tab === 'models' && <ModelRoutingPanel onOpenApi={() => setTab('providers')} />}
           {tab === 'trace' && <TracePanel />}
@@ -445,6 +456,208 @@ function PromptPanel({ focusId }: { focusId: string | null }) {
             </div>
           </>
         )}
+      </div>
+    </div>
+  )
+}
+
+
+const V4_PROMPT_STAGE_LABELS: Record<string, string> = {
+  system: '系统提示',
+  scene_generate: '场景生成',
+  truth_generate: '真相生成',
+  truth_review: '真相审查',
+  truth_revise: '真相修正',
+  opening: '原子开局',
+  turn: '行动回合',
+  reasoning: '推理复盘',
+  accuse: '终局裁决',
+  epilogue: '结局后日谈',
+}
+
+/**
+ * V4 提示词治理页：localStorage 覆盖 + 版本回退。
+ * 与 V2「提示词」页完全独立，后者继续走 /api/prompts 文件覆盖。
+ */
+function V4PromptPanel() {
+  const [overrides, setOverrides] = useState<Record<string, V4PromptOverride>>({})
+  const [selected, setSelected] = useState(V4_PROMPT_DEFS[0]?.id ?? '')
+  const [draft, setDraft] = useState(V4_PROMPT_DEFS[0]?.defaultText ?? '')
+  const [msg, setMsg] = useState('')
+  const [versions, setVersions] = useState<V4PromptVersion[]>([])
+  const [compare, setCompare] = useState<V4PromptVersion | null>(null)
+
+  const def = V4_PROMPT_DEFS.find((p) => p.id === selected) ?? V4_PROMPT_DEFS[0]
+  const current = def ? overrides[def.id] : undefined
+
+  function reload(id: string): Record<string, V4PromptOverride> {
+    const next = loadV4PromptOverrides()
+    setOverrides(next)
+    setVersions(listV4PromptVersions(id))
+    return next
+  }
+
+  useEffect(() => {
+    if (!def) return
+    const next = loadV4PromptOverrides()
+    setOverrides(next)
+    setDraft(next[def.id]?.text ?? def.defaultText)
+    setVersions(listV4PromptVersions(def.id))
+    setCompare(null)
+    setMsg('')
+  }, [def?.id])
+
+  if (!def) return null
+
+  function save() {
+    try {
+      const saved = setV4PromptOverride(def.id, draft)
+      reload(def.id)
+      setDraft(saved.text)
+      setCompare(null)
+      setMsg('✓ 已保存覆盖 v' + saved.version + '；下一次 LLM 调用生效')
+    } catch (e) {
+      setMsg('✗ ' + (e instanceof Error ? e.message : String(e)))
+    }
+  }
+
+  function reset() {
+    try {
+      resetV4PromptOverride(def.id)
+      reload(def.id)
+      setDraft(def.defaultText)
+      setCompare(null)
+      setMsg('✓ 已恢复默认；下一次 LLM 调用生效')
+    } catch (e) {
+      setMsg('✗ ' + (e instanceof Error ? e.message : String(e)))
+    }
+  }
+
+  function rollback(version: V4PromptVersion) {
+    if (!window.confirm('回退到 v' + version.version + '？会生成一条新的覆盖版本记录。')) return
+    try {
+      const saved = setV4PromptOverride(def.id, version.text)
+      reload(def.id)
+      setDraft(saved.text)
+      setCompare(null)
+      setMsg('✓ 已回退，生成覆盖 v' + saved.version + '；下一次 LLM 调用生效')
+    } catch (e) {
+      setMsg('✗ ' + (e instanceof Error ? e.message : String(e)))
+    }
+  }
+
+  return (
+    <div className="flex h-full min-h-0 gap-4">
+      <div className="w-56 shrink-0 space-y-1 overflow-y-auto pr-1">
+        {V4_PROMPT_DEFS.map((prompt) => {
+          const override = overrides[prompt.id]
+          return (
+            <button
+              key={prompt.id}
+              onClick={() => setSelected(prompt.id)}
+              className={
+                'w-full rounded-lg px-2 py-1.5 text-left text-xs transition ' +
+                (selected === prompt.id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:bg-slate-800/60')
+              }
+            >
+              <div className="flex items-center gap-2">
+                <Icon name="note" size={13} className="shrink-0 text-violet-300/80" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{prompt.title}</div>
+                  <div className="truncate text-[10px] text-slate-600">
+                    {V4_PROMPT_STAGE_LABELS[prompt.stage] ?? prompt.stage} · {prompt.id}
+                  </div>
+                </div>
+                {override && (
+                  <span className="shrink-0 rounded bg-violet-500/15 px-1 py-0.5 text-[9px] text-violet-300">v{override.version}</span>
+                )}
+              </div>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="mb-2 flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+              <Icon name="note" size={14} className="text-violet-300" />
+              {def.title}
+            </div>
+            <div className="mt-0.5 text-xs text-slate-500">{def.description}</div>
+          </div>
+          <span className={'shrink-0 rounded px-1.5 py-0.5 text-[10px] ' + (current ? 'bg-violet-500/15 text-violet-200' : 'bg-slate-800 text-slate-400')}>
+            {current ? '覆盖 v' + current.version : '默认'}
+          </span>
+        </div>
+
+        {def.variables.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5 text-[10px] text-slate-500">
+            变量：
+            {def.variables.map((variable) => (
+              <code key={variable} className="rounded bg-slate-950 px-1 py-0.5">{variable}</code>
+            ))}
+          </div>
+        )}
+
+        <details className="mb-2 rounded-lg border border-slate-800 bg-slate-950/50">
+          <summary className="cursor-pointer px-2.5 py-1.5 text-[11px] text-slate-400">查看默认文本（只读）</summary>
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap border-t border-slate-800/80 p-2.5 font-mono text-[10px] leading-relaxed text-slate-400">{def.defaultText}</pre>
+        </details>
+
+        <textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          spellCheck={false}
+          className="min-h-[280px] flex-1 resize-none rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-300 outline-none focus:border-violet-500"
+        />
+
+        {versions.length > 0 && (
+          <div className="mt-2 max-h-44 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+            <div className="mb-1 flex items-center justify-between text-[10px] text-slate-500">
+              <span>版本历史（最多保留 50 条；点击版本对比当前草稿）</span>
+              {compare && <button onClick={() => setCompare(null)} className="text-violet-300">关闭对比</button>}
+            </div>
+            <div className="space-y-1">
+              {versions.map((version) => (
+                <div key={version.version + version.updatedAt} className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setCompare(version)}
+                    className={'min-w-0 flex-1 rounded px-1.5 py-0.5 text-left text-[10px] ' + (compare?.version === version.version ? 'bg-violet-500/20 text-violet-200' : 'bg-slate-800 text-slate-400 hover:text-slate-200')}
+                  >
+                    v{version.version} · {formatLocalTime(version.updatedAt)}
+                  </button>
+                  <button
+                    onClick={() => rollback(version)}
+                    className="shrink-0 rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-400 hover:text-violet-200"
+                  >
+                    回退
+                  </button>
+                </div>
+              ))}
+            </div>
+            {compare && (
+              <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-relaxed">
+                {diffLines(compare.text, draft).map((line, index) => (
+                  <div key={index} className={line.kind === 'add' ? 'text-emerald-400' : line.kind === 'del' ? 'text-red-400' : 'text-slate-500'}>
+                    {line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '} {line.text}
+                  </div>
+                ))}
+              </pre>
+            )}
+          </div>
+        )}
+
+        <div className="mt-2 flex items-center gap-2">
+          <button onClick={save} className="rounded-lg bg-violet-600 px-3 py-2 text-sm font-semibold text-white hover:bg-violet-500">
+            保存覆盖
+          </button>
+          <button onClick={reset} className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-400 hover:text-slate-200">
+            恢复默认
+          </button>
+          <span className={'text-xs ' + (msg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{msg}</span>
+        </div>
+        <p className="mt-1 text-[10px] text-slate-600">覆盖仅保存在浏览器 localStorage（mystery-v4-prompt-overrides-v1），不修改默认提示词文件。</p>
       </div>
     </div>
   )

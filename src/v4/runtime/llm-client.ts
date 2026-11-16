@@ -3,6 +3,11 @@
  *
  * 复用现有 src/engine/llm.ts 的多提供商/流式/日志实现，但 V4 只暴露自己的
  * 干净 PromptMessage 与 V4ToolDef，不把旧工具/旧消息格式带进新引擎。
+ *
+ * 同时在这里完成「真实调用 -> JournalCall」的计时与归因：
+ * - 每次调用前后计时，成功/失败都产出 JournalCall；
+ * - turnId 由调用方显式传入（行动/推理/裁决各自唯一），绝不退回 turnNumber；
+ * - 通过 callbacks.onCall 交给 store/controller，UI 与运行记录共用同一份数据。
  */
 
 import {
@@ -12,8 +17,15 @@ import {
   type StreamCallbacks,
 } from '../../engine/llm'
 import type { LlmTool } from '../../engine/tool-def'
+import { getLlmConfig } from '../../config'
+import type { JournalCall, JournalRequest } from '../governance/journal'
 import type { PromptMessage } from '../engine/prompt-builder'
 import type { V4ToolDef } from '../engine/tool-defs'
+
+/** V4 调用回调：在流式回调之外，额外把结构化 JournalCall 交给运行记录。 */
+export interface V4CallHooks extends StreamCallbacks {
+  onCall?: (call: JournalCall) => void
+}
 
 export interface V4CallOptions {
   stage: string
@@ -23,7 +35,7 @@ export interface V4CallOptions {
   turnId?: string
   temperature?: number
   maxTokens?: number
-  callbacks?: StreamCallbacks
+  callbacks?: V4CallHooks
 }
 
 export function toLlmMessages(messages: readonly PromptMessage[]): LlmMessage[] {
@@ -41,7 +53,43 @@ export function toLlmTools(tools: readonly V4ToolDef[]): LlmTool[] {
   }))
 }
 
-/** 调用一次 V4 阶段。callbacks 只用于 UI 流式展示，不参与状态。 */
+function nowIso(): string {
+  return new Date().toISOString()
+}
+
+function modelOf(stage: string): string {
+  try {
+    return String(getLlmConfig(stage).model ?? '').trim() || 'configured'
+  } catch {
+    return 'configured'
+  }
+}
+
+function buildRequest(
+  messages: readonly PromptMessage[],
+  tools: readonly V4ToolDef[],
+  options: V4CallOptions,
+): JournalRequest {
+  const params: Record<string, unknown> = {}
+  if (options.temperature !== undefined) params.temperature = options.temperature
+  if (options.maxTokens !== undefined) params.maxTokens = options.maxTokens
+  if (tools.length > 0) params.toolNames = tools.map((tool) => tool.function.name)
+  return {
+    messages: messages.map((message) => ({ role: message.role, content: message.content })),
+    ...(Object.keys(params).length > 0 ? { params } : {}),
+  }
+}
+
+function emitCall(options: V4CallOptions, call: JournalCall): void {
+  try {
+    options.callbacks?.onCall?.(call)
+  } catch (error) {
+    // 运行记录失败绝不能影响真实游戏调用
+    console.warn('[v4] journal onCall 回调失败：', error instanceof Error ? error.message : error)
+  }
+}
+
+/** 调用一次 V4 阶段。callbacks 只用于 UI 流式展示与运行记录，不参与状态。 */
 export async function callV4Stage(
   messages: readonly PromptMessage[],
   tools: readonly V4ToolDef[],
@@ -49,24 +97,69 @@ export async function callV4Stage(
 ): Promise<ChatResult> {
   ;(options.callbacks as { onStage?: (stage: string) => void } | undefined)?.onStage?.(options.stage)
   const debug = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.V4_DEBUG_CALLS
-  const startedAt = Date.now()
-  if (debug) console.error('[v4 call] -> ' + options.stage + ' ' + options.promptId + ' ' + options.turnId)
-  const result = await chatCompletion(
-    toLlmMessages(messages),
-    toLlmTools(tools),
-    {
+  const startedAt = nowIso()
+  const startMs = Date.now()
+  const turnId = String(options.turnId ?? options.runId + ':' + options.stage)
+  const request = buildRequest(messages, tools, options)
+  if (debug) console.error('[v4 call] -> ' + options.stage + ' ' + options.promptId + ' ' + turnId)
+  try {
+    const result = await chatCompletion(
+      toLlmMessages(messages),
+      toLlmTools(tools),
+      {
+        stage: options.stage,
+        promptId: options.promptId,
+        runId: options.runId,
+        turn: options.turn,
+        turnId: options.turnId,
+        temperature: options.temperature,
+        maxTokens: options.maxTokens,
+      },
+      options.callbacks ?? {},
+    )
+    const durationMs = Math.max(0, Date.now() - startMs)
+    if (debug) console.error('[v4 call] <- ' + options.stage + ' ' + durationMs + 'ms tools=' + result.toolCalls.map((call) => call.name).join(','))
+    emitCall(options, {
+      runId: options.runId,
+      turnId,
       stage: options.stage,
       promptId: options.promptId,
+      model: modelOf(options.stage),
+      startedAt,
+      durationMs,
+      ok: true,
+      tools: result.toolCalls.map((call) => call.name),
+      tokenUsage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0 },
+      request,
+      response: {
+        content: result.content,
+        reasoning: result.reasoning,
+        toolCalls: result.toolCalls.map((call) => ({ name: call.name, args: call.args })),
+      },
+      attempt: 1,
+    })
+    return result
+  } catch (error) {
+    const durationMs = Math.max(0, Date.now() - startMs)
+    const message = error instanceof Error ? error.message : String(error)
+    if (debug) console.error('[v4 call] !! ' + options.stage + ' ' + durationMs + 'ms ' + message)
+    emitCall(options, {
       runId: options.runId,
-      turn: options.turn,
-      turnId: options.turnId,
-      temperature: options.temperature,
-      maxTokens: options.maxTokens,
-    },
-    options.callbacks ?? {},
-  )
-  if (debug) console.error('[v4 call] <- ' + options.stage + ' ' + (Date.now() - startedAt) + 'ms tools=' + result.toolCalls.map((call) => call.name).join(','))
-  return result
+      turnId,
+      stage: options.stage,
+      promptId: options.promptId,
+      model: modelOf(options.stage),
+      startedAt,
+      durationMs,
+      ok: false,
+      tools: [],
+      tokenUsage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0 },
+      request,
+      response: { content: null, reasoning: null, toolCalls: [], error: message },
+      attempt: 1,
+    })
+    throw error
+  }
 }
 
 /** 从一次返回里找唯一工具调用；没有/多个都返回 null，由调用方决定重试。 */

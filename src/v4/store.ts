@@ -7,8 +7,10 @@
 import { create } from 'zustand'
 import type { PlayerView } from './domain/views'
 import type { TruthRevealView } from './engine/truth-reveal'
-import type { V4Session, V4PendingVerdict } from './runtime/game-controller'
+import type { V4Session, V4PendingVerdict, V4Journal } from './runtime/game-controller'
 import {
+  appendJournalCall,
+  recordArchiveEvent,
   newV4Session,
   playerView,
   requestSceneOptions,
@@ -52,6 +54,8 @@ interface V4StoreState {
   pendingUnderstanding: PendingUnderstanding | null
   truthView: TruthRevealView | null
   checkpoints: TurnCheckpoint[]
+  /** 当前 Run 的人话运行记录（calls/turns/events）；无记录时 UI 回退 transcript 时间线 */
+  journal: V4Journal
 
   init(): void
   restoreLatest(): boolean
@@ -67,6 +71,8 @@ interface V4StoreState {
   revealTruth(): void
   branch(checkpointId: string, title?: string): void
   switchBranch(branchId: string): void
+  /** 记录归档事件并刷新 snapshot.journal（不改变游戏状态）。 */
+  recordArchive(label: string, detail?: Record<string, unknown>): void
   clearError(): void
 }
 
@@ -100,6 +106,14 @@ function understandingOf(pending: V4PendingVerdict | null): PendingUnderstanding
   }
 }
 
+function journalOf(session: V4Session): V4Journal {
+  return {
+    calls: [...session.journal.calls],
+    turns: [...session.journal.turns],
+    events: [...session.journal.events],
+  }
+}
+
 function safeSnapshot(session: V4Session) {
   try {
     return snapshot(session)
@@ -111,6 +125,7 @@ function safeSnapshot(session: V4Session) {
       checkpoints: [...session.checkpoints],
       pendingUnderstanding: understandingOf(session.pendingVerdict),
       truthView: null,
+      journal: journalOf(session),
     }
   }
 }
@@ -123,6 +138,7 @@ function snapshot(session: V4Session) {
     checkpoints: [...session.checkpoints],
     pendingUnderstanding: understandingOf(session.pendingVerdict),
     truthView: truthRevealView(session),
+    journal: journalOf(session),
   }
 }
 
@@ -139,6 +155,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       onReasoning: (delta) => set((state) => ({ thinkingStream: state.thinkingStream + delta })),
       onStage: (stage) => set({ stageLabel: stageLabelOf(stage) }),
       onStateSync: () => set({}),
+      onCall: (call) => appendJournalCall(session, call),
     }
     try {
       await fn(session, callbacks)
@@ -167,6 +184,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     pendingUnderstanding: null,
     truthView: null,
     checkpoints: [],
+    journal: journalOf(initialSession),
 
     init() {
       const session = newV4Session()
@@ -260,6 +278,12 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
+    },
+
+    recordArchive(label, detail) {
+      const session = get().session
+      recordArchiveEvent(session, label, detail)
+      set({ journal: journalOf(session) })
     },
 
     clearError() {

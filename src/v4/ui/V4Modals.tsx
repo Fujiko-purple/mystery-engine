@@ -4,6 +4,7 @@ import { ModalFrame } from '../../ui/ModalFrame'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
+import { buildRunJournal, formatCallForDisplay, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
 
 const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '社交崩盘', abandoned: '已放弃' }
 
@@ -42,7 +43,7 @@ export function V4VerdictModal({ open, onClose }: { open: boolean; onClose: () =
               <dl className="mt-3 space-y-3 text-sm">
                 <div><dt className="text-[10px] text-slate-500">{view.uiTerminology.targetLabel}</dt><dd className="mt-1 text-slate-200">{pending.targetText || '（未明确）'}</dd></div>
                 <div><dt className="text-[10px] text-slate-500">{view.uiTerminology.conclusionLabel}</dt><dd className="mt-1 leading-6 text-slate-200">{pending.conclusionText || '（未明确）'}</dd></div>
-                <div><dt className="text-[10px] text-slate-500">引用证据</dt><dd className="mt-1 flex flex-wrap gap-1">{pending.citedEvidenceIds.length ? pending.citedEvidenceIds.map((id) => <span key={id} className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">{id}</span>) : <span className="text-slate-500">无</span>}</dd></div>
+                <div><dt className="text-[10px] text-slate-500">引用证据</dt><dd className="mt-1 flex flex-wrap gap-1">{pending.citedEvidenceIds.length ? pending.citedEvidenceIds.map((id) => <span key={id} className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">{view.discoveredEvidence.find((item) => item.evidenceId === id)?.title ?? id}</span>) : <span className="text-slate-500">无</span>}</dd></div>
                 {pending.unmappedQuotes.length > 0 && <div><dt className="text-[10px] text-slate-500">未匹配原句</dt><dd className="mt-1 text-[11px] leading-5 text-slate-400">{pending.unmappedQuotes.join(' / ')}</dd></div>}
               </dl>
             </div>
@@ -151,6 +152,7 @@ export function V4TimelineModal({ open, onClose }: { open: boolean; onClose: () 
 export function V4ArchiveModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const session = useV4Store((s) => s.session)
   const loadCase = useV4Store((s) => s.loadCase)
+  const recordArchive = useV4Store((s) => s.recordArchive)
   const fileRef = useRef<HTMLInputElement>(null)
   const [, setRefresh] = useState(0)
   const cases = session.store.listCases()
@@ -170,7 +172,7 @@ export function V4ArchiveModal({ open, onClose }: { open: boolean; onClose: () =
               <div><div className="text-sm text-slate-200">{item.caseName}</div><div className="mt-0.5 text-[10px] text-slate-500">{item.caseType} · {new Date(item.createdAt).toLocaleString('zh-CN')}</div></div>
               <div className="flex items-center gap-1.5">
                 <button type="button" onClick={() => { loadCase(item.caseInstanceId); onClose() }} className="rounded-md bg-violet-600 px-2.5 py-1 text-[10px] text-white hover:bg-violet-500">继续</button>
-                <button type="button" onClick={() => { const json = session.store.exportCaseJson(item.caseInstanceId); const blob = new Blob([json], { type: 'application/json;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = item.caseName + '-' + item.caseInstanceId + '.json'; a.click(); URL.revokeObjectURL(a.href) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
+                <button type="button" onClick={() => { recordArchive(item.caseName, { caseInstanceId: item.caseInstanceId }); const json = session.store.exportCaseJson(item.caseInstanceId); const blob = new Blob([json], { type: 'application/json;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = item.caseName + '-' + item.caseInstanceId + '.json'; a.click(); URL.revokeObjectURL(a.href) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
               </div>
             </li>
           ))}</ul>
@@ -219,61 +221,152 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 export function V4RunLogModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const session = useV4Store((s) => s.session)
-  const view = useV4Store((s) => s.view)
+  const journal = useV4Store((s) => s.journal)
   if (!session.blueprint) return null
-  const checkpoints = session.checkpoints
-  const rows = session.transcript.map((entry, index) => {
-    const cp = checkpoints.find((item) => item.turnId === entry.turnId)
-    const before = index > 0 ? checkpoints.find((item) => item.turnId === session.transcript[index - 1].turnId)?.gameState : undefined
-    const after = cp?.gameState ?? (index === session.transcript.length - 1 ? session.state : undefined)
-    const changes: string[] = []
-    if (before && after) {
-      if (before.risk !== after.risk) changes.push('警戒 ' + before.risk + '→' + after.risk)
-      const e0 = Object.keys(before.discoveredEvidence).length
-      const e1 = Object.keys(after.discoveredEvidence).length
-      if (e1 !== e0) changes.push('证据 ' + (e1 > e0 ? '+' : '') + (e1 - e0))
-      for (const npc of Object.values(after.npcStates)) {
-        const old = before.npcStates[npc.npcId]
-        if (old && old.attitude !== npc.attitude) changes.push(npc.npcId + '→' + npc.attitude)
-      }
-    }
-    return { entry, changes }
+
+  const run = buildRunJournal({
+    runId: session.runId,
+    calls: journal.calls,
+    turns: journal.turns,
+    events: journal.events,
   })
+  const kpi = summarizeRun(run)
+  const rows = toHumanTimeline(run)
+  const hasJournal = run.turns.length > 0 || run.calls.length > 0
+
+  const fallbackRows = !hasJournal
+    ? session.transcript.map((entry, index) => {
+        const cp = session.checkpoints.find((item) => item.turnId === entry.turnId)
+        const before = index > 0 ? session.checkpoints.find((item) => item.turnId === session.transcript[index - 1].turnId)?.gameState : undefined
+        const after = cp?.gameState ?? (index === session.transcript.length - 1 ? session.state : undefined)
+        const changes: string[] = []
+        if (before && after) {
+          if (before.risk !== after.risk) changes.push('警戒 ' + before.risk + '→' + after.risk)
+          const e0 = Object.keys(before.discoveredEvidence).length
+          const e1 = Object.keys(after.discoveredEvidence).length
+          if (e1 !== e0) changes.push('证据 ' + (e1 > e0 ? '+' : '') + (e1 - e0))
+          for (const npc of Object.values(after.npcStates)) {
+            const old = before.npcStates[npc.npcId]
+            if (old && old.attitude !== npc.attitude) changes.push(npc.npcId + '→' + npc.attitude)
+          }
+        }
+        return { entry, changes }
+      })
+    : []
+
   return (
     <ModalFrame open={open} onClose={onClose} cardClass="flex h-[86vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
-        <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="scroll" size={16} />本局运行记录</h3><p className="mt-1 text-[11px] text-slate-500">按 turnId 排列的完整因果时间线；原始调用可在设置 → 运行记录查看。</p></div>
+        <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="scroll" size={16} />本局运行记录</h3><p className="mt-1 text-[11px] text-slate-500">按 turnId 归并的因果时间线 · 调用明细可展开（含系统提示词，可能剧透）；无 journal 时回退 transcript。</p></div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => { if (!session.caseInstanceId) return; const json = session.store.exportCaseJson(session.caseInstanceId); const blob = new Blob([json], { type: 'application/json;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (session.blueprint?.caseName || 'case') + '-run.json'; a.click(); URL.revokeObjectURL(a.href) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
           <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <div className="grid gap-2 sm:grid-cols-4">
-          <Kpi label="案件" value={session.blueprint.caseName} />
-          <Kpi label="回合" value={String(view?.turnCount ?? session.state.turnCount)} />
-          <Kpi label="证据" value={String(Object.keys(session.state.discoveredEvidence).length)} />
-          <Kpi label="结局" value={session.state.ending?.outcome ?? '进行中'} />
-        </div>
-        <div className="mt-4 space-y-2">
-          {rows.map(({ entry, changes }, index) => (
-            <details key={entry.turnId + index} className="rounded-xl border border-slate-800 bg-slate-950/45">
-              <summary className="cursor-pointer px-3 py-2.5">
-                <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">{entry.stepType}</span>
-                  <span className="tabular-nums">{entry.turnId}</span>
-                  {changes.map((change) => <span key={change} className="rounded-full border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-amber-300/80">{change}</span>)}
+        {hasJournal ? (
+          <>
+            <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              <Kpi label="状态" value={kpi.badge.icon + ' ' + kpi.badge.label} />
+              <Kpi label="回合 / 步骤" value={kpi.turnCount + ' / ' + kpi.stepCount} />
+              <Kpi label="AI 调用" value={String(kpi.callCount)} />
+              <Kpi label="失败 / 重试" value={kpi.failedCallCount + ' / ' + kpi.retryCount} />
+              <Kpi label="总耗时" value={formatDuration(kpi.totalDurationMs)} />
+              <Kpi label="峰值步骤" value={kpi.peakStep ? kpi.peakStep.label + ' · ' + formatDuration(kpi.peakStep.durationMs) : '—'} />
+            </div>
+            {kpi.model || kpi.provider ? <p className="mt-2 text-[10px] text-slate-600">模型 {kpi.model || '—'} · 提供商 {kpi.provider || '—'} · prompt {kpi.promptHash || '—'} · schema {kpi.schemaHash || '—'}</p> : null}
+            <div className="mt-4 space-y-2">
+              {run.steps.map((step) => {
+                const row = rows.find((item) => item.turnId === step.turnId)
+                const turn = step.turn
+                return (
+                  <details key={step.turnId} className="rounded-xl border border-slate-800 bg-slate-950/45">
+                    <summary className="cursor-pointer px-3 py-2.5">
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">{row?.icon} {row?.label ?? step.stepType}</span>
+                        <span className="tabular-nums">{step.turnId}</span>
+                        <span className="rounded-full border border-slate-700 px-1.5 py-0.5">{step.calls.length} 次调用 · {formatDuration(step.durationMs)}</span>
+                        {(row?.changes ?? []).map((change) => <span key={change} className="rounded-full border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-amber-300/80">{change}</span>)}
+                      </div>
+                      <div className="mt-1 truncate text-xs text-slate-300">{row?.action || '—'}</div>
+                      <div className="mt-0.5 truncate text-[11px] text-slate-500">{row?.bodySummary || '—'}</div>
+                    </summary>
+                    <div className="border-t border-slate-800/70 px-3 py-3">
+                      <div className="whitespace-pre-wrap text-xs leading-6 text-slate-400">{turn?.action || '—'}</div>
+                      <div className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-300">{turn?.body || '—'}</div>
+                      {(row?.changes.length ?? 0) > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{row?.changes.map((change) => <span key={change} className="rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300/80">{change}</span>)}</div>}
+                      {step.calls.length > 0 && (
+                        <div className="mt-4 space-y-2">
+                          <div className="text-[10px] font-semibold tracking-[0.16em] text-slate-500">AI 调用 · {step.calls.length}</div>
+                          {step.calls.map((call) => (
+                            <details key={call.turnId + ':' + call.stage + ':' + call.startedAt} className="rounded-lg border border-slate-800 bg-slate-900/40">
+                              <summary className="cursor-pointer px-2.5 py-1.5 text-[10px] text-slate-500">
+                                <span className={call.ok ? 'text-emerald-300' : 'text-red-300'}>{call.ok ? '成功' : '失败'}</span>
+                                <span className="ml-2 text-slate-300">{call.stage}</span>
+                                <span className="ml-2">{call.model}</span>
+                                <span className="ml-2 tabular-nums">{formatDuration(call.durationMs)}</span>
+                                {call.tools && call.tools.length > 0 ? <span className="ml-2 text-violet-300">{call.tools.join(', ')}</span> : null}
+                              </summary>
+                              <pre className="max-h-72 overflow-auto whitespace-pre-wrap border-t border-slate-800/70 px-2.5 py-2 text-[10px] leading-5 text-slate-400">{formatCallForDisplay(call)}</pre>
+                            </details>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                )
+              })}
+            </div>
+            {run.unattributedCalls.length > 0 && (
+              <section className="mt-4 rounded-xl border border-slate-800 bg-slate-950/45 p-3">
+                <div className="text-[10px] font-semibold text-slate-400">未归因调用 · {run.unattributedCalls.length}</div>
+                <p className="mt-1 text-[10px] text-slate-600">没有对应 JournalTurn 的调用（如场景/真相生成、或失败后未完成提交的回合），不丢弃。</p>
+                <div className="mt-2 space-y-2">
+                  {run.unattributedCalls.map((call) => (
+                    <details key={call.turnId + ':' + call.stage + ':' + call.startedAt} className="rounded-lg border border-slate-800 bg-slate-900/40">
+                      <summary className="cursor-pointer px-2.5 py-1.5 text-[10px] text-slate-500">
+                        <span className={call.ok ? 'text-emerald-300' : 'text-red-300'}>{call.ok ? '成功' : '失败'}</span>
+                        <span className="ml-2 text-slate-300">{call.stage}</span>
+                        <span className="ml-2 tabular-nums">{call.turnId}</span>
+                        <span className="ml-2 tabular-nums">{formatDuration(call.durationMs)}</span>
+                      </summary>
+                      <pre className="max-h-72 overflow-auto whitespace-pre-wrap border-t border-slate-800/70 px-2.5 py-2 text-[10px] leading-5 text-slate-400">{formatCallForDisplay(call)}</pre>
+                    </details>
+                  ))}
                 </div>
-                <div className="mt-1 truncate text-xs text-slate-300">{entry.playerInput || '（开场）'}</div>
-                <div className="mt-0.5 truncate text-[11px] text-slate-500">{entry.narratorBody.slice(0, 120)}</div>
-              </summary>
-              <div className="border-t border-slate-800/70 px-3 py-3">
-                <div className="whitespace-pre-wrap text-xs leading-6 text-slate-400">{entry.playerInput}</div>
-                <div className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-300">{entry.narratorBody}</div>
-              </div>
-            </details>
-          ))}
-        </div>
+              </section>
+            )}
+            {run.globalEvents.length > 0 && (
+              <section className="mt-4 rounded-xl border border-slate-800 bg-slate-950/45 p-3">
+                <div className="text-[10px] font-semibold text-slate-400">非 LLM 事件</div>
+                <ul className="mt-2 space-y-1 text-[10px] text-slate-500">
+                  {run.globalEvents.map((event, index) => <li key={event.kind + index}>{event.kind}{event.label ? ' · ' + event.label : ''}</li>)}
+                </ul>
+              </section>
+            )}
+          </>
+        ) : (
+          <div className="space-y-2">
+            <p className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-[10px] text-slate-500">本局暂无 journal（例如从旧存档恢复）。以下为 transcript 时间线。</p>
+            {fallbackRows.map(({ entry, changes }, index) => (
+              <details key={entry.turnId + index} className="rounded-xl border border-slate-800 bg-slate-950/45">
+                <summary className="cursor-pointer px-3 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
+                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">{entry.stepType}</span>
+                    <span className="tabular-nums">{entry.turnId}</span>
+                    {changes.map((change) => <span key={change} className="rounded-full border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-amber-300/80">{change}</span>)}
+                  </div>
+                  <div className="mt-1 truncate text-xs text-slate-300">{entry.playerInput || '（开场）'}</div>
+                  <div className="mt-0.5 truncate text-[11px] text-slate-500">{entry.narratorBody.slice(0, 120)}</div>
+                </summary>
+                <div className="border-t border-slate-800/70 px-3 py-3">
+                  <div className="whitespace-pre-wrap text-xs leading-6 text-slate-400">{entry.playerInput}</div>
+                  <div className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-300">{entry.narratorBody}</div>
+                </div>
+              </details>
+            ))}
+          </div>
+        )}
       </div>
     </ModalFrame>
   )
