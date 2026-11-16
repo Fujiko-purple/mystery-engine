@@ -1,6 +1,7 @@
 import type { ToolDef } from '../tool-def'
 import type { CaseTruth, CaseAccessPath } from '../types'
 import { validateTruth } from './shared'
+import { normalizeEvidenceKey } from '../../domain/evidence-registry'
 
 /** 真相预生成:提交本局完整案件真相(权威设定);仅导演环节使用,游戏回合不暴露 */
 export const save_case_outline: ToolDef = {
@@ -181,16 +182,44 @@ export const save_case_outline: ToolDef = {
       }
       return out.length ? out : undefined
     }
+    // 证据别名/标题可能撞车(模型常把「河堤」同时给两条证据):先保留 ID/label 的主权,
+    // 再按出现顺序保留不冲突的 alias,避免 createEvidenceRegistry 直接抛错导致整局真相失败。
+    const normalizedEvidenceIds = t.keyEvidence.map((e, index) => String(e.id ?? '').trim() || `ev-${index + 1}`)
+    const reservedEvidenceKeys = new Map<string, string>()
+    for (const [index, evidence] of t.keyEvidence.entries()) {
+      const id = normalizedEvidenceIds[index]
+      for (const raw of [id, String(evidence.evidence ?? '').trim()]) {
+        const key = normalizeEvidenceKey(raw)
+        if (key && !reservedEvidenceKeys.has(key)) reservedEvidenceKeys.set(key, id)
+      }
+    }
+    const cleanAliases = (value: unknown, id: string): string[] | undefined => {
+      const list = uniqueStrings(value)
+      if (!list) return undefined
+      const kept: string[] = []
+      for (const alias of list) {
+        const key = normalizeEvidenceKey(alias)
+        if (!key) continue
+        const owner = reservedEvidenceKeys.get(key)
+        if (owner && owner !== id) continue
+        if (owner === id) continue
+        reservedEvidenceKeys.set(key, id)
+        kept.push(alias)
+      }
+      return kept
+    }
+
     const safeTruth = {
       ...t,
       generated: true,
       // 稳定 ID:显式优先,缺省按 ev-1/ev-2… 生成(与 EvidenceRegistry 完全一致)
       keyEvidence: t.keyEvidence.map((e, index) => {
         const paths = cleanAccessPaths(e.accessPaths)
+        const id = normalizedEvidenceIds[index]
         return {
           ...e,
-          id: String(e.id ?? '').trim() || `ev-${index + 1}`,
-          aliases: strings(e.aliases),
+          id,
+          aliases: cleanAliases(e.aliases, id),
           ...(paths ? { accessPaths: paths } : {}),
         }
       }),

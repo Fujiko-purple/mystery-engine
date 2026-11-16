@@ -104,7 +104,8 @@ export async function judgeClaim(
         stage: 'judge_claim',
         promptId: 'judge-claim',
         temperature: 0,
-        maxTokens: 900,
+        // 判定调用需要同时输出结构字段;推理模型 900 tokens 可能被思考耗尽导致 submit_verdict 缺失
+        maxTokens: 4096,
         runId: session.runId,
         turn: session.state.turnCount,
       },

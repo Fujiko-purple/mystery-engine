@@ -170,7 +170,7 @@ async function main(): Promise<void> {
       log('turn ' + session.state.turnCount + ': AP ' + before + '→' + session.state.ap + ' clues=' + session.state.clues.length + ' discovered=' + JSON.stringify(session.state.evidenceDiscovered ?? []) + ' phase=' + session.state.phase + ' tools=[' + tools.join(',') + ']')
       if (session.state.ending) throw new Error('调查中途结束:' + session.state.ending.result)
       // 终局验收专用:证据齐后把剩余 AP 归零,直接进入 final-call;AP 经济由单测覆盖,不伪造判定
-      if (process.env.E2E_FORCE_FINAL === '1' && actionTargetIds.every((id) => (session.state.evidenceDiscovered ?? []).includes(id))) {
+      if (process.env.E2E_FORCE_FINAL === '1' && (mode === 'lose' ? step >= 2 : actionTargetIds.every((id) => (session.state.evidenceDiscovered ?? []).includes(id)))) {
         session.state = checkApExhausted({ ...session.state, ap: 0 })
         log('E2E_FORCE_FINAL: 证据齐,AP=0 → ' + session.state.phase)
       }
@@ -193,9 +193,12 @@ async function main(): Promise<void> {
     log('[5/6] 整理主张 judgeClaim')
     const target = truth.murderer?.identity ?? truth.targetAliases?.[0] ?? truth.npcs[0]?.name ?? '核心人物'
     const conclusion = truth.conclusionAliases?.[0] ?? truth.truth
-    const discovered = session.state.clues.map((c) => c.text).join('；')
+    const citedLabels = discoveredRequiredIds
+      .map((id) => evidenceById.get(id)?.evidence ?? id)
+      .slice(0, 4)
+      .join('；')
     const goodClaim = mode === 'win'
-      ? '我认为' + target + '就是本案的真相。结论:' + conclusion + '。我引用的已发现线索:' + (discovered || '无') + '。'
+      ? '我认为' + target + '就是本案的真相。结论:' + String(conclusion).slice(0, 300) + '。关键依据:' + (citedLabels || '已发现证据') + '。'
       : '我认为这是一场意外,没有人需要负责。结论:死者自己失足,与在场任何人无关。我没有任何证据。'
     const reviewStart = Date.now()
     const review = await judgeClaim(session, goodClaim, callbacks, mode === 'win' ? discoveredRequiredIds : [])

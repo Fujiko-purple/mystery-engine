@@ -172,6 +172,38 @@ export function registerClueEvidence(state: GameState, clue: Clue): { state: Gam
   }
 }
 
+/**
+ * 本回合可发现的核心证据提示(只列当前条件已满足的):
+ * 叙事 AI 从菜单里选 ID 填 submit_turn.unlockedEvidenceIds,避免"正文写了但没登记"。
+ * 只用于叙事阶段;不包含 director-only,不包含未满足条件的证据。
+ */
+export function formatDiscoverableEvidenceHints(state: GameState): string {
+  const truth = state.caseTruth
+  if (!truth) return ''
+  const registry = createEvidenceRegistryForState(state)
+  const context = buildEvidenceUnlockContext({
+    clues: state.clues,
+    sceneName: state.sceneName,
+    npcs: (truth.npcs ?? []).map((npc) => npc.name),
+    discoveredEvidenceIds: registry.getDiscoveredIds(),
+  })
+  const lines: string[] = []
+  for (const [index, evidence] of (truth.keyEvidence ?? []).entries()) {
+    const id = String(evidence.id ?? '').trim() || `ev-${index + 1}`
+    if (registry.isDiscovered(id)) continue
+    if (!registry.canDiscover(id, context)) continue
+    const paths = (evidence.accessPaths ?? [])
+      .map((path) => `${path.sourceType}:${path.sourceId} — ${path.conditionText}`)
+      .join('；')
+    lines.push(`- ${id}｜${String(evidence.evidence ?? '').slice(0, 90)}${paths ? '｜解锁路径:' + paths : ''}`)
+  }
+  if (!lines.length) return ''
+  return [
+    '【本回合可发现的核心证据】(只列当前条件已满足的证据;仅当玩家本回合实际查到/问到/打开时,把对应 ID 填进 submit_turn.unlockedEvidenceIds;不要因为列表存在就提前泄露)',
+    ...lines,
+  ].join('\n')
+}
+
 /** 构建证据快照(叙事视图/导演视图分离) */
 export function buildEvidenceSnapshot(state: GameState): EvidenceSnapshot {
   const registry = createEvidenceRegistryForState(state)

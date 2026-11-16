@@ -185,6 +185,18 @@ function main() {
   )
   check('minimalSolutionPath.estimatedAp 保留', saved.state.caseTruth?.minimalSolutionPath?.estimatedAp === 3)
 
+  const conflict = clone(legacy)
+  conflict.keyEvidence[0].aliases = ['河堤', '钟摆']
+  conflict.keyEvidence[1].aliases = ['河堤', '手套']
+  const conflictSaved = apply(createInitialState(), 'save_case_outline', conflict as unknown as Record<string, unknown>)
+  check('别名冲突的真相仍可落盘', conflictSaved.result.ok, JSON.stringify(conflictSaved.result))
+  check(
+    '冲突别名只保留给第一条证据',
+    conflictSaved.state.caseTruth?.keyEvidence?.[0]?.aliases?.includes('河堤') === true
+      && conflictSaved.state.caseTruth?.keyEvidence?.[1]?.aliases?.includes('河堤') !== true,
+    JSON.stringify(conflictSaved.state.caseTruth?.keyEvidence?.map((e) => e.aliases)),
+  )
+
   console.log('\n── 4. formatNarratorView ──')
   const narratorTruth: CaseTruth = {
     caseType: 'daily',

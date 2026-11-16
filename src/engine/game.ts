@@ -8,7 +8,7 @@ import { applyTool, createInitialState, checkApExhausted } from './state'
 import { buildSystemPrompt, formatNarrativeAnchor, formatTruthMemo } from './prompt'
 import { formatNarratorView } from './narrator-view'
 import { CASE_DESIGN_CONTRACT } from '../governance/case-design-contract'
-import { buildEvidenceSnapshot, syncEvidenceDiscovery, type EvidenceSnapshot } from './evidence'
+import { buildEvidenceSnapshot, formatDiscoverableEvidenceHints, syncEvidenceDiscovery, type EvidenceSnapshot } from './evidence'
 import {
   DEFAULT_CONTEXT_TOKEN_BUDGET,
   buildContext,
@@ -220,7 +220,9 @@ async function buildMessages(session: GameSession, stage = 'turn'): Promise<LlmM
   const memo = session.state.caseTruth ? formatNarratorView(session.state.caseTruth, evidenceSnapshot.director) : ''
   // 剧情彩蛋候选池:注入游戏回合上下文,让 AI 在正文中让旧案人物客串(不进入案件结构)
   const eggPool = session.easterEggPool ?? ''
-  const settingMemo = [memo, eggPool].filter(Boolean).join('\n\n')
+  // 叙事阶段注入「本回合可发现核心证据」菜单:让模型用稳定 ID 登记,避免正文写了但 evidenceDiscovered 为空
+  const evidenceHints = stage === 'turn' || stage === 'opening' ? formatDiscoverableEvidenceHints(session.state) : ''
+  const settingMemo = [memo, eggPool, evidenceHints].filter(Boolean).join('\n\n')
   const result = buildContext({
     stage,
     system,
