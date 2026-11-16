@@ -12,6 +12,8 @@ export interface LlmModel {
   id: string
   /** 显示名(可改名;留空则显示 id) */
   label?: string
+  /** 模型上下文窗口(来自 /models 的 context_length;缺省时 UI 只显示估算 tokens) */
+  contextWindow?: number
 }
 
 /** 一套模型接入配置 */
@@ -120,7 +122,10 @@ export function normalizeLlmProfile(profile: StoredProfile): LlmProfile {
     const label = String(typeof item === 'string' ? '' : item?.label ?? '').trim()
     if (!id || seen.has(id)) continue
     seen.add(id)
-    models.push(label ? { id, label } : { id })
+    const contextWindow = typeof item === 'object' && Number.isFinite(Number((item as { contextWindow?: number }).contextWindow)) && Number((item as { contextWindow?: number }).contextWindow) > 0
+      ? Number((item as { contextWindow?: number }).contextWindow)
+      : undefined
+    models.push({ id, ...(label ? { label } : {}), ...(contextWindow ? { contextWindow } : {}) })
   }
   // 旧版档案只有一个 model 字段:补进模型目录
   const legacyModel = String(profile.model ?? '').trim()

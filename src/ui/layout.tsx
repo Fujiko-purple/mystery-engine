@@ -6,6 +6,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { useGameStore, selectState } from '../store'
+import { getLlmConfig } from '../config'
 import { Icon } from './Icon'
 import { ModelSwitcher } from './ModelSwitcher'
 import { SettingsModal } from './SettingsModal'
@@ -69,6 +70,13 @@ function DifficultyBadge({ difficulty, className = '' }: { difficulty: string; c
   )
 }
 
+function fmtToken(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return '0'
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M'
+  if (n >= 1000) return Math.round(n / 1000) + 'k'
+  return String(Math.round(n))
+}
+
 /** HUD 顶栏:场景/难度/回合 + 档案库/API 入口(原版,双方案对比后保留) */
 export function Hud() {
   const state = useGameStore(selectState)
@@ -78,6 +86,11 @@ export function Hud() {
   const theme = useGameStore((s) => s.theme)
   const setTheme = useGameStore((s) => s.setTheme)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const contextStats = useGameStore((s) => s.session.lastContextStats)
+  const turnCfg = getLlmConfig('turn')
+  const contextWindow = turnCfg.models.find((m) => m.id === turnCfg.model)?.contextWindow ?? 128_000
+  const contextTokens = contextStats?.estimatedTokens ?? 0
+  const contextPct = contextWindow > 0 ? Math.max(0, Math.round((contextTokens / contextWindow) * 100)) : null
   const inGame = state.phase === 'playing' || state.phase === 'final-call' || state.phase === 'ended'
 
   return (
@@ -94,6 +107,13 @@ export function Hud() {
 
       <div className="flex shrink-0 flex-nowrap items-center justify-end gap-1 sm:flex-wrap sm:gap-4">
         {busy && <span className="hidden animate-pulse text-xs text-violet-300 sm:inline">AI 思考中...</span>}
+        {inGame && contextTokens > 0 && (
+          <span className="hidden shrink-0 items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/60 px-2 py-1.5 text-[10px] tabular-nums text-slate-500 lg:inline-flex" title="按当前请求消息估算；仅展示占用，不限制输出">
+            <Icon name="scroll" size={12} className="text-slate-600" />
+            上下文 {fmtToken(contextTokens)} / {fmtToken(contextWindow)}
+            {contextPct !== null ? <span className="text-slate-600">· {contextPct}%</span> : null}
+          </span>
+        )}
         <button
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
           className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 sm:px-3 text-xs text-slate-400 transition hover:text-slate-200"

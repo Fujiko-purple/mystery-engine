@@ -17,7 +17,7 @@ import {
   type LlmProfile,
   type LlmProfilesState,
 } from '../config'
-import { chatCompletion, fetchModels } from '../engine/llm'
+import { chatCompletion, fetchModelCatalog, type ModelInfo } from '../engine/llm'
 import { Icon } from './Icon'
 import { ModalFrame } from './ModalFrame'
 
@@ -282,9 +282,9 @@ function ProfileEditor({
   }
 
   /** 选择模型弹窗应用:勾选的 id 合并进目录(保留已有显示名) */
-  function applyPicked(ids: string[]) {
+  function applyPicked(models: LlmModel[]) {
     const existing = new Map(cfg.models.filter((m) => m.id).map((m) => [m.id, m]))
-    update({ models: ids.map((id) => existing.get(id) ?? { id }) })
+    update({ models: models.map((m) => ({ ...(existing.get(m.id) ?? {}), ...m })) })
     setPickerOpen(false)
   }
 
@@ -477,9 +477,9 @@ function ModelPicker({
   open: boolean
   profile: LlmProfile
   onClose: () => void
-  onApply: (models: string[]) => void
+  onApply: (models: LlmModel[]) => void
 }) {
-  const [list, setList] = useState<string[]>([])
+  const [list, setList] = useState<ModelInfo[]>([])
   const [selected, setSelected] = useState<string[]>(profile.models.map((m) => m.id))
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
@@ -492,7 +492,7 @@ function ModelPicker({
     setBusy(true)
     setMsg('拉取中…')
     try {
-      const models = await fetchModels(normalizeLlmProfile(profile))
+      const models = await fetchModelCatalog(normalizeLlmProfile(profile))
       setList(models)
       setMsg(models.length ? '共 ' + models.length + ' 个模型' : '接口未返回模型列表,可直接手输模型 ID')
     } catch (e) {
@@ -515,8 +515,8 @@ function ModelPicker({
   }, [open, profile.baseUrl, profile.apiKey, profile.protocol, profile.models])
 
   const keyword = query.trim().toLowerCase()
-  const filtered = keyword ? list.filter((m) => m.toLowerCase().includes(keyword)) : list
-  const allSelected = filtered.length > 0 && filtered.every((m) => selected.includes(m))
+  const filtered = keyword ? list.filter((m) => m.id.toLowerCase().includes(keyword)) : list
+  const allSelected = filtered.length > 0 && filtered.every((m) => selected.includes(m.id))
 
   function toggle(model: string) {
     setSelected((s) => (s.includes(model) ? s.filter((x) => x !== model) : [...s, model]))
@@ -524,8 +524,8 @@ function ModelPicker({
 
   function toggleAll() {
     setSelected((s) => {
-      const everyVisibleSelected = filtered.length > 0 && filtered.every((m) => s.includes(m))
-      return everyVisibleSelected ? s.filter((m) => !filtered.includes(m)) : [...new Set([...s, ...filtered])]
+      const everyVisibleSelected = filtered.length > 0 && filtered.every((m) => s.includes(m.id))
+      return everyVisibleSelected ? s.filter((m) => !filtered.some((item) => item.id === m)) : [...new Set([...s, ...filtered.map((item) => item.id)])]
     })
   }
 
@@ -568,16 +568,17 @@ function ModelPicker({
       <div className="mt-2 max-h-72 space-y-0.5 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/60 p-1">
         {filtered.map((model) => (
           <label
-            key={model}
+            key={model.id}
             className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs transition hover:bg-slate-800/70"
           >
             <input
               type="checkbox"
-              checked={selected.includes(model)}
-              onChange={() => toggle(model)}
+              checked={selected.includes(model.id)}
+              onChange={() => toggle(model.id)}
               className="h-3.5 w-3.5 accent-violet-500"
             />
-            <span className="truncate font-mono text-slate-300">{model}</span>
+            <span className="truncate font-mono text-slate-300">{model.id}</span>
+            {model.contextWindow ? <span className="shrink-0 text-[9px] text-slate-600">{Math.round(model.contextWindow / 1000)}k</span> : null}
           </label>
         ))}
         {filtered.length === 0 && (
@@ -608,7 +609,7 @@ function ModelPicker({
         </button>
         <button
           onClick={() => {
-            if (selected.length > 0) onApply(selected)
+            if (selected.length > 0) onApply(list.filter((m) => selected.includes(m.id)))
           }}
           disabled={selected.length === 0}
           className="flex-1 rounded-lg bg-violet-600 p-2.5 font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"

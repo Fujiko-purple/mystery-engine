@@ -341,8 +341,14 @@ async function chatStreamOpenAi(
   }
 }
 
-/** 获取当前 API 的可用模型列表(OpenAI 兼容 GET /models;Anthropic GET /v1/models) */
-export async function fetchModels(cfgOverride?: LlmConfig | LlmProfile): Promise<string[]> {
+export interface ModelInfo {
+  id: string
+  /** /models 返回的 context_length(若有) */
+  contextWindow?: number
+}
+
+/** 获取当前 API 的可用模型列表 + 厂商返回的上下文窗口元数据 */
+export async function fetchModelCatalog(cfgOverride?: LlmConfig | LlmProfile): Promise<ModelInfo[]> {
   const cfg = cfgOverride ?? getLlmConfig()
   const isAnthropic = cfg.protocol === 'anthropic'
   const base = isAnthropic ? cfg.baseUrl.replace(/\/v1$/i, '') : cfg.baseUrl
@@ -355,8 +361,6 @@ export async function fetchModels(cfgOverride?: LlmConfig | LlmProfile): Promise
     signal: AbortSignal.timeout(30_000),
   })
   await ensureOk(res)
-  // 各家返回结构不完全一致:OpenAI 兼容是 {data:[{id}]},有的中转直接给数组,
-  // 也有 {models:[...]} / 字符串数组。这里做宽松解析 + 去重,不绑定某一家。
   const data = (await res.json()) as unknown
   const raw = Array.isArray(data)
     ? data
@@ -365,11 +369,21 @@ export async function fetchModels(cfgOverride?: LlmConfig | LlmProfile): Promise
       : Array.isArray((data as { models?: unknown[] })?.models)
         ? (data as { models: unknown[] }).models
         : []
-  const ids = raw
-    .map((m) => (typeof m === 'string' ? m : String((m as { id?: string; name?: string })?.id ?? (m as { name?: string })?.name ?? '')))
-    .map((m) => m.trim())
-    .filter(Boolean)
-  return [...new Set(ids)]
+  const seen = new Set<string>()
+  const out: ModelInfo[] = []
+  for (const item of raw) {
+    const id = String(typeof item === 'string' ? item : (item as { id?: string; name?: string })?.id ?? (item as { name?: string })?.name ?? '').trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    const contextWindow = Number((item as { context_length?: unknown; context_window?: unknown })?.context_length ?? (item as { context_window?: unknown })?.context_window)
+    out.push({ id, ...(Number.isFinite(contextWindow) && contextWindow > 0 ? { contextWindow } : {}) })
+  }
+  return out
+}
+
+/** 兼容旧调用方:只返回模型 id */
+export async function fetchModels(cfgOverride?: LlmConfig | LlmProfile): Promise<string[]> {
+  return (await fetchModelCatalog(cfgOverride)).map((item) => item.id)
 }
 
 /**
