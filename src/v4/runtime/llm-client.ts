@@ -1,7 +1,7 @@
 /**
  * V4 的 LLM 调用适配层。
  *
- * 复用 V4 自己的 llm-http.ts（多提供商/流式/日志实现），V4 不再依赖旧 src/engine。
+ * 复用 V4 自己的 llm-http.ts（多提供商/流式/日志实现），V4 不再依赖旧版引擎。
  * 对外只暴露干净的 PromptMessage 与 V4ToolDef，不把旧工具/旧消息格式带进新引擎。
  *
  * 同时在这里完成「真实调用 -> JournalCall」的计时与归因：

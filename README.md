@@ -15,7 +15,7 @@
 - **干净上下文**：system 固定 + 历史只含「玩家原文 -> AI 正文」+ 当前盘面单独注入；不夹带旧工具 JSON/options/状态快照。
 - **State-Sync 兜底**：漏调 submit_turn、漏填证据 ID、漏填 NPC/risk 增量时自动补丁，不丢好正文。
 - **案件/分支仓库**：`mystery-v4-cases-v1`，长文只存一份、state 去重、任意 checkpoint fork、导出/导入。
-- **测试**：`npm test` **1767 通过 / 0 失败**（旧 696 + V4 1071）；`typecheck` / `typecheck:all` / `build` 通过。
+- **测试**：`npm test` **1073 通过 / 0 失败**（仅 V4 测试链）；`typecheck` / `typecheck:all` / `build` 通过。
 - **真实模型**：wb2api `cn:deepseek-v4.1-flash` 控制器链路（真相 131s -> 审查 28s -> 开局 11s）与真实 UI 冒烟（大厅 -> 三卷宗 -> 难度 -> 开局 -> 第一回合）已通过；截图见 `screenshots/v4-live-2026-11-16T12-34-52-698Z/`。
 - **真实模型终局**：fixture 蓝图 + 真实 LLM 回合/裁决/后日谈，win 与 lose 路径均通过（截图见 `screenshots/v4-live-verdict-2026-11-16T13-11-14-836Z/` 与 `...13-13-04-316Z/`）。
 - **真实模型完整生成**：场景 → 真相（8 证据/3 NPC）→ 审查/修正 → 开局 → 5 个真实行动发现完整证明路径 → 真实裁决 win → 后日谈；64 项断言通过，报告 `logs/e2e-final/v4-full.json`。另一局生成 `被撕掉的三页`（9 证据）只做 1 个行动，被真实裁决为 `lose_insufficient`，报告 `logs/e2e-final/v4-full-lose.json`。真实 0 NPC 日常 `迟到的那把伞` win、社交崩盘 `不肯交出的登记簿` social_fail 也已通过。
@@ -474,4 +474,7 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
 
 ---
 
-*项目状态：Phase 1-6 + 四方向 QA + 2026-11-16 五个缺口修复与架构收尾完成；661 项测试通过；真实模型最终 E2E 经 wb2api lose 13/13 复测通过；win 尚未复签（见 docs/qa-e2e-final-signoff.md）。当前边界见第九节。*
+*项目状态：V4 主线已完成；V2/AP 旧引擎、旧 UI、旧测试已物理删除；`npm test` 仅跑 V4 测试链。*
+
+
+> V4 主线清理（2026-11-16）：V2/AP 旧引擎、旧 UI 与旧测试已物理删除；当前仓库只保留 V4（src/v4、V4 UI、scripts/v4-*.ts），上文旧路径/命令仅作历史记录。

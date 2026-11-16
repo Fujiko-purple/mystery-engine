@@ -138,7 +138,7 @@ export async function launch(opts: { port?: number; width?: number; height?: num
     },
     evaluate,
     async click(selector, index = 0) {
-      // 先滚到视口中央:页面用 lenis 惯性滚动,元素可能停在视口外,
+      // 先滚到视口中央:页面可能使用自定义惯性滚动,元素可能停在视口外,
       // 直接按坐标点会打到别处(或点空)。滚动后等一小会儿再取坐标,避开平滑滚动中间态。
       await evaluate(`(() => {
         const el = document.querySelectorAll(${JSON.stringify(selector)})[${index}]

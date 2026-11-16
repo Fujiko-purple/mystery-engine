@@ -1,5 +1,5 @@
 /**
- * V4 设置/治理面板（只依赖 V4 store 与新 shell-store，不依赖旧 src/store.ts）。
+ * V4 设置/治理面板（只依赖 V4 store 与新 shell-store，不依赖旧版前端 store）。
  *
  * 拆成独立 panel，便于 V4SettingsModal 做按页签懒加载，也便于单独测试。
  */

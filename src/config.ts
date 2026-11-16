@@ -291,16 +291,6 @@ export function loadLlmRouting(): LlmRouting {
   }
 }
 
-/** 保存模型路由并通知 UI */
-export function saveLlmRouting(routing: LlmRouting): void {
-  try {
-    localStorage.setItem(ROUTING_KEY, JSON.stringify(routing))
-    notifyProfilesChanged()
-  } catch {
-    /* 忽略 */
-  }
-}
-
 /** 解析实际生效选择:stage > role > 顶部当前选择 */
 export function resolveLlmChoice(stage?: string): LlmModelChoice | null {
   const state = loadLlmProfiles()
@@ -322,11 +312,6 @@ export function resolveLlmChoice(stage?: string): LlmModelChoice | null {
   return null
 }
 
-/** 阶段默认角色(UI 展示用) */
-export function stageRole(stage: string): string {
-  return STAGE_ROLE[stage] ?? 'narrator'
-}
-
 /** 阶段级生成参数(可选):temperature / maxTokens */
 export function getLlmStageParams(stage?: string): LlmStageParams {
   if (!stage) return {}
@@ -340,32 +325,4 @@ export function getLlmConfig(stage?: string): LlmConfig {
   const profile = choice ? profiles.find((p) => p.id === choice.profileId) : undefined
   if (!profile || !choice) return { ...EMPTY_PROFILE, model: '' }
   return { ...profile, model: choice.model }
-}
-
-/** 解析显式「档案 + 模型」选择(阶段节点绑定用);无效选择返回空配置 */
-export function getLlmConfigForChoice(choice: LlmModelChoice | null | undefined): LlmConfig {
-  if (!choice) return { ...EMPTY_PROFILE, model: '' }
-  const { profiles } = loadLlmProfiles()
-  const profile = profiles.find((p) => p.id === choice.profileId)
-  if (!profile || !profile.models.some((m) => m.id === choice.model)) return { ...EMPTY_PROFILE, model: '' }
-  return { ...profile, model: choice.model }
-}
-
-/* ---------------- 游戏规则文件读写(前端编辑器) ---------------- */
-
-/** 读取 config/system-prompt.md(经本地 dev server) */
-export async function loadPromptFile(): Promise<string> {
-  const res = await fetch('/api/config/system-prompt')
-  if (!res.ok) throw new Error(`读取失败 (${res.status})`)
-  return await res.text()
-}
-
-/** 保存到 config/system-prompt.md(写入本地文件,下一回合即生效) */
-export async function savePromptFile(content: string): Promise<void> {
-  const res = await fetch('/api/config/system-prompt', {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-    body: content,
-  })
-  if (!res.ok) throw new Error(`保存失败 (${res.status}):${await res.text()}`)
 }

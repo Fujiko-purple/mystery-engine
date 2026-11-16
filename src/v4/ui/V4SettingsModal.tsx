@@ -2,7 +2,7 @@
  * V4 自己的设置/治理弹窗。
  *
  * 只包含 V4 需要的页签：概览 / V4提示词 / 外观 / 档案 / 案件版本 / 操作手册 / 提供商与模型。
- * 不引入旧 src/store.ts，也不展示旧 V2 的流程 / 治理 Agent / 输出 Schema 页。
+ * 不引入旧版前端 store，也不展示旧 V2 的流程 / 治理 Agent / 输出 Schema 页。
  */
 import { useEffect, useState } from 'react'
 import { ApiSettingsPanel } from '../../ui/ApiSettings'

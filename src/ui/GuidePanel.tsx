@@ -18,49 +18,50 @@ export function GuidePanel() {
     <div>
       <div className="mb-4">
         <h2 className="flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="book" size={18} />操作手册</h2>
-        <p className="mt-1 text-xs text-slate-500">第一次用先看「5 分钟上手」；完整版在 docs/操作手册.md。</p>
+        <p className="mt-1 text-xs text-slate-500">V4 引擎：没有 AP 倒计时，只有现场 Risk 与可回溯分支。</p>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">
         <Section title="5 分钟上手">
-          <p>1. 设置 → 提供商 / 模型目录：填 Base URL、Key，添加模型并选中。</p>
-          <p>2. 回主页 → 开始新游戏 → 选场景 → 选难度。</p>
-          <p>3. 读开场正文，按选项行动；普通行动消耗 1 AP。</p>
-          <p>4. 查线索/疑点 → 提交推理（0 AP）→ 最终指控（0 AP）→ 结局。</p>
+          <p>1. 设置 → 提供商与模型：填 Base URL、Key，添加模型并选中。</p>
+          <p>2. 回主页 → 开始新游戏 → 选场景 → 选难度（真相生成/审查后才开局）。</p>
+          <p>3. 读开场正文，自由行动或点推荐选项；普通探索不消耗行动点。</p>
+          <p>4. 检查现场/询问 NPC/组合线索；拿到证据后可随时发起终局裁决。</p>
+          <p>5. 终局单卡确认后结算；失败可揭晓真相，或从任意回合分支重探。</p>
         </Section>
 
-        <Section title="设置页地图">
-          <p>流程：阶段增删/重排/条件/分支/prompt/模型/参数。</p>
-          <p>提示词：9 份阶段提示词的覆盖、版本、diff、恢复。</p>
-          <p>输出 Schema：工具 description/parameters 编辑与校验，执行器锁定。</p>
-          <p>模型路由：全局 / 角色 / 阶段，优先级 stage &gt; role &gt; 全局。</p>
-          <p>运行记录：Run / 调用 / 回合，state diff 与 JSON 导出。</p>
+        <Section title="V4 设置页地图">
+          <p>概览：当前案件、回合、证据与 Risk 快照。</p>
+          <p>V4 提示词：8 份 V4 提示词的覆盖、版本与恢复（只写浏览器 localStorage）。</p>
+          <p>外观：壁纸库、明暗度、卡片透明度与日夜主题。</p>
+          <p>档案 / 案件版本：本机 CaseInstance、分支与时间线。</p>
+          <p>提供商与模型：多套接入档案、模型目录与游玩时的模型选择。</p>
         </Section>
 
-        <Section title="流程画布">
-          <p>实线箭头 = 顺序；虚线 = 条件分支；紫环 = 正文/选项 ⇄ 玩家行动；黄环 = 审查 FAIL ⇄ 修正。</p>
-          <p>节点悬停右侧：↑↓ 重排、⧉ 复制、× 删除；点节点在右侧编辑。</p>
-          <p>条件变量示例：review.pass、state.ap、state.turnCount；不填分支就顺序进入下一节点。</p>
-          <p>改坏了点「恢复默认」；编辑只存在浏览器 localStorage。</p>
+        <Section title="Risk 与社交">
+          <p>Risk 是唯一全局压力：无据污蔑、威胁、破坏现场、死缠会升高。</p>
+          <p>普通观察、基于已发现证据的质疑、询问时间线不扣 Risk。</p>
+          <p>Risk 达到上限会进入社交崩盘结局；单个 NPC 翻脸/离场不会直接结束游戏。</p>
+          <p>状态条显示 Risk / maxRisk，不显示「还差几条证据」。</p>
         </Section>
 
         <Section title="模型与提示词">
-          <p>阶段检查器里「绑定模型」为空时，继承阶段路由 → 角色 → 全局。</p>
-          <p>提示词保存的是覆盖，写入 config/prompt-overrides.json，下一轮生效。</p>
-          <p>schema / 工具名 / JSON 字段是机器契约；不确定时只改 description，不要动 parameters。</p>
+          <p>游玩时在顶部模型切换器选择「档案 + 模型」，下一回合生效。</p>
+          <p>V4 提示词覆盖保存在浏览器 localStorage，不写旧 config 文件。</p>
+          <p>提示词没生效时，先确认 V4 提示词页是否保存了覆盖，再刷新重试。</p>
         </Section>
 
         <Section title="常见问题">
           <p>「未配置模型」：检查提供商 Base URL/Key 和选中的模型。</p>
-          <p>「不可达」：旧校验误报；刷新或流程页「恢复默认」。</p>
-          <p>提示词没生效：确认 promptId、是否保存覆盖、是否下一轮。</p>
-          <p>全部重置：流程/提示词/Schema 各页「恢复默认」；模型删除重建。</p>
+          <p>「请求失败」：检查本地代理是否在运行，或端点/网络是否可达。</p>
+          <p>页面空白：刷新；若仍空白，检查浏览器控制台与 dev server 日志。</p>
+          <p>想重来：结局后可揭晓真相或从时间线分支；不要删除其他案件的本地档案。</p>
         </Section>
 
         <Section title="测试与记录">
-          <p>npm test：pipeline + edge + schema-trace 三套纯逻辑测试。</p>
-          <p>npx tsx scripts/win-test.ts：真实模型全流程（需 LLM_ENDPOINT / LLM_MODEL / DEEPSEEK_API_KEY）。</p>
-          <p>运行记录页可导出单 Run / 全部 Run JSON；原始文件在 logs/。</p>
+          <p>npm test：V4 纯逻辑测试链（domain/reducer/prompt/journal/checkpoint/controller 等）。</p>
+          <p>真实模型脚本在 scripts/v4-live-*.ts，需要 LLM_ENDPOINT / LLM_MODEL / LLM_API_KEY。</p>
+          <p>运行记录可在案件版本/运行记录页查看；原始日志在 logs/。</p>
         </Section>
       </div>
     </div>

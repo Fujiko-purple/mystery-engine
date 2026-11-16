@@ -3,7 +3,7 @@
  *
  * 设计边界：
  * - 默认提示词永远留在 src/v4/prompts/*.md 与 prompts.generated.ts，覆盖层只读默认值；
- * - 覆盖只写浏览器 localStorage，不修改默认文件，也不依赖旧 V2 的 /api/prompts；
+ * - 覆盖只写浏览器 localStorage，不修改默认文件，也不依赖旧 V2 提示词接口；
  * - 版本历史按 prompt id 独立保存，最多保留 MAX_V4_PROMPT_VERSIONS 条；
  * - 任何损坏数据都回退默认：整段 JSON 损坏 -> 空覆盖；单条记录损坏 -> 跳过该条；
  * - 所有函数都支持注入 V4PromptStorage，便于 Node 测试与不同宿主复用。

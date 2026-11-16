@@ -18,7 +18,7 @@ mystery-engine：LLM 驱动的文字推理游戏。当前主线是 V4：无 AP�
 npm run dev          # Vite dev server + /api 本地代理
 npm run typecheck
 npm run typecheck:all
-npm test             # 旧 V2 测试 + V4 领域/投影/reducer/prompt/checkpoint/controller 测试
+npm test             # V4 测试链（domain/reducer/prompt-builder/prompt/stream/journal/checkpoint/blueprint/controller/集成）
 npm run build
 ```
 
@@ -29,7 +29,7 @@ npm run build
 - `src/v4/engine`：投影、状态归约、6 工具 Schema、prompt builder、State-Sync、蓝图校验。
 - `src/v4/runtime`：LLM 适配、GameController、CaseInstance 仓库、事务。
 - `src/v4/store.ts`：Zustand 唯一桥；UI 只读 PlayerView。
-- 旧 `src/engine`、`src/store.ts`、旧 `src/ui` 仍在，用于迁移/旧测试/治理中心兼容；不要再往旧路径加新机制。
+- 旧 V2 引擎/旧 store/旧 UI/旧测试已物理删除；不要恢复旧路径，所有新机制只写 `src/v4/`（shared 仅 config/log、通用 UI 组件）。
 
 ## 关键不变量
 
@@ -53,6 +53,8 @@ npm run build
 
 ## 治理中心
 
-- V2 治理代码仍在 `src/governance/`；V4 提示词注册表在 `src/v4/prompts/index.ts`。
-- V4 提示词/Schema 的可视化编辑与版本回退尚未接管，这是明确缺口，不要声称已完成。
-- Trace：`logs/trace.jsonl` 仍由 `src/engine/llm.ts` 写入；V4 调用也带 stage/promptId/turnId。
+- V4 治理/运行记录在 `src/v4/governance/`；V4 提示词注册表在 `src/v4/prompts/index.ts`。
+- V4 提示词已可在 V4 设置中编辑/版本回退；V4 工具 Schema 的可视化治理尚未接管。
+- Trace：`logs/trace.jsonl` 由 V4 LLM 适配层写入；每次调用带 stage/promptId/turnId。
+
+- 2026-11-16：V2/AP 旧引擎、旧 UI、旧测试已删除；仓库只保留 V4 主线（src/v4、V4 UI、scripts/v4-*.ts），旧路径说明待后续文档清理。

@@ -9,10 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "typecheck:all": "tsc --noEmit --project tsconfig.scripts.json",
-    "test": "tsx scripts/pipeline-test.ts && tsx scripts/edge-test.ts && tsx scripts/schema-trace-test.ts && tsx scripts/domain-test.ts && tsx scripts/graph-test.ts && tsx scripts/turn-test.ts && tsx scripts/truth-gate-test.ts && tsx scripts/transcript-test.ts && tsx scripts/prompt-audit-test.ts && tsx scripts/context-test.ts && tsx scripts/operator-test.ts && tsx scripts/qa-failure-test.ts && tsx scripts/narrator-test.ts && tsx scripts/claim-test.ts && tsx scripts/checkpoint-test.ts && tsx scripts/evidence-turn-test.ts && tsx scripts/access-paths-test.ts && tsx scripts/v4-domain-test.ts && tsx scripts/v4-reducer-test.ts && tsx scripts/v4-prompt-builder-test.ts && tsx scripts/v4-prompt-test.ts && tsx scripts/v4-stream-test.ts && tsx scripts/v4-journal-test.ts && tsx scripts/v4-checkpoint-test.ts && tsx scripts/v4-blueprint-validation-test.ts && tsx scripts/v4-controller-test.ts && tsx scripts/v4-prompt-overrides-test.ts && tsx scripts/v4-edge-integration-test.ts && tsx scripts/v4-journal-integration-test.ts && tsx scripts/v4-journal-persistence-test.ts",
-    "test:operator": "tsx scripts/operator-test.ts",
-    "test:schema-trace": "tsx scripts/schema-trace-test.ts",
-    "test:qa": "tsx scripts/qa-failure-test.ts"
+    "test": "tsx scripts/v4-domain-test.ts && tsx scripts/v4-reducer-test.ts && tsx scripts/v4-prompt-builder-test.ts && tsx scripts/v4-prompt-test.ts && tsx scripts/v4-stream-test.ts && tsx scripts/v4-journal-test.ts && tsx scripts/v4-checkpoint-test.ts && tsx scripts/v4-blueprint-validation-test.ts && tsx scripts/v4-controller-test.ts && tsx scripts/v4-prompt-overrides-test.ts && tsx scripts/v4-edge-integration-test.ts && tsx scripts/v4-journal-integration-test.ts && tsx scripts/v4-journal-persistence-test.ts"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -26,7 +23,6 @@
     "vite": "^8.2.0"
   },
   "dependencies": {
-    "lenis": "^1.3.25",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "zustand": "^5.0.14"

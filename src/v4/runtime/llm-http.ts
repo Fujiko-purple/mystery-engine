@@ -1,7 +1,7 @@
 /**
  * V4 独立 LLM HTTP 适配层 —— 多提供商 + 流式输出
  *
- * 从旧 src/engine/llm.ts 复制并去掉旧依赖：
+ * 从旧版引擎复制并去掉旧依赖：
  * - 自带 LlmTool 定义；
  * - 不依赖旧 prompt-loader / tool-schema-registry（trace 的 promptVersion=null、toolSchemaVersions=[]）；
  * - 网络协议、流式解析、失败 dump、无默认 max_tokens 行为与旧实现保持一致。
@@ -404,7 +404,7 @@ export async function fetchModels(cfgOverride?: LlmConfig | LlmProfile): Promise
  * 记录一次完整 LLM 请求上下文(调试用):发送给 AI 的全部 messages + 工具 + 模型 + 该次回复的思维链
  * 思维链(reasoning)能暴露 AI 的误解点,配合上下文精确定位问题
  * 浏览器:经 /api/log 写入 logs/prompts/latest.jsonl(新开局清空);
- * Node 测试:DEBUG_PROMPTS=1 时写 logs/prompts/playtest.jsonl
+ * Node 测试:DEBUG_PROMPTS=1 时写 logs/prompts/debug.jsonl
  */
 async function recordPrompt(
   messages: LlmMessage[],
