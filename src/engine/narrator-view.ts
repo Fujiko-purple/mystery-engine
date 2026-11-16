@@ -32,7 +32,8 @@ export function formatNarratorView(truth: CaseTruth, evidence: readonly Evidence
     accessPathsByEvidenceId.set(id, item.accessPaths)
   }
   for (const e of visible) {
-    lines.push('  · [' + (e.discovered ? '已发现' : e.disclosure) + '] ' + e.label + ' —— ' + e.description)
+    // 带稳定 ID:模型在 submit_turn.unlockedEvidenceIds 里必须引用这个 ID
+    lines.push('  · [' + e.id + '] [' + (e.discovered ? '已发现' : e.disclosure) + '] ' + e.label + ' —— ' + e.description)
     for (const path of accessPathsByEvidenceId.get(e.id) ?? []) {
       const sourceType = String(path?.sourceType ?? '').trim()
       const sourceId = String(path?.sourceId ?? '').trim()

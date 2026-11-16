@@ -37,6 +37,7 @@
 - lose 模式未运行：同一 Key 第一个请求即 402，继续跑没有意义。
 - 2026-11-16 09:14 第二次复跑仍为 402（request_id f7767f72-a480-4c9d-b2fe-86e2b7213036），余额未恢复。
 - 2026-11-16 09:40 第三次复跑仍为 402（request_id 394f811e-93ab-417b-91db-012adc45abc7）；若账户已充值，请确认项目根目录 `.env` 的 `DEEPSEEK_API_KEY` 就是已充值账户的 Key。
+- 2026-11-16 10:15 改用本机 wb2api（`http://127.0.0.1:7863/v1`，`cn:deepseek-v4.1-flash`）跑 win：真实完成场景/真相/6 回合/推理/final-call/judgeClaim，但测试行动未发现 `ev-home`，review.success=false（缺少核心证据 `ev-home`），脚本断言失败。判定链路正常，失败原因是 E2E 行动策略未覆盖该证据，不是判定 bug。
 
 ## 3. 为什么不能签收
 

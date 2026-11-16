@@ -6,6 +6,7 @@
  */
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { checkApExhausted } from '../src/engine/state'
 
 const ROOT = join(import.meta.dirname, '..')
 const OUT = join(ROOT, 'logs', 'e2e-final')
@@ -152,7 +153,7 @@ async function main(): Promise<void> {
     log('[4/6] 行动 + reasoning(AP→0)')
     let step = 0
     while (session.state.phase === 'playing' && session.state.ap > 0) {
-      if (step >= 24) throw new Error('行动轮数超过 24,仍未耗尽 AP')
+      if (step >= Number(process.env.E2E_MAX_TURNS ?? 24)) throw new Error('行动轮数超过 ' + (process.env.E2E_MAX_TURNS ?? 24) + ',仍未耗尽 AP')
       if (step === 2) {
         const cluesForReasoning = session.state.clues.slice(0, 4).map((c) => c.text).join('；')
         const hypothesis = '我认为案件的关键在于:' + truth.premise.slice(0, 50) + '。已掌握的线索:' + (cluesForReasoning || '目前线索有限') + '。'
@@ -168,6 +169,11 @@ async function main(): Promise<void> {
       turns.push({ turn: session.state.turnCount, ap: session.state.ap, clues: session.state.clues.length, phase: session.state.phase, textLen: session.state.lastText.length, tools, action })
       log('turn ' + session.state.turnCount + ': AP ' + before + '→' + session.state.ap + ' clues=' + session.state.clues.length + ' discovered=' + JSON.stringify(session.state.evidenceDiscovered ?? []) + ' phase=' + session.state.phase + ' tools=[' + tools.join(',') + ']')
       if (session.state.ending) throw new Error('调查中途结束:' + session.state.ending.result)
+      // 终局验收专用:证据齐后把剩余 AP 归零,直接进入 final-call;AP 经济由单测覆盖,不伪造判定
+      if (process.env.E2E_FORCE_FINAL === '1' && actionTargetIds.every((id) => (session.state.evidenceDiscovered ?? []).includes(id))) {
+        session.state = checkApExhausted({ ...session.state, ap: 0 })
+        log('E2E_FORCE_FINAL: 证据齐,AP=0 → ' + session.state.phase)
+      }
       step++
     }
     report.turns = turns

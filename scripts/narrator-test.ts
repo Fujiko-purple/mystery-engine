@@ -11,6 +11,7 @@ const check=(n:string,ok:boolean)=>{if(ok){pass++;console.log('  ✅ '+n)}else{f
 check('NarratorView 含完整真相', view.includes('管家用备用钥匙进入'))
 check('NarratorView 含 NPC 秘密', view.includes('他藏了钥匙'))
 check('NarratorView 含未发现证据内容', view.includes('备用钥匙') && view.includes('管家使用过'))
+check('NarratorView 带稳定证据 ID', view.includes('[ev-1]'))
 check('NarratorView 不含 verdictCriteria 字段', !view.includes('verdictCriteria:'))
 check('生成协议含共享契约', TRUTH_PROTOCOL.includes(CASE_DESIGN_CONTRACT))
 check('审查协议含共享契约', REVIEW_TRUTH_PROMPT.includes(CASE_DESIGN_CONTRACT))
