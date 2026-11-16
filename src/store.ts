@@ -428,17 +428,7 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
           turns: st.ending.stats.turnCount,
           clues: st.ending.stats.cluesFound,
           keyClues: st.ending.stats.keyCluesFound,
-          history: (() => {
-            const journal = cur.caseInstanceId ? checkpointStore.getJournal(cur.caseInstanceId) : []
-            if (!journal.length) return [...cur.history]
-            return journal.map((entry) => ({
-              turn: entry.turnNumber,
-              action: entry.player.replace(/^【行动】玩家:/, ''),
-              text: entry.body,
-              reward: null,
-              warning: null,
-            }))
-          })(),
+          history: [...cur.history],
           // 运行数据树关联(LC-11):档案可回溯到 CaseInstance/Branch/Run
           caseInstanceId: cur.caseInstanceId ?? undefined,
           branchId: cur.branchId ?? undefined,
@@ -1052,6 +1042,8 @@ export const useGameStore: UseBoundStore<StoreApi<GameStore>> = create<GameStore
         s.session.messages = []
         s.session.transcript = []
         s.session.runId = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+        const active = useGameStore.getState()
+        if (active.caseInstanceId && active.branchId) checkpointStore.ensureRun(active.caseInstanceId, active.branchId, s.session.runId)
         set(() => ({ history: [], archived: false, endingOpen: false }))
         return s.session.state
       })
