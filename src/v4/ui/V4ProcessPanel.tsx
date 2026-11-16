@@ -1,0 +1,135 @@
+import { useEffect, useMemo, useRef } from 'react'
+import { useV4Store, type ProcessEntry } from '../store'
+import { formatCallForDisplay } from '../governance/journal'
+import { Icon } from '../../ui/Icon'
+import { cx } from '../../ui/cx'
+import { renderAiText } from '../../ui/renderText'
+
+const PROCESS_LABEL: Record<string, string> = {
+  scene_generate: '生成场景候选',
+  truth_generate: '生成案件真相',
+  truth_review: '审查真相',
+  truth_revise: '修正真相',
+  opening: '写开场',
+  turn: '行动回合',
+  state_sync: '同步状态',
+  reasoning: '推理复盘',
+  accuse: '终局裁决',
+  epilogue: '后日谈',
+}
+
+const STAGE_ICON: Record<string, 'sparkles' | 'search' | 'shield' | 'pencil' | 'scroll' | 'brain' | 'scale' | 'refresh' | 'check'> = {
+  scene_generate: 'sparkles',
+  truth_generate: 'sparkles',
+  truth_review: 'shield',
+  truth_revise: 'pencil',
+  opening: 'scroll',
+  turn: 'scroll',
+  state_sync: 'refresh',
+  reasoning: 'brain',
+  accuse: 'scale',
+  epilogue: 'check',
+}
+
+function labelOf(entry: ProcessEntry): string {
+  return PROCESS_LABEL[entry.stage] ?? entry.label ?? entry.stage
+}
+
+function statusMeta(entry: ProcessEntry): { text: string; className: string } {
+  if (entry.status === 'running') return { text: '进行中', className: 'border-violet-400/40 bg-violet-500/10 text-violet-200' }
+  if (entry.status === 'failed') return { text: '失败', className: 'border-red-400/40 bg-red-500/10 text-red-300' }
+  return { text: '完成', className: 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300' }
+}
+
+function durationLabel(entry: ProcessEntry): string {
+  if (entry.durationMs == null) return ''
+  if (entry.durationMs < 1000) return entry.durationMs + 'ms'
+  return (entry.durationMs / 1000).toFixed(1) + 's'
+}
+
+function canReveal(entry: ProcessEntry, ended: boolean): boolean {
+  if (!entry.call) return false
+  // 终局裁决在玩家确认前绝不能把 verdict / reason / 证据判定展示出来。
+  if (entry.stage === 'accuse' && !ended) return false
+  return true
+}
+
+export function V4ProcessPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const process = useV4Store((s) => s.process)
+  const session = useV4Store((s) => s.session)
+  const streamText = useV4Store((s) => s.streamText)
+  const thinkingStream = useV4Store((s) => s.thinkingStream)
+  const busy = useV4Store((s) => s.busy)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const entries = useMemo(() => process.slice().sort((a, b) => a.startedAt - b.startedAt), [process])
+  const running = entries.find((entry) => entry.status === 'running')
+  const ended = !!session.state.ending
+
+  useEffect(() => {
+    if (!open) return
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [open, entries.length, running?.id])
+
+  if (!open) return null
+  return (
+    <div className="fixed inset-0 z-[58] flex justify-end bg-black/35 backdrop-blur-[2px]" onClick={onClose}>
+      <aside className="flex h-full w-full max-w-[480px] flex-col border-l border-slate-700/80 bg-slate-950/95 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
+          <div>
+            <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100"><Icon name="scroll" size={16} className="text-violet-300" />推理过程</h2>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">按发生顺序展示模型阶段、工具调用与生成内容；内容默认折叠，展开可能剧透。</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-lg border border-slate-800 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">关闭</button>
+        </header>
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          {entries.length === 0 && <div className="rounded-xl border border-dashed border-slate-800 px-4 py-8 text-center text-xs leading-6 text-slate-500">还没有过程记录。开始生成案件或行动后，这里会按阶段显示。</div>}
+          <ol className="relative space-y-3 before:absolute before:bottom-2 before:left-[15px] before:top-2 before:w-px before:bg-slate-800">
+            {entries.map((entry) => {
+              const meta = statusMeta(entry)
+              const isRunning = entry.status === 'running'
+              return (
+                <li key={entry.id} className="relative pl-9">
+                  <span className={cx('absolute left-1.5 top-2 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950', isRunning ? 'border-violet-400/60 text-violet-200' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}>
+                    <Icon name={STAGE_ICON[entry.stage] ?? 'sparkles'} size={13} />
+                  </span>
+                  <div className={cx('rounded-xl border bg-slate-900/50', isRunning ? 'border-violet-500/30' : 'border-slate-800/80')}>
+                    <div className="flex flex-wrap items-center gap-2 px-3 pt-2.5">
+                      <span className="text-[12px] font-medium text-slate-200">{labelOf(entry)}</span>
+                      <span className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', meta.className)}>{meta.text}</span>
+                      {entry.durationMs != null && <span className="text-[9px] tabular-nums text-slate-600">{durationLabel(entry)}</span>}
+                      {entry.tools?.length ? <span className="text-[9px] text-slate-500">工具：{entry.tools.join(' / ')}</span> : null}
+                    </div>
+                    <div className="px-3 pb-3 pt-2">
+                      {isRunning && (
+                        <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 px-2.5 py-2">
+                          <div className="flex items-center gap-1.5 text-[10px] text-violet-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-300" />模型正在处理，完成后会在这里留下可折叠记录。</div>
+                          {streamText && <div className="mt-2 max-h-32 overflow-y-auto whitespace-pre-wrap text-[11px] leading-6 text-slate-300">{renderAiText(streamText)}</div>}
+                          {thinkingStream && <details className="mt-2"><summary className="cursor-pointer text-[10px] text-slate-500">查看思考流</summary><div className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap text-[10px] leading-5 text-slate-500">{thinkingStream}</div></details>}
+                        </div>
+                      )}
+                      {!isRunning && entry.call && canReveal(entry, ended) && (
+                        <details className="group">
+                          <summary className="cursor-pointer list-none text-[10px] text-slate-500 transition hover:text-violet-200">
+                            <span className="inline-flex items-center gap-1"><Icon name="scroll" size={11} />展开生成内容 / 工具上下文</span>
+                            <span className="ml-1 text-slate-700 group-open:hidden">（可能剧透）</span>
+                          </summary>
+                          <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 font-mono text-[10px] leading-5 text-slate-400">{formatCallForDisplay(entry.call)}</pre>
+                        </details>
+                      )}
+                      {!isRunning && entry.call && !canReveal(entry, ended) && <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 text-[10px] leading-5 text-amber-200/80">裁决已返回，等待你在确认卡确认；判定内容在结算前不会展示。</p>}
+                      {!isRunning && !entry.call && <p className="text-[10px] text-slate-600">未保留该阶段的调用明细。</p>}
+                    </div>
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+        <footer className="shrink-0 border-t border-slate-800 px-4 py-2 text-[9px] text-slate-600">
+          {busy ? (running ? '当前阶段：' + labelOf(running) : '模型正在处理…') : '当前没有进行中的模型调用。'}
+        </footer>
+      </aside>
+    </div>
+  )
+}

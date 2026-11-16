@@ -6,6 +6,7 @@ import { V4Lobby, V4SceneSelect, V4DifficultySelect } from './V4Screens'
 import { V4Game } from './V4Game'
 import { V4Hud, V4ErrorBanner, V4Thinking } from './V4Hud'
 import { V4VerdictModal, V4ReasoningModal, V4TimelineModal, V4ArchiveModal, V4EndingModal, V4RunLogModal } from './V4Modals'
+import { V4ProcessPanel } from './V4ProcessPanel'
 
 export function V4App() {
   const phase = useV4Store((s) => s.session.state.phase)
@@ -17,6 +18,7 @@ export function V4App() {
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [logOpen, setLogOpen] = useState(false)
   const [endingOpen, setEndingOpen] = useState(false)
+  const [processOpen, setProcessOpen] = useState(false)
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
@@ -34,7 +36,7 @@ export function V4App() {
   if (!ready) return <V4Background><div className="flex min-h-[50vh] items-center justify-center text-sm text-slate-500">正在打开档案…</div></V4Background>
   return (
     <V4Background wide={inGame}>
-      <V4Hud onArchive={() => setArchiveOpen(true)} />
+      <V4Hud onArchive={() => setArchiveOpen(true)} onProcess={() => setProcessOpen(true)} />
       <V4ErrorBanner />
       <V4Thinking />
       {phase === 'lobby' && <V4Lobby />}
@@ -46,6 +48,7 @@ export function V4App() {
       <V4TimelineModal open={timelineOpen} onClose={() => setTimelineOpen(false)} />
       <V4ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
       <V4RunLogModal open={logOpen} onClose={() => setLogOpen(false)} />
+      <V4ProcessPanel open={processOpen} onClose={() => setProcessOpen(false)} />
       <V4EndingModal open={endingOpen && phase === 'ended'} onClose={() => setEndingOpen(false)} onTimeline={() => setTimelineOpen(true)} />
     </V4Background>
   )

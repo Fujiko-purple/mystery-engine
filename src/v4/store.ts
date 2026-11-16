@@ -31,7 +31,20 @@ import {
 import type { TranscriptEntry } from './domain/transcript'
 import type { TurnCheckpoint } from './domain/checkpoint'
 import type { V4Callbacks } from './runtime/game-controller'
+import type { JournalCall } from './governance/journal'
 import { saveV4Journal } from './runtime/journal-store'
+
+export interface ProcessEntry {
+  id: string
+  stage: string
+  label: string
+  status: 'running' | 'done' | 'failed'
+  startedAt: number
+  endedAt?: number
+  durationMs?: number
+  tools?: string[]
+  call?: JournalCall
+}
 
 export interface PendingUnderstanding {
   rawText: string
@@ -57,6 +70,8 @@ interface V4StoreState {
   checkpoints: TurnCheckpoint[]
   /** 当前 Run 的人话运行记录（calls/turns/events）；无记录时 UI 回退 transcript 时间线 */
   journal: V4Journal
+  /** 当前会话的实时阶段时间线（含尚未写入 journal 的生成/审查） */
+  process: ProcessEntry[]
 
   init(): void
   restoreLatest(): boolean
@@ -112,6 +127,24 @@ function persistJournal(session: V4Session): void {
   saveV4Journal(journalOf(session), session.caseInstanceId, session.runId)
 }
 
+function processFromJournal(journal: V4Journal): ProcessEntry[] {
+  return journal.calls.map((call, index) => {
+    const startedAt = Date.parse(call.startedAt)
+    const started = Number.isFinite(startedAt) ? startedAt : Date.now() + index
+    return {
+      id: 'journal-' + call.turnId + '-' + call.stage + '-' + index,
+      stage: call.stage,
+      label: stageLabelOf(call.stage),
+      status: call.ok ? 'done' : 'failed',
+      startedAt: started,
+      endedAt: started + (call.durationMs ?? 0),
+      durationMs: call.durationMs,
+      tools: call.tools,
+      call,
+    }
+  })
+}
+
 function journalOf(session: V4Session): V4Journal {
   return {
     calls: [...session.journal.calls],
@@ -154,14 +187,54 @@ export const useV4Store = create<V4StoreState>((set, get) => {
   /** 统一异步包装：busy/错误/流式状态，失败保留 controller 已回滚的状态。 */
   async function run(fn: (session: V4Session, callbacks: V4Callbacks) => Promise<unknown>): Promise<void> {
     if (get().busy) return
-    set({ busy: true, error: null, thinkingStream: '', streamText: '', stageLabel: '准备中…' })
+    set((state) => ({
+      busy: true,
+      error: null,
+      thinkingStream: '',
+      streamText: '',
+      stageLabel: '准备中…',
+      process: state.process.map((entry) => entry.status === 'running' ? { ...entry, status: 'failed' as const, endedAt: Date.now() } : entry),
+    }))
     const session = get().session
     const callbacks: V4Callbacks = {
       onText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
       onReasoning: (delta) => set((state) => ({ thinkingStream: state.thinkingStream + delta })),
-      onStage: (stage) => set({ stageLabel: stageLabelOf(stage) }),
+      onStage: (stage) => set((state) => ({
+        stageLabel: stageLabelOf(stage),
+        process: [...state.process, {
+          id: stage + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          stage,
+          label: stageLabelOf(stage),
+          status: 'running' as const,
+          startedAt: Date.now(),
+        }],
+      })),
       onStateSync: () => set({}),
-      onCall: (call) => appendJournalCall(session, call),
+      onCall: (call) => {
+        appendJournalCall(session, call)
+        set((state) => {
+          const entries = [...state.process]
+          let index = -1
+          for (let i = entries.length - 1; i >= 0; i--) {
+            if (entries[i].status === 'running' && entries[i].stage === call.stage) { index = i; break }
+          }
+          const endedAt = Date.parse(call.startedAt) + (call.durationMs ?? 0)
+          const completed: ProcessEntry = {
+            id: index >= 0 ? entries[index].id : 'call-' + call.turnId + '-' + call.stage + '-' + entries.length,
+            stage: call.stage,
+            label: stageLabelOf(call.stage),
+            status: call.ok ? 'done' : 'failed',
+            startedAt: index >= 0 ? entries[index].startedAt : Date.parse(call.startedAt) || Date.now(),
+            endedAt: Number.isFinite(endedAt) ? endedAt : Date.now(),
+            durationMs: call.durationMs,
+            tools: call.tools,
+            call,
+          }
+          if (index >= 0) entries[index] = completed
+          else entries.push(completed)
+          return { process: entries }
+        })
+      },
     }
     try {
       await fn(session, callbacks)
@@ -189,6 +262,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     thinkingStream: '',
     streamText: '',
     stageLabel: '',
+    process: [],
     pendingUnderstanding: null,
     truthView: null,
     checkpoints: [],
@@ -196,7 +270,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
 
     init() {
       const session = newV4Session()
-      set({ ...snapshot(session), busy: false, error: null, thinkingStream: '', streamText: '', stageLabel: '' })
+      set({ ...snapshot(session), process: [], busy: false, error: null, thinkingStream: '', streamText: '', stageLabel: '' })
     },
 
     restoreLatest() {
@@ -204,7 +278,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       try {
         const restored = resumeLatestV4Case(current)
         if (!restored) return false
-        set({ ...snapshot(restored), busy: false, error: null })
+        set({ ...snapshot(restored), process: processFromJournal(restored.journal), busy: false, error: null })
         return true
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -216,7 +290,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       const current = get().session
       try {
         const restored = resumeV4Case(current, caseInstanceId)
-        set({ ...snapshot(restored), busy: false, error: null })
+        set({ ...snapshot(restored), process: processFromJournal(restored.journal), busy: false, error: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -272,7 +346,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       const session = get().session
       try {
         const branched = branchFromCheckpoint(session, checkpointId, title)
-        set({ ...snapshot(branched), error: null })
+        set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -282,7 +356,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       const session = get().session
       try {
         const switched = switchV4Branch(session, branchId)
-        set({ ...snapshot(switched), error: null })
+        set({ ...snapshot(switched), process: processFromJournal(switched.journal), error: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }

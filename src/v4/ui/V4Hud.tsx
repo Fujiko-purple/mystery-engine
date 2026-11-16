@@ -10,7 +10,7 @@ function DifficultyBadge({ difficulty }: { difficulty: string }) {
   return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] ${color}`}><Icon name="cog" size={10} />{difficulty}</span>
 }
 
-export function V4Hud({ onArchive }: { onArchive: () => void }) {
+export function V4Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess: () => void }) {
   const view = useV4Store((s) => s.view)
   const session = useV4Store((s) => s.session)
   const busy = useV4Store((s) => s.busy)
@@ -38,6 +38,9 @@ export function V4Hud({ onArchive }: { onArchive: () => void }) {
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">{theme === 'dark' ? '日间' : '夜间'}</span>
         </button>
         <V4ModelSwitcher busy={busy} />
+        <button type="button" onClick={onProcess} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="推理过程 / 模型阶段">
+          <Icon name="scroll" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">过程</span>
+        </button>
         <button type="button" onClick={onArchive} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="案件版本 / 档案">
           <Icon name="archive" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">案件版本</span>
         </button>
