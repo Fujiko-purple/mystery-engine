@@ -22,7 +22,7 @@ export interface LlmProfile {
   name: string
   /** API 基础地址:OpenAI 兼容填到 /v1 为止;Anthropic 填域名 */
   baseUrl: string
-  /** API Key(留空 = 默认端点回退 .env 的 Key;自定义端点无 Key 也可) */
+  /** API Key(玩家在 UI 配置;留空 = 默认端点回退本机环境变量,交付版不预置) */
   apiKey: string
   /** 该配置的模型目录(顺序即展示顺序) */
   models: LlmModel[]

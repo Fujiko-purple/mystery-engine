@@ -2,6 +2,7 @@ import { chatCompletion, type LlmMessage } from './llm'
 import type { LlmTool } from './tool-def'
 import { loadPrompt } from './prompt-loader'
 import { buildEvidenceSnapshot, createEvidenceRegistryForState } from './evidence'
+import { getLlmStageParams } from '../config'
 import { JudgmentEngine } from '../domain/judgment-engine'
 import type { CaseTruth, ClaimVerdict } from './types'
 import { accuse } from './game'
@@ -103,9 +104,9 @@ export async function judgeClaim(
       {
         stage: 'judge_claim',
         promptId: 'judge-claim',
-        temperature: 0,
-        // 判定调用需要同时输出结构字段;推理模型 900 tokens 可能被思考耗尽导致 submit_verdict 缺失
-        maxTokens: 4096,
+        // 判定调用需要同时输出结构字段;默认 4096 是「单次输出上限」,可由模型路由 judge_claim 阶段覆盖
+        temperature: getLlmStageParams('judge_claim').temperature ?? 0,
+        maxTokens: getLlmStageParams('judge_claim').maxTokens ?? 4096,
         runId: session.runId,
         turn: session.state.turnCount,
       },

@@ -92,7 +92,7 @@ mystery-engine/
 │   ├── QA总报告.md          # ★ 四方向 QA 结果与修复
 │   ├── qa-state.md / qa-llm.md / qa-ui.md / qa-failure.md
 │   └── 操作手册.md          # ★ 新人第一次操作:设置页/流程画布/提示词/Schema/排错
-├── .env                    # DEEPSEEK_API_KEY(已被 .gitignore 排除,绝不入库)
+├── .env                    # 可选:仅本地开发兜底,已被 .gitignore 排除;交付版不预置任何 Key
 ├── config/
 │   ├── system-prompt.md    # ★ 游戏风味规则(用户可编辑,前端编辑器读写)
 │   ├── prompt-overrides.json # 治理中心的阶段提示词覆盖(空=用代码默认值)
@@ -302,7 +302,7 @@ mystery-engine/
 ```
 
 - **风格前缀前端可编辑**(外观设置「场景配图」输入框,存 localStorage):引擎统一拼在每张图前,剧情 AI 不需要看到它——AI 只负责画面内容,画风由引擎统一(避免 AI 重复抄写风格词导致浪费/风格漂移)
-- **服务接入前端可配**(外观设置「生图服务」):通义万相(默认,key 留空回退 .env)/OpenAI 兼容自定义端点(需自带 key,SSRF 防护)/免费兜底,模型与端点可填——**换生图 AI 无需改代码**;**「测试连接」按钮**验证 key/端点(不发实际生图)
+- **服务接入前端可配**(外观设置「生图服务」):通义万相(默认,Key 在 UI 配置)/OpenAI 兼容自定义端点(需自带 key,SSRF 防护)/免费兜底,模型与端点可填——**换生图 AI 无需改代码**;**「测试连接」按钮**验证 key/端点(不发实际生图)
 - **关键时配图**:触发条件从「切换场景」放宽到「新场景/关键地点/重要环境/重大发现时」(实证:AI 思维链「还在7号包厢内不算新场景,可以不加」→ 一局只 1 张图);`scene_prompt` 结构化【地点+光线+氛围+关键物证+视角】贴合正文细节,生图更精准
 - **开关关闭时 AI 完全不知配图**:开关关 → 隐藏 `add_scene_image` 工具 + 协议引导句(占位符替换为空),AI 不白调工具、不浪费 token
 - **去重**:按完整 prompt——同描述不重复生成;AI 新描述/切场景自动重新生成;失败图卡「点击重试」重发当前描述
@@ -359,7 +359,7 @@ npx tsx scripts/truth-live-test.ts [难度] # 真实预生成案件:验证 AI �
 npx tsx scripts/focused-misleading.ts [难度] # 聚焦误导:真实预生成+玩家只钻可疑对象,验证反转概率路径(难度同上,默认标准)
 
 # ── 场景配图(生图)配置 ──
-# .env 填 DASHSCOPE_API_KEY=sk-xxx(阿里云百炼/通义万相,与 deepseek-eyes 识图同平台)
+# 本地开发可选:在 UI「生图服务」填 DASHSCOPE_API_KEY(不要写进仓库/交付环境)
 # 可选环境变量:IMAGE_GEN_PROVIDER=dashscope(默认)|pollinations(免费兜底,中文支持不稳,仅体验)
 #   IMAGE_GEN_MODEL=qwen-image-3.0-pro(DashScope 生图模型)
 # 前端「外观设置 → 场景配图」开关打开即生效;无 key 时打开会提示「未配置」而非报错
@@ -367,7 +367,7 @@ npx tsx scripts/focused-misleading.ts [难度] # 聚焦误导:真实预生成+�
 # 免费档 429 限流频繁(实测 3/4 次限流)、单张 30-100 秒——引擎自动重试一次,仍失败图卡显示「点击重试」
 ```
 
-API Key 放在 `.env`(`DEEPSEEK_API_KEY=sk-xxx`),由 Vite dev server 代理注入,前端代码零密钥、无 CORS 问题。前端「⚙️ API」面板保存多套配置(地址 / Key / 模型目录),模型目录可获取、改名、删除、拖拽排序;游玩时用顶部「模型」按钮选择「配置 + 模型」(不预设厂商,协议按地址与模型自动识别;Key 存 localStorage)。Key 留空时只有默认端点会用 .env 的 DEEPSEEK_API_KEY;自定义端点(含本地 Ollama)无 Key 也能连。
+玩家的 API Key 应在「⚙️ API」面板配置(地址 / Key / 模型目录),存浏览器 localStorage;前端代码不预置任何 Key,交付环境也不需要 `.env`。`.env` 只用于本地开发可选兜底,且已被 `.gitignore` 排除。Key 留空时只有默认端点会尝试读取本机环境变量;自定义端点(含本地 Ollama)无 Key 也能连。
 
 游玩排查看 `logs/latest-game.jsonl`:每回合一行,含时间/阶段/回合/动作/工具调用名/AP/线索数/正文前 2000 字(回合级摘要;系统报错在 dev server 控制台)。
 调试记录在 `logs/prompts/`:`latest.jsonl` = 每次 LLM 请求的全量上下文(精确复现 AI 看到的一切);`chat.jsonl` = 增量对话流(每条消息一次+思维链,像聊天记录,看 AI 思考轨迹)。排查「AI 为什么这么写」时把这两个文件交给开发者。

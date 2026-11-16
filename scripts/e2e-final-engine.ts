@@ -13,7 +13,9 @@ const OUT = join(ROOT, 'logs', 'e2e-final')
 mkdirSync(OUT, { recursive: true })
 
 function loadEnv(): void {
-  const text = readFileSync(join(ROOT, '.env'), 'utf8')
+  // .env 只是本地开发可选的便捷文件;交付版不预置 Key,玩家在 UI 配置提供商
+  let text = ''
+  try { text = readFileSync(join(ROOT, '.env'), 'utf8') } catch { /* 没有 .env 时完全依赖外部 LLM_* 环境变量 */ }
   for (const line of text.split(/\r?\n/)) {
     const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line)
     if (!m) continue
