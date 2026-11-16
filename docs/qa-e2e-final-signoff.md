@@ -3,7 +3,7 @@
 - 日期：2026-11-16
 - 基线：master（`05392b9` 之后的终局修复提交）
 - 目标：真实模型跑通 win / lose 两条最终指控路径，并签收
-- 结论：**签收通过（终局链路）**；AP 经济/长时间自然耗尽不是本轮验收目标（由单测覆盖）
+- 结论：**历史基线签收通过（终局链路）**；2026-11-16 15:xx 数据层/flow 重构后的复测见第 5 节。lose 已复测通过；win 当前未复签，原因是真实模型未稳定登记 required 证据，不是终局结构失败。AP 经济/长时间自然耗尽不是本轮验收目标（由单测覆盖）
 
 ## 1. 签收记录
 
@@ -61,6 +61,29 @@
 | floor=0 被抬到 1 | resolveEvidenceFloor 保留 0 | claim-test 覆盖 |
 | 模型不登记核心证据 | NarratorView 暴露证据 ID；回合注入「可发现证据菜单」；ACTION_PROTOCOL 要求 unlockedEvidenceIds；save_case_outline 清理冲突 alias | evidence-turn 8 通过 / access-paths 37 通过 |
 | judge 输出被 max_tokens 截断 | judgeClaim 不再写死 900/4096；未配置时省略 `max_tokens`，使用厂商默认值 | win/lose 真实运行 |
+
+## 5. 2026-11-16 重构后复测（重要）
+
+数据层 RunJournal / stateJournal / flow 重构后，用同一 wb2api 模型重新跑终局：
+
+- **lose：13/13 通过**（16:11，`logs/e2e-final/engine-lose.json`）
+- **win：未通过复签**
+  - 第一次：required 缺 `ev-2`，`review.success=false`
+  - 第二次：required 缺 `ev-4`，AP 自然耗尽后 `final-call`，`review.success=false`
+  - 第三次：加 `E2E_AP_OVERRIDE=20` 后仍长时间未登记 required 证据，手动终止
+- 失败点不是 `judgeClaim`/`accuseWithClaim`/归档，而是**真实模型没有稳定把发现的物证写入 `submit_turn.unlockedEvidenceIds`**，导致 evidence floor 不满足。
+- 因此当前不能沿用旧的「win/lose 均已签收」结论；需要先修证据发现稳定性，再重跑 win。
+
+复测辅助开关（仅测试，不是产品逻辑）：
+
+    $env:E2E_AP_OVERRIDE="20"   # 给 E2E 更多行动点,验证终局结构
+    $env:E2E_MAX_TURNS="40"
+
+下一步 P1：
+
+1. 定位模型为何在明确调查 ev-4/ev-2 的行动下仍不调用 `unlockedEvidenceIds`；
+2. 强化 `ACTION_PROTOCOL` / 可发现证据菜单 / 回合后校验（未登记时提示模型补登）；
+3. 重跑 win，直到 required 全部发现且 `review.success=true`。
 
 ## 4. 历史记录（非当前状态）
 

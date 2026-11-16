@@ -126,6 +126,11 @@ async function main(): Promise<void> {
 
     log('[3/6] startGame')
     await startGame(session, '标准', callbacks)
+    const apOverride = Number(process.env.E2E_AP_OVERRIDE ?? 0)
+    if (Number.isFinite(apOverride) && apOverride > 0) {
+      session.state = { ...session.state, ap: apOverride, maxAp: Math.max(session.state.maxAp, apOverride) }
+      log('E2E_AP_OVERRIDE: ap=' + session.state.ap + ' maxAp=' + session.state.maxAp)
+    }
     log('opening: phase=' + session.state.phase + ' ap=' + session.state.ap + ' clues=' + session.state.clues.length + ' text=' + session.state.lastText.length)
 
     const genericActions = [
@@ -141,14 +146,14 @@ async function main(): Promise<void> {
       if (missingTargets.length) {
         const id = missingTargets[0]
         const evidence = evidenceById.get(id)
-        const label = evidence?.evidence ?? id
+        const label = String(evidence?.evidence ?? id).replace(/\s+/g, ' ').slice(0, 64)
         const unlockedScene = evidence?.unlock?.requiredScene
         const npc = evidence?.unlock?.requiredNpc
-        const sceneHint = unlockedScene && unlockedScene !== session.state.sceneName ? '我前往「' + unlockedScene + '」,在那里' : '我前往这条线索指向的地点(如果不在当前场景),在那里'
+        const sceneHint = unlockedScene && unlockedScene !== session.state.sceneName ? '我前往「' + unlockedScene + '」,' : ''
         return (
-          '自由行动:' + sceneHint + '针对「' + label + '」展开调查:检查相关物品、痕迹和记录,' +
-          (npc ? '找到' + npc + '追问' : '并向在场的人追问') +
-          '它的来历与矛盾;把看到和听到的细节都记下来。'
+          '自由行动:' + sceneHint + '我直接检查与「' + label + '」对应的具体物证/记录' +
+          (npc ? ',并找到' + npc + '确认' : ',并向在场的人确认') +
+          ';把新看到的关键事实记下来。'
         )
       }
       return genericActions[step % genericActions.length]
@@ -183,7 +188,8 @@ async function main(): Promise<void> {
     report.turns = turns
 
     log('final-call check: phase=' + session.state.phase + ' ap=' + session.state.ap + ' accuseAvailable=' + session.state.mindPalace.accuseAvailable + ' mode=' + session.state.mindPalace.mode)
-    assert('phase-final-call', session.state.phase === 'final-call', '预期 final-call,实际 ' + session.state.phase)
+    // AP 归零且指控入口已开放即视为终局就绪:complete 推理会让 accuseAvailable=true 而不强制切 final-call
+    assert('final-call-or-accuse-ready', session.state.phase === 'final-call' || (session.state.ap <= 0 && session.state.mindPalace.accuseAvailable), '预期 final-call 或 AP=0+accuseAvailable,实际 phase=' + session.state.phase + ' ap=' + session.state.ap + ' accuseAvailable=' + session.state.mindPalace.accuseAvailable)
     assert('ap-zero', session.state.ap <= 0, '预期 AP<=0,实际 ' + session.state.ap)
 
     const discoveredIds = [...(session.state.evidenceDiscovered ?? [])]
