@@ -19,7 +19,7 @@ export function V4Hud({ onArchive }: { onArchive: () => void }) {
   const setTheme = useGameStore((s) => s.setTheme)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<TabId>('overview')
-  const caseName = view?.caseName || session.selectedCaseName || (session.state.phase === 'lobby' ? '雾隐档案' : '')
+  const caseName = view?.caseName || session.selectedCaseName || (session.state.phase === 'lobby' ? '推理游戏引擎' : '')
   const sceneName = view?.premise.sceneName || session.state.sceneName
   const difficulty = session.state.difficulty
   const turnCount = view?.turnCount ?? session.state.turnCount
@@ -47,8 +47,8 @@ export function V4Hud({ onArchive }: { onArchive: () => void }) {
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">{theme === 'dark' ? '日间' : '夜间'}</span>
         </button>
         <ModelSwitcher />
-        <button type="button" onClick={onArchive} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="案件档案">
-          <Icon name="archive" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">档案</span>
+        <button type="button" onClick={onArchive} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="案件版本 / 档案">
+          <Icon name="archive" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">案件版本</span>
         </button>
         <button type="button" onClick={() => { setSettingsTab('overview'); setSettingsOpen(true) }} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="设置 / 治理中心">
           <Icon name="cog" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">设置</span>

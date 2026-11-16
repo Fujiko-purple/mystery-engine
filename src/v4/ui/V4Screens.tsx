@@ -12,28 +12,51 @@ export function V4Lobby() {
   const hasSaved = session.store.listCases().length > 0
 
   return (
-    <div className="mx-auto flex min-h-[60vh] max-w-3xl flex-col items-center justify-center text-center">
-      <div className="mb-8 inline-flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-400/30 bg-amber-400/10 text-amber-300">
-        <Icon name="search" size={30} />
+    <div className="relative flex min-h-[60vh] flex-col items-center justify-center px-4">
+      <div className="relative w-full max-w-lg">
+        <div
+          className="relative rounded-2xl border border-amber-200/25 bg-slate-900/50 shadow-xl backdrop-blur-md"
+          style={{ animation: 'lobby-rise 0.6s ease-out both' }}
+        >
+          <div className="flex items-baseline justify-between border-b border-amber-200/15 px-8 pb-3.5 pt-6">
+            <span className="text-xs font-semibold tracking-widest text-amber-200/90">卷宗编号 · 未登记</span>
+            <span className="text-[9px] uppercase tracking-[0.35em] text-slate-400/80">Mystery File</span>
+          </div>
+
+          <div className="px-8 pb-7 pt-10 text-center">
+            <h1 className="text-4xl font-extrabold tracking-[0.12em] text-amber-50">推理游戏引擎</h1>
+            <div className="mt-5 flex items-center justify-center gap-2">
+              <span className="h-px w-12 bg-amber-100/25" />
+              <span className="h-1.5 w-1.5 rotate-45 bg-red-700/80" />
+              <span className="h-px w-12 bg-amber-100/25" />
+            </div>
+            <p className="mt-5 text-sm tracking-widest text-slate-300/80">
+              AI 驱动的沉浸式文字推理 · 每个案件都是全新的
+            </p>
+          </div>
+
+          <div className="border-t border-white/10 px-8 py-7 text-center">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void requestScenes()}
+              className="btn-bounce rounded-full bg-gradient-to-r from-rose-300 to-pink-400 px-14 py-3.5 text-lg font-bold tracking-[0.2em] text-rose-950 shadow-lg transition-colors duration-200 hover:brightness-95 disabled:opacity-50"
+            >
+              {busy ? '正在生成案件…' : '开 始 游 戏'}
+            </button>
+            {hasSaved && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => { restoreLatest() }}
+                className="mt-4 block w-full text-center text-[11px] text-slate-500 transition hover:text-amber-200 disabled:opacity-50"
+              >
+                继续上次调查
+              </button>
+            )}
+          </div>
+        </div>
       </div>
-      <h1 className="text-3xl font-bold tracking-wide text-slate-100 sm:text-4xl">雾隐档案</h1>
-      <p className="mt-3 max-w-xl text-sm leading-7 text-slate-400">
-        没有行动点，也没有倒计时。你可以自由地追问、试探、走动和犯错；
-        真正会留下代价的，是你在这个世界里的行为。
-      </p>
-      <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-        <button type="button" disabled={busy} onClick={() => void requestScenes()}
-          className="rounded-xl bg-violet-600 px-7 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-950/30 transition hover:bg-violet-500 disabled:opacity-50">
-          {busy ? '正在生成卷宗…' : '开始新的调查'}
-        </button>
-        {hasSaved && (
-          <button type="button" disabled={busy} onClick={() => { restoreLatest() }}
-            className="rounded-xl border border-slate-700 px-6 py-3 text-sm font-semibold text-slate-300 transition hover:border-slate-500 hover:text-slate-100 disabled:opacity-50">
-            继续上次
-          </button>
-        )}
-      </div>
-      <p className="mt-6 text-[11px] text-slate-600">进度保存在本机；可在「档案」里导出或导入。</p>
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { GameBackground } from '../../ui/layout'
+import { useGameStore } from '../../store'
 import { useV4Store } from '../store'
 import { V4Lobby, V4SceneSelect, V4DifficultySelect } from './V4Screens'
 import { V4Game } from './V4Game'
@@ -19,6 +20,7 @@ export function V4App() {
 
   useEffect(() => {
     restoreLatest()
+    void useGameStore.getState().loadWallpapers()
     setReady(true)
   }, [restoreLatest])
 
