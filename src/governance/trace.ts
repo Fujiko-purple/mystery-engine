@@ -18,6 +18,8 @@ export interface TraceCall {
   ts?: string
   runId?: string | null
   turn?: number | null
+  /** 本轮/本操作唯一 id(避免推理与行动同回合号串台) */
+  turnId?: string | null
   stage?: string
   promptId?: string | null
   promptVersion?: number | null
@@ -43,6 +45,8 @@ export interface TraceTurn {
   ts?: string
   runId?: string
   turn?: number
+  /** 本轮/本操作唯一 id */
+  turnId?: string
   phase?: string
   action?: string
   options?: string[]
@@ -67,6 +71,8 @@ export interface TraceTurn {
   stateDiff?: StateDiffEntry[]
 }
 
+export type RunStatus = 'win' | 'lose' | 'social-fail' | 'playing' | 'abandoned'
+
 export interface RunSummary {
   runId: string
   calls: TraceCall[]
@@ -79,6 +85,8 @@ export interface RunSummary {
   models: string[]
   stages: string[]
   totalDurationMs: number
+  /** 对局状态:胜/败/社交失败/进行中/未形成有效对局 */
+  status: RunStatus
 }
 
 export interface RunExport {
@@ -175,6 +183,13 @@ export function buildRuns(calls: TraceCall[], turns: TraceTurn[]): RunSummary[] 
     const all = [...bucket.calls, ...bucket.turns]
     const tsList = all.map((x) => String(x.ts ?? '')).filter(Boolean).sort()
     const lastTurn = bucket.turns[bucket.turns.length - 1]
+    const result = lastTurn?.ending
+    const status: RunStatus =
+      result === 'win' || result === 'lose' || result === 'social-fail'
+        ? result
+        : bucket.turns.length > 1
+          ? 'playing'
+          : 'abandoned'
     runs.push({
       runId,
       calls: bucket.calls,
@@ -187,6 +202,7 @@ export function buildRuns(calls: TraceCall[], turns: TraceTurn[]): RunSummary[] 
       models: unique(bucket.calls.map((c) => String(c.model ?? ''))),
       stages: unique(bucket.calls.map((c) => String(c.stage ?? ''))),
       totalDurationMs: bucket.calls.reduce((sum, c) => sum + (Number.isFinite(c.durationMs) ? Number(c.durationMs) : 0), 0),
+      status,
     })
   }
   runs.sort((a, b) => (a.endTs < b.endTs ? 1 : -1))

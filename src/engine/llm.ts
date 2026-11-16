@@ -64,9 +64,10 @@ interface ChatOptions {
   stage?: string
   /** 治理中心:提示词 id(如 action-protocol) */
   promptId?: string
-  /** 治理中心:本局 id / 回合号 */
+  /** 治理中心:本局 id / 回合号 / 本轮唯一 id */
   runId?: string
   turn?: number
+  turnId?: string
   /** 测试连接等场景:不写 trace/prompt 日志 */
   silent?: boolean
 }
@@ -451,6 +452,7 @@ async function recordTrace(
     ts: new Date().toISOString(),
     runId: opts.runId ?? null,
     turn: opts.turn ?? null,
+    turnId: opts.turnId ?? null,
     stage: opts.stage ?? 'unknown',
     promptId: opts.promptId ?? null,
     promptVersion,

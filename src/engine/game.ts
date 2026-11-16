@@ -502,7 +502,7 @@ async function runTurnInner(
     // 终局守卫:工具已把 phase 置为 ended(accuse/负面满→社交失败)后,不再发起新的 AI 请求
     if (session.state.phase === 'ended') break
     const binding = stageBinding(stage, ({ turn: 'action-protocol', opening: 'start-game-prompt', scene_generate: 'scene-protocol', reasoning: 'reasoning-prompt', accuse: 'accuse-prompt' } as Record<string, string>)[stage] ?? '')
-    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session, stage), await gameTools(session, stage), { stage, promptId: binding.promptId, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
+    const { content, toolCalls, reasoning, truncated: isTruncated } = await chatCompletion(await buildMessages(session, stage), await gameTools(session, stage), { stage, promptId: binding.promptId, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount, turnId: session.state.turnId }, callbacks, binding.cfg)
     truncated = truncated || !!isTruncated
     // 记录思维链(取最后一次回复的,供前端诊断查看)
     if (reasoning) finalReasoning = reasoning
@@ -663,7 +663,7 @@ async function forceRewrite(
       '【引擎强制】你的正文为空、只是占位话、夹带了选项列表、被截断、过短、或与上一回合重复开头!请立即输出有效的正文:第一段直接描写玩家刚才行动的直接结果——被问的 NPC 如何回应(原话)、看到了什么细节、现场发生了什么。严禁以总结句或氛围句开场(如"雨幕中,案情逐渐成形");严禁用"已登记…""正文已在上一段呈现""接下来…由你决定""请继续调查"等总结-指导式文本代替叙事——必须让玩家经历调查过程(翻开了什么、看到了什么、环境如何);严禁复制上一回合的句子开头。禁止输出"已生成回应完毕""等待玩家下一步行动"等占位文本;严禁在正文中列出选项(禁止「选项:」和 "1. 2. 3." 这类序号,选项由引擎生成)。本轮不允许调用任何工具,只输出正文。',
   })
   const binding = stageBinding(stage, stage === 'turn' ? 'action-protocol' : '')
-  const retry = await chatCompletion(await buildMessages(session, stage), [], { stage, promptId: binding.promptId || undefined, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
+  const retry = await chatCompletion(await buildMessages(session, stage), [], { stage, promptId: binding.promptId || undefined, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount, turnId: session.state.turnId }, callbacks, binding.cfg)
   const text = retry.content?.trim() ?? ''
   return {
     text: retry.truncated || isPlaceholderText(text) ? '(AI 未产生有效回复,请重试)' : text,
@@ -698,7 +698,7 @@ function autoChargeAp(session: GameSession, userContent: string): void {
 async function retryWithTools(session: GameSession, instruction: string, callbacks: StreamCallbacks, stage = 'turn'): Promise<void> {
   session.messages.push({ role: 'user', content: instruction })
   const binding = stageBinding(stage, '')
-  const retry = await chatCompletion(await buildMessages(session, stage), await gameTools(session, stage), { stage, promptId: binding.promptId || undefined, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg)
+  const retry = await chatCompletion(await buildMessages(session, stage), await gameTools(session, stage), { stage, promptId: binding.promptId || undefined, temperature: binding.temperature, maxTokens: binding.maxTokens, runId: session.runId, turn: session.state.turnCount, turnId: session.state.turnId }, callbacks, binding.cfg)
   if (retry.toolCalls.length > 0) {
     session.messages.push({ role: 'assistant', content: retry.content, tool_calls: retry.toolCalls.map((t) => t.raw) })
     for (const call of retry.toolCalls) {
@@ -1208,7 +1208,7 @@ function createTruthStageExecutors(deps: TruthExecutorDeps): StageExecutor[] {
             const { toolCalls } = await chatCompletion(
               await buildMessages(session, node.stageId),
               await truthTools(),
-              { stage: 'truth_generate', promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount },
+              { stage: 'truth_generate', promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount, turnId: session.state.turnId },
               callbacks,
               opts.cfg,
             )
@@ -1299,7 +1299,7 @@ function createTruthStageExecutors(deps: TruthExecutorDeps): StageExecutor[] {
             const { toolCalls } = await chatCompletion(
               await buildMessages(session, node.stageId),
               await truthTools(),
-              { stage: 'truth_revise', promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount },
+              { stage: 'truth_revise', promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount, turnId: session.state.turnId },
               callbacks,
               opts.cfg,
             )
@@ -1352,7 +1352,7 @@ function createTruthStageExecutors(deps: TruthExecutorDeps): StageExecutor[] {
       const result = await chatCompletion(
         await buildMessages(session, node.stageId),
         [],
-        { stage: node.stageId, promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount },
+        { stage: node.stageId, promptId: opts.promptId, temperature: opts.temperature, maxTokens: opts.maxTokens, runId: session.runId, turn: session.state.turnCount, turnId: session.state.turnId },
         callbacks,
         opts.cfg,
       )
@@ -1545,7 +1545,7 @@ async function reviewTruth(
     role: 'user',
     content: reviewTemplate.replace('{{truthJson}}', JSON.stringify(truth, null, 1)),
   })
-  const retry = await chatCompletion(await buildMessages(session, 'truth_review'), [], { stage: 'truth_review', promptId: binding.promptId, temperature: binding.params.temperature, maxTokens: binding.params.maxTokens, runId: session.runId, turn: session.state.turnCount }, callbacks, binding.cfg ?? undefined)
+  const retry = await chatCompletion(await buildMessages(session, 'truth_review'), [], { stage: 'truth_review', promptId: binding.promptId, temperature: binding.params.temperature, maxTokens: binding.params.maxTokens, runId: session.runId, turn: session.state.turnCount, turnId: session.state.turnId }, callbacks, binding.cfg ?? undefined)
   const text = retry.content ?? ''
   const pass = /审查结论\s*[:：]\s*PASS/i.test(text)
   const m = text.match(/修改意见\s*[:：]\s*([\s\S]*)/)

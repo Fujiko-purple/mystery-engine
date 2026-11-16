@@ -365,6 +365,7 @@ async function wrap(set: (fn: (s: GameStore) => Partial<GameStore>) => void, fn:
         ts: new Date().toISOString(),
         runId: session.runId,
         turn: st.turnCount,
+        turnId: st.turnId,
         phase: st.phase,
         action: st.lastAction,
         options: turnBefore.options,

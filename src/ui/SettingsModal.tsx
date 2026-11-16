@@ -558,14 +558,68 @@ function downloadJson(filename: string, value: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
+function runStatusMeta(status: RunSummary['status']): { label: string; className: string } {
+  switch (status) {
+    case 'win': return { label: '✓ 破案成功', className: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' }
+    case 'lose': return { label: '✗ 指认失败', className: 'border-red-500/40 bg-red-500/10 text-red-300' }
+    case 'social-fail': return { label: '⚠ 社交失败', className: 'border-amber-500/40 bg-amber-500/10 text-amber-300' }
+    case 'playing': return { label: '⏳ 进行中', className: 'border-violet-500/40 bg-violet-500/10 text-violet-300' }
+    default: return { label: '⚪ 试跑未完', className: 'border-slate-700 bg-slate-950/60 text-slate-500' }
+  }
+}
+
+function RunStatusBadge({ status }: { status: RunSummary['status'] }) {
+  const meta = runStatusMeta(status)
+  return <span className={'shrink-0 rounded border px-1.5 py-0.5 text-[9px] ' + meta.className}>{meta.label}</span>
+}
+
 function fmtDuration(ms?: number): string {
   if (!ms || !Number.isFinite(ms)) return '—'
   return ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : Math.round(ms) + 'ms'
 }
 
+function humanDiffValue(path: string, value: unknown): string | null {
+  if (value === undefined) return null
+  const asText = (v: unknown) => typeof v === 'string' ? v : v == null ? '' : ''
+  if (path.endsWith('.text') && path.includes('clues[')) {
+    const item = value as { category?: string; text?: string }
+    return '线索' + (item.category ? '[' + item.category + ']' : '') + '：' + String(item.text ?? '')
+  }
+  if (path.endsWith('.text') && path.includes('suspicions[')) return '疑点：' + asText(value)
+  if (path.endsWith('.text') && path.includes('options[')) return '选项：' + asText(value)
+  if (path.endsWith('.name') && path.includes('options[')) return '选项名：' + asText(value)
+  if (path === 'ap') return '行动点：' + String(value ?? '')
+  if (path === 'maxAp') return '行动点上限：' + String(value ?? '')
+  if (path === 'sceneName') return '场景：' + asText(value)
+  if (path === 'sceneDesc') return '场景描述：' + asText(value)
+  if (path === 'lastText') return '正文：' + asText(value).slice(0, 120) + (asText(value).length > 120 ? '…' : '')
+  if (path === 'lastAction') return '行动：' + asText(value)
+  if (path === 'turnCount') return '回合数：' + String(value ?? '')
+  if (path === 'phase') return '阶段：' + String(value ?? '')
+  if (path.startsWith('clues[') && value && typeof value === 'object') {
+    const item = value as { category?: string; text?: string }
+    return '线索' + (item.category ? '[' + item.category + ']' : '') + '：' + String(item.text ?? '')
+  }
+  if (path.startsWith('suspicions[') && value && typeof value === 'object') {
+    const item = value as { text?: string }
+    return '疑点：' + String(item.text ?? '')
+  }
+  if (path.startsWith('options[') && value && typeof value === 'object') {
+    const item = value as { text?: string; cost?: number }
+    return '选项：' + String(item.text ?? '') + (item.cost != null ? '（cost ' + item.cost + '）' : '')
+  }
+  return null
+}
+
 function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void }) {
-  const callsOf = (turn: number | undefined) => run.calls.filter((call) => call.turn === turn)
-  const turnDuration = (turn: number | undefined) => callsOf(turn).reduce((sum, call) => sum + (Number(call.durationMs) || 0), 0)
+  const actionTurns = run.turns.filter((turn) => Number(turn.turn) > 0)
+  const callsOf = (turn: TraceTurn | undefined) => {
+    if (!turn) return []
+    return turn.turnId
+      ? run.calls.filter((call) => call.turnId === turn.turnId)
+      : run.calls.filter((call) => call.turn === turn.turn)
+  }
+  const turnDuration = (turn: TraceTurn | undefined) => callsOf(turn).reduce((sum, call) => sum + (Number(call.durationMs) || 0), 0)
   const failedCalls = run.calls.filter((call) => call.ok === false).length
   return (
     <div className="space-y-3">
@@ -575,6 +629,7 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold text-slate-200">{run.caseName || '未命名案件'}</span>
               <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">{run.runId}</span>
+              <RunStatusBadge status={run.status} />
               <button
                 onClick={() => void navigator.clipboard?.writeText(run.runId)}
                 className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-500 hover:text-slate-300"
@@ -591,7 +646,7 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
           {[
-            ['回合', String(run.turns.length)],
+            ['回合', String(actionTurns.length)],
             ['调用', String(run.calls.length)],
             ['失败调用', String(failedCalls)],
             ['模型', run.models.join(' / ') || '—'],
@@ -607,7 +662,7 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
         <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/40 px-2 py-2">
           <span className="mr-1 text-[9px] font-semibold tracking-wider text-slate-600">流程链路</span>
           {(['scene_generate', 'truth_generate', 'truth_confirm', 'truth_review', 'truth_revise', 'opening', 'turn', 'reasoning', 'accuse', 'archive'] as const).map((stage) => {
-            const count = stage === 'turn' ? run.turns.length : run.calls.filter((call) => call.stage === stage).length
+            const count = stage === 'turn' ? actionTurns.length : run.calls.filter((call) => call.stage === stage).length
             const archived = stage === 'archive' ? run.turns.some((turn) => !!turn.ending) || run.calls.some((call) => call.stage === 'accuse') : false
             const present = stage === 'truth_confirm' ? run.calls.some((call) => call.stage === 'truth_confirm') : stage === 'archive' ? archived : count > 0
             return (
@@ -625,7 +680,7 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
             <div className="text-xs font-semibold text-slate-400">回合时间线</div>
             <div className="mt-0.5 text-[10px] text-slate-600">一行一个回合；展开可看完整 state diff、stateBefore/After 与当回合调用。</div>
           </div>
-          <span className="text-[10px] text-slate-600">{run.turns.length} 回合 · {run.calls.length} 调用</span>
+          <span className="text-[10px] text-slate-600">{actionTurns.length} 回合 · {run.calls.length} 调用</span>
         </div>
         {run.turns.length === 0 ? (
           <div className="text-[11px] text-slate-600">本 Run 没有回合记录。</div>
@@ -635,7 +690,7 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
               <span>回合</span><span>行动</span><span>AP</span><span>线索</span><span>工具</span><span>调用</span><span>耗时</span>
             </div>
             {run.turns.map((turn, i) => {
-              const calls = callsOf(turn.turn)
+              const calls = callsOf(turn)
               return (
                 <details key={(turn.ts ?? '') + i} className="group border-b border-slate-800/80 last:border-0">
                   <summary className="grid cursor-pointer list-none grid-cols-[58px_minmax(0,1fr)_70px_70px] gap-2 px-2 py-2 text-[11px] text-slate-300 sm:grid-cols-[58px_minmax(0,1.6fr)_70px_70px_76px_62px_70px]">
@@ -645,7 +700,7 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
                     <span className="text-slate-500">线索 {turn.cluesBefore}→{turn.cluesAfter}</span>
                     <span className="hidden truncate text-slate-500 sm:block" title={(turn.tools ?? []).join(', ')}>{(turn.tools ?? []).join(', ') || '—'}</span>
                     <span className="hidden text-slate-500 sm:block">{calls.length}</span>
-                    <span className="hidden text-slate-500 sm:block">{fmtDuration(turnDuration(turn.turn))}</span>
+                    <span className="hidden text-slate-500 sm:block">{fmtDuration(turnDuration(turn))}</span>
                   </summary>
                   <div className="border-t border-slate-800 px-3 py-2">
                     <div className="mb-2 flex flex-wrap gap-3 text-[10px] text-slate-500">
@@ -662,9 +717,9 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
                               {d.kind === 'added' ? '+' : d.kind === 'removed' ? '-' : '~'} {d.path}
                             </span>
                             <span className="break-all text-slate-400">
-                              {d.kind !== 'added' && <span className="text-red-300">{traceValue(d.before)}</span>}
+                              {d.kind !== 'added' && <span className="text-red-300">{humanDiffValue(d.path, d.before) ?? traceValue(d.before)}</span>}
                               {d.kind === 'changed' && <span className="px-1 text-slate-600">→</span>}
-                              {d.kind !== 'removed' && <span className="text-emerald-300">{traceValue(d.after)}</span>}
+                              {d.kind !== 'removed' && <span className="text-emerald-300">{humanDiffValue(d.path, d.after) ?? traceValue(d.after)}</span>}
                             </span>
                           </div>
                         ))}
@@ -736,6 +791,7 @@ function TracePanel() {
   const [selected, setSelected] = useState<number | null>(null)
   const [filter, setFilter] = useState('')
   const [caseFilter, setCaseFilter] = useState('')
+  const [hideShortRuns, setHideShortRuns] = useState(true)
   const [loading, setLoading] = useState(false)
 
   async function load() {
@@ -756,7 +812,7 @@ function TracePanel() {
   const allRuns = useMemo(() => buildRuns(calls, turns), [calls, turns])
   const caseNames = useMemo(() => [...new Set(allRuns.map((r) => r.caseName).filter(Boolean))], [allRuns])
   const filteredRuns = useMemo(() => allRuns.filter((r) => !caseFilter || r.caseName === caseFilter), [allRuns, caseFilter])
-  const runs = useMemo(() => searchRuns(filteredRuns, filter), [filteredRuns, filter])
+  const runs = useMemo(() => searchRuns(filteredRuns.filter((r) => !hideShortRuns || r.status !== 'abandoned'), filter), [filteredRuns, filter, hideShortRuns])
   const caseRunIds = useMemo(() => new Set(filteredRuns.map((r) => r.runId)), [filteredRuns])
   const visibleCalls = useMemo(() => {
     return [...calls].reverse().filter((e) => (!caseFilter || caseRunIds.has(e.runId ?? '')) && traceMatch([
@@ -843,6 +899,10 @@ function TracePanel() {
           <option value="">全部案件</option>
           {caseNames.map((name) => <option key={name} value={name}>{name}</option>)}
         </select>
+        <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-2 py-1.5 text-[10px] text-slate-400">
+          <input type="checkbox" checked={hideShortRuns} onChange={(e) => setHideShortRuns(e.target.checked)} className="accent-violet-500" />
+          只看有效对局 (&gt;1 回合)
+        </label>
         <button onClick={() => switchMode('runs')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'runs' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>Run ({runs.length})</button>
         <button onClick={() => switchMode('calls')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'calls' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>调用记录 ({scopedCalls.length})</button>
         <button onClick={() => switchMode('turns')} className={'rounded-lg px-3 py-1.5 text-xs ' + (mode === 'turns' ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:text-slate-200')}>回合记录 ({scopedTurns.length})</button>
@@ -862,8 +922,11 @@ function TracePanel() {
               className={'w-full rounded-lg border px-2 py-1.5 text-left text-xs transition ' + (selectedRunId === run.runId ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-800 bg-slate-950/40 hover:border-slate-600')}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium text-slate-300">{run.caseName || '未命名案件'}</span>
-                <span className="shrink-0 text-[10px] text-slate-600">{run.turns.length ? run.turns.length + ' 回合' : run.calls.length + ' 调用'}</span>
+                <span className="min-w-0 truncate font-medium text-slate-300">{run.caseName || '未命名案件'}</span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <RunStatusBadge status={run.status} />
+                  <span className="text-[10px] text-slate-600">{run.turns.length ? run.turns.length + ' 回合' : run.calls.length + ' 调用'}</span>
+                </span>
               </div>
               <div className="truncate text-[10px] text-slate-500">{run.runId} · {run.models.join(' / ') || '—'}</div>
               <div className="truncate text-[10px] text-slate-600">{run.startTs?.slice(11, 19) || '—'} · {run.stages.map(stageLabel).join(' / ') || '无阶段'}</div>

@@ -108,7 +108,7 @@ export async function judgeClaim(
         temperature: getLlmStageParams('judge_claim').temperature ?? 0,
         maxTokens: getLlmStageParams('judge_claim').maxTokens,
         runId: session.runId,
-        turn: session.state.turnCount,
+        turn: session.state.turnCount, turnId: session.state.turnId,
       },
       callbacks,
     )
