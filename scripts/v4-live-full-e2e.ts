@@ -435,25 +435,47 @@ async function main(): Promise<void> {
   log('discovered after action: ' + JSON.stringify(discoveredIds(session)))
 
   let discoveredSet = new Set(discoveredIds(session))
-  let picked = pickCited(blueprint, discoveredSet)
-  // 一次主行动如果只发现了不在合法路径上的证据，按合法路径再做一次真实补查（仍然是真实模型，不用 fixture）。
-  if (picked.cited.length === 0) {
-    const fallbackEvidence: KeyEvidence | undefined = blueprint.keyEvidence.find((item) => (blueprint.verdictSpec.validProofPaths ?? []).some((path) => path.requiredEvidenceIds.includes(item.id) && !discoveredSet.has(item.id)) && item.accessPaths?.[0])
-    if (!fallbackEvidence) throw new AssertionFailure('action.fallback-evidence', 'action.fallback-evidence: 没有可补查的合法路径证据')
-    const fallbackPath: AccessPath | undefined = fallbackEvidence.accessPaths?.[0]
-    if (!fallbackPath) throw new AssertionFailure('action.fallback-path', 'action.fallback-path: 补查证据缺少 accessPaths[0]')
-    const fallbackInput = buildAction(blueprint, fallbackEvidence, fallbackPath)
-    log('fallback action: ' + fallbackInput)
-    const fallbackBefore = discoveredIds(session).length
-    const fallbackSyncBefore = stateSyncs.length
-    await stage('action-2', () => act(session, fallbackInput, callbacks))
-    report.actions.push(recordAction(session, fallbackInput, fallbackEvidence, fallbackPath, fallbackBefore, fallbackSyncBefore))
+  const proofPaths = blueprint.verdictSpec.validProofPaths ?? []
+  const targetPath = proofPaths
+    .map((path) => ({ path, found: path.requiredEvidenceIds.filter((id) => discoveredSet.has(id)).length }))
+    .sort((a, b) => (b.found - a.found) || (a.path.requiredEvidenceIds.length - b.path.requiredEvidenceIds.length))[0]?.path
+  const seenInputs = new Set<string>([primaryInput])
+  let extraActions = 0
+  // 沿着一条合法证明路径做真实补查：每一步都是真实模型 act，不注入证据。
+  while (
+    targetPath &&
+    extraActions < 6 &&
+    String(session.state.phase) === 'playing' &&
+    targetPath.requiredEvidenceIds.some((id) => !discoveredSet.has(id))
+  ) {
+    const missingId = targetPath.requiredEvidenceIds.find((id) => !discoveredSet.has(id))
+    const evidence = blueprint.keyEvidence.find((item) => item.id === missingId)
+    if (!evidence) break
+    const accessPath = (evidence.accessPaths ?? []).find((path) => {
+      const candidate = buildAction(blueprint, evidence, path)
+      return !seenInputs.has(candidate)
+    })
+    if (!accessPath) break
+    const input = buildAction(blueprint, evidence, accessPath)
+    seenInputs.add(input)
+    extraActions++
+    log('path action ' + extraActions + ': ' + input)
+    const before = discoveredIds(session).length
+    const syncBefore = stateSyncs.length
+    await stage('action-extra-' + extraActions, () => act(session, input, callbacks))
+    report.actions.push(recordAction(session, input, evidence, accessPath, before, syncBefore))
     phaseOf(session)
-    assertV4State(session, 'after-action-2')
-    check('action-2.phase.playing', String(session.state.phase) === 'playing', 'phase=' + String(session.state.phase))
+    assertV4State(session, 'after-action-extra-' + extraActions)
     discoveredSet = new Set(discoveredIds(session))
-    picked = pickCited(blueprint, discoveredSet)
+    log('discovered after path action ' + extraActions + ': ' + JSON.stringify([...discoveredSet]))
   }
+  const picked = targetPath
+    ? {
+        cited: targetPath.requiredEvidenceIds.filter((id) => discoveredSet.has(id)),
+        pathDescription: targetPath.description,
+      }
+    : pickCited(blueprint, discoveredSet)
+  if (targetPath) log('target proof path: ' + targetPath.description)
   check('verdict.path-evidence', picked.cited.length > 0, '合法路径内已发现证据=0; discovered=' + JSON.stringify([...discoveredSet]))
   log('cited path evidence: ' + JSON.stringify(picked.cited))
 
@@ -478,6 +500,7 @@ async function main(): Promise<void> {
   check('phase.ended', String(ended.phase) === 'ended', 'phase=' + String(ended.phase))
   const outcome = String(ending?.outcome ?? '')
   check('ending.outcome', (VALID_OUTCOMES as readonly string[]).includes(outcome), 'outcome=' + outcome)
+  if (process.env.V4_EXPECT_WIN === '1') check('ending.win', outcome === 'win', 'expected win, got ' + outcome + '; cited=' + JSON.stringify(picked.cited))
   check('ending.epilogue', !!ending && ending.epilogueText.trim().length > 0, 'prologue empty')
   const steps = session.transcript.map((entry) => entry.stepType)
   check('transcript.opening', steps.includes('opening'), JSON.stringify(steps))

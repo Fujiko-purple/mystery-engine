@@ -574,10 +574,12 @@ export async function generateBlueprint(
     }
   }
   if (!blueprint) throw new Error('真相生成连续失败：' + errors)
-  for (let revise = 0; revise < 2; revise++) {
+  // 《V4 蓝图》允许最多 2 次定向修正；旧实现只给了 1 次，真实模型第一次改不干净时
+  // 会把本来可救的案件直接判死。这里改为 review + revise 最多两轮（共 3 次审查）。
+  for (let revise = 0; revise < 3; revise++) {
     const review = await reviewBlueprint(session, blueprint, callbacks)
     if (review.pass) break
-    if (revise === 1) throw new Error('真相审查连续未通过：' + review.advice.slice(0, 500))
+    if (revise === 2) throw new Error('真相审查连续未通过：' + review.advice.slice(0, 500))
     blueprint = await reviseBlueprint(session, blueprint, review.advice, difficulty, callbacks)
   }
   session.blueprint = blueprint
