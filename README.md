@@ -15,7 +15,7 @@
 - **真实模型**：`win-test`（deepseek-chat）历史通过；最终指控真实模型 E2E 经本机 **wb2api**（`cn:deepseek-v4.1-flash`）win / lose 均 **13/13 断言通过，已签收**，详见 `docs/qa-e2e-final-signoff.md`。
 - **默认界面**：v2 GameShell（调查板 / 故事流 / 线索图 / 行动 Dock）；经典 MainPlay 可从 HUD 切回。
 - **视觉基线**：桌面 1440×900 / 移动 390×844 × 夜间/日间 48 张截图，0 页面错误、0 低对比度正文，见 `docs/qa-visual-full-v2.md`。
-- **治理中心**：12 个页面，含流程画布、提示词、输出 Schema、模型路由、Run/Trace、治理 Agent。
+- **治理中心**：13 个页面，含流程画布、提示词、输出 Schema、模型路由、Run/Trace、治理 Agent、案件版本。
 - **架构文档**：
   - `docs/架构全景.html`（全中文可交互全景）
   - `docs/新架构.md`
