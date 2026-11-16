@@ -548,13 +548,29 @@ function downloadJson(filename: string, value: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
+function fmtDuration(ms?: number): string {
+  if (!ms || !Number.isFinite(ms)) return '—'
+  return ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : Math.round(ms) + 'ms'
+}
+
 function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void }) {
+  const callsOf = (turn: number | undefined) => run.calls.filter((call) => call.turn === turn)
+  const turnDuration = (turn: number | undefined) => callsOf(turn).reduce((sum, call) => sum + (Number(call.durationMs) || 0), 0)
+  const failedCalls = run.calls.filter((call) => call.ok === false).length
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-sm font-semibold text-slate-200">{run.caseName || '未命名案件'} <span className="font-mono text-[10px] text-slate-500">{run.runId}</span></div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-slate-200">{run.caseName || '未命名案件'}</span>
+              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">{run.runId}</span>
+              <button
+                onClick={() => void navigator.clipboard?.writeText(run.runId)}
+                className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-500 hover:text-slate-300"
+                title="复制 Run ID"
+              >复制</button>
+            </div>
             <div className="mt-1 text-[10px] text-slate-500">
               {run.sceneName || '—'} · {run.difficulty || '—'} · {run.startTs ? run.startTs.slice(0, 19).replace('T', ' ') : '—'}
             </div>
@@ -563,83 +579,121 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
             <Icon name="download" size={12} />导出 Run
           </button>
         </div>
-        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
           {[
             ['回合', String(run.turns.length)],
             ['调用', String(run.calls.length)],
+            ['失败调用', String(failedCalls)],
             ['模型', run.models.join(' / ') || '—'],
-            ['耗时', run.totalDurationMs ? Math.round(run.totalDurationMs) + 'ms' : '—'],
+            ['阶段', run.stages.map(stageLabel).join(' / ') || '—'],
+            ['总耗时', fmtDuration(run.totalDurationMs)],
           ].map(([k, v]) => (
             <div key={k} className="rounded-lg bg-slate-900/70 px-2 py-1.5">
               <div className="text-[9px] text-slate-600">{k}</div>
-              <div className="truncate text-[11px] text-slate-300">{v}</div>
+              <div className="truncate text-[11px] text-slate-300" title={v}>{v}</div>
             </div>
           ))}
         </div>
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
-        <div className="mb-2 text-xs font-semibold text-slate-400">回合状态流水（完整 state diff）</div>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-semibold text-slate-400">回合时间线</div>
+            <div className="mt-0.5 text-[10px] text-slate-600">一行一个回合；展开可看完整 state diff、stateBefore/After 与当回合调用。</div>
+          </div>
+          <span className="text-[10px] text-slate-600">{run.turns.length} 回合 · {run.calls.length} 调用</span>
+        </div>
         {run.turns.length === 0 ? (
           <div className="text-[11px] text-slate-600">本 Run 没有回合记录。</div>
         ) : (
-          <div className="space-y-2">
-            {run.turns.map((turn, i) => (
-              <details key={(turn.ts ?? '') + i} className="rounded-lg border border-slate-800 bg-slate-900/40">
-                <summary className="cursor-pointer list-none px-2 py-1.5 text-[11px] text-slate-300">
-                  <span className="font-medium">回合 {turn.turn ?? '—'}</span>
-                  <span className="ml-2 text-slate-500">{turn.action || '无行动'}</span>
-                  <span className="ml-2 rounded bg-slate-800 px-1 text-[9px] text-slate-500">{turn.stateDiff?.length ?? 0} 项变化</span>
-                </summary>
-                <div className="border-t border-slate-800 px-2 py-2">
-                  <div className="mb-2 flex flex-wrap gap-3 text-[10px] text-slate-500">
-                    <span>AP {turn.apBefore}→{turn.apAfter}</span>
-                    <span>线索 {turn.cluesBefore}→{turn.cluesAfter}</span>
-                    <span>疑点 {turn.suspicionsBefore}→{turn.suspicionsAfter}</span>
-                    <span>工具：{(turn.tools ?? []).join(', ') || '—'}</span>
-                  </div>
-                  {(turn.stateDiff?.length ?? 0) > 0 ? (
-                    <div className="max-h-72 overflow-auto rounded border border-slate-800 bg-slate-950/70">
-                      {turn.stateDiff?.map((d, j) => (
-                        <div key={d.path + j} className="grid grid-cols-[minmax(120px,0.8fr)_1fr] gap-2 border-b border-slate-900 px-2 py-1 font-mono text-[10px] last:border-0">
-                          <span className={d.kind === 'added' ? 'text-emerald-400' : d.kind === 'removed' ? 'text-red-400' : 'text-amber-300'}>
-                            {d.kind === 'added' ? '+' : d.kind === 'removed' ? '-' : '~'} {d.path}
-                          </span>
-                          <span className="break-all text-slate-400">
-                            {d.kind !== 'added' && <span className="text-red-300">{traceValue(d.before)}</span>}
-                            {d.kind === 'changed' && <span className="px-1 text-slate-600">→</span>}
-                            {d.kind !== 'removed' && <span className="text-emerald-300">{traceValue(d.after)}</span>}
-                          </span>
-                        </div>
-                      ))}
+          <div className="overflow-hidden rounded-lg border border-slate-800">
+            <div className="hidden grid-cols-[58px_minmax(0,1.6fr)_70px_70px_76px_62px_70px] gap-2 border-b border-slate-800 bg-slate-900/70 px-2 py-1.5 text-[9px] text-slate-600 sm:grid">
+              <span>回合</span><span>行动</span><span>AP</span><span>线索</span><span>工具</span><span>调用</span><span>耗时</span>
+            </div>
+            {run.turns.map((turn, i) => {
+              const calls = callsOf(turn.turn)
+              return (
+                <details key={(turn.ts ?? '') + i} className="group border-b border-slate-800/80 last:border-0">
+                  <summary className="grid cursor-pointer list-none grid-cols-[58px_minmax(0,1fr)_70px_70px] gap-2 px-2 py-2 text-[11px] text-slate-300 sm:grid-cols-[58px_minmax(0,1.6fr)_70px_70px_76px_62px_70px]">
+                    <span className="font-mono text-slate-400">#{turn.turn ?? '—'}</span>
+                    <span className="truncate" title={turn.action || ''}>{turn.action || '无行动'}</span>
+                    <span className="text-slate-500">AP {turn.apBefore}→{turn.apAfter}</span>
+                    <span className="text-slate-500">线索 {turn.cluesBefore}→{turn.cluesAfter}</span>
+                    <span className="hidden truncate text-slate-500 sm:block" title={(turn.tools ?? []).join(', ')}>{(turn.tools ?? []).join(', ') || '—'}</span>
+                    <span className="hidden text-slate-500 sm:block">{calls.length}</span>
+                    <span className="hidden text-slate-500 sm:block">{fmtDuration(turnDuration(turn.turn))}</span>
+                  </summary>
+                  <div className="border-t border-slate-800 px-3 py-2">
+                    <div className="mb-2 flex flex-wrap gap-3 text-[10px] text-slate-500">
+                      <span>阶段 {turn.phase || '—'}</span>
+                      <span>疑点 {turn.suspicionsBefore}→{turn.suspicionsAfter}</span>
+                      <span>变化 {turn.stateDiff?.length ?? 0} 项</span>
+                      <span>证据 {(turn.evidenceDiscovered ?? []).join(', ') || '—'}</span>
                     </div>
-                  ) : <div className="text-[10px] text-slate-600">无状态变化。</div>}
-                  <div className="mt-2 grid gap-1.5">
-                    <details>
-                      <summary className="cursor-pointer text-[10px] text-slate-500">完整 stateBefore</summary>
-                      <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-2 text-[10px] text-slate-400">{JSON.stringify(turn.stateBefore ?? null, null, 2)}</pre>
-                    </details>
-                    <details>
-                      <summary className="cursor-pointer text-[10px] text-slate-500">完整 stateAfter</summary>
-                      <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-2 text-[10px] text-slate-400">{JSON.stringify(turn.stateAfter ?? null, null, 2)}</pre>
-                    </details>
+                    {(turn.stateDiff?.length ?? 0) > 0 ? (
+                      <div className="max-h-72 overflow-auto rounded border border-slate-800 bg-slate-950/70">
+                        {turn.stateDiff?.map((d, j) => (
+                          <div key={d.path + j} className="grid grid-cols-[minmax(120px,0.8fr)_1fr] gap-2 border-b border-slate-900 px-2 py-1 font-mono text-[10px] last:border-0">
+                            <span className={d.kind === 'added' ? 'text-emerald-400' : d.kind === 'removed' ? 'text-red-400' : 'text-amber-300'}>
+                              {d.kind === 'added' ? '+' : d.kind === 'removed' ? '-' : '~'} {d.path}
+                            </span>
+                            <span className="break-all text-slate-400">
+                              {d.kind !== 'added' && <span className="text-red-300">{traceValue(d.before)}</span>}
+                              {d.kind === 'changed' && <span className="px-1 text-slate-600">→</span>}
+                              {d.kind !== 'removed' && <span className="text-emerald-300">{traceValue(d.after)}</span>}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : <div className="text-[10px] text-slate-600">无状态变化。</div>}
+                    <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                      <details>
+                        <summary className="cursor-pointer text-[10px] text-slate-500">完整 stateBefore</summary>
+                        <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-2 text-[10px] text-slate-400">{JSON.stringify(turn.stateBefore ?? null, null, 2)}</pre>
+                      </details>
+                      <details>
+                        <summary className="cursor-pointer text-[10px] text-slate-500">完整 stateAfter</summary>
+                        <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-2 text-[10px] text-slate-400">{JSON.stringify(turn.stateAfter ?? null, null, 2)}</pre>
+                      </details>
+                    </div>
+                    <div className="mt-2">
+                      <div className="mb-1 text-[10px] font-semibold text-slate-500">本回合调用（{calls.length}）</div>
+                      <div className="space-y-1">
+                        {calls.length ? calls.map((call, ci) => (
+                          <details key={(call.ts ?? '') + ci} className="rounded border border-slate-800 bg-slate-900/40">
+                            <summary className="cursor-pointer list-none px-2 py-1 text-[10px] text-slate-300">
+                              <span className={call.ok === false ? 'text-red-400' : 'text-emerald-400'}>{call.ok === false ? '✕' : '✓'}</span>
+                              <span className="ml-1.5">{stageLabel(call.stage)}</span>
+                              <span className="ml-2 text-slate-500">{call.promptId || '—'}{call.promptVersion ? ' v' + call.promptVersion : ''}</span>
+                              <span className="ml-2 text-slate-600">{call.model || '—'} · {fmtDuration(call.durationMs)}</span>
+                            </summary>
+                            <pre className="max-h-72 overflow-auto whitespace-pre-wrap border-t border-slate-800 p-2 font-mono text-[10px] leading-relaxed text-slate-400">{JSON.stringify(call, null, 2)}</pre>
+                          </details>
+                        )) : <div className="text-[10px] text-slate-600">无调用记录。</div>}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </details>
-            ))}
+                </details>
+              )
+            })}
           </div>
         )}
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3">
-        <div className="mb-2 text-xs font-semibold text-slate-400">LLM 调用（{run.calls.length}）</div>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="text-xs font-semibold text-slate-400">全部 LLM 调用（{run.calls.length}）</div>
+          <span className="text-[10px] text-slate-600">按时间顺序 · 点击展开完整请求/响应</span>
+        </div>
         <div className="space-y-1.5">
           {run.calls.map((call, i) => (
             <details key={(call.ts ?? '') + i} className="rounded-lg border border-slate-800 bg-slate-900/40">
               <summary className="cursor-pointer list-none px-2 py-1.5 text-[11px] text-slate-300">
-                <span className="font-medium">{stageLabel(call.stage)}</span>
-                <span className="ml-2 text-slate-500">{call.promptId || '—'}{call.promptVersion ? ' v' + call.promptVersion : ''}</span>
-                <span className="ml-2 text-slate-600">{call.model || '—'} · {call.durationMs ? Math.round(call.durationMs) + 'ms' : '—'}</span>
+                <span className={call.ok === false ? 'text-red-400' : 'text-emerald-400'}>{call.ok === false ? '✕' : '✓'}</span>
+                <span className="ml-1.5 font-medium">{stageLabel(call.stage)}</span>
+                <span className="ml-2 text-slate-500">{call.turn != null ? '回合 ' + call.turn : '未标回合'}{call.promptId ? ' · ' + call.promptId + (call.promptVersion ? ' v' + call.promptVersion : '') : ''}</span>
+                <span className="ml-2 text-slate-600">{call.model || '—'} · {fmtDuration(call.durationMs)}</span>
               </summary>
               <pre className="max-h-80 overflow-auto whitespace-pre-wrap border-t border-slate-800 p-2 font-mono text-[10px] leading-relaxed text-slate-400">{JSON.stringify(call, null, 2)}</pre>
             </details>
