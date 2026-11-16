@@ -184,6 +184,9 @@ export async function accuseWithClaim(session: GameSession, review: ClaimReview,
     citedClueIds: review.citedClueIds,
     confidence: review.confidence,
     decidedBy: review.decidedBy,
+    missingEvidenceIds: review.missingEvidenceIds,
+    discoveredEvidenceCount: review.discoveredEvidenceCount,
+    evidenceFloor: review.evidenceFloor,
   }
   session.state = { ...session.state, pendingClaimVerdict: verdict }
   try {

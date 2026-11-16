@@ -276,6 +276,12 @@ export interface ClaimVerdict {
   citedClueIds: string[]
   confidence: number
   decidedBy: 'ai-judge' | 'judgment-engine'
+  /** 判定时缺失的必需证据(审计/叙事定向) */
+  missingEvidenceIds?: string[]
+  /** 判定时已发现证据数 */
+  discoveredEvidenceCount?: number
+  /** 案件最低证据门槛 */
+  evidenceFloor?: number
 }
 
 export interface GameState {

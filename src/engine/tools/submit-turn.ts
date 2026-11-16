@@ -83,6 +83,24 @@ function buildSubmitTurn(state: GameState, args: Record<string, unknown>): Build
     const created = next.clues[next.clues.length - 1]
     if (created) next = { ...next, clues: next.clues.map((item) => item.id === created.id ? { ...item, evidenceId } : item) }
   }
+  // 证据发现审计:正文已经点名某条可发现证据,却没有写 unlockedEvidenceIds
+  // 时直接让模型补登,避免「正文写了、证据清单没进」导致判定永远缺证据。
+  const bodyText = String(args.body ?? '').trim()
+  if (bodyText) {
+    const currentRegistry = createEvidenceRegistryForState(next)
+    const currentDiscovered = new Set(currentRegistry.getDiscoveredIds())
+    const unlockContext = buildEvidenceUnlockContext({ clues: next.clues, sceneName: next.sceneName, discoveredEvidenceIds: currentRegistry.getDiscoveredIds() })
+    const missed = currentRegistry.list().filter((def) => {
+      if (currentDiscovered.has(def.id)) return false
+      if (next.clues.some((clue) => clue.evidenceId === def.id)) return false
+      if (def.label.length < 4 || !bodyText.includes(def.label)) return false
+      return currentRegistry.canDiscover(def.id, unlockContext)
+    })
+    if (missed.length) {
+      return fail('正文提到可发现证据「' + missed.map((def) => def.label).join('、') + '」，但没有写入 unlockedEvidenceIds;请补登对应 ID 后重新调用 submit_turn')
+    }
+  }
+
   const notes = Array.isArray(args.notes) ? (args.notes as Array<Record<string, unknown>>) : []
   if (notes.length > 5) return fail('notes 最多 5 条')
   for (const note of notes) {

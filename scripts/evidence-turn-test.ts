@@ -12,6 +12,8 @@ check('风味笔记没有核心证据 ID',r.state.clues.some((c)=>c.text==='仓�
 check('证据发现快照包含 ev-1',(r.state.evidenceDiscovered??[]).includes('ev-1'))
 const bad=applyTool(state,{name:'submit_turn',args:{body:'x',options:[{text:'继续'}],unlockedEvidenceIds:['nope']}})
 check('未知核心证据被拒绝',!bad.result.ok)
+const missingId=applyTool(state,{name:'submit_turn',args:{body:'你找到了仓库登记。',options:[{text:'继续'}]}})
+check('正文点名证据但漏 ID 被要求补登',!missingId.result.ok && String(missingId.result.error??'').includes('unlockedEvidenceIds'))
 const hintTruth: CaseTruth={caseType:'daily',caseName:'测试',premise:'纸箱',truth:'老周搬家',keyEvidence:[{id:'ev-home',evidence:'老周家门口捆着七八个纸箱,女儿在收拾',pointsTo:'老周要搬走',accessPaths:[{sourceType:'location',sourceId:'老周家',conditionText:'检查门口纸箱并询问女儿'}],unlock:{requiredScene:'老周家'}}],npcs:[]}
 const hintAtHome={...createInitialState(),phase:'playing' as const,turnId:'t2',sceneName:'老周家',caseTruth:hintTruth}
 const hintAway={...hintAtHome,sceneName:'面包房'}
