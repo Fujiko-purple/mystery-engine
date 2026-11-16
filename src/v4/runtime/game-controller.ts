@@ -10,6 +10,7 @@ import { createInitialGameState } from '../domain/state'
 import type { GameState, EndingOutcome } from '../domain/state'
 import type { RunManifest, TurnCheckpoint } from '../domain/checkpoint'
 import { getV4CaseStore, type V4CaseStore } from './checkpoints'
+import { loadV4Journal } from './journal-store'
 import type { TranscriptEntry } from '../domain/transcript'
 import { toJudgeView, toNarratorStaticView, toNarratorTurnView, toPlayerView } from '../engine/projection'
 import { toTruthRevealView } from '../engine/truth-reveal'
@@ -1228,7 +1229,7 @@ export function resumeV4Case(session: V4Session, caseInstanceId: string, branchI
     checkpoints: [...branch.checkpoints],
     manifest: { ...branch.manifest },
     historyTopics: '',
-    journal: { calls: [], turns: [], events: [] },
+    journal: loadV4Journal(instance.caseInstanceId, branch.runId) ?? { calls: [], turns: [], events: [] },
   }
 }
 

@@ -31,6 +31,7 @@ import {
 import type { TranscriptEntry } from './domain/transcript'
 import type { TurnCheckpoint } from './domain/checkpoint'
 import type { V4Callbacks } from './runtime/game-controller'
+import { saveV4Journal } from './runtime/journal-store'
 
 export interface PendingUnderstanding {
   rawText: string
@@ -106,6 +107,11 @@ function understandingOf(pending: V4PendingVerdict | null): PendingUnderstanding
   }
 }
 
+function persistJournal(session: V4Session): void {
+  if (!session.caseInstanceId) return
+  saveV4Journal(journalOf(session), session.caseInstanceId, session.runId)
+}
+
 function journalOf(session: V4Session): V4Journal {
   return {
     calls: [...session.journal.calls],
@@ -159,8 +165,10 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     }
     try {
       await fn(session, callbacks)
+      persistJournal(session)
       set({ ...safeSnapshot(session), busy: false, thinkingStream: '', streamText: '', stageLabel: '' })
     } catch (error) {
+      persistJournal(session)
       set({
         ...safeSnapshot(session),
         busy: false,
@@ -283,6 +291,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     recordArchive(label, detail) {
       const session = get().session
       recordArchiveEvent(session, label, detail)
+      persistJournal(session)
       set({ journal: journalOf(session) })
     },
 
