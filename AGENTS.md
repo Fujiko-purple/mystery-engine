@@ -57,4 +57,4 @@ npm run build
 - V4 提示词已可在 V4 设置中编辑/版本回退；V4 工具 Schema 的可视化治理尚未接管。
 - Trace：`logs/trace.jsonl` 由 V4 LLM 适配层写入；每次调用带 stage/promptId/turnId。
 
-- 2026-11-16：V2/AP 旧引擎、旧 UI、旧测试已删除；仓库只保留 V4 主线（src/v4、V4 UI、scripts/v4-*.ts），旧路径说明待后续文档清理。
+- 2026-11-16：V2/AP 旧引擎、旧 UI、旧测试已删除；仓库只保留 V4 主线（src/v4、V4 UI、scripts/v4-*.ts）。

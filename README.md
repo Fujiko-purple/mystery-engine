@@ -8,7 +8,7 @@
 
 > 这一节是当前真实状态。V2/AP 章节保留为历史设计记录；与本节冲突时以本节、`docs/V4全链路运行文档.md` 和代码为准。
 
-- **V4 已接管入口**：`src/main.tsx` -> `src/v4/ui/V4App.tsx`。旧 V2 引擎/旧 UI 仍在仓库中用于迁移与旧测试，不再承载新玩法。
+- **V4 已接管入口**：`src/main.tsx` -> `src/v4/ui/V4App.tsx`。旧 V2 引擎/旧 UI/旧测试已物理删除；仓库只保留 V4 主线。
 - **无 AP**：改为全局 `risk`（简单 4 / 标准 3 / 困难 2）+ NPC 态度（配合/戒备/敌对/已离开）；常规探索不扣分，只有无据污蔑、威胁、破坏现场等明确踩线才升高。
 - **6 个原子工具**：`set_scene_options` / `save_case_outline` / `start_game` / `submit_turn` / `feedback_mind_palace` / `submit_verdict`。
 - **四层视野**：PlayerView（零剧透）/ NarratorStatic+NarratorTurn / Reviewer / Judge；投影在 `src/v4/engine/projection.ts`。
