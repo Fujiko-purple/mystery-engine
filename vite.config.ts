@@ -26,6 +26,8 @@ const PROMPT_VERSIONS_FILE = join(LOG_DIR, 'prompt-versions.jsonl')
 const TRACE_FILE = join(LOG_DIR, 'trace.jsonl')
 /** 治理中心:回合级记录(玩家行动/选项/AP/线索变化) */
 const TURNS_FILE = join(LOG_DIR, 'turns.jsonl')
+/** 全流程事件(非 LLM 阶段:选场景/难度/真相确认/开场/归档/分支) */
+const FLOW_FILE = join(LOG_DIR, 'flow.jsonl')
 /** 单份提示词长度上限 */
 const MAX_PROMPT_SIZE = 200_000
 /** 输出 schema 覆盖文件（工具 description/parameters；executor 永远在代码里） */
@@ -448,6 +450,22 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
           return
         }
 
+        // 全流程事件:GET 最近 500 条
+        if (rawPath === '/flow') {
+          try {
+            const lines = readFileSync(FLOW_FILE, 'utf-8').split('\n').filter(Boolean).slice(-500)
+            const entries = lines.map((l) => {
+              try { return JSON.parse(l) } catch { return null }
+            }).filter(Boolean)
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify(entries))
+          } catch {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end('[]')
+          }
+          return
+        }
+
         // 结构化调用记录:GET 最近 500 条
         if (rawPath === '/trace') {
           try {
@@ -534,6 +552,7 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
                 writeFileSync(CHAT_LOG_FILE, '', 'utf-8')
                 writeFileSync(TRACE_FILE, '', 'utf-8')
                 writeFileSync(TURNS_FILE, '', 'utf-8')
+                writeFileSync(FLOW_FILE, '', 'utf-8')
               } else if (body.action === 'append' && body.entry) {
                 appendFileSync(GAME_LOG_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
               } else if (body.action === 'append-prompt' && body.entry) {
@@ -548,6 +567,8 @@ function llmProxyPlugin(defaultKey: string, imageGen: ImageGenConfig): Plugin {
               } else if (body.action === 'append-trace' && body.entry) {
                 mkdirSync(LOG_DIR, { recursive: true })
                 appendFileSync(TRACE_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
+              } else if (body.action === 'append-flow' && body.entry) {
+                appendFileSync(FLOW_FILE, JSON.stringify(body.entry) + '\n', 'utf-8')
               } else if (body.action === 'append-failed' && body.entry) {
                 // 失败请求完整上下文(调试用:400/5xx 时 recordPrompt 不触发,这里独立落盘)
                 mkdirSync(join(LOG_DIR, 'prompts'), { recursive: true })

@@ -46,6 +46,19 @@ export async function logChat(entry: Record<string, unknown>): Promise<void> {
   }
 }
 
+/** 全流程事件(非 LLM 阶段):写入 logs/flow.jsonl */
+export async function flowAppend(entry: Record<string, unknown>): Promise<void> {
+  try {
+    await fetch('/api/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'append-flow', entry }),
+    })
+  } catch {
+    /* 记录失败不影响游戏 */
+  }
+}
+
 /** 治理中心:追加一条结构化调用记录 */
 export async function traceAppend(entry: Record<string, unknown>): Promise<void> {
   try {

@@ -73,10 +73,21 @@ export interface TraceTurn {
 
 export type RunStatus = 'win' | 'lose' | 'social-fail' | 'playing' | 'abandoned'
 
+export interface TraceFlowEvent {
+  ts?: string
+  runId?: string
+  turnId?: string
+  turn?: number
+  stage: string
+  status: string
+  detail?: Record<string, unknown>
+}
+
 export interface RunSummary {
   runId: string
   calls: TraceCall[]
   turns: TraceTurn[]
+  events: TraceFlowEvent[]
   startTs: string
   endTs: string
   caseName: string
@@ -162,24 +173,31 @@ function unique(values: string[]): string[] {
 }
 
 /** 把调用记录与回合记录按 runId 聚合成 Run；两个来源各自独立，允许某边缺失 */
-export function buildRuns(calls: TraceCall[], turns: TraceTurn[]): RunSummary[] {
-  const map = new Map<string, { calls: TraceCall[]; turns: TraceTurn[] }>()
+export function buildRuns(calls: TraceCall[], turns: TraceTurn[], flow: TraceFlowEvent[] = []): RunSummary[] {
+  const map = new Map<string, { calls: TraceCall[]; turns: TraceTurn[]; events: TraceFlowEvent[] }>()
   for (const call of calls) {
     const key = runKey(call)
-    const bucket = map.get(key) ?? { calls: [], turns: [] }
+    const bucket = map.get(key) ?? { calls: [], turns: [], events: [] }
     bucket.calls.push(call)
     map.set(key, bucket)
   }
   for (const turn of turns) {
     const key = runKey(turn)
-    const bucket = map.get(key) ?? { calls: [], turns: [] }
+    const bucket = map.get(key) ?? { calls: [], turns: [], events: [] }
     bucket.turns.push(turn)
+    map.set(key, bucket)
+  }
+  for (const event of flow) {
+    const key = runKey(event as TraceCall)
+    const bucket = map.get(key) ?? { calls: [], turns: [], events: [] }
+    bucket.events.push(event)
     map.set(key, bucket)
   }
   const runs: RunSummary[] = []
   for (const [runId, bucket] of map) {
     bucket.calls.sort((a, b) => timeOf(a) - timeOf(b))
     bucket.turns.sort((a, b) => timeOf(a) - timeOf(b))
+    bucket.events.sort((a, b) => timeOf(a) - timeOf(b))
     const all = [...bucket.calls, ...bucket.turns]
     const tsList = all.map((x) => String(x.ts ?? '')).filter(Boolean).sort()
     const lastTurn = bucket.turns[bucket.turns.length - 1]
@@ -194,6 +212,7 @@ export function buildRuns(calls: TraceCall[], turns: TraceTurn[]): RunSummary[] 
       runId,
       calls: bucket.calls,
       turns: bucket.turns,
+      events: bucket.events,
       startTs: tsList[0] ?? '',
       endTs: tsList[tsList.length - 1] ?? '',
       caseName: lastTurn?.caseName ?? '',

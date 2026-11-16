@@ -26,7 +26,7 @@ import { PipelinePanel } from './PipelinePanel'
 import { OperatorAgentPanel } from './OperatorAgentPanel'
 import { ToolSchemaPanel } from './ToolSchemaPanel'
 import { GuidePanel } from './GuidePanel'
-import { buildRuns, createRunExport, runExportFilename, searchRuns, type RunSummary, type TraceCall, type TraceTurn } from '../governance/trace'
+import { buildRuns, createRunExport, runExportFilename, searchRuns, type RunSummary, type TraceCall, type TraceFlowEvent, type TraceTurn } from '../governance/trace'
 
 export type TabId = 'overview' | 'guide' | 'agent' | 'pipeline' | 'prompts' | 'schemas' | 'models' | 'trace' | 'data' | 'providers' | 'appearance' | 'archive' | 'versions'
 
@@ -709,7 +709,13 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
   const visibleCalls = stageFilter ? run.calls.filter((call) => call.stage === stageFilter) : run.calls
   const stageStats = (stage: string) => {
     const calls = run.calls.filter((call) => call.stage === stage)
-    return { count: stage === 'turn' ? actionTurns.length : calls.length, duration: calls.reduce((sum, call) => sum + (Number(call.durationMs) || 0), 0) }
+    const events = run.events.filter((event) => event.stage === stage)
+    return {
+      calls: calls.length,
+      events: events.length,
+      count: stage === 'turn' ? actionTurns.length : calls.length || events.length,
+      duration: calls.reduce((sum, call) => sum + (Number(call.durationMs) || 0), 0),
+    }
   }
   return (
     <div className="space-y-3">
@@ -752,22 +758,37 @@ function RunDetail({ run, onExport }: { run: RunSummary; onExport: () => void })
         <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/40 px-2 py-2">
           <span className="mr-1 text-[9px] font-semibold tracking-wider text-slate-600">流程链路</span>
           <button onClick={() => setStageFilter(null)} className={'rounded border px-1.5 py-0.5 text-[9px] ' + (stageFilter === null ? 'border-violet-500/50 bg-violet-500/10 text-violet-200' : 'border-slate-700 bg-slate-950/60 text-slate-500')}>全部</button>
-          {(['scene_generate', 'truth_generate', 'truth_confirm', 'truth_review', 'truth_revise', 'opening', 'turn', 'reasoning', 'accuse', 'archive'] as const).map((stage) => {
+          {(['scene_select', 'difficulty_select', 'scene_generate', 'truth_generate', 'truth_confirm', 'truth_review', 'truth_revise', 'opening', 'turn', 'reasoning', 'accuse', 'archive'] as const).map((stage) => {
             const stats = stageStats(stage)
-            const archived = stage === 'archive' ? run.turns.some((turn) => !!turn.ending) || run.calls.some((call) => call.stage === 'accuse') : false
-            const present = stage === 'truth_confirm' ? stats.count > 0 : stage === 'archive' ? archived : stats.count > 0
+            const archived = stage === 'archive' ? run.turns.some((turn) => !!turn.ending) || run.calls.some((call) => call.stage === 'accuse') || stats.events > 0 : false
+            const present = stage === 'archive' ? archived : stats.count > 0
+            const filterable = stats.calls > 0
             return (
               <button
                 key={stage}
-                onClick={() => setStageFilter(present && stats.count > 0 ? stage : null)}
-                disabled={!present || stats.count === 0}
+                onClick={() => setStageFilter(filterable ? (stageFilter === stage ? null : stage) : null)}
+                disabled={!present || !filterable}
                 className={'rounded border px-1.5 py-0.5 text-[9px] ' + (stageFilter === stage ? 'border-violet-500/60 bg-violet-500/15 text-violet-200' : present ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:border-emerald-400/60' : 'border-slate-700 bg-slate-950/60 text-slate-600')}
-                title={stage === 'truth_confirm' ? '可选 HumanGate，默认停用' : stats.count ? stats.count + ' 次调用' : '无记录'}
+                title={stage === 'truth_confirm' ? '可选 HumanGate，默认停用' : filterable ? stats.calls + ' 次调用' : stats.events ? stats.events + ' 条 flow 事件' : '无记录'}
               >
                 {stageLabel(stage)}{stats.count ? ' (' + stats.count + (stats.duration ? ' · ' + fmtDuration(stats.duration) : '') + ')' : present ? ' ✓' : ' —'}
               </button>
             )
           })}
+          {run.events.length > 0 && (
+            <details className="ml-auto rounded border border-slate-800 bg-slate-950/50">
+              <summary className="cursor-pointer px-1.5 py-0.5 text-[9px] text-slate-500">flow 事件（{run.events.length}）</summary>
+              <div className="max-h-44 min-w-[260px] space-y-0.5 overflow-auto border-t border-slate-800 p-1.5">
+                {run.events.map((event, i) => (
+                  <div key={(event.ts ?? '') + i} className="flex items-center gap-1.5 font-mono text-[9px] text-slate-500">
+                    <span className="w-14 shrink-0 text-slate-600">{event.ts ? event.ts.slice(11, 19) : '—'}</span>
+                    <span className="w-24 shrink-0 truncate text-slate-400">{stageLabel(event.stage)}</span>
+                    <span className={'shrink-0 ' + (event.status === 'ok' || event.status === 'done' || event.status === 'selected' ? 'text-emerald-400' : event.status === 'failed' ? 'text-red-400' : 'text-amber-300')}>{event.status}</span>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
         </div>
       </div>
 
@@ -884,6 +905,7 @@ function TracePanel() {
   const [mode, setMode] = useState<TraceMode>('runs')
   const [calls, setCalls] = useState<TraceCall[]>([])
   const [turns, setTurns] = useState<TraceTurn[]>([])
+  const [flow, setFlow] = useState<TraceFlowEvent[]>([])
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [filter, setFilter] = useState('')
@@ -894,19 +916,21 @@ function TracePanel() {
   async function load() {
     setLoading(true)
     try {
-      const [callData, turnData] = await Promise.all([
+      const [callData, turnData, flowData] = await Promise.all([
         fetch('/api/trace').then((r) => r.json()).catch(() => []),
         fetch('/api/turns').then((r) => r.json()).catch(() => []),
+        fetch('/api/flow').then((r) => r.json()).catch(() => []),
       ])
       setCalls(Array.isArray(callData) ? (callData as TraceCall[]) : [])
       setTurns(Array.isArray(turnData) ? (turnData as TraceTurn[]) : [])
+      setFlow(Array.isArray(flowData) ? (flowData as TraceFlowEvent[]) : [])
     } finally {
       setLoading(false)
     }
   }
   useEffect(() => { void load() }, [])
 
-  const allRuns = useMemo(() => buildRuns(calls, turns), [calls, turns])
+  const allRuns = useMemo(() => buildRuns(calls, turns, flow), [calls, turns, flow])
   const caseNames = useMemo(() => [...new Set(allRuns.map((r) => r.caseName).filter(Boolean))], [allRuns])
   const filteredRuns = useMemo(() => allRuns.filter((r) => !caseFilter || r.caseName === caseFilter), [allRuns, caseFilter])
   const runs = useMemo(() => searchRuns(filteredRuns.filter((r) => !hideShortRuns || r.status !== 'abandoned'), filter), [filteredRuns, filter, hideShortRuns])
