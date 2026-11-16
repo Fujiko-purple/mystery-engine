@@ -4,7 +4,7 @@
  *
  * 运行：npx tsx scripts/v4-edge-integration-test.ts
  */
-import { __setChatTransportForTest, type ChatResult, type ChatTransport } from '../src/engine/llm'
+import { __setChatTransportForTest, type ChatResult, type ChatTransport } from '../src/v4/runtime/llm-http'
 import {
   newV4Session,
   requestSceneOptions,

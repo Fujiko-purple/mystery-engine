@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useV4Store } from '../store'
-import { useGameStore } from '../../store'
+import { useShellStore } from './shell-store'
+import { V4ModelSwitcher } from './V4ModelSwitcher'
 import { Icon } from '../../ui/Icon'
-import { ModelSwitcher } from '../../ui/ModelSwitcher'
-import { SettingsModal, type SettingsGameSummary, type TabId } from '../../ui/SettingsModal'
+import { V4SettingsModal, type V4SettingsTab } from './V4SettingsModal'
 
 function DifficultyBadge({ difficulty }: { difficulty: string }) {
   const color = difficulty === '简单' ? 'bg-green-500/15 text-green-300' : difficulty === '困难' ? 'bg-red-500/15 text-red-300' : 'bg-yellow-500/15 text-yellow-300'
@@ -15,23 +15,14 @@ export function V4Hud({ onArchive }: { onArchive: () => void }) {
   const session = useV4Store((s) => s.session)
   const busy = useV4Store((s) => s.busy)
   const stageLabel = useV4Store((s) => s.stageLabel)
-  const theme = useGameStore((s) => s.theme)
-  const setTheme = useGameStore((s) => s.setTheme)
+  const theme = useShellStore((s) => s.theme)
+  const setTheme = useShellStore((s) => s.setTheme)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsTab, setSettingsTab] = useState<TabId>('overview')
+  const [settingsTab, setSettingsTab] = useState<V4SettingsTab>('overview')
   const caseName = view?.caseName || session.selectedCaseName || (session.state.phase === 'lobby' ? '推理游戏引擎' : '')
   const sceneName = view?.premise.sceneName || session.state.sceneName
   const difficulty = session.state.difficulty
   const turnCount = view?.turnCount ?? session.state.turnCount
-  const summary: SettingsGameSummary = {
-    caseName,
-    sceneName,
-    phase: session.state.phase,
-    turnCount,
-    risk: view?.risk ?? session.state.risk,
-    maxRisk: view?.maxRisk ?? session.state.maxRisk,
-    evidenceCount: view?.discoveredEvidence.length ?? Object.keys(session.state.discoveredEvidence).length,
-  }
   return (
     <div data-v4-busy={busy ? '1' : undefined} className="sticky top-2 z-40 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/60 bg-slate-950/85 px-3 py-2 shadow-lg backdrop-blur sm:mb-6 sm:gap-3 sm:px-4 sm:py-2.5">
       <div className="flex min-w-0 items-center gap-2 text-sm text-slate-300 sm:gap-3">
@@ -46,7 +37,7 @@ export function V4Hud({ onArchive }: { onArchive: () => void }) {
         <button type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title={theme === 'dark' ? '日间模式' : '夜间模式'}>
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">{theme === 'dark' ? '日间' : '夜间'}</span>
         </button>
-        <ModelSwitcher />
+        <V4ModelSwitcher busy={busy} />
         <button type="button" onClick={onArchive} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="案件版本 / 档案">
           <Icon name="archive" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">案件版本</span>
         </button>
@@ -54,7 +45,7 @@ export function V4Hud({ onArchive }: { onArchive: () => void }) {
           <Icon name="cog" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">设置</span>
         </button>
       </div>
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab={settingsTab} gameSummary={summary} />
+      <V4SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab={settingsTab} />
     </div>
   )
 }

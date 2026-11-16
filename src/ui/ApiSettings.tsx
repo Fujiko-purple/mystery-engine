@@ -17,7 +17,7 @@ import {
   type LlmProfile,
   type LlmProfilesState,
 } from '../config'
-import { chatCompletion, fetchModelCatalog, type ModelInfo } from '../engine/llm'
+import { chatCompletion, fetchModelCatalog, type ModelInfo } from '../v4/runtime/llm-http'
 import { Icon } from './Icon'
 import { ModalFrame } from './ModalFrame'
 

@@ -1,8 +1,8 @@
 /**
  * V4 的 LLM 调用适配层。
  *
- * 复用现有 src/engine/llm.ts 的多提供商/流式/日志实现，但 V4 只暴露自己的
- * 干净 PromptMessage 与 V4ToolDef，不把旧工具/旧消息格式带进新引擎。
+ * 复用 V4 自己的 llm-http.ts（多提供商/流式/日志实现），V4 不再依赖旧 src/engine。
+ * 对外只暴露干净的 PromptMessage 与 V4ToolDef，不把旧工具/旧消息格式带进新引擎。
  *
  * 同时在这里完成「真实调用 -> JournalCall」的计时与归因：
  * - 每次调用前后计时，成功/失败都产出 JournalCall；
@@ -14,9 +14,9 @@ import {
   chatCompletion,
   type ChatResult,
   type LlmMessage,
+  type LlmTool,
   type StreamCallbacks,
-} from '../../engine/llm'
-import type { LlmTool } from '../../engine/tool-def'
+} from './llm-http'
 import { getLlmConfig } from '../../config'
 import type { JournalCall, JournalRequest } from '../governance/journal'
 import type { PromptMessage } from '../engine/prompt-builder'

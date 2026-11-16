@@ -10,8 +10,8 @@
  * 4. transcript 仍是纯净的「玩家原文 + AI 正文」，没有旧 options / tool JSON。
  */
 
-import type { ChatTransport, ChatResult } from '../src/engine/llm'
-import { __setChatTransportForTest } from '../src/engine/llm'
+import type { ChatTransport, ChatResult } from '../src/v4/runtime/llm-http'
+import { __setChatTransportForTest } from '../src/v4/runtime/llm-http'
 import type { CaseBlueprint } from '../src/v4/domain/blueprint'
 import { defaultUiTerminology } from '../src/v4/domain/blueprint'
 import { createInitialGameState } from '../src/v4/domain/state'

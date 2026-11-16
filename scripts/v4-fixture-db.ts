@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { __setChatTransportForTest } from '../src/engine/llm'
+import { __setChatTransportForTest } from '../src/v4/runtime/llm-http'
 import { createV4CaseStore } from '../src/v4/runtime/checkpoints'
 import { newV4Session, generateBlueprint, startGame, act } from '../src/v4/runtime/game-controller'
 import type { CaseBlueprint } from '../src/v4/domain/blueprint'

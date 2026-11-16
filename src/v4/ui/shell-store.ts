@@ -1,0 +1,190 @@
+/**
+ * V4 前端外壳状态：壁纸 / 明暗 / 卡片透明度 / 主题。
+ *
+ * 从旧 src/store.ts 的外观字段与动作移植，但不依赖旧 engine/session。
+ * 只负责浏览器外壳（localStorage + /api/wallpapers），不参与 V4 游戏状态。
+ */
+
+import { create } from 'zustand'
+
+export type ShellTheme = 'dark' | 'light'
+
+export interface WallpaperItem {
+  id: string
+  name: string
+  date: string
+  thumb: string
+}
+
+export interface ShellWallpaperState {
+  list: WallpaperItem[]
+  active: string | null
+  activeUrl: string | null
+  /** 背景明暗 0=原图无损, 1=全黑 */
+  darkness: number
+  /** 界面卡片透明度 0.5-1 (1=实心) */
+  cardAlpha: number
+}
+
+export interface ShellStore {
+  theme: ShellTheme
+  wallpaper: ShellWallpaperState
+
+  loadWallpapers(): Promise<void>
+  uploadWallpaper(data: string, thumb: string): Promise<void>
+  setActiveWallpaper(id: string): Promise<void>
+  deleteWallpaper(id: string): Promise<void>
+  setWallpaperDarkness(darkness: number): void
+  setCardAlpha(alpha: number): void
+  setTheme(theme: ShellTheme): void
+}
+
+const THEME_KEY = 'mystery-theme'
+const WALLPAPER_ACTIVE_KEY = 'mystery-wallpaper-active'
+const WALLPAPER_DARKNESS_KEY = 'mystery-wallpaper-darkness'
+const CARD_ALPHA_KEY = 'mystery-card-alpha'
+
+function readLocal(key: string): string | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function readNumber(key: string, fallback: number): number {
+  const raw = readLocal(key)
+  if (raw === null) return fallback
+  const value = Number(raw)
+  return Number.isFinite(value) ? value : fallback
+}
+
+function writeLocal(key: string, value: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value)
+  } catch {
+    /* 存储不可用时静默失败，不影响游戏 */
+  }
+}
+
+function removeLocal(key: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(key)
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function applyTheme(theme: ShellTheme): void {
+  if (typeof document !== 'undefined') document.documentElement.dataset.theme = theme
+}
+
+const initialTheme: ShellTheme = readLocal(THEME_KEY) === 'light' ? 'light' : 'dark'
+applyTheme(initialTheme)
+
+/** 从 /api/wallpapers 拉取列表与当前壁纸原图；失败时保留现有外观。 */
+async function fetchWallpaperList(): Promise<WallpaperItem[]> {
+  const response = await fetch('/api/wallpapers')
+  if (!response.ok) throw new Error('壁纸列表读取失败')
+  const data = (await response.json()) as unknown
+  if (!Array.isArray(data)) return []
+  return data.map((item) => {
+    const raw = item && typeof item === 'object' ? item as Record<string, unknown> : {}
+    return {
+      id: String(raw.id ?? ''),
+      name: String(raw.name ?? ''),
+      date: String(raw.date ?? ''),
+      thumb: String(raw.thumb ?? ''),
+    }
+  }).filter((item) => item.id.length > 0)
+}
+
+async function fetchWallpaperImage(id: string): Promise<string | null> {
+  const response = await fetch('/api/wallpapers?action=image&id=' + encodeURIComponent(id))
+  if (!response.ok) throw new Error('壁纸读取失败')
+  const data = (await response.json()) as { exists?: unknown; data?: unknown }
+  return data.exists === true && typeof data.data === 'string' ? data.data : null
+}
+
+export const useShellStore = create<ShellStore>((set, get) => ({
+  theme: initialTheme,
+  wallpaper: {
+    list: [],
+    active: null,
+    activeUrl: null,
+    darkness: readNumber(WALLPAPER_DARKNESS_KEY, 0),
+    cardAlpha: readNumber(CARD_ALPHA_KEY, 0.7),
+  },
+
+  async loadWallpapers() {
+    try {
+      const list = await fetchWallpaperList()
+      const activeId = readLocal(WALLPAPER_ACTIVE_KEY)
+      let activeUrl: string | null = null
+      if (activeId && list.some((item) => item.id === activeId)) {
+        activeUrl = await fetchWallpaperImage(activeId)
+      }
+      set((state) => ({
+        wallpaper: {
+          ...state.wallpaper,
+          list,
+          active: activeUrl ? activeId : null,
+          activeUrl,
+        },
+      }))
+    } catch {
+      /* 壁纸读取失败不影响游戏，保留当前外观 */
+    }
+  },
+
+  async uploadWallpaper(data, thumb) {
+    const response = await fetch('/api/wallpapers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data, thumb }),
+    })
+    if (!response.ok) throw new Error('壁纸保存失败')
+    const result = (await response.json()) as { id?: unknown }
+    const id = String(result.id ?? '').trim()
+    if (!id) throw new Error('壁纸保存失败：缺少 id')
+    writeLocal(WALLPAPER_ACTIVE_KEY, id)
+    await get().loadWallpapers()
+  },
+
+  async setActiveWallpaper(id) {
+    const activeUrl = await fetchWallpaperImage(id)
+    if (!activeUrl) throw new Error('壁纸不存在')
+    writeLocal(WALLPAPER_ACTIVE_KEY, id)
+    set((state) => ({
+      wallpaper: { ...state.wallpaper, active: id, activeUrl },
+    }))
+  },
+
+  async deleteWallpaper(id) {
+    const response = await fetch('/api/wallpapers?id=' + encodeURIComponent(id), { method: 'DELETE' })
+    if (!response.ok) throw new Error('壁纸删除失败')
+    if (get().wallpaper.active === id) {
+      removeLocal(WALLPAPER_ACTIVE_KEY)
+      set((state) => ({
+        wallpaper: { ...state.wallpaper, active: null, activeUrl: null },
+      }))
+    }
+    await get().loadWallpapers()
+  },
+
+  setWallpaperDarkness(darkness) {
+    writeLocal(WALLPAPER_DARKNESS_KEY, String(darkness))
+    set((state) => ({ wallpaper: { ...state.wallpaper, darkness } }))
+  },
+
+  setCardAlpha(alpha) {
+    writeLocal(CARD_ALPHA_KEY, String(alpha))
+    set((state) => ({ wallpaper: { ...state.wallpaper, cardAlpha: alpha } }))
+  },
+
+  setTheme(theme) {
+    writeLocal(THEME_KEY, theme)
+    applyTheme(theme)
+    set({ theme })
+  },
+}))

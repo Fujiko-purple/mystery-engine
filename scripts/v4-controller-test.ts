@@ -1,4 +1,4 @@
-import { __setChatTransportForTest } from '../src/engine/llm'
+import { __setChatTransportForTest } from '../src/v4/runtime/llm-http'
 import {
   newV4Session,
   requestSceneOptions,
