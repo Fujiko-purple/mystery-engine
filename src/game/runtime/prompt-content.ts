@@ -1,14 +1,15 @@
-import { listContentFiles, readContentFile } from './content-client'
+import { listPromptFolders, readPromptActive, readPromptVersion } from './content-client'
 
 const cache = new Map<string, string>()
 
-/** 启动时从 content/prompts/*.md 加载默认提示词；失败保留内置生成值。 */
+/** 启动时读取 content/prompts/<promptId>/active.txt 指向的版本文本。 */
 export async function loadPromptContentFiles(): Promise<void> {
   try {
-    const files = await listContentFiles('prompts')
-    for (const file of files) {
-      const body = await readContentFile('prompts', file.id)
-      if (body && body.trim()) cache.set(file.id, body)
+    const folders = await listPromptFolders()
+    for (const folder of folders) {
+      const active = (await readPromptActive(folder.id))?.trim() || 'default'
+      const body = await readPromptVersion(folder.id, active)
+      if (body && body.trim()) cache.set(folder.id, body)
     }
   } catch {
     /* content 接口不可用时回退内置提示词 */

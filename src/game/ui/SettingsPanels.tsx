@@ -8,19 +8,10 @@ import { getLlmConfig, loadLlmProfiles, loadLlmRouting, saveLlmRouting } from '.
 import { Icon, type IconName } from '../../ui/Icon'
 import { useV4Store } from '../store'
 import { PROMPT_DEFS } from '../prompts'
-import {
-  activatePromptPreset,
-  createPromptPreset,
-  deletePromptPreset,
-  getPromptText,
-  loadPromptOverrides,
-  loadPromptPresetState,
-  updatePromptPreset,
-  type PromptPreset,
-} from '../prompts/overrides'
+import { loadPromptOverrides } from '../prompts/overrides'
 import { useShellStore } from './shell-store'
 import { getContentPromptDefault, setContentPromptDefault } from '../runtime/prompt-content'
-import { deletePromptVersion, listPromptVersions, readPromptVersion, writeContentFile, writePromptVersion } from '../runtime/content-client'
+import { deletePromptVersion, listPromptVersions, readPromptActive, readPromptVersion, writePromptActive, writePromptVersion } from '../runtime/content-client'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 
@@ -521,230 +512,114 @@ const PROMPT_STAGE_LABELS: Record<string, string> = {
   epilogue: '结局后日谈',
 }
 
-/** 提示词：多个命名版本，选择/启用其中一份；启用版本优先于旧覆盖。 */
+/** 提示词：每个阶段一个文件夹，文件夹内是版本文件；active.txt 指向当前版本。 */
 export function SettingsPrompts() {
-  const [presets, setPresets] = useState<PromptPreset[]>([])
-  const [activeId, setActiveId] = useState<string | null>(null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [name, setName] = useState('')
-  const [draft, setDraft] = useState(PROMPT_DEFS[0]?.defaultText ?? '')
-  const [msg, setMsg] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [fileVersions, setFileVersions] = useState<Array<{ id: string }>>([])
-  const [fileVersionName, setFileVersionName] = useState('')
-  const [fileMsg, setFileMsg] = useState('')
-  const [pendingFileDelete, setPendingFileDelete] = useState('')
   const [selected, setSelected] = useState(PROMPT_DEFS[0]?.id ?? '')
-  const promptFileRef = useRef<HTMLInputElement>(null)
+  const [versions, setVersions] = useState<Array<{ id: string }>>([])
+  const [activeVersion, setActiveVersion] = useState('default')
+  const [draft, setDraft] = useState('')
+  const [savedDraft, setSavedDraft] = useState('')
+  const [versionName, setVersionName] = useState('')
+  const [msg, setMsg] = useState('')
+  const [activeMap, setActiveMap] = useState<Record<string, string>>({})
+  const [pendingDelete, setPendingDelete] = useState('')
+  const fileRef = useRef<HTMLInputElement>(null)
   const def = PROMPT_DEFS.find((item) => item.id === selected) ?? PROMPT_DEFS[0]
-  const effectiveDefaultText = def ? getContentPromptDefault(def.id) ?? def.defaultText : ''
-  const activePreset = presets.find((item) => item.id === activeId) ?? null
-  const selectedIsActive = selectedId === activeId
+  const builtinDefault = def ? getContentPromptDefault(def.id) ?? def.defaultText : ''
 
-  async function refreshFileVersions(): Promise<void> {
-    if (!def) return
-    try { setFileVersions(await listPromptVersions(def.id)) } catch { setFileVersions([]) }
+  async function refreshActiveMap(): Promise<void> {
+    const entries = await Promise.all(PROMPT_DEFS.map(async (prompt) => {
+      const active = await readPromptActive(prompt.id)
+      return [prompt.id, active || 'default'] as const
+    }))
+    setActiveMap(Object.fromEntries(entries))
   }
 
-  useEffect(() => {
-    if (!def) return
-    setFileVersionName('')
-    setFileMsg('')
-    setPendingFileDelete('')
-    void refreshFileVersions()
-  }, [def?.id])
-
-  function applyState(state: ReturnType<typeof loadPromptPresetState>, selectId?: string | null): void {
-    if (!def) return
-    setPresets(state.presets)
-    setActiveId(state.activePresetId)
-    const target = selectId === undefined
-      ? state.presets.find((item) => item.id === state.activePresetId) ?? null
-      : state.presets.find((item) => item.id === selectId) ?? null
-    setSelectedId(target ? target.id : null)
-    setDraft(target ? target.text : effectiveDefaultText)
-    setName(target ? target.name : '')
-  }
-
-  useEffect(() => {
-    if (!def) return
+  async function loadPrompt(promptId: string): Promise<void> {
+    const prompt = PROMPT_DEFS.find((item) => item.id === promptId)
+    if (!prompt) return
+    const files = await listPromptVersions(promptId)
+    setVersions(files)
+    const active = (await readPromptActive(promptId)) || 'default'
+    setActiveVersion(active)
+    const text = await readPromptVersion(promptId, active)
+    const fallback = getContentPromptDefault(promptId) ?? prompt.defaultText
+    setDraft(text ?? fallback)
+    setSavedDraft(text ?? fallback)
+    setVersionName('')
     setMsg('')
-    setConfirmDelete(false)
-    let state = loadPromptPresetState(def.id)
-    // 旧版只有单一覆盖：首次打开时迁移成一个命名版本，避免用户找不到旧内容。
-    if (state.presets.length === 0) {
-      const legacy = loadPromptOverrides()[def.id]
-      if (legacy?.text) {
-        createPromptPreset(def.id, '旧覆盖', legacy.text)
-        state = loadPromptPresetState(def.id)
-        setMsg('✓ 已把旧覆盖迁移为命名版本')
-      }
-    }
-    applyState(state)
+    setPendingDelete('')
+  }
+
+  useEffect(() => {
+    if (!def) return
+    void loadPrompt(def.id).catch((error) => setMsg('✗ ' + (error instanceof Error ? error.message : String(error))))
   }, [def?.id])
+
+  useEffect(() => {
+    void refreshActiveMap().catch(() => {})
+  }, [])
 
   if (!def) return null
 
-  function reload(selectId?: string | null): void {
+  async function activateVersion(version: string): Promise<void> {
     if (!def) return
-    applyState(loadPromptPresetState(def.id), selectId)
-  }
-
-  function choose(id: string | null): void {
-    if (!def) return
-    setConfirmDelete(false)
-    const preset = id ? presets.find((item) => item.id === id) ?? null : null
-    setSelectedId(preset ? preset.id : null)
-    setDraft(preset ? preset.text : effectiveDefaultText)
-    setName(preset ? preset.name : '')
-    setMsg('')
-  }
-
-  function syncContent(text: string): void {
-    if (!def) return
+    const text = await readPromptVersion(def.id, version)
+    if (text === null) { setMsg('✗ 版本文件不存在'); return }
+    const ok = await writePromptActive(def.id, version)
+    if (!ok) { setMsg('✗ 写入 active.txt 失败'); return }
     setContentPromptDefault(def.id, text)
-    void writeContentFile('prompts', def.id, text)
-  }
-
-  function save(): void {
-    if (!def) return
-    try {
-      if (selectedId) {
-        const saved = updatePromptPreset(def.id, selectedId, { name: name.trim() || '未命名版本', text: draft })
-        reload(saved.id)
-        syncContent(saved.text)
-        setMsg('✓ 已保存版本「' + saved.name + '」；文件与运行时同时更新')
-      } else {
-        const saved = createPromptPreset(def.id, name.trim() || '自定义版本', draft)
-        reload(saved.id)
-        syncContent(saved.text)
-        setMsg('✓ 已新建并启用版本「' + saved.name + '」')
-      }
-    } catch (error) {
-      setMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
-    }
-  }
-
-  function createNew(): void {
-    if (!def) return
-    try {
-      const saved = createPromptPreset(def.id, '版本 ' + String(presets.length + 1), draft.trim() || effectiveDefaultText)
-      reload(saved.id)
-      syncContent(saved.text)
-      setMsg('✓ 已新建版本「' + saved.name + '」；改名后点保存')
-    } catch (error) {
-      setMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
-    }
-  }
-
-  function activate(): void {
-    if (!def) return
-    try {
-      activatePromptPreset(def.id, selectedId)
-      reload(selectedId)
-      const activeText = selectedId ? presets.find((item) => item.id === selectedId)?.text : effectiveDefaultText
-      if (activeText) syncContent(activeText)
-      setMsg(selectedId ? '✓ 已启用该版本；文件与运行时同时更新' : '✓ 已恢复内置默认')
-    } catch (error) {
-      setMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
-    }
-  }
-
-  function requestRemove(): void {
-    if (!def || !selectedId) return
-    setConfirmDelete(true)
-  }
-
-  function remove(): void {
-    if (!def || !selectedId) return
-    try {
-      deletePromptPreset(def.id, selectedId)
-      setConfirmDelete(false)
-      reload()
-      setMsg('✓ 已删除版本')
-    } catch (error) {
-      setMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
-    }
-  }
-
-  async function saveDraftAsFile(): Promise<void> {
-    if (!def) return
-    const versionName = fileVersionName.trim() || '版本 ' + String(fileVersions.length + 1)
-    try {
-      const ok = await writePromptVersion(def.id, versionName, draft)
-      if (!ok) throw new Error('写入失败')
-      await refreshFileVersions()
-      setFileVersionName('')
-      setFileMsg('✓ 已保存文件版本「' + versionName + '」')
-    } catch (error) {
-      setFileMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
-    }
-  }
-
-  async function importPromptFile(file: File): Promise<void> {
-    if (!def) return
-    try {
-      const text = await file.text()
-      const versionName = file.name.replace(/\.md$/i, '') || '导入版本'
-      const ok = await writePromptVersion(def.id, versionName, text)
-      if (!ok) throw new Error('写入失败')
-      await refreshFileVersions()
-      setFileMsg('✓ 已导入文件版本「' + versionName + '」')
-    } catch (error) {
-      setFileMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
-    }
-  }
-
-  async function activateFileVersion(versionName: string): Promise<void> {
-    if (!def) return
-    const text = await readPromptVersion(def.id, versionName)
-    if (!text) { setFileMsg('✗ 文件版本不存在或为空'); return }
-    const ok = await writeContentFile('prompts', def.id, text)
-    if (!ok) { setFileMsg('✗ 写入默认提示词失败'); return }
-    setContentPromptDefault(def.id, text)
-    activatePromptPreset(def.id, null)
+    setActiveVersion(version)
     setDraft(text)
-    setSelectedId(null)
-    setFileMsg('✓ 已启用文件版本「' + versionName + '」')
+    setSavedDraft(text)
+    setActiveMap((previous) => ({ ...previous, [def.id]: version }))
+    setMsg('✓ 已切换到文件版本「' + version + '」')
   }
 
-  async function removeFileVersion(versionName: string): Promise<void> {
+  async function createVersion(): Promise<void> {
     if (!def) return
-    if (pendingFileDelete !== versionName) { setPendingFileDelete(versionName); return }
-    const ok = await deletePromptVersion(def.id, versionName)
-    setPendingFileDelete('')
-    if (!ok) { setFileMsg('✗ 删除失败'); return }
-    await refreshFileVersions()
-    setFileMsg('✓ 已删除文件版本「' + versionName + '」')
+    const name = versionName.trim()
+    if (!name) { setMsg('✗ 请先输入版本文件名'); return }
+    const ok = await writePromptVersion(def.id, name, draft)
+    if (!ok) { setMsg('✗ 新建版本文件失败'); return }
+    await activateVersion(name)
+    await loadPrompt(def.id)
+    setVersionName('')
+    setMsg('✓ 已新建并切换到「' + name + '」')
   }
 
-  function renderPromptButton(prompt: typeof PROMPT_DEFS[number]) {
-    const presetState = loadPromptPresetState(prompt.id)
-    return (
-      <button
-        key={prompt.id}
-        type="button"
-        onClick={() => setSelected(prompt.id)}
-        className={
-          'w-full rounded-lg px-2 py-1.5 text-left text-xs transition ' +
-          (selected === prompt.id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:bg-slate-800/60')
-        }
-      >
-        <div className="flex items-center gap-2">
-          <Icon name="note" size={13} className="shrink-0 text-violet-300/80" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-medium">{prompt.title}</div>
-            <div className="truncate text-[10px] text-slate-600">{PROMPT_STAGE_LABELS[prompt.stage] ?? prompt.stage} · {prompt.id}</div>
-          </div>
-          {(() => {
-            const active = presetState.presets.find((item) => item.id === presetState.activePresetId) ?? null
-            return active
-              ? <span className="max-w-[72px] shrink-0 truncate rounded bg-emerald-500/15 px-1 py-0.5 text-[9px] text-emerald-300" title={'已启用：' + active.name}>{active.name}</span>
-              : <span className="shrink-0 rounded bg-slate-800 px-1 py-0.5 text-[9px] text-slate-500">默认</span>
-          })()}
-        </div>
-      </button>
-    )
+  async function saveVersion(): Promise<void> {
+    if (!def) return
+    const ok = await writePromptVersion(def.id, activeVersion, draft)
+    if (!ok) { setMsg('✗ 保存版本文件失败'); return }
+    setContentPromptDefault(def.id, draft)
+    setSavedDraft(draft)
+    setMsg('✓ 已保存到 content/prompts/' + def.id + '/' + activeVersion + '.md')
+  }
+
+  async function importVersion(file: File): Promise<void> {
+    if (!def) return
+    const name = file.name.replace(/\.md$/i, '') || '导入版本'
+    const text = await file.text()
+    const ok = await writePromptVersion(def.id, name, text)
+    if (!ok) { setMsg('✗ 导入文件失败'); return }
+    await activateVersion(name)
+    setMsg('✓ 已导入并切换到「' + name + '」')
+  }
+
+  async function deleteVersion(version: string): Promise<void> {
+    if (!def) return
+    if (pendingDelete !== version) { setPendingDelete(version); return }
+    const ok = await deletePromptVersion(def.id, version)
+    setPendingDelete('')
+    if (!ok) { setMsg('✗ 删除版本失败'); return }
+    await loadPrompt(def.id)
+    setMsg('✓ 已删除版本「' + version + '」')
+  }
+
+  function resetDraft(): void {
+    setDraft(savedDraft)
+    setMsg('✓ 已重置到上次加载/保存的内容')
   }
 
   return (
@@ -756,7 +631,23 @@ export function SettingsPrompts() {
         ].map((group) => (
           <div key={group.label} className="pb-1">
             <div className="px-2 pb-1 pt-2 text-[9px] font-semibold tracking-[0.14em] text-slate-600">{group.label}</div>
-            {group.items.map((prompt) => renderPromptButton(prompt))}
+            {group.items.map((prompt) => (
+              <button
+                key={prompt.id}
+                type="button"
+                onClick={() => setSelected(prompt.id)}
+                className={'w-full rounded-lg px-2 py-1.5 text-left text-xs transition ' + (selected === prompt.id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:bg-slate-800/60')}
+              >
+                <div className="flex items-center gap-2">
+                  <Icon name="note" size={13} className="shrink-0 text-violet-300/80" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{prompt.title}</div>
+                    <div className="truncate text-[10px] text-slate-600">{PROMPT_STAGE_LABELS[prompt.stage] ?? prompt.stage} · {prompt.id}</div>
+                  </div>
+                  <span className="max-w-[72px] shrink-0 truncate rounded bg-slate-800 px-1 py-0.5 text-[9px] text-slate-400" title={activeMap[prompt.id] || 'default'}>{activeMap[prompt.id] || 'default'}</span>
+                </div>
+              </button>
+            ))}
           </div>
         ))}
       </div>
@@ -766,95 +657,54 @@ export function SettingsPrompts() {
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="note" size={14} className="text-violet-300" />{def.title}</div>
             <div className="mt-0.5 text-xs text-slate-500">{def.description}</div>
           </div>
-          <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
-            已启用：{activePreset?.name ?? '内置默认'}
-          </span>
+          <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">当前：{activeVersion}</span>
         </div>
-        {def.variables.length > 0 && (
-          <div className="mb-2 flex flex-wrap gap-1.5 text-[10px] text-slate-500">
-            变量：
-            {def.variables.map((variable) => <code key={variable} className="rounded bg-slate-950 px-1 py-0.5">{variable}</code>)}
-          </div>
-        )}
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           <span className="shrink-0 text-[10px] text-slate-500">切换版本</span>
           <select
-            value={selectedId ?? ''}
-            onChange={(event) => choose(event.target.value || null)}
-            className="min-w-[160px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
+            value={activeVersion}
+            onChange={(event) => { void activateVersion(event.target.value) }}
+            className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
           >
-            <option value="">{activeId ? '默认内置' : '默认内置（启用中）'}</option>
-            {presets.map((preset) => (
-              <option key={preset.id} value={preset.id}>{preset.name}{preset.id === activeId ? '（启用中）' : ''}</option>
-            ))}
+            {versions.length === 0 && <option value="default">default（内置）</option>}
+            {versions.map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
           </select>
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            disabled={!selectedId}
-            placeholder={selectedId ? '版本名称' : '默认内置不可改名'}
-            className="min-w-[120px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none disabled:opacity-40"
-          />
-          <button type="button" onClick={createNew} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-violet-200">新建版本</button>
-          <button type="button" onClick={save} className="rounded-lg bg-violet-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-500">{selectedId ? '保存版本' : '另存为版本'}</button>
-          <button type="button" onClick={activate} disabled={selectedIsActive} className="rounded-lg border border-emerald-500/30 px-2.5 py-1.5 text-[11px] text-emerald-300 hover:bg-emerald-500/10 disabled:cursor-default disabled:opacity-40">{selectedIsActive ? '已启用' : '启用'}</button>
-          <button type="button" onClick={requestRemove} disabled={!selectedId} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10 disabled:opacity-40">删除</button>
+          <button type="button" onClick={() => { void createVersion() }} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-violet-200">新建版本</button>
+          <button type="button" onClick={() => { void saveVersion() }} className="rounded-lg bg-violet-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-500">保存版本</button>
+          <button type="button" onClick={() => fileRef.current?.click()} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-slate-200">导入 .md</button>
+          <button type="button" onClick={resetDraft} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-slate-200">重置未保存修改</button>
+          <input ref={fileRef} type="file" accept=".md,text/markdown" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importVersion(file) }} />
         </div>
-        {confirmDelete && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => setConfirmDelete(false)}>
-            <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
-              <h3 className="text-sm font-semibold text-slate-100">删除提示词版本</h3>
-              <p className="mt-2 text-xs leading-6 text-slate-400">确认删除「{presets.find((item) => item.id === selectedId)?.name ?? '当前版本'}」？此操作不可撤销。</p>
-              <div className="mt-4 flex justify-end gap-2">
-                <button type="button" onClick={() => setConfirmDelete(false)} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200">取消</button>
-                <button type="button" onClick={remove} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500">删除</button>
-              </div>
-            </div>
-          </div>
-        )}
-        <div className="mb-2 rounded-lg border border-slate-800 bg-slate-950/40 p-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[10px] font-semibold text-slate-400">文件版本</span>
-            <code className="text-[9px] text-slate-600">content/prompt-versions/{def.id}/</code>
-          </div>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {fileVersions.length === 0 && <span className="text-[10px] text-slate-600">还没有文件版本</span>}
-            {fileVersions.map((version) => (
-              <span key={version.id} className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">
-                <button type="button" onClick={() => { void activateFileVersion(version.id) }} className="hover:text-violet-200" title="启用这个文件版本">{version.id}</button>
-                <button type="button" onClick={() => { void removeFileVersion(version.id) }} onMouseLeave={() => { if (pendingFileDelete === version.id) setPendingFileDelete('') }} className={pendingFileDelete === version.id ? 'text-red-300' : 'text-slate-500 hover:text-red-300'} title="删除文件版本">{pendingFileDelete === version.id ? '确认' : '×'}</button>
-              </span>
-            ))}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-1">
-            <input
-              value={fileVersionName}
-              onChange={(event) => setFileVersionName(event.target.value)}
-              placeholder="文件名（不含 .md）"
-              className="min-w-[140px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] text-slate-200 outline-none"
-            />
-            <button type="button" onClick={() => { void saveDraftAsFile() }} className="rounded border border-violet-500/30 px-2 py-1 text-[10px] text-violet-200 hover:bg-violet-500/10">保存为文件</button>
-            <button type="button" onClick={() => promptFileRef.current?.click()} className="rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导入 .md</button>
-            <input ref={promptFileRef} type="file" accept=".md,text/markdown" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importPromptFile(file) }} />
-          </div>
-          {fileMsg && <div className={'mt-1 text-[10px] ' + (fileMsg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{fileMsg}</div>}
+        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/40 px-2 py-1.5">
+          <span className="text-[10px] text-slate-500">文件版本</span>
+          <code className="text-[9px] text-slate-600">content/prompts/{def.id}/{activeVersion}.md</code>
+          <input
+            value={versionName}
+            onChange={(event) => setVersionName(event.target.value)}
+            placeholder="新版本文件名（必填，不含 .md）"
+            className="min-w-[180px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] text-slate-200 outline-none"
+          />
+          {versions.map((version) => (
+            <span key={version.id} className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-300">
+              {version.id}
+              <button type="button" onClick={() => { void deleteVersion(version.id) }} onMouseLeave={() => { if (pendingDelete === version.id) setPendingDelete('') }} className={pendingDelete === version.id ? 'text-red-300' : 'text-slate-500 hover:text-red-300'}>{pendingDelete === version.id ? '确认' : '×'}</button>
+            </span>
+          ))}
         </div>
         <textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          readOnly={!selectedId}
           spellCheck={false}
-          className={'min-h-[260px] flex-1 resize-none rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-300 outline-none focus:border-violet-500 ' + (!selectedId ? 'opacity-70' : '')}
+          className="min-h-[280px] flex-1 resize-none rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-300 outline-none focus:border-violet-500"
         />
         <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-slate-600">
           <span>当前正文 {draft.length} 字符</span>
-          <span>内置默认 {effectiveDefaultText.length} 字符</span>
+          <span>内置默认 {builtinDefault.length} 字符</span>
         </div>
         <div className="mt-1 flex items-center gap-2">
           <span className={'text-xs ' + (msg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{msg}</span>
         </div>
-        <p className="mt-1 text-[10px] text-slate-600">文件版本写入 content/prompt-versions；启用文件版本会覆盖 content/prompts 下的当前提示词文件并立即生效。localStorage 版本保留为草稿/缓存。</p>
-
+        <p className="mt-1 text-[10px] text-slate-600">目录：content/prompts/{def.id}/；active.txt 指向当前版本；保存版本直接写 .md 文件。</p>
       </div>
     </div>
   )
@@ -1022,7 +872,8 @@ export function SettingsFlow() {
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [promptDraft, setPromptDraft] = useState('')
-  const [promptVersionId, setPromptVersionId] = useState('')
+  const [promptVersionId, setPromptVersionId] = useState('default')
+  const [promptVersions, setPromptVersions] = useState<Array<{ id: string }>>([])
   const [profileId, setProfileId] = useState('')
   const [modelId, setModelId] = useState('')
   const [promptMsg, setPromptMsg] = useState('')
@@ -1032,8 +883,6 @@ export function SettingsFlow() {
   const profiles = loadLlmProfiles().profiles
   const selectedNode = selectedId ? nodeById(selectedId) : null
   const selectedPrompt = selectedNode ? PROMPT_DEFS.find((item) => item.stage === selectedNode.id) ?? null : null
-  const promptState = selectedPrompt ? loadPromptPresetState(selectedPrompt.id) : null
-  const activePreset = promptState ? promptState.presets.find((item) => item.id === promptState.activePresetId) ?? null : null
   const selectedTools = selectedNode ? STAGE_TOOL_WHITELIST[selectedNode.id] ?? [] : []
   const selectedToolDefs = TOOL_DEFS.filter((tool) => selectedTools.includes(tool.function.name))
   const outgoing = selectedNode ? FLOW_EDGES.filter((edge) => edge.from === selectedNode.id) : []
@@ -1048,42 +897,51 @@ export function SettingsFlow() {
     setPan({ x: 0, y: 0 })
   }
 
-  function selectNode(node: FlowNodeDef): void {
+  async function selectNode(node: FlowNodeDef): Promise<void> {
     setSelectedId(node.id)
     setPromptMsg('')
     setModelMsg('')
     const prompt = PROMPT_DEFS.find((item) => item.stage === node.id) ?? null
-    setPromptDraft(prompt ? getPromptText(prompt.id) : '')
-    setPromptVersionId(prompt ? loadPromptPresetState(prompt.id).activePresetId ?? '' : '')
+    if (prompt) {
+      const files = await listPromptVersions(prompt.id)
+      const active = (await readPromptActive(prompt.id)) || 'default'
+      const text = await readPromptVersion(prompt.id, active)
+      setPromptVersions(files)
+      setPromptVersionId(active)
+      setPromptDraft(text ?? getContentPromptDefault(prompt.id) ?? prompt.defaultText)
+    } else {
+      setPromptVersions([])
+      setPromptVersionId('default')
+      setPromptDraft('')
+    }
     const route = loadLlmRouting().stages[node.id]
     setProfileId(route?.profileId ?? '')
     setModelId(route?.model ?? '')
   }
 
-  function changePromptVersion(value: string): void {
+  async function changePromptVersion(value: string): Promise<void> {
     if (!selectedPrompt) return
-    try {
-      activatePromptPreset(selectedPrompt.id, value || null)
-      setPromptVersionId(value)
-      setPromptDraft(getPromptText(selectedPrompt.id))
-      setPromptMsg(value ? '✓ 已切换并启用该版本' : '✓ 已切换为内置默认')
-    } catch (error) {
-      setPromptMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
-    }
+    const text = await readPromptVersion(selectedPrompt.id, value)
+    if (text === null) { setPromptMsg('✗ 版本文件不存在'); return }
+    const ok = await writePromptActive(selectedPrompt.id, value)
+    if (!ok) { setPromptMsg('✗ 写入 active.txt 失败'); return }
+    setContentPromptDefault(selectedPrompt.id, text)
+    setPromptVersionId(value)
+    setPromptDraft(text)
+    setPromptMsg('✓ 已切换并启用文件版本「' + value + '」')
   }
 
-  function savePrompt(): void {
+  async function savePrompt(): Promise<void> {
     if (!selectedPrompt) return
-    try {
-      if (promptVersionId) updatePromptPreset(selectedPrompt.id, promptVersionId, { text: promptDraft })
-      else createPromptPreset(selectedPrompt.id, '节点编辑版本', promptDraft)
-      const state = loadPromptPresetState(selectedPrompt.id)
-      setPromptVersionId(state.activePresetId ?? '')
-      setPromptDraft(getPromptText(selectedPrompt.id))
-      setPromptMsg('✓ 提示词已同步；下一次 LLM 调用生效')
-    } catch (error) {
-      setPromptMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
-    }
+    const version = promptVersionId || '节点编辑版本'
+    const ok = await writePromptVersion(selectedPrompt.id, version, promptDraft)
+    if (!ok) { setPromptMsg('✗ 保存提示词文件失败'); return }
+    await writePromptActive(selectedPrompt.id, version)
+    setContentPromptDefault(selectedPrompt.id, promptDraft)
+    setPromptVersionId(version)
+    const files = await listPromptVersions(selectedPrompt.id)
+    setPromptVersions(files)
+    setPromptMsg('✓ 已写入 content/prompts/' + selectedPrompt.id + '/' + version + '.md')
   }
 
   function saveModel(): void {
@@ -1262,20 +1120,20 @@ export function SettingsFlow() {
             </div>
             {selectedPrompt ? (
               <div className="mt-3 border-t border-slate-800 pt-2">
-                <div className="text-[10px] text-slate-500">提示词：<span className="text-slate-200">{selectedPrompt.title}</span> <code className="text-[9px] text-slate-500">{selectedPrompt.id}</code>{activePreset ? <span className="text-emerald-300"> · 启用「{activePreset.name}」</span> : <span className="text-slate-600"> · 默认</span>}</div>
+                <div className="text-[10px] text-slate-500">提示词：<span className="text-slate-200">{selectedPrompt.title}</span> <code className="text-[9px] text-slate-500">{selectedPrompt.id}</code><span className="text-emerald-300"> · {promptVersionId}</span></div>
                 <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-500">
                   切换版本
                   <select
                     value={promptVersionId}
-                    onChange={(event) => changePromptVersion(event.target.value)}
+                    onChange={(event) => { void changePromptVersion(event.target.value) }}
                     className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none"
                   >
-                    <option value="">内置默认</option>
-                    {(promptState?.presets ?? []).map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+                    {promptVersions.length === 0 && <option value="default">default（内置）</option>}
+                    {promptVersions.map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
                   </select>
                 </div>
-                {(promptState?.presets.length ?? 0) === 0 && (
-                  <div className="mt-1 text-[9px] leading-4 text-slate-600">还没有自定义版本；直接编辑后保存会创建「节点编辑版本」。</div>
+                {promptVersions.length === 0 && (
+                  <div className="mt-1 text-[9px] leading-4 text-slate-600">还没有文件版本；编辑后保存会创建「节点编辑版本」。</div>
                 )}
                 <textarea
                   value={promptDraft}
@@ -1284,7 +1142,7 @@ export function SettingsFlow() {
                   className="mt-1 h-[150px] w-full resize-y rounded border border-slate-700 bg-slate-900 p-2 font-mono text-[10px] leading-4 text-slate-300 outline-none focus:border-violet-500"
                 />
                 <div className="mt-1 text-[9px] text-slate-600">正文 {promptDraft.length} 字符</div>
-                <button type="button" onClick={savePrompt} className="mt-1 rounded bg-violet-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-violet-500">保存提示词</button>
+                <button type="button" onClick={() => { void savePrompt() }} className="mt-1 rounded bg-violet-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-violet-500">保存提示词</button>
                 {promptMsg && <div className={'mt-1 text-[9px] ' + (promptMsg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{promptMsg}</div>}
               </div>
             ) : (

@@ -2,10 +2,11 @@
 
 这个目录是运行时内容源，不是程序代码。
 
-- prompts/：Markdown 提示词文件。文件名去掉 .md 就是 prompt id。
-- constraint-packs/：场景约束包 JSON。
-- 新增文件后刷新页面，前端会通过 /api/content 读取。
-- 程序只在文件缺失时使用内置回退，不再把默认内容写死在 TypeScript 里。
-- 导入/导出仍然是标准 JSON；玩家可以直接编辑这些文件。
+- prompts/<promptId>/<version>.md：某个阶段的提示词版本文件。
+- prompts/<promptId>/active.txt：当前启用的版本名。
+- constraint-packs/<id>.json：场景约束包；场景生成读取当前选中的包。
+- 新增/修改文件后刷新页面，前端会通过 /api/content 读取。
+- 程序只在文件缺失时使用内置回退。
+- 导入/导出仍然是标准 JSON / Markdown；玩家可以直接编辑这些文件。
 
-注意：当前阶段已完成约束包与提示词文件的读取接口；提示词编辑器的写入仍然先落浏览器缓存，后续会改为直接写文件。
+约束包不决定 NPC 数量、证据数量或具体剧情；约束只提供创作边界。

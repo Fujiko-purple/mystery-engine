@@ -42,6 +42,37 @@ export async function writeContentFile(kind: ContentKind, id: string, content: s
   }
 }
 
+export async function listPromptFolders(): Promise<ContentFileInfo[]> {
+  const data = await request<unknown>('/api/content?type=prompt-folders')
+  if (!Array.isArray(data)) return []
+  return data.map((item) => {
+    const raw = item && typeof item === 'object' ? item as Record<string, unknown> : {}
+    return { id: String(raw.id ?? ''), updatedAt: String(raw.updatedAt ?? '') }
+  }).filter((item) => item.id.length > 0)
+}
+
+export async function readPromptActive(promptId: string): Promise<string | null> {
+  try {
+    const data = await request<{ content?: unknown }>('/api/content?type=prompt-active&promptId=' + encodeURIComponent(promptId) + '&id=active')
+    return typeof data.content === 'string' ? data.content : null
+  } catch {
+    return null
+  }
+}
+
+export async function writePromptActive(promptId: string, version: string): Promise<boolean> {
+  try {
+    await request('/api/content', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'prompt-active', promptId, id: 'active', content: version }),
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function listPromptVersions(promptId: string): Promise<ContentFileInfo[]> {
   const data = await request<unknown>('/api/content?type=prompt-versions&promptId=' + encodeURIComponent(promptId))
   if (!Array.isArray(data)) return []

@@ -47,7 +47,7 @@ export async function loadConstraintPackFromContent(packId?: string): Promise<Sc
     if (!preferred) return loadConstraintPack()
     const raw = await readContentFile('constraint-packs', preferred.id)
     if (!raw) return loadConstraintPack()
-    return saveConstraintPack(normalizeConstraintPack(JSON.parse(raw) as unknown))
+    return saveConstraintPack({ ...normalizeConstraintPack(JSON.parse(raw) as unknown), enabled: true })
   } catch {
     return loadConstraintPack()
   }

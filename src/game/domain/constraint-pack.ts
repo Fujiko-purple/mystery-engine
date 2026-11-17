@@ -25,6 +25,17 @@ export interface SampledSceneConstraints {
 
 const DEFAULT_PACK = defaultPackJson as unknown as SceneConstraintPack
 
+export function createEmptyConstraintPack(name: string): SceneConstraintPack {
+  const base = createDefaultConstraintPack()
+  return {
+    ...base,
+    name: name.trim() || '新约束包',
+    enabled: true,
+    buckets: base.buckets.map((bucket) => ({ ...bucket, entries: [] })),
+    exclusions: [],
+  }
+}
+
 export function createDefaultConstraintPack(): SceneConstraintPack {
   return {
     schemaVersion: 1,

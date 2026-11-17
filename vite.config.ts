@@ -113,15 +113,18 @@ function handleLog(req: import('node:http').IncomingMessage, res: import('node:h
 function contentDir(type: string, promptId = ''): string | null {
   if (type === 'prompts') return CONTENT_PROMPTS_DIR
   if (type === 'constraint-packs') return CONTENT_PACKS_DIR
-  if (type === 'prompt-versions') {
+  if (type === 'prompt-versions' || type === 'prompt-active') {
     if (!validContentId(promptId)) return null
-    return join(CONTENT_PROMPT_VERSIONS_DIR, promptId)
+    return join(CONTENT_PROMPTS_DIR, promptId)
   }
+  if (type === 'prompt-folders') return CONTENT_PROMPTS_DIR
   return null
 }
 
 function contentExtension(type: string): string {
-  return type === 'constraint-packs' ? '.json' : '.md'
+  if (type === 'constraint-packs') return '.json'
+  if (type === 'prompt-active') return '.txt'
+  return '.md'
 }
 
 function validContentId(id: string): boolean {
@@ -145,8 +148,9 @@ async function handleContent(req: import('node:http').IncomingMessage, res: impo
       mkdirSync(dir, { recursive: true })
       const id = String(body.id ?? '').trim()
       const content = String(body.content ?? '')
-      if (!validContentId(id) || !content || content.length > 2_000_000) { text(res, 400, '非法内容'); return }
-      writeFileSync(join(dir, id + contentExtension(type)), content, 'utf-8')
+      const activeWrite = type === 'prompt-active'
+      if (!validContentId(activeWrite ? 'active' : id) || !content || content.length > 2_000_000) { text(res, 400, '非法内容'); return }
+      writeFileSync(join(dir, (activeWrite ? 'active' : id) + contentExtension(type)), content, 'utf-8')
       json(res, 200, { id, saved: true })
     } catch {
       text(res, 500, '内容保存失败')
@@ -174,6 +178,11 @@ async function handleContent(req: import('node:http').IncomingMessage, res: impo
       return
     }
     try {
+      if (type === 'prompt-folders') {
+        const dirs = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && validContentId(entry.name))
+        json(res, 200, dirs.map((entry) => ({ id: entry.name, updatedAt: statSync(join(dir, entry.name)).mtime.toISOString() })))
+        return
+      }
       const files = readdirSync(dir).filter((name) => name.endsWith(contentExtension(type)) && !name.startsWith('.'))
       json(res, 200, files.map((name) => ({ id: name.slice(0, -contentExtension(type).length), updatedAt: statSync(join(dir, name)).mtime.toISOString() })))
     } catch {
