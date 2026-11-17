@@ -157,7 +157,7 @@ const scene = promptText('scene-protocol')
 check('scene-protocol 导语与 3 候选', hasAll(scene, ['50-100', '3 个候选', 'set_scene_options']), missing(scene, ['50-100', '3 个候选', 'set_scene_options']))
 check('scene-protocol 候选字段完整', hasAll(scene, ['caseName', 'sceneName', 'sceneDesc', 'genreHint']), missing(scene, ['caseName', 'sceneName', 'sceneDesc', 'genreHint']))
 check('scene-protocol 具体锚点', hasAll(scene, ['具体时空', '人物钩子', '初始异常']), missing(scene, ['具体时空', '人物钩子', '初始异常']))
-check('scene-protocol 题材差异', hasAll(scene, ['不同题材', '不得重复']), missing(scene, ['不同题材', '不得重复']))
+check('scene-protocol 题材差异', hasAll(scene, ['明显不同', '不得合并']), missing(scene, ['明显不同', '不得合并']))
 
 const truth = promptText('truth-protocol')
 check('truth-protocol 顶层字段完整', hasAll(truth, ['caseId', 'caseType', 'caseName', 'uiTerminology', 'premise', 'worldTruth', 'locations', 'npcs', 'keyEvidence', 'riskRules', 'verdictSpec', 'tropeFingerprint']), missing(truth, ['caseId', 'caseType', 'caseName', 'uiTerminology', 'premise', 'worldTruth', 'locations', 'npcs', 'keyEvidence', 'riskRules', 'verdictSpec', 'tropeFingerprint']))

@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "typecheck:all": "tsc --noEmit --project tsconfig.scripts.json",
-    "test": "tsx scripts/v4-domain-test.ts && tsx scripts/v4-reducer-test.ts && tsx scripts/v4-prompt-builder-test.ts && tsx scripts/v4-prompt-test.ts && tsx scripts/v4-stream-test.ts && tsx scripts/v4-journal-test.ts && tsx scripts/v4-checkpoint-test.ts && tsx scripts/v4-blueprint-validation-test.ts && tsx scripts/v4-controller-test.ts && tsx scripts/v4-prompt-overrides-test.ts && tsx scripts/v4-edge-integration-test.ts && tsx scripts/v4-journal-integration-test.ts && tsx scripts/v4-journal-persistence-test.ts && tsx scripts/v4-history-test.ts"
+    "test": "tsx scripts/v4-domain-test.ts && tsx scripts/v4-reducer-test.ts && tsx scripts/v4-prompt-builder-test.ts && tsx scripts/v4-prompt-test.ts && tsx scripts/v4-stream-test.ts && tsx scripts/v4-journal-test.ts && tsx scripts/v4-checkpoint-test.ts && tsx scripts/v4-blueprint-validation-test.ts && tsx scripts/v4-controller-test.ts && tsx scripts/v4-prompt-overrides-test.ts && tsx scripts/v4-edge-integration-test.ts && tsx scripts/v4-journal-integration-test.ts && tsx scripts/v4-journal-persistence-test.ts && tsx scripts/v4-history-test.ts && tsx scripts/v4-constraint-pack-test.ts"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

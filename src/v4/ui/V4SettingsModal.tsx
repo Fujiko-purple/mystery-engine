@@ -20,6 +20,7 @@ import {
   V4SettingsSchema,
   V4SettingsVersions,
 } from './V4SettingsPanels'
+import { V4ConstraintPackPanel } from './V4ConstraintPackPanel'
 
 export type V4SettingsTab =
   | 'overview'
@@ -32,6 +33,7 @@ export type V4SettingsTab =
   | 'routing'
   | 'flow'
   | 'schema'
+  | 'constraints'
 
 interface V4SettingsTabDef {
   id: V4SettingsTab
@@ -45,6 +47,7 @@ const TABS: V4SettingsTabDef[] = [
   { id: 'prompts', label: 'V4提示词', icon: 'note', group: '治理' },
   { id: 'flow', label: '流程拓扑', icon: 'network', group: '治理' },
   { id: 'schema', label: '输出 Schema', icon: 'note', group: '治理' },
+  { id: 'constraints', label: '场景约束包', icon: 'sparkles', group: '治理' },
   { id: 'appearance', label: '外观', icon: 'picture', group: '游戏' },
   { id: 'archive', label: '档案', icon: 'archive', group: '游戏' },
   { id: 'versions', label: '案件版本', icon: 'network', group: '游戏' },
@@ -149,6 +152,7 @@ export function V4SettingsModal({
           {tab === 'routing' && <V4SettingsRouting />}
           {tab === 'flow' && <V4SettingsFlow />}
           {tab === 'schema' && <V4SettingsSchema />}
+          {tab === 'constraints' && <V4ConstraintPackPanel />}
         </section>
       </div>
     </ModalFrame>

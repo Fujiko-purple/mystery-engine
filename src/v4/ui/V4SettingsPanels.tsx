@@ -19,6 +19,7 @@ import {
   type V4PromptPreset,
 } from '../prompts/overrides'
 import { useShellStore } from './shell-store'
+import { HISTORY_LIMIT_OPTIONS, loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 
 function PanelHeader({ title, desc, icon }: { title: string; desc?: string; icon: IconName }) {
@@ -268,6 +269,7 @@ export function V4SettingsArchive({ onClose }: { onClose?: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [refresh, setRefresh] = useState(0)
   const [message, setMessage] = useState('')
+  const [historyLimit, setHistoryLimit] = useState(() => loadHistoryLimit())
   const cases = useMemo(() => session.store.listCases(), [session, refresh])
 
   function downloadJson(filename: string, content: string) {
@@ -306,6 +308,27 @@ export function V4SettingsArchive({ onClose }: { onClose?: () => void }) {
   return (
     <div>
       <PanelHeader title="案件档案" desc="本机保存的 V4 CaseInstance；可继续、导出 JSON 或从文件导入。" icon="archive" />
+      <div className="mb-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-semibold text-slate-300">历史避重范围</div>
+            <p className="mt-0.5 text-[10px] leading-5 text-slate-500">只影响新开局时场景生成、真相生成读取的档案摘要，不会删除档案。</p>
+          </div>
+          <select
+            value={String(historyLimit)}
+            onChange={(event) => {
+              const next = saveHistoryLimit(Number(event.target.value))
+              setHistoryLimit(next)
+              setMessage('✓ 已保存历史避重范围')
+            }}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
+          >
+            {HISTORY_LIMIT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            {!HISTORY_LIMIT_OPTIONS.some((option) => option.value === historyLimit) && <option value={historyLimit}>最近 {historyLimit} 局</option>}
+          </select>
+        </div>
+        <div className="mt-1 text-[10px] text-slate-600">当前档案 {cases.length} 个案件 · {historyLimit === 0 ? '会读取全部' : '最多读取最近 ' + historyLimit + ' 个'}</div>
+      </div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] text-slate-500">共 {cases.length} 个案件</span>
         <label className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 transition hover:text-slate-200">

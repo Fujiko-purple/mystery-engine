@@ -13,6 +13,9 @@ import type { RunManifest, TurnCheckpoint } from '../domain/checkpoint'
 import { getV4CaseStore, type V4CaseStore } from './checkpoints'
 import { loadV4Journal } from './journal-store'
 import { buildArchiveHistory } from './history'
+import { loadHistoryLimit } from './history-settings'
+import { loadConstraintPack } from './constraint-pack-store'
+import { renderConstraintPlan, sampleSceneConstraints } from '../domain/constraint-pack'
 import { runInTransaction } from './transaction'
 import type { TranscriptEntry } from '../domain/transcript'
 import { toJudgeView, toNarratorStaticView, toNarratorTurnView, toPlayerView } from '../engine/projection'
@@ -72,6 +75,8 @@ export interface V4Session {
   tropeHistory: string[]
   /** 生成阶段用的历史案件摘要 */
   historyTopics: string
+  /** 本次场景生成固定的程序约束（重试复用；换一批时清空） */
+  sceneConstraintText?: string
   /** 人话运行记录：callV4Stage 产出的调用 + 控制器写入的回合/事件 */
   journal: V4Journal
 }
@@ -395,7 +400,7 @@ function refreshArchiveHistory(session: V4Session): void {
       .filter((ref) => ref.caseInstanceId !== session.caseInstanceId)
       .map((ref) => session.store.getCase(ref.caseInstanceId))
       .filter((item): item is NonNullable<typeof item> => !!item)
-    const summary = buildArchiveHistory(cases)
+    const summary = buildArchiveHistory(cases, loadHistoryLimit())
     session.historyTopics = summary.historyTopics
     session.tropeHistory = summary.tropeHistory
   } catch (error) {
@@ -410,10 +415,20 @@ export async function requestSceneOptions(
   callbacks: V4Callbacks = {},
 ): Promise<GameState> {
   refreshArchiveHistory(session)
+  if (session.sceneConstraintText === undefined) {
+    const pack = loadConstraintPack()
+    session.sceneConstraintText = pack.enabled
+      ? renderConstraintPlan(sampleSceneConstraints(pack, 3), pack.exclusions)
+      : ''
+  }
   const system = skeleton() + '\n\n' + promptText('scene-protocol')
+  const userParts: string[] = []
+  if (session.historyTopics) userParts.push('历史案件（只用于避重，不要照抄）：\n' + session.historyTopics)
+  if (session.sceneConstraintText) userParts.push(session.sceneConstraintText)
+  if (userParts.length === 0) userParts.push('请生成三份完全不同的卷宗候选。')
   const messages = [
     { role: 'system' as const, content: system },
-    { role: 'user' as const, content: session.historyTopics ? '历史案件（只用于避重，不要照抄）：\n' + session.historyTopics : '请生成三份完全不同的卷宗候选。' },
+    { role: 'user' as const, content: userParts.join('\n\n') },
   ]
   const result = await callV4Stage(messages, stageTools('scene_generate'), {
     stage: 'scene_generate',

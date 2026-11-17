@@ -9,7 +9,7 @@ export interface ArchiveHistorySummary {
   tropeHistory: string[]
 }
 
-const MAX_HISTORY_CASES = 8
+export const DEFAULT_HISTORY_LIMIT = 10
 const MAX_HISTORY_LINE_CHARS = 240
 
 function compact(value: unknown): string {
@@ -38,9 +38,11 @@ function caseLine(caseInstance: CaseInstance, includeScene: boolean): string {
  */
 export function buildArchiveHistory(
   cases: readonly CaseInstance[],
-  limit = MAX_HISTORY_CASES,
+  limit = DEFAULT_HISTORY_LIMIT,
 ): ArchiveHistorySummary {
-  const recent = (Array.isArray(cases) ? cases : []).slice(0, Math.max(0, Math.min(limit, MAX_HISTORY_CASES)))
+  const all = Array.isArray(cases) ? cases : []
+  const allowed = Math.max(0, Math.min(10_000, Math.trunc(Number(limit) || 0)))
+  const recent = allowed === 0 ? all : all.slice(0, allowed)
   if (recent.length === 0) return { historyTopics: '', tropeHistory: [] }
   return {
     historyTopics: recent.map((item) => caseLine(item, true)).join('\n'),
