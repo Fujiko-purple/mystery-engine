@@ -852,6 +852,7 @@ export function V4SettingsFlow() {
   const promptState = selectedPrompt ? loadV4PromptPresetState(selectedPrompt.id) : null
   const activePreset = promptState ? promptState.presets.find((item) => item.id === promptState.activePresetId) ?? null : null
   const selectedTools = selectedNode ? STAGE_TOOL_WHITELIST[selectedNode.id] ?? [] : []
+  const selectedToolDefs = TOOL_DEFS.filter((tool) => selectedTools.includes(tool.function.name))
   const outgoing = selectedNode ? FLOW_EDGES.filter((edge) => edge.from === selectedNode.id) : []
   const selectedProfile = profiles.find((item) => item.id === profileId) ?? null
 
@@ -1039,10 +1040,32 @@ export function V4SettingsFlow() {
               <button type="button" onClick={() => setSelectedId(null)} className="rounded p-1 text-slate-500 hover:text-slate-200"><Icon name="x" size={12} /></button>
             </div>
             <p className="mt-1 text-[10px] leading-4 text-slate-500">{selectedNode.desc}</p>
-            <div className="mt-2 flex flex-wrap gap-1">
-              {selectedTools.length > 0
-                ? selectedTools.map((tool) => <code key={tool} className="rounded bg-violet-500/10 px-1 py-0.5 text-[9px] text-violet-200">{tool}</code>)
-                : <span className="text-[10px] text-slate-600">该阶段不调用工具</span>}
+            <div className="mt-2 rounded border border-slate-800 bg-slate-900/50 p-2">
+              <div className="text-[10px] text-slate-500">模型路由（同步到「模型路由」页）</div>
+              <div className="mt-1 flex gap-1">
+                <select
+                  value={profileId}
+                  onChange={(event) => {
+                    const nextProfile = profiles.find((item) => item.id === event.target.value)
+                    setProfileId(nextProfile?.id ?? '')
+                    setModelId(nextProfile?.models[0]?.id ?? '')
+                  }}
+                  className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none"
+                >
+                  <option value="">跟随顶部</option>
+                  {profiles.map((item) => <option key={item.id} value={item.id}>{item.name || item.baseUrl}</option>)}
+                </select>
+                <select
+                  value={modelId}
+                  disabled={!selectedProfile}
+                  onChange={(event) => setModelId(event.target.value)}
+                  className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none disabled:opacity-40"
+                >
+                  <option value="">跟随顶部</option>
+                  {(selectedProfile?.models ?? []).map((model) => <option key={model.id} value={model.id}>{model.label || model.id}</option>)}
+                </select>
+                <button type="button" onClick={saveModel} className="rounded border border-emerald-500/30 px-2 py-1 text-[10px] text-emerald-300 hover:bg-emerald-500/10">保存</button>
+              </div>
             </div>
             {selectedPrompt ? (
               <div className="mt-3 border-t border-slate-800 pt-2">
@@ -1073,31 +1096,23 @@ export function V4SettingsFlow() {
               <div className="mt-3 border-t border-slate-800 pt-2 text-[10px] text-slate-600">玩家操作 / 程序阶段，无 LLM 提示词。</div>
             )}
             <div className="mt-3 border-t border-slate-800 pt-2">
-              <div className="text-[10px] text-slate-500">模型路由（同步到「模型路由」页）</div>
-              <div className="mt-1 flex gap-1">
-                <select
-                  value={profileId}
-                  onChange={(event) => {
-                    const nextProfile = profiles.find((item) => item.id === event.target.value)
-                    setProfileId(nextProfile?.id ?? '')
-                    setModelId(nextProfile?.models[0]?.id ?? '')
-                  }}
-                  className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none"
-                >
-                  <option value="">跟随顶部</option>
-                  {profiles.map((item) => <option key={item.id} value={item.id}>{item.name || item.baseUrl}</option>)}
-                </select>
-                <select
-                  value={modelId}
-                  disabled={!selectedProfile}
-                  onChange={(event) => setModelId(event.target.value)}
-                  className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none disabled:opacity-40"
-                >
-                  <option value="">跟随顶部</option>
-                  {(selectedProfile?.models ?? []).map((model) => <option key={model.id} value={model.id}>{model.label || model.id}</option>)}
-                </select>
-                <button type="button" onClick={saveModel} className="rounded border border-emerald-500/30 px-2 py-1 text-[10px] text-emerald-300 hover:bg-emerald-500/10">保存</button>
-              </div>
+              <div className="text-[10px] text-slate-500">工具契约</div>
+              {selectedToolDefs.length > 0 ? selectedToolDefs.map((toolDef) => {
+                const schema = toolDef.function.parameters as Record<string, unknown>
+                const required = Array.isArray(schema.required) ? schema.required.map(String) : []
+                return (
+                  <details key={toolDef.function.name} open className="mt-1 rounded border border-slate-800 bg-slate-900/50">
+                    <summary className="cursor-pointer px-2 py-1.5">
+                      <code className="text-[10px] text-violet-200">{toolDef.function.name}</code>
+                      {required.length > 0 && <span className="ml-1 text-[9px] text-amber-200">必填：{required.join(', ')}</span>}
+                    </summary>
+                    <div className="border-t border-slate-800 px-2 py-1.5">
+                      <p className="text-[10px] leading-4 text-slate-500">{toolDef.function.description}</p>
+                      <pre className="mt-1 max-h-48 overflow-auto rounded bg-slate-950 p-2 font-mono text-[9px] leading-4 text-slate-400">{JSON.stringify(schema, null, 2)}</pre>
+                    </div>
+                  </details>
+                )
+              }) : <div className="mt-1 text-[10px] text-slate-600">该阶段不调用工具。</div>}
             </div>
             <div className="mt-2 text-[9px] leading-4 text-slate-600">出边：{outgoing.length > 0 ? outgoing.map((edge) => (nodeById(edge.to)?.label ?? edge.to) + (edge.label ? '（' + edge.label + '）' : '')).join('；') : '结束节点'}</div>
             {cardMsg && <div className={'mt-1 text-[10px] ' + (cardMsg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{cardMsg}</div>}
