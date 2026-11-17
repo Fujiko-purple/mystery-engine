@@ -950,8 +950,9 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
   const staticView = toNarratorStaticView(session.blueprint)
   const turnView = toNarratorTurnView({ blueprint: session.blueprint, state: session.state })
   const messages = buildNarratorMessages({
-    skeleton: skeleton() + '\n\n' + promptText('action-protocol'),
+    skeleton: skeleton(),
     staticView,
+    systemSuffix: promptText('action-protocol'),
     turnView,
     transcript: session.transcript,
     playerInput: clean,

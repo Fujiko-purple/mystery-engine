@@ -476,16 +476,20 @@ export function assertContextClean(
 /* ------------------------------------------------------------------ */
 
 export interface NarratorSystemInput {
-  /** 提示词注册表传入的 skeleton（引擎骨架 + GM 规则 + 当前阶段协议） */
+  /** 提示词注册表传入的 skeleton（引擎骨架 + GM 规则） */
   skeleton: string
   staticView: NarratorStaticView
+  /** 可选：阶段协议；放在静态蓝图之后，保证 opening/turn 共享静态前缀 */
+  systemSuffix?: string
 }
 
-/** system 只由 skeleton + 静态蓝图决定：与回合、与 transcript 无关，整局字节级不变 */
+/** system 只由 skeleton + 静态蓝图（+ 阶段协议）决定：与回合、与 transcript 无关 */
 export function buildNarratorSystemMessage(input: NarratorSystemInput): PromptMessage {
+  const base = text(input.skeleton).trim() + '\n\n' + renderNarratorStatic(input.staticView)
+  const suffix = text(input.systemSuffix).trim()
   return {
     role: 'system',
-    content: text(input.skeleton).trim() + '\n\n' + renderNarratorStatic(input.staticView),
+    content: suffix ? base + '\n\n' + suffix : base,
   }
 }
 
@@ -519,7 +523,11 @@ export function renderNarratorCurrentUser(input: {
  */
 export function buildNarratorMessages(input: NarratorMessageInput): PromptMessage[] {
   const messages: PromptMessage[] = [
-    buildNarratorSystemMessage({ skeleton: input.skeleton, staticView: input.staticView }),
+    buildNarratorSystemMessage({
+      skeleton: input.skeleton,
+      staticView: input.staticView,
+      systemSuffix: input.systemSuffix,
+    }),
     ...buildHistoryMessages(input.transcript),
     {
       role: 'user',
