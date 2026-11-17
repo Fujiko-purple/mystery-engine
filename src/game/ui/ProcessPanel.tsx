@@ -73,7 +73,15 @@ function callCharStats(call: NonNullable<ProcessEntry['call']>): CallCharStats {
 
 function callCharsLabel(call: NonNullable<ProcessEntry['call']>): string {
   const stats = callCharStats(call)
-  return '请求 ' + stats.request + ' / 工具 ' + stats.tools + ' / 输出 ' + stats.response + ' 字符'
+  return '消息 ' + stats.request + ' / 工具Schema ' + stats.tools + ' / 输出 ' + stats.response + ' 字符'
+}
+
+/** 客户端按工具名还原本轮实际发送的 Schema；只用于过程面板展示。 */
+function toolSchemaText(names: readonly string[] | undefined): string {
+  const defs = (names ?? [])
+    .map((name) => TOOL_DEFS.find((item) => item.function.name === name))
+    .filter((item): item is NonNullable<typeof item> => !!item)
+  return defs.map((item) => JSON.stringify(item.function, null, 2)).join('\n\n')
 }
 
 /** 以最新一次调用的 turnId 归组，汇总该轮所有阶段（如 turn + state_sync）。 */
@@ -128,11 +136,11 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
           <div>
             <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100"><Icon name="scroll" size={16} className="text-violet-300" />推理过程</h2>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">按发生顺序展示模型阶段、工具调用与生成内容；内容默认折叠，展开可能剧透。</p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">按发生顺序展示模型阶段、工具调用与生成内容；展开「发送给模型的内容」可看到 system / 历史 / 本轮 / 工具 Schema，内容默认折叠，展开可能剧透。</p>
             {turnStats && (
               <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-[10px] leading-5 text-slate-400">
-                本轮上下文 <span className="font-semibold text-slate-200">{turnStats.stats.total} 字符</span>
-                <span className="ml-1 text-slate-600">（请求 {turnStats.stats.request} · 工具 {turnStats.stats.tools} · 输出 {turnStats.stats.response}）</span>
+                本轮请求+输出 <span className="font-semibold text-slate-200">{turnStats.stats.total} 字符</span>
+                <span className="ml-1 text-slate-600">（消息 {turnStats.stats.request} · 工具Schema {turnStats.stats.tools} · 输出 {turnStats.stats.response}）</span>
               </div>
             )}
           </div>
@@ -179,10 +187,21 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                       {!isRunning && entry.call && canReveal(entry, ended) && (
                         <details className="group">
                           <summary className="cursor-pointer list-none text-[10px] text-slate-500 transition hover:text-violet-200">
-                            <span className="inline-flex items-center gap-1"><Icon name="scroll" size={11} />{entry.status === 'failed' ? '查看失败请求 / 响应' : '展开生成内容 / 工具上下文'}</span>
+                            <span className="inline-flex items-center gap-1"><Icon name="scroll" size={11} />{entry.status === 'failed' ? '查看失败请求 / 响应 / 发送内容' : '查看发送给模型的内容（system / 历史 / 本轮 / 工具 Schema）'}</span>
                             <span className="ml-1 text-slate-700 group-open:hidden">{entry.status === 'failed' ? '' : '（可能剧透）'}</span>
                           </summary>
-                          <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 font-mono text-[10px] leading-5 text-slate-400">{formatCallForDisplay(entry.call)}</pre>
+                          <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
+                            <div className="mb-2 text-[9px] leading-5 text-slate-500">
+                              本条：消息 {callCharStats(entry.call).request} 字符 · 工具Schema {callCharStats(entry.call).tools} 字符 · 输出 {callCharStats(entry.call).response} 字符
+                            </div>
+                            <pre className="max-h-80 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-5 text-slate-400">{formatCallForDisplay(entry.call)}</pre>
+                            {entry.tools?.length ? (
+                              <details className="mt-2 border-t border-slate-800 pt-2">
+                                <summary className="cursor-pointer text-[10px] text-slate-500 hover:text-violet-200">工具 Schema（{entry.tools.join(' / ')}）</summary>
+                                <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-5 text-slate-500">{toolSchemaText(entry.tools)}</pre>
+                              </details>
+                            ) : null}
+                          </div>
                         </details>
                       )}
                       {!isRunning && entry.call && !canReveal(entry, ended) && <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 text-[10px] leading-5 text-amber-200/80">裁决已返回，等待你在确认卡确认；判定内容在结算前不会展示。</p>}

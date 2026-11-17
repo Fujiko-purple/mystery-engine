@@ -63,8 +63,13 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
 export function ErrorBanner() {
   const error = useV4Store((s) => s.error)
   const process = useV4Store((s) => s.process)
+  const lastOperation = useV4Store((s) => s.lastOperation)
+  const replayLastOperation = useV4Store((s) => s.replayLastOperation)
   const clear = useV4Store((s) => s.clearError)
-  const retry = [...process].reverse().find((entry) => entry.status === 'failed' && entry.retry)?.retry
+  const processRetry = [...process].reverse().find((entry) => entry.status === 'failed' && entry.retry)?.retry
+  // 有些失败发生在工具已返回、程序校验阶段（例如场景候选数量不对），
+  // 此时 process 里没有带 retry 的 failed entry；回退到 lastOperation.retry。
+  const retry = processRetry ?? (lastOperation?.retry ? () => replayLastOperation('retry') : undefined)
   if (!error) return null
   return (
     <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
