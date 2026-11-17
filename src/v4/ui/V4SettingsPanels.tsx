@@ -600,11 +600,12 @@ export function V4SettingsPrompts() {
                   <div className="truncate font-medium">{prompt.title}</div>
                   <div className="truncate text-[10px] text-slate-600">{V4_PROMPT_STAGE_LABELS[prompt.stage] ?? prompt.stage} · {prompt.id}</div>
                 </div>
-                {presetState.activePresetId
-                  ? <span className="shrink-0 rounded bg-emerald-500/15 px-1 py-0.5 text-[9px] text-emerald-300">启用</span>
-                  : presetState.presets.length > 0
-                    ? <span className="shrink-0 rounded bg-slate-800 px-1 py-0.5 text-[9px] text-slate-500">{presetState.presets.length}版</span>
-                    : null}
+                {(() => {
+                  const active = presetState.presets.find((item) => item.id === presetState.activePresetId) ?? null
+                  return active
+                    ? <span className="max-w-[72px] shrink-0 truncate rounded bg-emerald-500/15 px-1 py-0.5 text-[9px] text-emerald-300" title={'已启用：' + active.name}>{active.name}</span>
+                    : <span className="shrink-0 rounded bg-slate-800 px-1 py-0.5 text-[9px] text-slate-500">默认</span>
+                })()}
               </div>
             </button>
           )
@@ -627,6 +628,7 @@ export function V4SettingsPrompts() {
           </div>
         )}
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
+          <span className="shrink-0 text-[10px] text-slate-500">切换版本</span>
           <select
             value={selectedId ?? ''}
             onChange={(event) => choose(event.target.value || null)}
