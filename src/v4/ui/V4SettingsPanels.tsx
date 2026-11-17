@@ -579,37 +579,47 @@ export function V4SettingsPrompts() {
     }
   }
 
+  function renderPromptButton(prompt: typeof PROMPT_DEFS[number]) {
+    const presetState = loadV4PromptPresetState(prompt.id)
+    return (
+      <button
+        key={prompt.id}
+        type="button"
+        onClick={() => setSelected(prompt.id)}
+        className={
+          'w-full rounded-lg px-2 py-1.5 text-left text-xs transition ' +
+          (selected === prompt.id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:bg-slate-800/60')
+        }
+      >
+        <div className="flex items-center gap-2">
+          <Icon name="note" size={13} className="shrink-0 text-violet-300/80" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-medium">{prompt.title}</div>
+            <div className="truncate text-[10px] text-slate-600">{V4_PROMPT_STAGE_LABELS[prompt.stage] ?? prompt.stage} · {prompt.id}</div>
+          </div>
+          {(() => {
+            const active = presetState.presets.find((item) => item.id === presetState.activePresetId) ?? null
+            return active
+              ? <span className="max-w-[72px] shrink-0 truncate rounded bg-emerald-500/15 px-1 py-0.5 text-[9px] text-emerald-300" title={'已启用：' + active.name}>{active.name}</span>
+              : <span className="shrink-0 rounded bg-slate-800 px-1 py-0.5 text-[9px] text-slate-500">默认</span>
+          })()}
+        </div>
+      </button>
+    )
+  }
+
   return (
     <div className="flex h-full min-h-0 gap-4">
       <div className="w-56 shrink-0 space-y-1 overflow-y-auto pr-1">
-        {PROMPT_DEFS.map((prompt) => {
-          const presetState = loadV4PromptPresetState(prompt.id)
-          return (
-            <button
-              key={prompt.id}
-              type="button"
-              onClick={() => setSelected(prompt.id)}
-              className={
-                'w-full rounded-lg px-2 py-1.5 text-left text-xs transition ' +
-                (selected === prompt.id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:bg-slate-800/60')
-              }
-            >
-              <div className="flex items-center gap-2">
-                <Icon name="note" size={13} className="shrink-0 text-violet-300/80" />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{prompt.title}</div>
-                  <div className="truncate text-[10px] text-slate-600">{V4_PROMPT_STAGE_LABELS[prompt.stage] ?? prompt.stage} · {prompt.id}</div>
-                </div>
-                {(() => {
-                  const active = presetState.presets.find((item) => item.id === presetState.activePresetId) ?? null
-                  return active
-                    ? <span className="max-w-[72px] shrink-0 truncate rounded bg-emerald-500/15 px-1 py-0.5 text-[9px] text-emerald-300" title={'已启用：' + active.name}>{active.name}</span>
-                    : <span className="shrink-0 rounded bg-slate-800 px-1 py-0.5 text-[9px] text-slate-500">默认</span>
-                })()}
-              </div>
-            </button>
-          )
-        })}
+        {[
+          { label: '全局 System', items: PROMPT_DEFS.filter((prompt) => prompt.stage === 'system') },
+          { label: '阶段协议 · 按运行顺序', items: PROMPT_DEFS.filter((prompt) => prompt.stage !== 'system') },
+        ].map((group) => (
+          <div key={group.label} className="pb-1">
+            <div className="px-2 pb-1 pt-2 text-[9px] font-semibold tracking-[0.14em] text-slate-600">{group.label}</div>
+            {group.items.map((prompt) => renderPromptButton(prompt))}
+          </div>
+        ))}
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="mb-2 flex items-start justify-between gap-2">

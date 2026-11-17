@@ -12,6 +12,7 @@ import type { GameState, EndingOutcome } from '../domain/state'
 import type { RunManifest, TurnCheckpoint } from '../domain/checkpoint'
 import { getV4CaseStore, type V4CaseStore } from './checkpoints'
 import { loadV4Journal } from './journal-store'
+import { buildArchiveHistory } from './history'
 import { runInTransaction } from './transaction'
 import type { TranscriptEntry } from '../domain/transcript'
 import { toJudgeView, toNarratorStaticView, toNarratorTurnView, toPlayerView } from '../engine/projection'
@@ -387,10 +388,28 @@ function persistStep(session: V4Session, entry: TranscriptEntry, cp: TurnCheckpo
 /* 场景生成 / 选择                                                     */
 /* ------------------------------------------------------------------ */
 
+/** 从档案库刷新紧凑历史摘要；当前案件不重复计入历史。 */
+function refreshArchiveHistory(session: V4Session): void {
+  try {
+    const cases = session.store.listCases()
+      .filter((ref) => ref.caseInstanceId !== session.caseInstanceId)
+      .map((ref) => session.store.getCase(ref.caseInstanceId))
+      .filter((item): item is NonNullable<typeof item> => !!item)
+    const summary = buildArchiveHistory(cases)
+    session.historyTopics = summary.historyTopics
+    session.tropeHistory = summary.tropeHistory
+  } catch (error) {
+    console.warn('[v4] 档案历史读取失败：', error instanceof Error ? error.message : String(error))
+    session.historyTopics = ''
+    session.tropeHistory = []
+  }
+}
+
 export async function requestSceneOptions(
   session: V4Session,
   callbacks: V4Callbacks = {},
 ): Promise<GameState> {
+  refreshArchiveHistory(session)
   const system = skeleton() + '\n\n' + promptText('scene-protocol')
   const messages = [
     { role: 'system' as const, content: system },
@@ -462,6 +481,7 @@ function normalizeBlueprintForDifficulty(raw: CaseBlueprint, difficulty: Difficu
 }
 
 function buildGenerationMessages(session: V4Session, difficulty: Difficulty, extraError = ''): { role: 'system' | 'user'; content: string }[] {
+  refreshArchiveHistory(session)
   const protocol = replace(promptText('truth-protocol'), {
     '{{difficulty}}': difficulty,
     '{{riskBand}}': riskBandText(difficulty),
@@ -474,7 +494,7 @@ function buildGenerationMessages(session: V4Session, difficulty: Difficulty, ext
     '场景描述：' + session.state.sceneDesc,
     '难度：' + difficulty,
     '',
-    '【硬提醒】玩家可见字段零剧透；0 NPC / 日常案件合法；每条证据必须有可达 accessPath；minEvidenceFloor 不得高于最短合法路径。',
+    '【硬提醒】玩家可见字段零剧透；NPC 数量由剧本需要决定，不得为套模板硬加人，0 NPC 也合法；每条证据必须有可达 accessPath；minEvidenceFloor 不得高于最短合法路径。',
     extraError ? '\n【上次提交的错误】\n' + extraError : '',
   ].join('\n')
   return [

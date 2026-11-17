@@ -1,0 +1,49 @@
+import type { CaseType } from '../domain/blueprint'
+import type { CaseInstance } from '../domain/checkpoint'
+
+/** 紧凑的历史案件摘要；只含公开字段和套路标签，绝不含 worldTruth/secret。 */
+export interface ArchiveHistorySummary {
+  /** 给场景生成用的避重摘要；每行一个案件。 */
+  historyTopics: string
+  /** 给真相生成/审查用的套路摘要；每行一个案件。 */
+  tropeHistory: string[]
+}
+
+const MAX_HISTORY_CASES = 8
+const MAX_HISTORY_LINE_CHARS = 240
+
+function compact(value: unknown): string {
+  return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_HISTORY_LINE_CHARS)
+}
+
+function caseLine(caseInstance: CaseInstance, includeScene: boolean): string {
+  const blueprint = caseInstance.blueprint
+  const setting = compact(blueprint.tropeFingerprint?.settingTag) || '?'
+  const mechanism = compact(blueprint.tropeFingerprint?.mechanismTag) || '?'
+  const twist = compact(blueprint.tropeFingerprint?.twistTag) || '?'
+  const parts = [
+    compact(caseInstance.caseName) || '未命名案件',
+    includeScene ? compact(blueprint.premise?.sceneName) || '?' : '',
+    compact(caseInstance.caseType as CaseType) || '?',
+    setting,
+    mechanism,
+    twist,
+  ].filter((part) => part.length > 0)
+  return parts.join('｜')
+}
+
+/**
+ * 只从档案的公开字段构造历史摘要。
+ * cases 必须由新到旧传入；模块只取最近 N 局。
+ */
+export function buildArchiveHistory(
+  cases: readonly CaseInstance[],
+  limit = MAX_HISTORY_CASES,
+): ArchiveHistorySummary {
+  const recent = (Array.isArray(cases) ? cases : []).slice(0, Math.max(0, Math.min(limit, MAX_HISTORY_CASES)))
+  if (recent.length === 0) return { historyTopics: '', tropeHistory: [] }
+  return {
+    historyTopics: recent.map((item) => caseLine(item, true)).join('\n'),
+    tropeHistory: recent.map((item) => caseLine(item, false)),
+  }
+}
