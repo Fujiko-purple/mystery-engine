@@ -523,6 +523,8 @@ export function SettingsPrompts() {
   const [msg, setMsg] = useState('')
   const [activeMap, setActiveMap] = useState<Record<string, string>>({})
   const [pendingDelete, setPendingDelete] = useState('')
+  const [renaming, setRenaming] = useState(false)
+  const [renameDraft, setRenameDraft] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const def = PROMPT_DEFS.find((item) => item.id === selected) ?? PROMPT_DEFS[0]
   const builtinDefault = def ? getContentPromptDefault(def.id) ?? def.defaultText : ''
@@ -549,6 +551,8 @@ export function SettingsPrompts() {
     setVersionName('')
     setMsg('')
     setPendingDelete('')
+    setRenaming(false)
+    setRenameDraft('')
   }
 
   useEffect(() => {
@@ -586,6 +590,22 @@ export function SettingsPrompts() {
     await loadPrompt(def.id)
     setVersionName('')
     setMsg('✓ 已新建并切换到「' + name + '」')
+  }
+
+  async function renameCurrentVersion(): Promise<void> {
+    if (!def || activeVersion === 'default') return
+    const target = renameDraft.trim()
+    if (!target) { setMsg('✗ 请输入新的版本文件名'); return }
+    if (target === activeVersion) { setRenaming(false); return }
+    if (versions.some((version) => version.id === target)) { setMsg('✗ 版本文件名已存在'); return }
+    const text = await readPromptVersion(def.id, activeVersion)
+    if (text === null) { setMsg('✗ 当前版本文件不存在'); return }
+    const ok = await writePromptVersion(def.id, target, text)
+    if (!ok) { setMsg('✗ 重命名版本失败'); return }
+    await writePromptActive(def.id, target)
+    await deletePromptVersion(def.id, activeVersion)
+    await loadPrompt(def.id)
+    setMsg('✓ 已重命名为「' + target + '」')
   }
 
   async function saveVersion(): Promise<void> {
@@ -673,8 +693,23 @@ export function SettingsPrompts() {
               <option value="default">default（内置）</option>
               {versions.map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
             </select>
+            <button type="button" disabled={activeVersion === 'default'} onClick={() => { setRenaming(true); setRenameDraft(activeVersion) }} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-slate-200 disabled:cursor-not-allowed disabled:opacity-40">重命名</button>
             <button type="button" disabled={activeVersion === 'default'} onClick={() => setPendingDelete(activeVersion)} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40">删除当前版本</button>
           </div>
+          {renaming && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <input
+                autoFocus
+                value={renameDraft}
+                onChange={(event) => setRenameDraft(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Enter') void renameCurrentVersion(); if (event.key === 'Escape') setRenaming(false) }}
+                className="min-w-[180px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-slate-200 outline-none"
+                placeholder="新的版本文件名"
+              />
+              <button type="button" onClick={() => { void renameCurrentVersion() }} className="rounded bg-violet-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-500">保存新文件名</button>
+              <button type="button" onClick={() => setRenaming(false)} className="rounded border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400">取消</button>
+            </div>
+          )}
         </section>
         {pendingDelete && (
           <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => setPendingDelete('')}>
