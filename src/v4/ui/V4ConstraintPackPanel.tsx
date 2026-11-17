@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../ui/Icon'
 import { createDefaultConstraintPack, type SceneConstraintPack } from '../domain/constraint-pack'
 import { importConstraintPack, loadConstraintPack, loadConstraintPackFromContent, saveConstraintPack, saveConstraintPackToContent } from '../runtime/constraint-pack-store'
+import { listContentFiles } from '../runtime/content-client'
+import { loadActiveConstraintPackId, saveActiveConstraintPackId } from '../runtime/constraint-pack-settings'
 
 function downloadJson(filename: string, content: string): void {
   const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
@@ -19,15 +21,29 @@ export function V4ConstraintPackPanel() {
   const [exclusionsDraft, setExclusionsDraft] = useState(() => loadConstraintPack().exclusions.join('\n'))
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
+  const [activePackId, setActivePackId] = useState(() => loadActiveConstraintPackId())
+  const [packFiles, setPackFiles] = useState<Array<{ id: string; updatedAt?: string }>>([])
+  const [newPackName, setNewPackName] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+
+  async function refreshFiles(preferredId?: string): Promise<void> {
+    const files = await listContentFiles('constraint-packs')
+    setPackFiles(files)
+    const chosen = preferredId && files.some((file) => file.id === preferredId)
+      ? preferredId
+      : files.some((file) => file.id === activePackId)
+        ? activePackId
+        : files.find((file) => file.id === 'default')?.id ?? files[0]?.id ?? 'default'
+    setActivePackId(chosen)
+    saveActiveConstraintPackId(chosen)
+    const contentPack = await loadConstraintPackFromContent(chosen)
+    setPack(contentPack)
+    setExclusionsDraft(contentPack.exclusions.join('\n'))
+  }
 
   useEffect(() => {
     let cancelled = false
-    void loadConstraintPackFromContent().then((contentPack) => {
-      if (cancelled) return
-      setPack(contentPack)
-      setExclusionsDraft(contentPack.exclusions.join('\n'))
-    })
+    void refreshFiles().catch(() => { if (!cancelled) setMessage('✗ 约束包列表读取失败') })
     return () => { cancelled = true }
   }, [])
 
@@ -58,15 +74,16 @@ export function V4ConstraintPackPanel() {
     const next = saveConstraintPack({ ...pack, exclusions })
     setPack(next)
     setExclusionsDraft(next.exclusions.join('\n'))
-    void saveConstraintPackToContent(next)
-    setMessage('✓ 已保存到 content/constraint-packs/default.json；下一次场景生成生效')
+    void saveConstraintPackToContent(next, activePackId)
+    setMessage('✓ 已保存到 content/constraint-packs/' + activePackId + '.json；下一次场景生成生效')
   }
 
   function reset(): void {
     const next = saveConstraintPack(createDefaultConstraintPack())
     setPack(next)
     setExclusionsDraft(next.exclusions.join('\n'))
-    setMessage('✓ 已恢复默认约束包')
+    void saveConstraintPackToContent(next, activePackId)
+    setMessage('✓ 已恢复当前包的默认词条')
   }
 
   function exportPack(): void {
@@ -79,17 +96,58 @@ export function V4ConstraintPackPanel() {
       const next = importConstraintPack(JSON.parse(await file.text()) as unknown)
       setPack(next)
       setExclusionsDraft(next.exclusions.join('\n'))
-      await saveConstraintPackToContent(next, 'imported-' + Date.now().toString(36))
+      const importedId = 'imported-' + Date.now().toString(36)
+      await saveConstraintPackToContent(next, importedId)
+      saveActiveConstraintPackId(importedId)
+      await refreshFiles(importedId)
       setMessage('✓ 已导入：' + next.name + '（已写入 content/constraint-packs）')
     } catch (error) {
       setMessage('✗ 导入失败：' + (error instanceof Error ? error.message : String(error)))
     }
   }
 
+  async function switchPack(id: string): Promise<void> {
+    saveActiveConstraintPackId(id)
+    setActivePackId(id)
+    const next = await loadConstraintPackFromContent(id)
+    setPack(next)
+    setExclusionsDraft(next.exclusions.join('\n'))
+    setMessage('✓ 已切换到 ' + id)
+  }
+
+  async function createPack(): Promise<void> {
+    const name = newPackName.trim() || '新约束包'
+    const id = 'pack-' + Date.now().toString(36)
+    const next = { ...createDefaultConstraintPack(), name }
+    await saveConstraintPackToContent(next, id)
+    saveActiveConstraintPackId(id)
+    setNewPackName('')
+    await refreshFiles(id)
+    setMessage('✓ 已新建并切换到 ' + name)
+  }
+
   return (
     <div>
       <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="sparkles" size={17} className="text-violet-300" />场景约束包</h2>
       <p className="mt-1 text-xs leading-relaxed text-slate-500">独立词条桶；程序每次从各桶抽三组，交给场景生成 AI。约束包不决定 NPC 数量、证据数量或具体剧情。</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+        <span className="text-[11px] text-slate-400">当前约束包</span>
+        <select
+          value={activePackId}
+          onChange={(event) => { void switchPack(event.target.value) }}
+          className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
+        >
+          {packFiles.length === 0 && <option value={activePackId}>{activePackId}</option>}
+          {packFiles.map((file) => <option key={file.id} value={file.id}>{file.id}</option>)}
+        </select>
+        <input
+          value={newPackName}
+          onChange={(event) => setNewPackName(event.target.value)}
+          placeholder="新约束包名称"
+          className="min-w-[140px] rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
+        />
+        <button type="button" onClick={() => { void createPack() }} className="rounded-lg border border-violet-500/30 px-2.5 py-1.5 text-xs text-violet-200 hover:bg-violet-500/10">新建包</button>
+      </div>
       <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
         <div className="flex flex-wrap items-center gap-3">
           <label className="inline-flex items-center gap-2 text-[11px] text-slate-300">

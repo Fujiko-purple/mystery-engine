@@ -4,6 +4,7 @@ import {
   type SceneConstraintPack,
 } from '../domain/constraint-pack'
 import { listContentFiles, readContentFile, writeContentFile } from './content-client'
+import { loadActiveConstraintPackId } from './constraint-pack-settings'
 
 export const V4_CONSTRAINT_PACK_KEY = 'mystery-v4-scene-constraint-pack-v1'
 
@@ -38,10 +39,11 @@ export function importConstraintPack(raw: unknown): SceneConstraintPack {
 }
 
 /** 从 content/constraint-packs 读取默认包；离线时回退 localStorage/内置。 */
-export async function loadConstraintPackFromContent(): Promise<SceneConstraintPack> {
+export async function loadConstraintPackFromContent(packId?: string): Promise<SceneConstraintPack> {
   try {
     const files = await listContentFiles('constraint-packs')
-    const preferred = files.find((file) => file.id === 'default') ?? files[0]
+    const wanted = packId ?? loadActiveConstraintPackId()
+    const preferred = files.find((file) => file.id === wanted) ?? files.find((file) => file.id === 'default') ?? files[0]
     if (!preferred) return loadConstraintPack()
     const raw = await readContentFile('constraint-packs', preferred.id)
     if (!raw) return loadConstraintPack()

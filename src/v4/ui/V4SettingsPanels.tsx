@@ -118,6 +118,8 @@ export function V4SettingsAppearance() {
   const setTheme = useShellStore((s) => s.setTheme)
   const fontScale = useShellStore((s) => s.fontScale)
   const setFontScale = useShellStore((s) => s.setFontScale)
+  const [fontScaleDraft, setFontScaleDraft] = useState(fontScale)
+  useEffect(() => { setFontScaleDraft(fontScale) }, [fontScale])
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -247,19 +249,22 @@ export function V4SettingsAppearance() {
       </section>
 
       <section className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
-        <div className="flex items-center justify-between text-xs text-slate-300"><span>界面字号</span><span className="tabular-nums text-slate-500">{Math.round(fontScale * 100)}%</span></div>
+        <div className="flex items-center justify-between text-xs text-slate-300"><span>界面字号</span><span className="tabular-nums text-slate-500">{Math.round(fontScaleDraft * 100)}%</span></div>
         <input
           type="range"
           min={0.85}
           max={1.3}
           step={0.05}
-          value={fontScale}
-          onChange={(event) => setFontScale(Number(event.target.value))}
+          value={fontScaleDraft}
+          onChange={(event) => setFontScaleDraft(Number(event.target.value))}
+          onPointerUp={() => setFontScale(fontScaleDraft)}
+          onKeyUp={() => setFontScale(fontScaleDraft)}
+          onBlur={() => setFontScale(fontScaleDraft)}
           className="mt-2 w-full accent-violet-500"
         />
         <div className="mt-1 flex items-center justify-between text-[10px] text-slate-600">
-          <span>只缩放文字，不改变卡片与布局。</span>
-          <button type="button" onClick={() => setFontScale(1)} className="text-slate-500 underline hover:text-slate-300">恢复 100%</button>
+          <span>拖动时只预览百分比，松开后应用，避免整页反复重排。</span>
+          <button type="button" onClick={() => { setFontScaleDraft(1); setFontScale(1) }} className="text-slate-500 underline hover:text-slate-300">恢复 100%</button>
         </div>
       </section>
       <section className="mt-3 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/40 p-3">
