@@ -5,6 +5,7 @@ import { TOOL_DEFS } from '../engine/tool-defs'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
+import { ElapsedTime } from './ElapsedTime'
 
 const PROCESS_LABEL: Record<string, string> = {
   scene_generate: '生成场景候选',
@@ -152,6 +153,7 @@ export function V4ProcessPanel({ open, onClose }: { open: boolean; onClose: () =
                     <div className="flex flex-wrap items-center gap-2 px-3 pt-2.5">
                       <span className="text-[12px] font-medium text-slate-200">{labelOf(entry)}</span>
                       <span className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', meta.className)}>{meta.text}</span>
+                      {isRunning && <ElapsedTime startedAt={entry.startedAt} className="text-[9px] text-violet-300/80" />}
                       {entry.durationMs != null && <span className="text-[9px] tabular-nums text-slate-600">{durationLabel(entry)}</span>}
                       {entry.call && <span className="text-[9px] tabular-nums text-slate-600">{callCharsLabel(entry.call)}</span>}
                       {entry.tools?.length ? <span className="text-[9px] text-slate-500">工具：{entry.tools.join(' / ')}</span> : null}
