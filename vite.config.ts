@@ -16,6 +16,9 @@ const TURNS_FILE = join(LOG_DIR, 'turns.jsonl')
 const FLOW_FILE = join(LOG_DIR, 'flow.jsonl')
 const SAVES_DIR = fileURLToPath(new URL('./saves', import.meta.url))
 const WALLPAPERS_DIR = join(SAVES_DIR, 'wallpapers')
+const CONTENT_DIR = fileURLToPath(new URL('./content', import.meta.url))
+const CONTENT_PROMPTS_DIR = join(CONTENT_DIR, 'prompts')
+const CONTENT_PACKS_DIR = join(CONTENT_DIR, 'constraint-packs')
 const DEFAULT_LLM_BASE = 'https://api.deepseek.com'
 
 function readBody(req: import('node:http').IncomingMessage): Promise<string> {
@@ -104,6 +107,81 @@ function handleLog(req: import('node:http').IncomingMessage, res: import('node:h
       text(res, 500, '写入失败: ' + (error instanceof Error ? error.message : String(error)))
     }
   })()
+}
+
+function contentDir(type: string): string | null {
+  if (type === 'prompts') return CONTENT_PROMPTS_DIR
+  if (type === 'constraint-packs') return CONTENT_PACKS_DIR
+  return null
+}
+
+function contentExtension(type: string): string {
+  return type === 'prompts' ? '.md' : '.json'
+}
+
+function validContentId(id: string): boolean {
+  return /^[a-zA-Z0-9_-]{1,80}$/.test(id)
+}
+
+async function handleContent(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse): Promise<void> {
+  const method = (req.method ?? 'GET').toUpperCase()
+  const q = (key: string): string => new URL(req.url ?? '', 'http://localhost').searchParams.get(key) ?? ''
+  if (method === 'POST') {
+    try {
+      const body = JSON.parse(await readBody(req)) as { type?: unknown; id?: unknown; content?: unknown }
+      const type = String(body.type ?? q('type'))
+      const dir = contentDir(type)
+      if (!dir) { text(res, 400, '未知内容类型'); return }
+      mkdirSync(dir, { recursive: true })
+      const id = String(body.id ?? '').trim()
+      const content = String(body.content ?? '')
+      if (!validContentId(id) || !content || content.length > 2_000_000) { text(res, 400, '非法内容'); return }
+      writeFileSync(join(dir, id + contentExtension(type)), content, 'utf-8')
+      json(res, 200, { id, saved: true })
+    } catch {
+      text(res, 500, '内容保存失败')
+    }
+    return
+  }
+  const type = q('type')
+  const dir = contentDir(type)
+  if (!dir) {
+    text(res, 400, '未知内容类型')
+    return
+  }
+  mkdirSync(dir, { recursive: true })
+  if (method === 'GET') {
+    const id = q('id')
+    if (id) {
+      if (!validContentId(id)) { text(res, 400, '非法 id'); return }
+      try {
+        const content = readFileSync(join(dir, id + contentExtension(type)), 'utf-8')
+        json(res, 200, { id, content })
+      } catch {
+        json(res, 404, { error: '内容不存在' })
+      }
+      return
+    }
+    try {
+      const files = readdirSync(dir).filter((name) => name.endsWith(contentExtension(type)) && !name.startsWith('.'))
+      json(res, 200, files.map((name) => ({ id: name.slice(0, -contentExtension(type).length), updatedAt: statSync(join(dir, name)).mtime.toISOString() })))
+    } catch {
+      json(res, 200, [])
+    }
+    return
+  }
+  if (method === 'DELETE') {
+    const id = q('id')
+    if (!validContentId(id)) { text(res, 400, '非法 id'); return }
+    try {
+      rmSync(join(dir, id + contentExtension(type)), { force: true })
+      res.end('OK')
+    } catch {
+      text(res, 500, '内容删除失败')
+    }
+    return
+  }
+  text(res, 405, '仅支持 GET/POST/DELETE')
 }
 
 function handleWallpapers(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse): Promise<void> {
@@ -267,6 +345,10 @@ function apiPlugin(defaultKey: string): Plugin {
         }
         if (rawPath === '/wallpapers') {
           await handleWallpapers(req, res)
+          return
+        }
+        if (rawPath === '/content') {
+          await handleContent(req, res)
           return
         }
         await handleLlmProxy(req, res, rawPath, defaultKey)

@@ -3,6 +3,7 @@ import {
   normalizeConstraintPack,
   type SceneConstraintPack,
 } from '../domain/constraint-pack'
+import { listContentFiles, readContentFile, writeContentFile } from './content-client'
 
 export const V4_CONSTRAINT_PACK_KEY = 'mystery-v4-scene-constraint-pack-v1'
 
@@ -34,4 +35,24 @@ export function saveConstraintPack(pack: SceneConstraintPack): SceneConstraintPa
 export function importConstraintPack(raw: unknown): SceneConstraintPack {
   const pack = normalizeConstraintPack(raw)
   return saveConstraintPack(pack)
+}
+
+/** 从 content/constraint-packs 读取默认包；离线时回退 localStorage/内置。 */
+export async function loadConstraintPackFromContent(): Promise<SceneConstraintPack> {
+  try {
+    const files = await listContentFiles('constraint-packs')
+    const preferred = files.find((file) => file.id === 'default') ?? files[0]
+    if (!preferred) return loadConstraintPack()
+    const raw = await readContentFile('constraint-packs', preferred.id)
+    if (!raw) return loadConstraintPack()
+    return saveConstraintPack(normalizeConstraintPack(JSON.parse(raw) as unknown))
+  } catch {
+    return loadConstraintPack()
+  }
+}
+
+/** 把当前包写回 content/constraint-packs/default.json，供玩家直接编辑文件。 */
+export async function saveConstraintPackToContent(pack: SceneConstraintPack, id = 'default'): Promise<boolean> {
+  const normalized = saveConstraintPack(pack)
+  return writeContentFile('constraint-packs', id, JSON.stringify(normalized, null, 2) + '\n')
 }

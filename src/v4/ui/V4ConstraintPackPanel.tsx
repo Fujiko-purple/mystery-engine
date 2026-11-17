@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../ui/Icon'
 import { createDefaultConstraintPack, type SceneConstraintPack } from '../domain/constraint-pack'
-import { importConstraintPack, loadConstraintPack, saveConstraintPack } from '../runtime/constraint-pack-store'
+import { importConstraintPack, loadConstraintPack, loadConstraintPackFromContent, saveConstraintPack, saveConstraintPackToContent } from '../runtime/constraint-pack-store'
 
 function downloadJson(filename: string, content: string): void {
   const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
@@ -20,6 +20,16 @@ export function V4ConstraintPackPanel() {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void loadConstraintPackFromContent().then((contentPack) => {
+      if (cancelled) return
+      setPack(contentPack)
+      setExclusionsDraft(contentPack.exclusions.join('\n'))
+    })
+    return () => { cancelled = true }
+  }, [])
 
   function updateBucket(bucketId: string, entries: string[]): void {
     setPack((previous) => ({
@@ -48,7 +58,8 @@ export function V4ConstraintPackPanel() {
     const next = saveConstraintPack({ ...pack, exclusions })
     setPack(next)
     setExclusionsDraft(next.exclusions.join('\n'))
-    setMessage('✓ 已保存；下一次场景生成生效')
+    void saveConstraintPackToContent(next)
+    setMessage('✓ 已保存到 content/constraint-packs/default.json；下一次场景生成生效')
   }
 
   function reset(): void {
@@ -68,7 +79,8 @@ export function V4ConstraintPackPanel() {
       const next = importConstraintPack(JSON.parse(await file.text()) as unknown)
       setPack(next)
       setExclusionsDraft(next.exclusions.join('\n'))
-      setMessage('✓ 已导入：' + next.name)
+      await saveConstraintPackToContent(next, 'imported-' + Date.now().toString(36))
+      setMessage('✓ 已导入：' + next.name + '（已写入 content/constraint-packs）')
     } catch (error) {
       setMessage('✗ 导入失败：' + (error instanceof Error ? error.message : String(error)))
     }

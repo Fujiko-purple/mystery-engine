@@ -3,6 +3,7 @@ import { V4Background } from './V4Background'
 import { useShellStore } from './shell-store'
 import { useV4Store } from '../store'
 import { initializeJournalStore } from '../runtime/journal-store'
+import { loadPromptContentFiles } from '../runtime/prompt-content'
 import { V4Lobby, V4SceneSelect, V4DifficultySelect } from './V4Screens'
 import { V4Game } from './V4Game'
 import { V4Hud, V4ErrorBanner, V4Thinking } from './V4Hud'
@@ -27,6 +28,7 @@ export function V4App() {
     void (async () => {
       // 先 hydrate IndexedDB journal，再 restoreLatest；controller 的 loadV4Journal 是同步 cache。
       await initializeJournalStore()
+      await loadPromptContentFiles()
       if (cancelled) return
       restoreLatest()
       void loadWallpapers()

@@ -28,6 +28,8 @@ export interface ShellWallpaperState {
 
 export interface ShellStore {
   theme: ShellTheme
+  /** 界面字号缩放，只影响 rem 字体；不改变游戏数据 */
+  fontScale: number
   wallpaper: ShellWallpaperState
 
   loadWallpapers(): Promise<void>
@@ -37,12 +39,14 @@ export interface ShellStore {
   setWallpaperDarkness(darkness: number): void
   setCardAlpha(alpha: number): void
   setTheme(theme: ShellTheme): void
+  setFontScale(scale: number): void
 }
 
 const THEME_KEY = 'mystery-theme'
 const WALLPAPER_ACTIVE_KEY = 'mystery-wallpaper-active'
 const WALLPAPER_DARKNESS_KEY = 'mystery-wallpaper-darkness'
 const CARD_ALPHA_KEY = 'mystery-card-alpha'
+const FONT_SCALE_KEY = 'mystery-font-scale'
 
 function readLocal(key: string): string | null {
   try {
@@ -79,8 +83,18 @@ function applyTheme(theme: ShellTheme): void {
   if (typeof document !== 'undefined') document.documentElement.dataset.theme = theme
 }
 
+function clampFontScale(value: number): number {
+  return Math.min(1.3, Math.max(0.85, Number.isFinite(value) ? value : 1))
+}
+
+function applyFontScale(scale: number): void {
+  if (typeof document !== 'undefined') document.documentElement.style.fontSize = Math.round(16 * scale) + 'px'
+}
+
 const initialTheme: ShellTheme = readLocal(THEME_KEY) === 'light' ? 'light' : 'dark'
+const initialFontScale = clampFontScale(readNumber(FONT_SCALE_KEY, 1))
 applyTheme(initialTheme)
+applyFontScale(initialFontScale)
 
 /** 从 /api/wallpapers 拉取列表与当前壁纸原图；失败时保留现有外观。 */
 async function fetchWallpaperList(): Promise<WallpaperItem[]> {
@@ -108,6 +122,7 @@ async function fetchWallpaperImage(id: string): Promise<string | null> {
 
 export const useShellStore = create<ShellStore>((set, get) => ({
   theme: initialTheme,
+  fontScale: initialFontScale,
   wallpaper: {
     list: [],
     active: null,
@@ -186,5 +201,12 @@ export const useShellStore = create<ShellStore>((set, get) => ({
     writeLocal(THEME_KEY, theme)
     applyTheme(theme)
     set({ theme })
+  },
+
+  setFontScale(scale) {
+    const next = clampFontScale(scale)
+    writeLocal(FONT_SCALE_KEY, String(next))
+    applyFontScale(next)
+    set({ fontScale: next })
   },
 }))

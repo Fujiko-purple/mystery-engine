@@ -44,7 +44,7 @@ interface V4SettingsTabDef {
 
 const TABS: V4SettingsTabDef[] = [
   { id: 'overview', label: '概览', icon: 'gamepad', group: '游戏' },
-  { id: 'prompts', label: 'V4提示词', icon: 'note', group: '治理' },
+  { id: 'prompts', label: '提示词', icon: 'note', group: '治理' },
   { id: 'flow', label: '流程拓扑', icon: 'network', group: '治理' },
   { id: 'schema', label: '输出 Schema', icon: 'note', group: '治理' },
   { id: 'constraints', label: '场景约束包', icon: 'sparkles', group: '治理' },
@@ -89,7 +89,7 @@ export function V4SettingsModal({
             <div className="min-w-0">
               <h2 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
                 <Icon name="cog" size={16} />
-                V4 设置
+                设置
               </h2>
               {caseName && <p className="mt-0.5 truncate text-[10px] text-slate-600">{caseName}</p>}
             </div>
@@ -118,14 +118,12 @@ export function V4SettingsModal({
               </div>
             ))}
           </nav>
-          <div className="mt-auto rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-2 text-[10px] leading-relaxed text-slate-600">
-            V4 治理界面：流程拓扑与输出 Schema 为只读展示；不再提供旧 V2 的自由编辑画布/Schema 页。
-          </div>
+
         </aside>
 
         <section className="h-full min-w-0 flex-1 overflow-y-auto p-4 sm:p-5">
           <div className="mb-3 flex items-center gap-2 lg:hidden">
-            <span className="shrink-0 text-xs text-slate-500">V4 设置</span>
+            <span className="shrink-0 text-xs text-slate-500">设置</span>
             <select
               value={tab}
               onChange={(event) => setTab(event.target.value as V4SettingsTab)}

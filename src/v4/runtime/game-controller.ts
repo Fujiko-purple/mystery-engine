@@ -14,7 +14,7 @@ import { getV4CaseStore, type V4CaseStore } from './checkpoints'
 import { loadV4Journal } from './journal-store'
 import { buildArchiveHistory } from './history'
 import { loadHistoryLimit } from './history-settings'
-import { loadConstraintPack } from './constraint-pack-store'
+import { loadConstraintPackFromContent } from './constraint-pack-store'
 import { renderConstraintPlan, sampleSceneConstraints } from '../domain/constraint-pack'
 import { runInTransaction } from './transaction'
 import type { TranscriptEntry } from '../domain/transcript'
@@ -416,7 +416,7 @@ export async function requestSceneOptions(
 ): Promise<GameState> {
   refreshArchiveHistory(session)
   if (session.sceneConstraintText === undefined) {
-    const pack = loadConstraintPack()
+    const pack = await loadConstraintPackFromContent()
     session.sceneConstraintText = pack.enabled
       ? renderConstraintPlan(sampleSceneConstraints(pack, 3), pack.exclusions)
       : ''

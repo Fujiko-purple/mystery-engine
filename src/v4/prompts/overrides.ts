@@ -13,6 +13,7 @@
  * - mystery-v4-prompt-versions-v1  -> Record<promptId, Array<{ id, text, version, updatedAt }>>
  */
 import { getPrompt } from './index'
+import { getContentPromptDefault } from '../runtime/prompt-content'
 
 /** 覆盖正文存储键（主键；结构为 id -> override）。 */
 export const V4_PROMPT_OVERRIDES_KEY = 'mystery-v4-prompt-overrides-v1'
@@ -365,14 +366,15 @@ export function getV4PromptText(id: string, storage?: V4PromptStorage | null): s
   const def = getPrompt(id)
   if (!def) throw new Error('缺少提示词: ' + id)
   const store = resolveStorage(storage)
-  if (!store) return def.defaultText
+  const contentDefault = getContentPromptDefault(id)
+  if (!store) return contentDefault ?? def.defaultText
   const presetState = readPresetMap(store)[id]
   if (presetState?.activePresetId) {
     const preset = presetState.presets.find((item) => item.id === presetState.activePresetId)
     if (preset) return preset.text
   }
   const override = readOverrides(store)[id]
-  return override?.text ?? def.defaultText
+  return override?.text ?? contentDefault ?? def.defaultText
 }
 
 /**

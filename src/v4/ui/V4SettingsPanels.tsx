@@ -19,6 +19,7 @@ import {
   type V4PromptPreset,
 } from '../prompts/overrides'
 import { useShellStore } from './shell-store'
+import { getContentPromptDefault } from '../runtime/prompt-content'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 
@@ -44,7 +45,7 @@ function StatCard({ label, value, hint }: { label: string; value: string; hint?:
   )
 }
 
-/** 概览：当前案件/回合/证据/risk、模型、V4 提示词与档案数量。 */
+/** 概览：当前案件/回合/证据/risk、模型、提示词与档案数量。 */
 export function V4SettingsOverview() {
   const session = useV4Store((s) => s.session)
   const view = useV4Store((s) => s.view)
@@ -62,19 +63,19 @@ export function V4SettingsOverview() {
   const provider = modelCfg.name || '未配置'
   return (
     <div>
-      <PanelHeader title="概览" desc="V4 对局、模型与治理数据的只读快照。" icon="gamepad" />
+      <PanelHeader title="概览" desc="当前对局、模型与内容配置的只读快照。" icon="gamepad" />
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="当前案件" value={caseName} hint={activeCase ? '已建立 CaseInstance' : '尚未建立案件快照'} />
         <StatCard label="回合 / 阶段" value={String(turnCount)} hint={session.state.phase} />
         <StatCard label="已发现证据" value={String(evidenceCount)} hint="discoveredEvidence" />
         <StatCard label="现场 Risk" value={risk + ' / ' + maxRisk} hint="达到上限触发社交失败" />
         <StatCard label="当前模型" value={modelName} hint={provider} />
-        <StatCard label="V4 提示词" value={String(promptCount)} hint={overrideCount ? overrideCount + ' 条浏览器覆盖' : '全部默认'} />
+        <StatCard label="提示词" value={String(promptCount)} hint={overrideCount ? overrideCount + ' 条浏览器覆盖' : '全部默认'} />
         <StatCard label="案件档案" value={String(archiveCount)} hint="本机 localStorage 案件" />
         <StatCard label="当前分支" value={session.branchId ? session.branchId.slice(0, 18) : '—'} hint={session.caseInstanceId ?? '无 CaseInstance'} />
       </div>
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-[11px] leading-relaxed text-slate-500">
-        说明：V4 设置只展示 V4 引擎的数据；流程拓扑与输出 Schema 是只读契约展示，不提供旧 V2 的自由编辑，避免把两套状态混在一起。
+        说明：设置只展示当前对局数据；流程拓扑与输出 Schema 是只读契约展示，不提供旧版自由编辑，避免把两套状态混在一起。
       </div>
     </div>
   )
@@ -115,6 +116,8 @@ export function V4SettingsAppearance() {
   const setWallpaperDarkness = useShellStore((s) => s.setWallpaperDarkness)
   const setCardAlpha = useShellStore((s) => s.setCardAlpha)
   const setTheme = useShellStore((s) => s.setTheme)
+  const fontScale = useShellStore((s) => s.fontScale)
+  const setFontScale = useShellStore((s) => s.setFontScale)
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -243,6 +246,22 @@ export function V4SettingsAppearance() {
         </div>
       </section>
 
+      <section className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+        <div className="flex items-center justify-between text-xs text-slate-300"><span>界面字号</span><span className="tabular-nums text-slate-500">{Math.round(fontScale * 100)}%</span></div>
+        <input
+          type="range"
+          min={0.85}
+          max={1.3}
+          step={0.05}
+          value={fontScale}
+          onChange={(event) => setFontScale(Number(event.target.value))}
+          className="mt-2 w-full accent-violet-500"
+        />
+        <div className="mt-1 flex items-center justify-between text-[10px] text-slate-600">
+          <span>只缩放文字，不改变卡片与布局。</span>
+          <button type="button" onClick={() => setFontScale(1)} className="text-slate-500 underline hover:text-slate-300">恢复 100%</button>
+        </div>
+      </section>
       <section className="mt-3 flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/40 p-3">
         <div>
           <div className="text-xs text-slate-300">主题</div>
@@ -261,7 +280,7 @@ export function V4SettingsAppearance() {
   )
 }
 
-/** 档案：V4 CaseInstance 列表 / 继续 / 导出 / 导入。 */
+/** 档案：案件快照列表 / 继续 / 导出 / 导入。 */
 export function V4SettingsArchive({ onClose }: { onClose?: () => void }) {
   const session = useV4Store((s) => s.session)
   const loadCase = useV4Store((s) => s.loadCase)
@@ -316,7 +335,7 @@ export function V4SettingsArchive({ onClose }: { onClose?: () => void }) {
 
   return (
     <div>
-      <PanelHeader title="案件档案" desc="本机保存的 V4 CaseInstance；可继续、导出 JSON 或从文件导入。" icon="archive" />
+      <PanelHeader title="案件档案" desc="本机保存的案件快照；可继续、导出 JSON 或从文件导入。" icon="archive" />
       <div className="mb-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -496,7 +515,7 @@ const V4_PROMPT_STAGE_LABELS: Record<string, string> = {
   epilogue: '结局后日谈',
 }
 
-/** V4 提示词：多个命名版本，选择/启用其中一份；启用版本优先于旧覆盖。 */
+/** 提示词：多个命名版本，选择/启用其中一份；启用版本优先于旧覆盖。 */
 export function V4SettingsPrompts() {
   const [presets, setPresets] = useState<V4PromptPreset[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -507,6 +526,7 @@ export function V4SettingsPrompts() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [selected, setSelected] = useState(PROMPT_DEFS[0]?.id ?? '')
   const def = PROMPT_DEFS.find((item) => item.id === selected) ?? PROMPT_DEFS[0]
+  const effectiveDefaultText = def ? getContentPromptDefault(def.id) ?? def.defaultText : ''
   const activePreset = presets.find((item) => item.id === activeId) ?? null
   const selectedIsActive = selectedId === activeId
 
@@ -518,7 +538,7 @@ export function V4SettingsPrompts() {
       ? state.presets.find((item) => item.id === state.activePresetId) ?? null
       : state.presets.find((item) => item.id === selectId) ?? null
     setSelectedId(target ? target.id : null)
-    setDraft(target ? target.text : def.defaultText)
+    setDraft(target ? target.text : effectiveDefaultText)
     setName(target ? target.name : '')
   }
 
@@ -551,7 +571,7 @@ export function V4SettingsPrompts() {
     setConfirmDelete(false)
     const preset = id ? presets.find((item) => item.id === id) ?? null : null
     setSelectedId(preset ? preset.id : null)
-    setDraft(preset ? preset.text : def.defaultText)
+    setDraft(preset ? preset.text : effectiveDefaultText)
     setName(preset ? preset.name : '')
     setMsg('')
   }
@@ -576,7 +596,7 @@ export function V4SettingsPrompts() {
   function createNew(): void {
     if (!def) return
     try {
-      const saved = createV4PromptPreset(def.id, '版本 ' + String(presets.length + 1), draft.trim() || def.defaultText)
+      const saved = createV4PromptPreset(def.id, '版本 ' + String(presets.length + 1), draft.trim() || effectiveDefaultText)
       reload(saved.id)
       setMsg('✓ 已新建版本「' + saved.name + '」；改名后点保存')
     } catch (error) {
@@ -715,7 +735,7 @@ export function V4SettingsPrompts() {
         />
         <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-slate-600">
           <span>当前正文 {draft.length} 字符</span>
-          <span>内置默认 {def.defaultText.length} 字符</span>
+          <span>内置默认 {effectiveDefaultText.length} 字符</span>
         </div>
         <div className="mt-1 flex items-center gap-2">
           <span className={'text-xs ' + (msg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{msg}</span>
