@@ -112,9 +112,11 @@ export function AttitudeBadge({ attitude }: { attitude: string }) {
 
 function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; streamText: string }) {
   const history = useV4Store((s) => s.history)
+  const regenerate = useV4Store((s) => s.regenerateLastTurn)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const [follow, setFollow] = useState(true)
+  const lastActionTurnId = [...history].reverse().find((entry) => entry.stepType === 'action')?.turnId ?? null
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
@@ -154,6 +156,9 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
                 {entry.playerInput && <><span className="text-slate-600">·</span><span className="truncate text-slate-500">{entry.playerInput}</span></>}
               </div>
               {entry.narratorBody && <div className="cinema-story prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>}
+              {entry.turnId === lastActionTurnId && !busy && !view.ending && (
+                <button type="button" onClick={() => { void regenerate() }} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-500 transition hover:border-violet-400/40 hover:text-violet-200"><Icon name="refresh" size={11} />重新生成（新分支）</button>
+              )}
             </article>
           ))}
           {busy && (

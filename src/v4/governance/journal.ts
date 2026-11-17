@@ -699,6 +699,11 @@ export function formatCallForDisplay(call: JournalCall): string {
   const lines: string[] = []
   lines.push('【调用】' + (asText(call.stage) || 'unknown') + ' · ' + (asText(call.promptId) || '—') + ' · ' + (asText(call.model) || '—'))
   lines.push('【结果】' + (call.ok ? '成功' : '失败') + ' · ' + formatDuration(call.durationMs))
+  if (!call.ok) {
+    lines.push('')
+    lines.push('【失败原因】')
+    lines.push(indentBlock(asText(call.response?.error) || '未记录错误详情'))
+  }
 
   const messages = call.request?.messages ?? []
   if (messages.length === 0) {

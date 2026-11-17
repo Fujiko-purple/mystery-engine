@@ -44,6 +44,10 @@ export interface ProcessEntry {
   durationMs?: number
   tools?: string[]
   call?: JournalCall
+  /** 失败原因；当前进程内失败条目可重试。 */
+  error?: string
+  /** 重新执行产生该失败的操作；持久化恢复的旧记录没有这个函数。 */
+  retry?: () => Promise<void>
 }
 
 export interface PendingUnderstanding {
@@ -80,6 +84,8 @@ interface V4StoreState {
   chooseScene(index: number): void
   chooseDifficulty(difficulty: '简单' | '标准' | '复杂' | '困难' | string): Promise<void>
   act(text: string): Promise<void>
+  /** 从上一回合前的检查点分叉，并用同一玩家输入重新生成；旧分支保留。 */
+  regenerateLastTurn(): Promise<void>
   submitHypothesis(text: string): Promise<void>
   prepareAccusation(text: string, attachedIds: string[]): Promise<void>
   confirmAccusation(): Promise<void>
@@ -143,6 +149,7 @@ function processFromJournal(journal: V4Journal): ProcessEntry[] {
       durationMs: call.durationMs,
       tools: call.tools,
       call,
+      error: call.ok ? undefined : call.response?.error,
     }
   })
 }
@@ -187,7 +194,10 @@ const initialSession = newV4Session()
 
 export const useV4Store = create<V4StoreState>((set, get) => {
   /** 统一异步包装：busy/错误/流式状态，失败保留 controller 已回滚的状态。 */
-  async function run(fn: (session: V4Session, callbacks: V4Callbacks) => Promise<unknown>): Promise<void> {
+  async function run(
+    fn: (session: V4Session, callbacks: V4Callbacks) => Promise<unknown>,
+    retry?: () => Promise<void>,
+  ): Promise<void> {
     if (get().busy) return
     set((state) => ({
       busy: true,
@@ -247,13 +257,29 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       const journalError = persistJournal(session)
       const storageError = session.store.lastStorageError ?? journalError
       const message = error instanceof Error ? error.message : String(error)
-      set({
-        ...safeSnapshot(session),
-        busy: false,
-        error: storageError ? message + '；' + storageError : message,
-        thinkingStream: '',
-        streamText: '',
-        stageLabel: '',
+      set((state) => {
+        const process = [...state.process]
+        for (let i = process.length - 1; i >= 0; i--) {
+          if (process[i].status === 'failed' || process[i].status === 'running') {
+            process[i] = {
+              ...process[i],
+              status: 'failed',
+              endedAt: process[i].endedAt ?? Date.now(),
+              error: message,
+              retry,
+            }
+            break
+          }
+        }
+        return {
+          ...safeSnapshot(session),
+          process,
+          busy: false,
+          error: storageError ? message + '；' + storageError : message,
+          thinkingStream: '',
+          streamText: '',
+          stageLabel: '',
+        }
       })
     }
   }
@@ -302,7 +328,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async requestScenes() {
-      await run((session, callbacks) => requestSceneOptions(session, callbacks))
+      await run((session, callbacks) => requestSceneOptions(session, callbacks), () => get().requestScenes())
     },
 
     chooseScene(index) {
@@ -312,23 +338,50 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async chooseDifficulty(difficulty) {
-      await run((session, callbacks) => chooseDifficultyController(session, difficulty as never, callbacks))
+      await run((session, callbacks) => chooseDifficultyController(session, difficulty as never, callbacks), () => get().chooseDifficulty(difficulty))
     },
 
     async act(text) {
-      await run((session, callbacks) => actController(session, text, callbacks))
+      await run((session, callbacks) => actController(session, text, callbacks), () => get().act(text))
+    },
+
+    async regenerateLastTurn() {
+      const session = get().session
+      if (get().busy) return
+      if (session.state.ending) {
+        set({ error: '本局已经结束，不能重新生成' })
+        return
+      }
+      const last = [...session.transcript].reverse().find((entry) => entry.stepType === 'action') ?? null
+      if (!last) {
+        set({ error: '还没有可重新生成的行动回合' })
+        return
+      }
+      const index = session.checkpoints.findIndex((checkpoint) => checkpoint.turnId === last.turnId)
+      const before = index > 0 ? session.checkpoints[index - 1] : null
+      if (!before) {
+        set({ error: '缺少可回溯的检查点，无法重新生成' })
+        return
+      }
+      try {
+        const branched = branchFromCheckpoint(session, before.turnId, '重新生成 · 第 ' + last.turnSeq + ' 回合')
+        set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false })
+        await get().act(last.playerInput)
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
     },
 
     async submitHypothesis(text) {
-      await run((session, callbacks) => submitHypothesisController(session, text, callbacks))
+      await run((session, callbacks) => submitHypothesisController(session, text, callbacks), () => get().submitHypothesis(text))
     },
 
     async prepareAccusation(text, attachedIds) {
-      await run((session, callbacks) => prepareVerdict(session, text, attachedIds, callbacks))
+      await run((session, callbacks) => prepareVerdict(session, text, attachedIds, callbacks), () => get().prepareAccusation(text, attachedIds))
     },
 
     async confirmAccusation() {
-      await run((session, callbacks) => confirmVerdict(session, callbacks))
+      await run((session, callbacks) => confirmVerdict(session, callbacks), () => get().confirmAccusation())
     },
 
     cancelAccusation() {

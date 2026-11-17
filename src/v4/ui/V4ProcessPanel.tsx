@@ -164,11 +164,21 @@ export function V4ProcessPanel({ open, onClose }: { open: boolean; onClose: () =
                           {thinkingStream && <details className="mt-2"><summary className="cursor-pointer text-[10px] text-slate-500">查看思考流</summary><div className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap text-[10px] leading-5 text-slate-500">{thinkingStream}</div></details>}
                         </div>
                       )}
+                      {!isRunning && entry.status === 'failed' && (
+                        <div className="mb-2 rounded-lg border border-red-500/25 bg-red-500/5 px-2.5 py-2 text-[10px] leading-5 text-red-200">
+                          <div className="font-semibold text-red-300">调用失败</div>
+                          <div className="mt-0.5 break-words text-red-200/90">{entry.error ?? entry.call?.response?.error ?? '模型调用失败，未返回错误详情'}</div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            {entry.retry && <button type="button" disabled={busy} onClick={() => { void entry.retry?.() }} className="rounded border border-red-400/40 px-2 py-1 text-[10px] text-red-200 hover:bg-red-500/15 disabled:cursor-not-allowed disabled:opacity-40">重试</button>}
+                            {entry.call && <span className="text-[9px] text-red-300/60">模型：{entry.call.model || '未记录'} · prompt：{entry.call.promptId || '未记录'} · 耗时 {durationLabel(entry) || '未知'}</span>}
+                          </div>
+                        </div>
+                      )}
                       {!isRunning && entry.call && canReveal(entry, ended) && (
                         <details className="group">
                           <summary className="cursor-pointer list-none text-[10px] text-slate-500 transition hover:text-violet-200">
-                            <span className="inline-flex items-center gap-1"><Icon name="scroll" size={11} />展开生成内容 / 工具上下文</span>
-                            <span className="ml-1 text-slate-700 group-open:hidden">（可能剧透）</span>
+                            <span className="inline-flex items-center gap-1"><Icon name="scroll" size={11} />{entry.status === 'failed' ? '查看失败请求 / 响应' : '展开生成内容 / 工具上下文'}</span>
+                            <span className="ml-1 text-slate-700 group-open:hidden">{entry.status === 'failed' ? '' : '（可能剧透）'}</span>
                           </summary>
                           <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 font-mono text-[10px] leading-5 text-slate-400">{formatCallForDisplay(entry.call)}</pre>
                         </details>

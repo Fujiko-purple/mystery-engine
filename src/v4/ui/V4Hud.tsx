@@ -55,12 +55,17 @@ export function V4Hud({ onArchive, onProcess }: { onArchive: () => void; onProce
 
 export function V4ErrorBanner() {
   const error = useV4Store((s) => s.error)
+  const process = useV4Store((s) => s.process)
   const clear = useV4Store((s) => s.clearError)
+  const retry = [...process].reverse().find((entry) => entry.status === 'failed' && entry.retry)?.retry
   if (!error) return null
   return (
     <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
       <span className="inline-flex min-w-0 items-start gap-1.5"><Icon name="alert" size={15} className="mt-0.5 shrink-0" /><span className="min-w-0 break-words">{error}</span></span>
-      <button type="button" onClick={clear} className="shrink-0 text-xs text-red-400 underline">关闭</button>
+      <div className="flex shrink-0 items-center gap-2">
+        {retry && <button type="button" onClick={() => { void retry() }} className="rounded border border-red-400/40 px-2 py-1 text-xs text-red-200 hover:bg-red-500/15">重试</button>}
+        <button type="button" onClick={clear} className="text-xs text-red-400 underline">关闭</button>
+      </div>
     </div>
   )
 }
