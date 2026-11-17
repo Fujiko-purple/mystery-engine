@@ -470,6 +470,8 @@ export function V4SettingsPrompts() {
   const [name, setName] = useState('')
   const [draft, setDraft] = useState(PROMPT_DEFS[0]?.defaultText ?? '')
   const [msg, setMsg] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [newName, setNewName] = useState('')
   const [selected, setSelected] = useState(PROMPT_DEFS[0]?.id ?? '')
   const def = PROMPT_DEFS.find((item) => item.id === selected) ?? PROMPT_DEFS[0]
 
@@ -533,13 +535,23 @@ export function V4SettingsPrompts() {
     }
   }
 
-  function createNew(): void {
+  function startCreate(): void {
+    setNewName('版本 ' + String(presets.length + 1))
+    setCreating(true)
+    setMsg('')
+  }
+
+  function confirmCreate(): void {
     if (!def) return
-    const input = window.prompt('新版本名称', '新版本')
-    if (!input || !input.trim()) return
+    if (!newName.trim()) {
+      setMsg('✗ 请先填写版本名称')
+      return
+    }
     try {
-      const saved = createV4PromptPreset(def.id, input.trim(), draft.trim() || def.defaultText)
+      const saved = createV4PromptPreset(def.id, newName.trim(), draft.trim() || def.defaultText)
       reload(saved.id)
+      setCreating(false)
+      setNewName('')
       setMsg('✓ 已新建并启用版本「' + saved.name + '」')
     } catch (error) {
       setMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
@@ -627,6 +639,20 @@ export function V4SettingsPrompts() {
             {def.variables.map((variable) => <code key={variable} className="rounded bg-slate-950 px-1 py-0.5">{variable}</code>)}
           </div>
         )}
+        {creating && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-violet-500/30 bg-violet-500/5 px-2 py-1.5">
+            <span className="text-[10px] text-violet-200">新版本名称</span>
+            <input
+              autoFocus
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+              onKeyDown={(event) => { if (event.key === 'Enter') confirmCreate(); if (event.key === 'Escape') setCreating(false) }}
+              className="min-w-[140px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 outline-none focus:border-violet-500"
+            />
+            <button type="button" onClick={confirmCreate} className="rounded bg-violet-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-violet-500">创建</button>
+            <button type="button" onClick={() => setCreating(false)} className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-400">取消</button>
+          </div>
+        )}
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           <select
             value={selectedId ?? ''}
@@ -645,7 +671,7 @@ export function V4SettingsPrompts() {
             placeholder={selectedId ? '版本名称' : '默认内置不可改名'}
             className="min-w-[120px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none disabled:opacity-40"
           />
-          <button type="button" onClick={createNew} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-violet-200">新建版本</button>
+          <button type="button" onClick={startCreate} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-violet-200">新建版本</button>
           <button type="button" onClick={save} className="rounded-lg bg-violet-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-500">{selectedId ? '保存版本' : '另存为版本'}</button>
           <button type="button" onClick={activate} className="rounded-lg border border-emerald-500/30 px-2.5 py-1.5 text-[11px] text-emerald-300 hover:bg-emerald-500/10">{selectedId ? '启用' : '恢复内置'}</button>
           <button type="button" onClick={remove} disabled={!selectedId} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10 disabled:opacity-40">删除</button>
@@ -753,103 +779,221 @@ export function V4SettingsRouting() {
   )
 }
 
-const FLOW_STAGES: Array<{ id: string; label: string; desc: string; phase: string }> = [
-  { id: 'scene_generate', label: '场景生成', desc: '生成 3 份不同题材的卷宗候选', phase: 'lobby' },
-  { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件名与场景', phase: 'scene-select' },
-  { id: 'difficulty_select', label: '选择难度', desc: '难度决定 Risk 带与生成取向', phase: 'difficulty-select' },
-  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select' },
-  { id: 'truth_review', label: '真相审查', desc: '独立审查七条契约', phase: 'difficulty-select' },
-  { id: 'truth_revise', label: '真相修正', desc: '按审查意见定向修正', phase: 'difficulty-select' },
-  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing' },
-  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing' },
-  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing' },
-  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认卡', phase: 'playing' },
-  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended' },
+interface FlowNodeDef {
+  id: string
+  label: string
+  desc: string
+  phase: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+interface FlowEdgeDef {
+  from: string
+  to: string
+  label?: string
+  dashed?: boolean
+}
+
+const FLOW_NODES: FlowNodeDef[] = [
+  { id: 'scene_generate', label: '场景生成', desc: '生成 3 份卷宗候选', phase: 'lobby', x: 24, y: 24, w: 190, h: 104 },
+  { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件与场景', phase: 'scene-select', x: 250, y: 24, w: 190, h: 104 },
+  { id: 'difficulty_select', label: '选择难度', desc: '决定风险带与生成取向', phase: 'difficulty-select', x: 476, y: 24, w: 190, h: 104 },
+  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', x: 702, y: 24, w: 190, h: 104 },
+  { id: 'truth_review', label: '真相审查', desc: '独立审查七条契约', phase: 'difficulty-select', x: 928, y: 24, w: 190, h: 104 },
+  { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', x: 702, y: 172, w: 190, h: 104 },
+  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', x: 928, y: 172, w: 190, h: 104 },
+  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', x: 1154, y: 172, w: 190, h: 104 },
+  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing', x: 1154, y: 320, w: 190, h: 104 },
+  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', x: 1154, y: 468, w: 190, h: 104 },
+  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended', x: 1380, y: 320, w: 190, h: 104 },
 ]
 
-/** 只读流程拓扑：展示当前代码里的阶段与工具，不可编辑。 */
+const FLOW_EDGES: FlowEdgeDef[] = [
+  { from: 'scene_generate', to: 'scene_select' },
+  { from: 'scene_select', to: 'difficulty_select' },
+  { from: 'difficulty_select', to: 'truth_generate' },
+  { from: 'truth_generate', to: 'truth_review' },
+  { from: 'truth_generate', to: 'truth_revise', label: '审查前' },
+  { from: 'truth_revise', to: 'truth_review', label: '再审' },
+  { from: 'truth_review', to: 'opening', label: 'PASS' },
+  { from: 'truth_review', to: 'truth_revise', label: 'FAIL' },
+  { from: 'opening', to: 'turn' },
+  { from: 'turn', to: 'reasoning', label: '随时' },
+  { from: 'turn', to: 'accuse', label: '随时' },
+  { from: 'reasoning', to: 'turn', label: '返回', dashed: true },
+  { from: 'accuse', to: 'epilogue', label: '确认' },
+  { from: 'turn', to: 'epilogue', label: 'risk 触顶', dashed: true },
+]
+
+const FLOW_WIDTH = 1600
+const FLOW_HEIGHT = 600
+
+function nodeById(id: string): FlowNodeDef | null {
+  return FLOW_NODES.find((node) => node.id === id) ?? null
+}
+
+function edgePath(from: FlowNodeDef, to: FlowNodeDef): string {
+  const x1 = from.x + from.w
+  const y1 = from.y + from.h / 2
+  const x2 = to.x
+  const y2 = to.y + to.h / 2
+  if (to.y > from.y + from.h && to.x < from.x + from.w) {
+    const cx = from.x + from.w / 2
+    return 'M ' + (from.x + from.w / 2) + ' ' + (from.y + from.h) + ' C ' + cx + ' ' + (from.y + from.h + 30) + ', ' + cx + ' ' + (to.y - 30) + ', ' + (to.x + to.w / 2) + ' ' + to.y
+  }
+  const mid = (x1 + x2) / 2
+  return 'M ' + x1 + ' ' + y1 + ' C ' + mid + ' ' + y1 + ', ' + mid + ' ' + y2 + ', ' + x2 + ' ' + y2
+}
+
+/** 只读流程拓扑：可视化节点与边，不提供拖拽改拓扑。 */
 export function V4SettingsFlow() {
   const phase = useV4Store((s) => s.session.state.phase)
+  const [zoom, setZoom] = useState(0.62)
+  const scale = Math.min(1.3, Math.max(0.55, zoom))
   return (
     <div>
-      <PanelHeader title="流程拓扑" desc="V4 当前代码的只读阶段图；不可拖拽改拓扑。真正的流程顺序由 game-controller 状态机控制。" icon="network" />
-      <div className="mb-3 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
-        当前阶段：<span className="text-amber-200">{phase}</span> · 这个页面展示事实，不提供编辑器，避免把 V4 状态机改回旧 V2 的画布配置。
-      </div>
-      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-        {FLOW_STAGES.map((stage, index) => {
-          const tools = STAGE_TOOL_WHITELIST[stage.id] ?? []
-          const active = stage.phase === phase
-          return (
-            <div key={stage.id} className={'rounded-xl border px-3 py-2.5 ' + (active ? 'border-amber-400/40 bg-amber-400/5' : 'border-slate-800 bg-slate-950/40')}>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] tabular-nums text-slate-600">步骤 {String(index + 1).padStart(2, '0')}</span>
-                <span className="text-[9px] text-slate-600">{stage.id}</span>
-              </div>
-              <div className="mt-1 text-sm font-semibold text-slate-200">{stage.label}</div>
-              <p className="mt-0.5 text-[10px] leading-5 text-slate-500">{stage.desc}</p>
-              <div className="mt-2 flex flex-wrap gap-1">
-                {tools.length > 0
-                  ? tools.map((tool) => <code key={tool} className="rounded bg-violet-500/10 px-1 py-0.5 text-[9px] text-violet-200">{tool}</code>)
-                  : <span className="text-[9px] text-slate-600">玩家操作 / 无工具</span>}
-              </div>
-            </div>
-          )
-        })}
-      </div>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-[11px] leading-6 text-slate-500">
-          <span className="text-slate-300">生成循环：</span>truth_generate → truth_review → truth_revise → 重新审查，最多 3 次审查；失败进入恢复出口。
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="network" size={17} className="text-violet-300" />流程拓扑</h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-500">V4 当前代码的只读阶段图。节点、条件边和顺序由 game-controller / state-reducer 决定，不可拖拽改拓扑。</p>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-[11px] leading-6 text-slate-500">
-          <span className="text-slate-300">游玩循环：</span>playing 内 turn / reasoning / accuse 并行可发起；risk 触顶或终局确认后进入 ended → epilogue。
+        <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1">
+          <button type="button" onClick={() => setZoom((value) => Math.max(0.55, value - 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">−</button>
+          <span className="w-10 text-center text-[10px] tabular-nums text-slate-500">{Math.round(scale * 100)}%</span>
+          <button type="button" onClick={() => setZoom((value) => Math.min(1.3, value + 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">＋</button>
+          <button type="button" onClick={() => setZoom(0.62)} className="rounded px-2 py-1 text-[10px] text-slate-500 hover:bg-slate-800">重置</button>
+        </div>
+      </div>
+      <div className="mb-3 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+        当前阶段：<span className="text-amber-200">{phase}</span> · 只读展示；编辑流程会破坏 V4 状态机与验收边界。
+      </div>
+      <div className="overflow-auto rounded-xl border border-slate-800 bg-[radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.14)_1px,transparent_0)] [background-size:24px_24px]">
+        <div style={{ width: FLOW_WIDTH * scale, height: FLOW_HEIGHT * scale }}>
+          <div style={{ width: FLOW_WIDTH, height: FLOW_HEIGHT, position: 'relative', transform: 'scale(' + scale + ')', transformOrigin: 'top left' }}>
+            <svg width={FLOW_WIDTH} height={FLOW_HEIGHT} className="pointer-events-none absolute inset-0">
+              <defs>
+                <marker id="v4-flow-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 Z" fill="rgba(148,163,184,0.55)" />
+                </marker>
+              </defs>
+              {FLOW_EDGES.map((edge, index) => {
+                const from = nodeById(edge.from)
+                const to = nodeById(edge.to)
+                if (!from || !to) return null
+                return (
+                  <g key={edge.from + '-' + edge.to + '-' + index}>
+                    <path
+                      d={edgePath(from, to)}
+                      fill="none"
+                      stroke="rgba(148,163,184,0.34)"
+                      strokeWidth="1.2"
+                      strokeDasharray={edge.dashed ? '5 4' : undefined}
+                      markerEnd="url(#v4-flow-arrow)"
+                    />
+                    {edge.label && (
+                      <text
+                        x={(from.x + from.w + to.x) / 2}
+                        y={(from.y + from.h / 2 + to.y + to.h / 2) / 2 - 6}
+                        fill="rgba(148,163,184,0.6)"
+                        fontSize="10"
+                        textAnchor="middle"
+                      >{edge.label}</text>
+                    )}
+                  </g>
+                )
+              })}
+            </svg>
+            {FLOW_NODES.map((node) => {
+              const tools = STAGE_TOOL_WHITELIST[node.id] ?? []
+              const active = node.phase === phase
+              return (
+                <div
+                  key={node.id}
+                  style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
+                  className={'absolute rounded-xl border px-3 py-2.5 shadow-lg transition ' + (active ? 'border-amber-400/60 bg-slate-900/95 ring-1 ring-amber-400/30' : 'border-slate-700/80 bg-slate-950/90')}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[9px] tabular-nums text-slate-600">{node.id}</span>
+                    {active && <span className="rounded bg-amber-400/15 px-1 py-0.5 text-[9px] text-amber-200">当前</span>}
+                  </div>
+                  <div className="mt-1 text-sm font-semibold text-slate-100">{node.label}</div>
+                  <div className="mt-0.5 line-clamp-2 text-[10px] leading-4 text-slate-500">{node.desc}</div>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {tools.length > 0
+                      ? tools.map((tool) => <code key={tool} className="rounded bg-violet-500/10 px-1 py-0.5 text-[9px] text-violet-200">{tool}</code>)
+                      : <span className="text-[9px] text-slate-600">玩家操作 / 无工具</span>}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
       </div>
     </div>
   )
 }
 
-/** 只读输出 Schema：直接展示 tool-defs.ts 的 6 工具契约。 */
+/** 只读输出 Schema：主从表格，左侧选工具，右侧看字段与 JSON。 */
 export function V4SettingsSchema() {
+  const [selectedName, setSelectedName] = useState(TOOL_DEFS[0]?.function.name ?? '')
+  const tool = TOOL_DEFS.find((item) => item.function.name === selectedName) ?? TOOL_DEFS[0]
+  if (!tool) return null
+  const schema = tool.function.parameters as Record<string, unknown>
+  const required = Array.isArray(schema.required) ? schema.required.map(String) : []
+  const stages = Object.entries(STAGE_TOOL_WHITELIST)
+    .filter(([, tools]) => tools.includes(tool.function.name))
+    .map(([stage]) => stage)
   return (
     <div>
-      <PanelHeader title="输出 Schema" desc="V4 六个工具的只读契约；参数结构来自 tool-defs.ts，不提供自由编辑。" icon="note" />
-      <p className="mb-3 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-6 text-slate-500">
-        工具参数与 state-reducer / tool-executor 强耦合。这里只读展示，避免把必填字段、类型和枚举改坏；要改契约请改代码并走测试。
-      </p>
-      <div className="space-y-2">
-        {TOOL_DEFS.map((tool) => {
-          const schema = tool.function.parameters as Record<string, unknown>
-          const required = Array.isArray(schema.required) ? schema.required.map(String) : []
-          const stages = Object.entries(STAGE_TOOL_WHITELIST)
-            .filter(([, tools]) => tools.includes(tool.function.name))
-            .map(([stage]) => stage)
-          return (
-            <details key={tool.function.name} className="rounded-xl border border-slate-800 bg-slate-950/40">
-              <summary className="cursor-pointer px-3 py-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <code className="rounded bg-violet-500/10 px-1.5 py-0.5 text-[11px] text-violet-200">{tool.function.name}</code>
-                  <span className="text-[10px] text-slate-500">{stages.join(' / ') || '无阶段'}</span>
-                  {required.length > 0 && <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] text-amber-200">必填：{required.join(', ')}</span>}
-                </div>
-                <p className="mt-1 text-[10px] leading-5 text-slate-500">{tool.function.description}</p>
-              </summary>
-              <pre className="max-h-96 overflow-auto border-t border-slate-800/80 p-3 font-mono text-[10px] leading-5 text-slate-400">{JSON.stringify(schema, null, 2)}</pre>
-            </details>
-          )
-        })}
+      <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="note" size={17} className="text-violet-300" />输出 Schema</h2>
+      <p className="mt-1 text-xs leading-relaxed text-slate-500">六个工具的只读契约；字段来自 tool-defs.ts，与 state-reducer / executor 强耦合，不提供自由编辑。</p>
+      <div className="mt-3 flex min-h-[480px] gap-3">
+        <div className="w-56 shrink-0 space-y-1">
+          {TOOL_DEFS.map((item) => {
+            const itemStages = Object.entries(STAGE_TOOL_WHITELIST).filter(([, tools]) => tools.includes(item.function.name)).map(([stage]) => stage)
+            return (
+              <button
+                key={item.function.name}
+                type="button"
+                onClick={() => setSelectedName(item.function.name)}
+                className={'w-full rounded-lg border px-2.5 py-2 text-left transition ' + (item.function.name === tool.function.name ? 'border-violet-400/40 bg-violet-500/10' : 'border-transparent hover:bg-slate-800/60')}
+              >
+                <div className="font-mono text-[11px] text-violet-200">{item.function.name}</div>
+                <div className="mt-0.5 text-[10px] text-slate-500">{itemStages.join(' / ') || '无阶段'}</div>
+              </button>
+            )
+          })}
+        </div>
+        <div className="min-w-0 flex-1 rounded-xl border border-slate-800 bg-slate-950/40">
+          <div className="border-b border-slate-800 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="rounded bg-violet-500/10 px-1.5 py-0.5 text-[11px] text-violet-200">{tool.function.name}</code>
+              <span className="text-[10px] text-slate-500">{stages.join(' / ') || '无阶段'}</span>
+            </div>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">{tool.function.description}</p>
+            <div className="mt-2 flex flex-wrap gap-1">
+              {required.length > 0
+                ? required.map((field) => <span key={field} className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] text-amber-200">{field}</span>)
+                : <span className="text-[10px] text-slate-600">无必填字段</span>}
+            </div>
+          </div>
+          <pre className="max-h-[430px] overflow-auto p-4 font-mono text-[10px] leading-5 text-slate-400">{JSON.stringify(schema, null, 2)}</pre>
+        </div>
       </div>
-      <section className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+      <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
         <div className="text-[11px] font-semibold text-slate-300">阶段白名单</div>
-        <div className="mt-2 space-y-1 text-[10px] text-slate-500">
+        <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
           {Object.entries(STAGE_TOOL_WHITELIST).map(([stage, tools]) => (
-            <div key={stage} className="flex flex-wrap items-center gap-1.5">
-              <span className="w-32 shrink-0 text-slate-400">{stage}</span>
-              {tools.length > 0 ? tools.map((tool) => <code key={tool} className="rounded bg-slate-800 px-1 py-0.5">{tool}</code>) : <span className="text-slate-600">（无工具）</span>}
+            <div key={stage} className="flex flex-wrap items-center gap-1.5 text-[10px]">
+              <span className="w-28 shrink-0 text-slate-500">{stage}</span>
+              {tools.length > 0 ? tools.map((name) => <code key={name} className="rounded bg-slate-800 px-1 py-0.5 text-slate-400">{name}</code>) : <span className="text-slate-600">（无工具）</span>}
             </div>
           ))}
         </div>
-      </section>
+      </div>
     </div>
   )
 }
