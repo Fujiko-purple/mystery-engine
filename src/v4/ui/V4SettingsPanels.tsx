@@ -670,7 +670,11 @@ export function V4SettingsPrompts() {
           spellCheck={false}
           className={'min-h-[260px] flex-1 resize-none rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-300 outline-none focus:border-violet-500 ' + (!selectedId ? 'opacity-70' : '')}
         />
-        <div className="mt-2 flex items-center gap-2">
+        <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-slate-600">
+          <span>当前正文 {draft.length} 字符</span>
+          <span>内置默认 {def.defaultText.length} 字符</span>
+        </div>
+        <div className="mt-1 flex items-center gap-2">
           <span className={'text-xs ' + (msg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{msg}</span>
         </div>
         <p className="mt-1 text-[10px] text-slate-600">版本保存在浏览器 localStorage；启用版本后，下一次 LLM 调用使用该版本。默认内置文本只读，可另存为版本后编辑。</p>
@@ -1103,6 +1107,7 @@ export function V4SettingsFlow() {
                   spellCheck={false}
                   className="mt-1 h-[150px] w-full resize-y rounded border border-slate-700 bg-slate-900 p-2 font-mono text-[10px] leading-4 text-slate-300 outline-none focus:border-violet-500"
                 />
+                <div className="mt-1 text-[9px] text-slate-600">正文 {promptDraft.length} 字符</div>
                 <button type="button" onClick={savePrompt} className="mt-1 rounded bg-violet-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-violet-500">保存提示词</button>
                 {promptMsg && <div className={'mt-1 text-[9px] ' + (promptMsg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{promptMsg}</div>}
               </div>

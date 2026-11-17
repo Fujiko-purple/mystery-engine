@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useV4Store, type ProcessEntry } from '../store'
 import { formatCallForDisplay } from '../governance/journal'
+import { TOOL_DEFS } from '../engine/tool-defs'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
@@ -45,6 +46,21 @@ function durationLabel(entry: ProcessEntry): string {
   if (entry.durationMs == null) return ''
   if (entry.durationMs < 1000) return entry.durationMs + 'ms'
   return (entry.durationMs / 1000).toFixed(1) + 's'
+}
+
+function countTextChars(value: unknown): number {
+  return typeof value === 'string' ? value.length : 0
+}
+
+/** 请求消息 + 输出正文/思考/工具参数的字符数；只用于治理展示，不进入上下文。 */
+function callCharsLabel(call: NonNullable<ProcessEntry['call']>): string {
+  const requestChars = (call.request?.messages ?? []).reduce((sum, message) => sum + countTextChars(message.content), 0)
+  const toolChars = (call.tools ?? []).reduce((sum, name) => {
+    const def = TOOL_DEFS.find((item) => item.function.name === name)
+    return sum + (def ? JSON.stringify(def.function).length : 0)
+  }, 0)
+  const responseChars = countTextChars(call.response?.content) + countTextChars(call.response?.reasoning) + (call.response?.toolCalls?.length ? JSON.stringify(call.response.toolCalls).length : 0)
+  return '请求 ' + requestChars + ' / 工具 ' + toolChars + ' / 输出 ' + responseChars + ' 字符'
 }
 
 function canReveal(entry: ProcessEntry, ended: boolean): boolean {
@@ -98,6 +114,7 @@ export function V4ProcessPanel({ open, onClose }: { open: boolean; onClose: () =
                       <span className="text-[12px] font-medium text-slate-200">{labelOf(entry)}</span>
                       <span className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', meta.className)}>{meta.text}</span>
                       {entry.durationMs != null && <span className="text-[9px] tabular-nums text-slate-600">{durationLabel(entry)}</span>}
+                      {entry.call && <span className="text-[9px] tabular-nums text-slate-600">{callCharsLabel(entry.call)}</span>}
                       {entry.tools?.length ? <span className="text-[9px] text-slate-500">工具：{entry.tools.join(' / ')}</span> : null}
                     </div>
                     <div className="px-3 pb-3 pt-2">
