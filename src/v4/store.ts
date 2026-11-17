@@ -33,6 +33,7 @@ import type { TurnCheckpoint } from './domain/checkpoint'
 import type { V4Callbacks } from './runtime/game-controller'
 import type { JournalCall } from './governance/journal'
 import { getJournalStorageError, saveV4Journal } from './runtime/journal-store'
+import { createV4AiOperation, type V4AiOperation } from './runtime/ai-operation'
 
 export interface ProcessEntry {
   id: string
@@ -196,7 +197,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
   /** 统一异步包装：busy/错误/流式状态，失败保留 controller 已回滚的状态。 */
   async function run(
     fn: (session: V4Session, callbacks: V4Callbacks) => Promise<unknown>,
-    retry?: () => Promise<void>,
+    operation?: V4AiOperation,
   ): Promise<void> {
     if (get().busy) return
     set((state) => ({
@@ -266,7 +267,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
               status: 'failed',
               endedAt: process[i].endedAt ?? Date.now(),
               error: message,
-              retry,
+              retry: operation?.retry,
             }
             break
           }
@@ -328,7 +329,11 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async requestScenes() {
-      await run((session, callbacks) => requestSceneOptions(session, callbacks), () => get().requestScenes())
+      await run((session, callbacks) => requestSceneOptions(session, callbacks), createV4AiOperation({
+        label: '生成场景候选',
+        stage: 'scene_generate',
+        retry: () => get().requestScenes(),
+      }))
     },
 
     chooseScene(index) {
@@ -338,11 +343,20 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async chooseDifficulty(difficulty) {
-      await run((session, callbacks) => chooseDifficultyController(session, difficulty as never, callbacks), () => get().chooseDifficulty(difficulty))
+      await run((session, callbacks) => chooseDifficultyController(session, difficulty as never, callbacks), createV4AiOperation({
+        label: '生成案件真相并开局',
+        stage: 'truth_generate',
+        retry: () => get().chooseDifficulty(difficulty),
+      }))
     },
 
     async act(text) {
-      await run((session, callbacks) => actController(session, text, callbacks), () => get().act(text))
+      await run((session, callbacks) => actController(session, text, callbacks), createV4AiOperation({
+        label: '推演行动回合',
+        stage: 'turn',
+        retry: () => get().act(text),
+        regenerate: () => get().regenerateLastTurn(),
+      }))
     },
 
     async regenerateLastTurn() {
@@ -373,15 +387,27 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async submitHypothesis(text) {
-      await run((session, callbacks) => submitHypothesisController(session, text, callbacks), () => get().submitHypothesis(text))
+      await run((session, callbacks) => submitHypothesisController(session, text, callbacks), createV4AiOperation({
+        label: '推理复盘',
+        stage: 'reasoning',
+        retry: () => get().submitHypothesis(text),
+      }))
     },
 
     async prepareAccusation(text, attachedIds) {
-      await run((session, callbacks) => prepareVerdict(session, text, attachedIds, callbacks), () => get().prepareAccusation(text, attachedIds))
+      await run((session, callbacks) => prepareVerdict(session, text, attachedIds, callbacks), createV4AiOperation({
+        label: '理解终局主张',
+        stage: 'accuse',
+        retry: () => get().prepareAccusation(text, attachedIds),
+      }))
     },
 
     async confirmAccusation() {
-      await run((session, callbacks) => confirmVerdict(session, callbacks), () => get().confirmAccusation())
+      await run((session, callbacks) => confirmVerdict(session, callbacks), createV4AiOperation({
+        label: '终局裁决并写后日谈',
+        stage: 'epilogue',
+        retry: () => get().confirmAccusation(),
+      }))
     },
 
     cancelAccusation() {
