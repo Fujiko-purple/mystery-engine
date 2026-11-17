@@ -16,6 +16,7 @@ function downloadJson(filename: string, content: string): void {
 /** 场景约束包：独立词条桶，程序采样三组后注入场景生成。 */
 export function V4ConstraintPackPanel() {
   const [pack, setPack] = useState<SceneConstraintPack>(() => loadConstraintPack())
+  const [exclusionsDraft, setExclusionsDraft] = useState(() => loadConstraintPack().exclusions.join('\n'))
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
@@ -43,14 +44,17 @@ export function V4ConstraintPackPanel() {
   }
 
   function save(): void {
-    const next = saveConstraintPack(pack)
+    const exclusions = exclusionsDraft.split('\n').map((line) => line.trim()).filter(Boolean)
+    const next = saveConstraintPack({ ...pack, exclusions })
     setPack(next)
+    setExclusionsDraft(next.exclusions.join('\n'))
     setMessage('✓ 已保存；下一次场景生成生效')
   }
 
   function reset(): void {
     const next = saveConstraintPack(createDefaultConstraintPack())
     setPack(next)
+    setExclusionsDraft(next.exclusions.join('\n'))
     setMessage('✓ 已恢复默认约束包')
   }
 
@@ -63,6 +67,7 @@ export function V4ConstraintPackPanel() {
     try {
       const next = importConstraintPack(JSON.parse(await file.text()) as unknown)
       setPack(next)
+      setExclusionsDraft(next.exclusions.join('\n'))
       setMessage('✓ 已导入：' + next.name)
     } catch (error) {
       setMessage('✗ 导入失败：' + (error instanceof Error ? error.message : String(error)))
@@ -138,8 +143,8 @@ export function V4ConstraintPackPanel() {
         <div className="text-xs font-semibold text-slate-300">排除项</div>
         <p className="mt-0.5 text-[10px] text-slate-500">每行一个；会作为负样本交给场景生成 AI。</p>
         <textarea
-          value={pack.exclusions.join('\n')}
-          onChange={(event) => setPack({ ...pack, exclusions: event.target.value.split('\n').map((line) => line.trim()).filter(Boolean) })}
+          value={exclusionsDraft}
+          onChange={(event) => setExclusionsDraft(event.target.value)}
           className="mt-2 h-24 w-full resize-y rounded border border-slate-700 bg-slate-950 p-2 text-[11px] leading-5 text-slate-300 outline-none"
         />
       </section>

@@ -9,7 +9,7 @@ export interface ArchiveHistorySummary {
   tropeHistory: string[]
 }
 
-export const DEFAULT_HISTORY_LIMIT = 10
+export const DEFAULT_HISTORY_LIMIT = 0
 const MAX_HISTORY_LINE_CHARS = 240
 
 function compact(value: unknown): string {

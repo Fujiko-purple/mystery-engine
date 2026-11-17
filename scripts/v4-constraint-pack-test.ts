@@ -32,5 +32,8 @@ check('normalize 保留 enabled=false', normalized.enabled === false)
 const noEntries = normalizeConstraintPack({ buckets: [{ id: 'setting', label: '场景', entries: [] }] })
 check('空桶回退默认桶', noEntries.buckets.length === 5)
 
+const noExclusions = normalizeConstraintPack({ ...pack, exclusions: [] })
+check('排除项可以清空保存', noExclusions.exclusions.length === 0)
+
 console.log('\n========== 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ==========')
 if (fail > 0) process.exit(1)

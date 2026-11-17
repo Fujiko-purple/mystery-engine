@@ -1,3 +1,5 @@
+import defaultPackJson from '../data/default-constraint-pack.json'
+
 /**
  * 场景约束包：玩家可编辑的独立词条桶。
  * 约束包只提供创作边界，不决定 NPC 数量、证据数量或具体剧情。
@@ -21,21 +23,15 @@ export interface SampledSceneConstraints {
   lines: string[]
 }
 
-const DEFAULT_BUCKETS: SceneConstraintBucket[] = [
-  { id: 'caseType', label: '案件类型', entries: ['daily 日常', 'mystery 悬疑', 'murder 本格/犯罪'] },
-  { id: 'setting', label: '场景 / 空间', entries: ['半封闭空间', '开放城市', '边缘行业', '移动空间'] },
-  { id: 'relationship', label: '关系结构', entries: ['熟人', '陌生人', '亲属', '交易关系', '旧同事'] },
-  { id: 'anomaly', label: '异常载体', entries: ['记录矛盾', '时间缺口', '物件消失', '身份错位', '证词对不上'] },
-  { id: 'tone', label: '基调', entries: ['日常轻推理', '悬疑', '本格', '非典型'] },
-]
+const DEFAULT_PACK = defaultPackJson as unknown as SceneConstraintPack
 
 export function createDefaultConstraintPack(): SceneConstraintPack {
   return {
     schemaVersion: 1,
-    name: '默认场景约束包',
-    enabled: true,
-    buckets: DEFAULT_BUCKETS.map((bucket) => ({ ...bucket, entries: [...bucket.entries] })),
-    exclusions: ['雨夜旧公寓', '失忆', '双胞胎', '日记本'],
+    name: DEFAULT_PACK.name,
+    enabled: DEFAULT_PACK.enabled !== false,
+    buckets: DEFAULT_PACK.buckets.map((bucket) => ({ ...bucket, entries: [...bucket.entries] })),
+    exclusions: [...DEFAULT_PACK.exclusions],
   }
 }
 

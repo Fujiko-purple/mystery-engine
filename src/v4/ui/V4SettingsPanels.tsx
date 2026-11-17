@@ -19,7 +19,7 @@ import {
   type V4PromptPreset,
 } from '../prompts/overrides'
 import { useShellStore } from './shell-store'
-import { HISTORY_LIMIT_OPTIONS, loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
+import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 
 function PanelHeader({ title, desc, icon }: { title: string; desc?: string; icon: IconName }) {
@@ -270,7 +270,16 @@ export function V4SettingsArchive({ onClose }: { onClose?: () => void }) {
   const [refresh, setRefresh] = useState(0)
   const [message, setMessage] = useState('')
   const [historyLimit, setHistoryLimit] = useState(() => loadHistoryLimit())
+  const [historyLimitDraft, setHistoryLimitDraft] = useState(() => { const value = loadHistoryLimit(); return value === 0 ? '' : String(value) })
   const cases = useMemo(() => session.store.listCases(), [session, refresh])
+
+  function commitHistoryLimit(): void {
+    const raw = historyLimitDraft.trim()
+    const next = saveHistoryLimit(raw === '' ? 0 : Number(raw))
+    setHistoryLimit(next)
+    setHistoryLimitDraft(next === 0 ? '' : String(next))
+    setMessage('✓ 已保存历史避重范围')
+  }
 
   function downloadJson(filename: string, content: string) {
     const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
@@ -314,18 +323,19 @@ export function V4SettingsArchive({ onClose }: { onClose?: () => void }) {
             <div className="text-[11px] font-semibold text-slate-300">历史避重范围</div>
             <p className="mt-0.5 text-[10px] leading-5 text-slate-500">只影响新开局时场景生成、真相生成读取的档案摘要，不会删除档案。</p>
           </div>
-          <select
-            value={String(historyLimit)}
-            onChange={(event) => {
-              const next = saveHistoryLimit(Number(event.target.value))
-              setHistoryLimit(next)
-              setMessage('✓ 已保存历史避重范围')
-            }}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
-          >
-            {HISTORY_LIMIT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            {!HISTORY_LIMIT_OPTIONS.some((option) => option.value === historyLimit) && <option value={historyLimit}>最近 {historyLimit} 局</option>}
-          </select>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={0}
+              value={historyLimitDraft}
+              onChange={(event) => setHistoryLimitDraft(event.target.value)}
+              onBlur={commitHistoryLimit}
+              onKeyDown={(event) => { if (event.key === 'Enter') commitHistoryLimit() }}
+              placeholder="全部"
+              className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-right text-xs tabular-nums text-slate-200 outline-none"
+            />
+            <span className="text-[10px] text-slate-500">不填 = 全部</span>
+          </div>
         </div>
         <div className="mt-1 text-[10px] text-slate-600">当前档案 {cases.length} 个案件 · {historyLimit === 0 ? '会读取全部' : '最多读取最近 ' + historyLimit + ' 个'}</div>
       </div>
