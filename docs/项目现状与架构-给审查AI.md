@@ -602,7 +602,9 @@ content/constraint-packs/
 - 2026-11-18 收口后回归（`v4-daily-0npc.json`）：0 NPC 日常「迟到的那把伞」，真实开局 → 1 个行动 → win → 后日谈。
 - 2026-11-18 收口后回归（`v4-social-fail-closeout.json`）：连续鲁莽 2 回合，risk 触顶 social_fail，后日谈正常。
 - 浏览器终局 UI：错误主张走通「结论有误」ending 卡与后日谈（`screenshots/v4-live-verdict-2026-11-17T19-31-12-757Z/`）。
-- 25 回合长局 + Turn 3 分支：本轮尝试在蓝图阶段超过 10 分钟未返回，已停止，**不计为通过**。
+- 浏览器故障注入（`scripts/game-live-fault.ts`）：断网端点与模拟上游 500 均能显示错误、状态回滚、刷新后恢复 opening fixture，`ok=true`。
+- 浏览器面板 smoke（`scripts/game-live-panels.ts`）：过程面板与档案面板可打开，`ok=true`（`screenshots/v4-live-panels-*`）。
+- 25 回合长局 + Turn 3 分支：两次尝试均在蓝图阶段超过 9 分钟未返回，已停止，**不计为通过**；这是端点/长生成问题，不是已签收结果。
 - 报告：logs/e2e-final/v4-regression-2026-11-18.json。
 - 历史通过：多 NPC 凶案 win/lose、0 NPC 日常 win、单 NPC 激怒后转物证 win、社交崩盘 social_fail、25 回合长局 + Turn 3 分支隔离。
 - 已知失败保留：蓝图阶段审查拒绝的一次尝试保留在 logs/e2e-final/v4-full.blueprint-failed.json，不伪装成通过。

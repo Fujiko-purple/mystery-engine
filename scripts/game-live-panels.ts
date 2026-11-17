@@ -1,0 +1,39 @@
+import { mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { launch, waitFor } from './cdp'
+
+const fixture = readFileSync(join(process.cwd(), 'tmp', 'v4-fixture-opening.json'), 'utf8')
+const outDir = join(process.cwd(), 'screenshots', 'v4-live-panels-' + new Date().toISOString().replace(/[:.]/g, '-'))
+mkdirSync(outDir, { recursive: true })
+const profile = {
+  id: 'panels-profile', name: 'panels', baseUrl: 'http://127.0.0.1:7863/v1', apiKey: 'not-used',
+  models: [{ id: 'cn:deepseek-v4.1-flash', label: 'deepseek-v4.1-flash' }], protocol: 'openai', model: 'cn:deepseek-v4.1-flash',
+}
+const { session: browser } = await launch({ width: 1440, height: 960 })
+try {
+  await browser.goto('http://127.0.0.1:5199/')
+  await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-v4-cases-v1', ${JSON.stringify(fixture)}); true`)
+  await browser.goto('http://127.0.0.1:5199/')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
+
+  await browser.click('button[title*="推理过程"]')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("推理过程")'), 15_000, '等待过程面板')
+  await browser.shoot(join(outDir, '01-process.png'))
+  const processText = await browser.evaluate<string>('document.body.innerText')
+  const processOk = processText.includes('推理过程')
+
+  // 重新加载后打开档案与设置里的案件版本。
+  await browser.goto('http://127.0.0.1:5199/')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待重新加载')
+  await browser.click('button[title*="案件版本"]')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("案件档案")'), 15_000, '等待档案弹窗')
+  await browser.shoot(join(outDir, '02-archive.png'))
+  const archiveText = await browser.evaluate<string>('document.body.innerText')
+  const archiveOk = archiveText.includes('案件档案')
+
+  const report = { ok: processOk && archiveOk, processOk, archiveOk, shots: outDir }
+  console.log(JSON.stringify(report, null, 2))
+  if (!report.ok) process.exit(1)
+} finally {
+  await browser.close()
+}
