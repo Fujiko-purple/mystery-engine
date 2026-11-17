@@ -30,6 +30,14 @@ export function ConstraintPackPanel() {
   async function refreshFiles(preferredId?: string): Promise<void> {
     const files = await listContentFiles('constraint-packs')
     setPackFiles(files)
+    if (files.length === 0) {
+      const empty = createEmptyConstraintPack('')
+      setActivePackId('')
+      setPack(empty)
+      setSavedPack(empty)
+      setExclusionsDraft('')
+      return
+    }
     const chosen = preferredId && files.some((file) => file.id === preferredId)
       ? preferredId
       : files.some((file) => file.id === activePackId)
