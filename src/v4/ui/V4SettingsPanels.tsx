@@ -840,6 +840,7 @@ export function V4SettingsFlow() {
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [promptDraft, setPromptDraft] = useState('')
+  const [promptVersionId, setPromptVersionId] = useState('')
   const [profileId, setProfileId] = useState('')
   const [modelId, setModelId] = useState('')
   const [cardMsg, setCardMsg] = useState('')
@@ -868,18 +869,32 @@ export function V4SettingsFlow() {
     setCardMsg('')
     const prompt = PROMPT_DEFS.find((item) => item.stage === node.id) ?? null
     setPromptDraft(prompt ? getV4PromptText(prompt.id) : '')
+    setPromptVersionId(prompt ? loadV4PromptPresetState(prompt.id).activePresetId ?? '' : '')
     const route = loadLlmRouting().stages[node.id]
     setProfileId(route?.profileId ?? '')
     setModelId(route?.model ?? '')
   }
 
+  function changePromptVersion(value: string): void {
+    if (!selectedPrompt) return
+    try {
+      activateV4PromptPreset(selectedPrompt.id, value || null)
+      setPromptVersionId(value)
+      setPromptDraft(getV4PromptText(selectedPrompt.id))
+      setCardMsg(value ? '✓ 已切换并启用该版本' : '✓ 已切换为内置默认')
+    } catch (error) {
+      setCardMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
+    }
+  }
+
   function savePrompt(): void {
     if (!selectedPrompt) return
     try {
-      const state = loadV4PromptPresetState(selectedPrompt.id)
-      const active = state.presets.find((item) => item.id === state.activePresetId) ?? null
-      if (active) updateV4PromptPreset(selectedPrompt.id, active.id, { text: promptDraft })
+      if (promptVersionId) updateV4PromptPreset(selectedPrompt.id, promptVersionId, { text: promptDraft })
       else createV4PromptPreset(selectedPrompt.id, '节点编辑版本', promptDraft)
+      const state = loadV4PromptPresetState(selectedPrompt.id)
+      setPromptVersionId(state.activePresetId ?? '')
+      setPromptDraft(getV4PromptText(selectedPrompt.id))
       setCardMsg('✓ 提示词已同步；下一次 LLM 调用生效')
     } catch (error) {
       setCardMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
@@ -1032,6 +1047,20 @@ export function V4SettingsFlow() {
             {selectedPrompt ? (
               <div className="mt-3 border-t border-slate-800 pt-2">
                 <div className="text-[10px] text-slate-500">提示词：<span className="text-slate-200">{selectedPrompt.title}</span> <code className="text-[9px] text-slate-500">{selectedPrompt.id}</code>{activePreset ? <span className="text-emerald-300"> · 启用「{activePreset.name}」</span> : <span className="text-slate-600"> · 默认</span>}</div>
+                <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-500">
+                  切换版本
+                  <select
+                    value={promptVersionId}
+                    onChange={(event) => changePromptVersion(event.target.value)}
+                    className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none"
+                  >
+                    <option value="">内置默认</option>
+                    {(promptState?.presets ?? []).map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+                  </select>
+                </div>
+                {(promptState?.presets.length ?? 0) === 0 && (
+                  <div className="mt-1 text-[9px] leading-4 text-slate-600">还没有自定义版本；直接编辑后保存会创建「节点编辑版本」。</div>
+                )}
                 <textarea
                   value={promptDraft}
                   onChange={(event) => setPromptDraft(event.target.value)}
