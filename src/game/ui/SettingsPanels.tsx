@@ -255,7 +255,7 @@ export function SettingsAppearance() {
           type="range"
           min={0.85}
           max={1.3}
-          step={0.01}
+          step={0.001}
           value={fontScaleDraft}
           onChange={(event) => setFontScaleDraft(Number(event.target.value))}
           onPointerUp={() => setFontScale(fontScaleDraft)}
