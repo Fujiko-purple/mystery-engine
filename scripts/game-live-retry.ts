@@ -23,16 +23,21 @@ const upstream = createServer((req, res) => {
   calls++
   const count = calls === 1 ? 2 : 3
   const args = JSON.stringify({ intro: '三份卷宗在雨声里等你翻开。', options: scenes(count) })
-  res.statusCode = 200
-  res.setHeader('Content-Type', 'text/event-stream')
-  res.write('data: ' + JSON.stringify({
-    id: 'fake-1',
-    object: 'chat.completion.chunk',
-    choices: [{ delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: 'set_scene_options', arguments: args } }] } }],
-  }) + '\n\n')
-  res.write('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }) + '\n\n')
-  res.write('data: [DONE]\n\n')
-  res.end()
+  const write = () => {
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.write('data: ' + JSON.stringify({
+      id: 'fake-1',
+      object: 'chat.completion.chunk',
+      choices: [{ delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: 'set_scene_options', arguments: args } }] } }],
+    }) + '\n\n')
+    res.write('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }) + '\n\n')
+    res.write('data: [DONE]\n\n')
+    res.end()
+  }
+  // 第一次故意慢一点，给「生成过程中打开过程面板」留窗口。
+  if (calls === 1) setTimeout(write, 5000)
+  else write()
 })
 await new Promise<void>((resolve) => upstream.listen(7998, '127.0.0.1', resolve))
 
@@ -50,6 +55,17 @@ try {
   const clicked = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').replace(/\\s+/g, '').trim()).includes('开始游戏')); if (!b) return false; b.click(); return true })()`)
   if (!clicked) throw new Error('找不到开始游戏')
 
+  // 生成过程中打开过程面板，确认请求内容已经可以展开查看。
+  await sleep(800)
+  await browser.click('button[title*="推理过程"]')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("生成场景候选")'), 10_000, '等待过程面板')
+  await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('summary')].find((x) => (x.textContent || '').includes('查看本轮已发送给模型的内容')); if (!b) return false; b.click(); return true })()`)
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("场景候选生成协议")'), 10_000, '等待运行中请求展开')
+  await browser.shoot(join(outDir, '00-running-request.png'))
+  const runningText = await browser.evaluate<string>('document.body.innerText')
+  const runningRequestVisible = runningText.includes('场景候选生成协议') && !runningText.includes('GM 核心法则') && runningText.includes('本次程序采样的场景约束')
+  await browser.evaluate<boolean>(`(() => { const list = [...document.querySelectorAll('button')].filter((x) => ((x.textContent || '').trim() === '关闭')); const b = list[list.length - 1]; if (!b) return false; b.click(); return true })()`)
+
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("场景生成必须恰好返回 3 个有效候选")'), 30_000, '等待候选数量错误')
   await sleep(500)
   await browser.shoot(join(outDir, '01-error.png'))
@@ -61,8 +77,8 @@ try {
   await sleep(500)
   await browser.shoot(join(outDir, '02-after-retry.png'))
   const ok = await browser.evaluate<boolean>('document.body.innerText.includes("选择一份卷宗")')
-  console.log(JSON.stringify({ ok, calls, hasRetry, shots: outDir }, null, 2))
-  if (!ok) process.exit(1)
+  console.log(JSON.stringify({ ok, calls, hasRetry, runningRequestVisible, shots: outDir }, null, 2))
+  if (!ok || !runningRequestVisible) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

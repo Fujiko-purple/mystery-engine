@@ -230,6 +230,31 @@ export const useV4Store = create<StoreState>((set, get) => {
         }],
       })),
       onStateSync: () => set({}),
+      onCallStart: (call) => set((state) => {
+        const entries = [...state.process]
+        let index = -1
+        for (let i = entries.length - 1; i >= 0; i--) {
+          if (entries[i].status === 'running' && entries[i].stage === call.stage) { index = i; break }
+        }
+        if (index >= 0) {
+          entries[index] = {
+            ...entries[index],
+            tools: call.tools,
+            call,
+          }
+        } else {
+          entries.push({
+            id: 'call-start-' + call.turnId + '-' + call.stage + '-' + entries.length,
+            stage: call.stage,
+            label: stageLabelOf(call.stage),
+            status: 'running',
+            startedAt: Date.parse(call.startedAt) || Date.now(),
+            tools: call.tools,
+            call,
+          })
+        }
+        return { process: entries }
+      }),
       onCall: (call) => {
         appendJournalCall(session, call)
         set((state) => {

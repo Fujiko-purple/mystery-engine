@@ -694,15 +694,13 @@ function formatToolValue(value: unknown): string {
   return JSON.stringify(value)
 }
 
-/** 把 request.messages 渲染成带换行/段落的可读块；工具参数单独标记。 */
-export function formatCallForDisplay(call: JournalCall): string {
+/** 只渲染「发给模型」的部分：阶段、参数、全部请求消息；不混入回复。 */
+export function formatRequestForDisplay(call: JournalCall): string {
   const lines: string[] = []
   lines.push('【调用】' + (asText(call.stage) || 'unknown') + ' · ' + (asText(call.promptId) || '—') + ' · ' + (asText(call.model) || '—'))
-  lines.push('【结果】' + (call.ok ? '成功' : '失败') + ' · ' + formatDuration(call.durationMs))
-  if (!call.ok) {
-    lines.push('')
-    lines.push('【失败原因】')
-    lines.push(indentBlock(asText(call.response?.error) || '未记录错误详情'))
+  const params = call.request?.params
+  if (params && Object.keys(params).length > 0) {
+    lines.push('【参数】' + JSON.stringify(params))
   }
 
   const messages = call.request?.messages ?? []
@@ -722,6 +720,18 @@ export function formatCallForDisplay(call: JournalCall): string {
       // 非字符串消息只在这里做原始 JSON fallback，不污染正常正文气泡
       lines.push(indentBlock(JSON.stringify(content, null, 2)))
     }
+  }
+  return lines.join('\n')
+}
+
+/** 只渲染「模型回复」的部分：结果、失败原因、工具调用、正文与思考。 */
+export function formatResponseForDisplay(call: JournalCall): string {
+  const lines: string[] = []
+  lines.push('【结果】' + (call.ok ? '成功' : '失败') + ' · ' + formatDuration(call.durationMs))
+  if (!call.ok) {
+    lines.push('')
+    lines.push('【失败原因】')
+    lines.push(indentBlock(asText(call.response?.error) || '未记录错误详情'))
   }
 
   const toolCalls = call.response?.toolCalls ?? []
@@ -743,7 +753,19 @@ export function formatCallForDisplay(call: JournalCall): string {
     lines.push(indentBlock(responseText))
   }
 
+  const reasoning = call.response?.reasoning
+  if (typeof reasoning === 'string' && reasoning.trim()) {
+    lines.push('')
+    lines.push('【思考】')
+    lines.push(indentBlock(reasoning))
+  }
+
   return lines.join('\n')
+}
+
+/** 兼容导出/旧调用：请求 + 回复合在一起。 */
+export function formatCallForDisplay(call: JournalCall): string {
+  return [formatRequestForDisplay(call), '', formatResponseForDisplay(call)].join('\n')
 }
 
 function markdownCell(value: unknown): string {

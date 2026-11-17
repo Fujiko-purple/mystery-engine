@@ -278,7 +278,7 @@ lobby
 
 - 先读取档案历史 / 套路摘要，并加载当前约束包。
 - 程序采样 A/B/C 三组场景约束，渲染到 user message。
-- system = engine-skeleton + gm-rules + scene-protocol。
+- system = scene-protocol（只发场景协议；不再发 engine-skeleton / gm-rules）。
 - 模型只能调用 set_scene_options，返回恰好 3 个候选：caseName / sceneName / sceneDesc / genreHint。
 - 程序校验恰好 3 个有效候选，否则报错。
 - 换一批：清空上一次约束采样、把旧候选加入排除列表（只用于避重，不写档案）。
@@ -417,7 +417,7 @@ content/prompts/<promptId>/
 
 | 阶段 | system | history | user | 工具 |
 |---|---|---|---|---|
-| scene_generate | engine-skeleton + gm-rules + scene-protocol | 无 | 历史案件 + 约束计划 + 已丢弃候选 | set_scene_options |
+| scene_generate | scene-protocol | 无 | 历史案件标签 + 约束计划 + 已丢弃候选 | set_scene_options |
 | truth_generate | truth-protocol（变量填 difficulty/riskBand/tropeHistory） | 无 | 玩家选择 + 硬提醒 | save_case_outline |
 | truth_review | truth-review（变量填 blueprintJson/tropeHistory/riskBand） | 无 | 固定「请按七条契约审查」 | 无 |
 | truth_revise | truth-revise（变量填 blueprintJson/reviewAdvice/riskBand） | 无 | 固定「请提交完整修正版蓝图」 | save_case_outline |
@@ -604,7 +604,7 @@ content/constraint-packs/
 - 浏览器终局 UI：错误主张走通「结论有误」ending 卡与后日谈（`screenshots/v4-live-verdict-2026-11-17T19-31-12-757Z/`）。
 - 浏览器故障注入（`scripts/game-live-fault.ts`）：断网端点与模拟上游 500 均能显示错误、状态回滚、刷新后恢复 opening fixture，`ok=true`。
 - 浏览器面板 smoke（`scripts/game-live-panels.ts`）：过程面板、档案面板、时间线分支均可打开，`ok=true`（`screenshots/v4-live-panels-*`）；过程面板展开可见 system/历史/本轮消息、工具 Schema 与字符数。
-- 场景生成错误重试（`scripts/game-live-retry.ts`）：伪造模型只返回 2 个候选 → 错误横幅出现「重试」→ 第二次返回 3 个候选 → 进入场景选择，`ok=true`。
+- 场景生成错误重试（`scripts/game-live-retry.ts`）：伪造模型只返回 2 个候选 → 错误横幅出现「重试」→ 第二次返回 3 个候选 → 进入场景选择，`ok=true`；生成中过程面板已可展开请求，请求与模型回复分区展示；scene_generate 只发 scene-protocol，不再发 GM 骨架。
 - 25 回合长局 + Turn 3 分支：两次尝试均在蓝图阶段超过 9 分钟未返回，已停止，**不计为通过**；这是端点/长生成问题，不是已签收结果。
 - 报告：logs/e2e-final/v4-regression-2026-11-18.json。
 - 历史通过：多 NPC 凶案 win/lose、0 NPC 日常 win、单 NPC 激怒后转物证 win、社交崩盘 social_fail、25 回合长局 + Turn 3 分支隔离。

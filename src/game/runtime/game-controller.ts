@@ -432,7 +432,9 @@ export async function requestSceneOptions(
       ? renderConstraintPlan(sampleSceneConstraints(pack, 3), pack.exclusions)
       : ''
   }
-  const system = skeleton() + '\n\n' + promptText('scene-protocol')
+  // 场景生成是内容候选阶段，不需要 GM 正文骨架；只发场景协议本身。
+  // 约束包与历史案件标签在 user message 里。
+  const system = promptText('scene-protocol')
   const userParts: string[] = []
   if (session.historyTopics) userParts.push('历史案件（只用于避重，不要照抄）：\n' + session.historyTopics)
   if (session.sceneConstraintText) userParts.push(session.sceneConstraintText)

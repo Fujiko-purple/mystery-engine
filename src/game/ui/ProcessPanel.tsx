@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useV4Store, type ProcessEntry } from '../store'
-import { formatCallForDisplay } from '../governance/journal'
+import { formatRequestForDisplay, formatResponseForDisplay } from '../governance/journal'
 import { TOOL_DEFS } from '../engine/tool-defs'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
@@ -169,7 +169,13 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                     <div className="px-3 pb-3 pt-2">
                       {isRunning && (
                         <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 px-2.5 py-2">
-                          <div className="flex items-center gap-1.5 text-[10px] text-violet-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-300" />模型正在处理，完成后会在这里留下可折叠记录。</div>
+                          <div className="flex items-center gap-1.5 text-[10px] text-violet-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-300" />模型正在处理；请求已经发出，可以在下面展开查看。</div>
+                          {entry.call && canReveal(entry, ended) && (
+                            <details className="mt-2">
+                              <summary className="cursor-pointer text-[10px] text-violet-200">查看本轮已发送给模型的内容</summary>
+                              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded border border-violet-500/20 bg-slate-950/60 p-2 font-mono text-[10px] leading-5 text-slate-400">{formatRequestForDisplay(entry.call)}</pre>
+                            </details>
+                          )}
                           {streamText && <div className="mt-2 max-h-32 overflow-y-auto whitespace-pre-wrap text-[11px] leading-6 text-slate-300">{renderAiText(streamText)}</div>}
                           {thinkingStream && <details className="mt-2"><summary className="cursor-pointer text-[10px] text-slate-500">查看思考流</summary><div className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap text-[10px] leading-5 text-slate-500">{thinkingStream}</div></details>}
                         </div>
@@ -187,20 +193,23 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                       {!isRunning && entry.call && canReveal(entry, ended) && (
                         <details className="group">
                           <summary className="cursor-pointer list-none text-[10px] text-slate-500 transition hover:text-violet-200">
-                            <span className="inline-flex items-center gap-1"><Icon name="scroll" size={11} />{entry.status === 'failed' ? '查看失败请求 / 响应 / 发送内容' : '查看发送给模型的内容（system / 历史 / 本轮 / 工具 Schema）'}</span>
+                            <span className="inline-flex items-center gap-1"><Icon name="scroll" size={11} />{entry.status === 'failed' ? '查看失败请求 / 模型回复' : '查看发送内容与模型回复（system / 历史 / 本轮 / 工具 Schema）'}</span>
                             <span className="ml-1 text-slate-700 group-open:hidden">{entry.status === 'failed' ? '' : '（可能剧透）'}</span>
                           </summary>
                           <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
                             <div className="mb-2 text-[9px] leading-5 text-slate-500">
                               本条：消息 {callCharStats(entry.call).request} 字符 · 工具Schema {callCharStats(entry.call).tools} 字符 · 输出 {callCharStats(entry.call).response} 字符
                             </div>
-                            <pre className="max-h-80 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-5 text-slate-400">{formatCallForDisplay(entry.call)}</pre>
+                            <div className="mb-1 text-[10px] font-semibold text-violet-300">① 发送给模型</div>
+                            <pre className="max-h-72 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-5 text-slate-400">{formatRequestForDisplay(entry.call)}</pre>
                             {entry.tools?.length ? (
                               <details className="mt-2 border-t border-slate-800 pt-2">
                                 <summary className="cursor-pointer text-[10px] text-slate-500 hover:text-violet-200">工具 Schema（{entry.tools.join(' / ')}）</summary>
                                 <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-5 text-slate-500">{toolSchemaText(entry.tools)}</pre>
                               </details>
                             ) : null}
+                            <div className="mb-1 mt-3 border-t border-slate-800 pt-2 text-[10px] font-semibold text-emerald-300">② 模型回复</div>
+                            <pre className="max-h-72 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-5 text-slate-400">{formatResponseForDisplay(entry.call)}</pre>
                           </div>
                         </details>
                       )}

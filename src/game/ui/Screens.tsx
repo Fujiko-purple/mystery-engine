@@ -77,8 +77,8 @@ export function SceneSelect() {
           {state.lastText && <div className="mt-2 max-w-2xl text-sm leading-7 text-slate-400">{renderAiText(state.lastText)}</div>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button type="button" disabled={busy} onClick={() => { void rerollScenes() }} className="rounded-lg border border-violet-500/30 px-3 py-1.5 text-xs text-violet-200 hover:bg-violet-500/10 disabled:opacity-40">换一批</button>
-          <button type="button" onClick={init} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200">返回大厅</button>
+          <button type="button" disabled={busy} onClick={() => { void rerollScenes() }} className="rounded-lg border border-violet-300/60 bg-violet-500/20 px-3 py-1.5 text-xs font-medium text-violet-100 shadow-lg backdrop-blur-md transition hover:bg-violet-500/30 disabled:cursor-not-allowed disabled:opacity-40">换一批</button>
+          <button type="button" onClick={init} className="rounded-lg border border-slate-400/50 bg-slate-900/85 px-3 py-1.5 text-xs font-medium text-slate-100 shadow-lg backdrop-blur-md transition hover:border-slate-200/70 hover:bg-slate-800">返回大厅</button>
         </div>
       </div>
       <div className="grid gap-4 md:grid-cols-3">

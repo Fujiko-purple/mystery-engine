@@ -25,6 +25,8 @@ import type { GameToolDef } from '../engine/tool-defs'
 
 /** V4 调用回调：在流式回调之外，额外把结构化 JournalCall 交给运行记录。 */
 export interface CallHooks extends StreamCallbacks {
+  /** 调用开始、请求已构造时触发；用于过程面板在生成过程中查看已发送内容。 */
+  onCallStart?: (call: JournalCall) => void
   onCall?: (call: JournalCall) => void
 }
 
@@ -83,6 +85,14 @@ function buildRequest(
   }
 }
 
+function emitCallStart(options: CallOptions, call: JournalCall): void {
+  try {
+    options.callbacks?.onCallStart?.(call)
+  } catch (error) {
+    console.warn('[v4] journal onCallStart 回调失败：', error instanceof Error ? error.message : error)
+  }
+}
+
 function emitCall(options: CallOptions, call: JournalCall): void {
   try {
     options.callbacks?.onCall?.(call)
@@ -108,6 +118,20 @@ export async function callV4Stage(
     ? 'required' as const
     : undefined
   const request = buildRequest(messages, tools, options)
+  emitCallStart(options, {
+    runId: options.runId,
+    turnId,
+    stage: options.stage,
+    promptId: options.promptId,
+    model: modelOf(options.stage),
+    startedAt,
+    durationMs: 0,
+    ok: true,
+    tools: tools.map((tool) => tool.function.name),
+    request,
+    response: { content: null, reasoning: null, toolCalls: [] },
+    attempt: 1,
+  })
   if (debug) console.error('[v4 call] -> ' + options.stage + ' ' + options.promptId + ' ' + turnId)
   try {
     const result = await chatCompletion(
