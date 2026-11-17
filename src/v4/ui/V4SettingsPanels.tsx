@@ -470,6 +470,7 @@ export function V4SettingsPrompts() {
   const [name, setName] = useState('')
   const [draft, setDraft] = useState(PROMPT_DEFS[0]?.defaultText ?? '')
   const [msg, setMsg] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [selected, setSelected] = useState(PROMPT_DEFS[0]?.id ?? '')
   const def = PROMPT_DEFS.find((item) => item.id === selected) ?? PROMPT_DEFS[0]
 
@@ -488,6 +489,7 @@ export function V4SettingsPrompts() {
   useEffect(() => {
     if (!def) return
     setMsg('')
+    setConfirmDelete(false)
     let state = loadV4PromptPresetState(def.id)
     // 旧版只有单一覆盖：首次打开时迁移成一个命名版本，避免用户找不到旧内容。
     if (state.presets.length === 0) {
@@ -510,6 +512,7 @@ export function V4SettingsPrompts() {
 
   function choose(id: string | null): void {
     if (!def) return
+    setConfirmDelete(false)
     const preset = id ? presets.find((item) => item.id === id) ?? null : null
     setSelectedId(preset ? preset.id : null)
     setDraft(preset ? preset.text : def.defaultText)
@@ -556,11 +559,16 @@ export function V4SettingsPrompts() {
     }
   }
 
+  function requestRemove(): void {
+    if (!def || !selectedId) return
+    setConfirmDelete(true)
+  }
+
   function remove(): void {
     if (!def || !selectedId) return
-    if (!window.confirm('删除这个版本？')) return
     try {
       deleteV4PromptPreset(def.id, selectedId)
+      setConfirmDelete(false)
       reload()
       setMsg('✓ 已删除版本')
     } catch (error) {
@@ -647,8 +655,15 @@ export function V4SettingsPrompts() {
           <button type="button" onClick={createNew} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-violet-200">新建版本</button>
           <button type="button" onClick={save} className="rounded-lg bg-violet-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-500">{selectedId ? '保存版本' : '另存为版本'}</button>
           <button type="button" onClick={activate} className="rounded-lg border border-emerald-500/30 px-2.5 py-1.5 text-[11px] text-emerald-300 hover:bg-emerald-500/10">{selectedId ? '启用' : '恢复内置'}</button>
-          <button type="button" onClick={remove} disabled={!selectedId} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10 disabled:opacity-40">删除</button>
+          <button type="button" onClick={requestRemove} disabled={!selectedId} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10 disabled:opacity-40">删除</button>
         </div>
+        {confirmDelete && (
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/5 px-2 py-1.5 text-[11px] text-red-200">
+            确认删除版本「{presets.find((item) => item.id === selectedId)?.name ?? '当前版本'}」？
+            <button type="button" onClick={remove} className="rounded bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-500">删除</button>
+            <button type="button" onClick={() => setConfirmDelete(false)} className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-400">取消</button>
+          </div>
+        )}
         <textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
@@ -821,89 +836,150 @@ function edgePath(from: FlowNodeDef, to: FlowNodeDef): string {
   return 'M ' + x1 + ' ' + y1 + ' C ' + mid + ' ' + y1 + ', ' + mid + ' ' + y2 + ', ' + x2 + ' ' + y2
 }
 
-/** 只读流程拓扑：可视化节点与边，不提供拖拽改拓扑。 */
+/** 只读流程拓扑：可平移/缩放、点击节点查看提示词、模型与工具。 */
 export function V4SettingsFlow() {
   const phase = useV4Store((s) => s.session.state.phase)
   const [zoom, setZoom] = useState(0.62)
-  const scale = Math.min(1.3, Math.max(0.55, zoom))
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [selectedId, setSelectedId] = useState('turn')
+  const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
+  const scale = Math.min(1.5, Math.max(0.45, zoom))
+  const selectedNode = nodeById(selectedId) ?? FLOW_NODES[0]
+  const selectedPrompt = selectedNode ? PROMPT_DEFS.find((item) => item.stage === selectedNode.id) ?? null : null
+  const promptState = selectedPrompt ? loadV4PromptPresetState(selectedPrompt.id) : null
+  const activePreset = promptState ? promptState.presets.find((item) => item.id === promptState.activePresetId) ?? null : null
+  const modelConfig = selectedNode ? getLlmConfig(selectedNode.id) : null
+  const selectedTools = selectedNode ? STAGE_TOOL_WHITELIST[selectedNode.id] ?? [] : []
+  const outgoing = selectedNode ? FLOW_EDGES.filter((edge) => edge.from === selectedNode.id) : []
+
+  function clampZoom(next: number): number {
+    return Math.min(1.5, Math.max(0.45, next))
+  }
+
+  function resetView(): void {
+    setZoom(0.62)
+    setPan({ x: 0, y: 0 })
+  }
+
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="network" size={17} className="text-violet-300" />流程拓扑</h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">V4 当前代码的只读阶段图。节点、条件边和顺序由 game-controller / state-reducer 决定，不可拖拽改拓扑。</p>
+          <p className="mt-1 text-xs leading-relaxed text-slate-500">拖动空白处平移，滚轮/按钮缩放，点击节点查看提示词、模型和工具。只读，不可改拓扑。</p>
         </div>
         <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1">
-          <button type="button" onClick={() => setZoom((value) => Math.max(0.55, value - 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">−</button>
+          <button type="button" onClick={() => setZoom(clampZoom(scale - 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">−</button>
           <span className="w-10 text-center text-[10px] tabular-nums text-slate-500">{Math.round(scale * 100)}%</span>
-          <button type="button" onClick={() => setZoom((value) => Math.min(1.3, value + 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">＋</button>
-          <button type="button" onClick={() => setZoom(0.62)} className="rounded px-2 py-1 text-[10px] text-slate-500 hover:bg-slate-800">重置</button>
+          <button type="button" onClick={() => setZoom(clampZoom(scale + 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">＋</button>
+          <button type="button" onClick={resetView} className="rounded px-2 py-1 text-[10px] text-slate-500 hover:bg-slate-800">重置</button>
         </div>
       </div>
-      <div className="mb-3 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
-        当前阶段：<span className="text-amber-200">{phase}</span> · 只读展示；编辑流程会破坏 V4 状态机与验收边界。
+      <div className="mb-1 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+        当前阶段：<span className="text-amber-200">{phase}</span> · 拖动画布查看全图；点击节点看该阶段的真实提示词、路由模型与工具。
       </div>
-      <div className="overflow-auto rounded-xl border border-slate-800 bg-[radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.14)_1px,transparent_0)] [background-size:24px_24px]">
-        <div style={{ width: FLOW_WIDTH * scale, height: FLOW_HEIGHT * scale }}>
-          <div style={{ width: FLOW_WIDTH, height: FLOW_HEIGHT, position: 'relative', transform: 'scale(' + scale + ')', transformOrigin: 'top left' }}>
-            <svg width={FLOW_WIDTH} height={FLOW_HEIGHT} className="pointer-events-none absolute inset-0">
-              <defs>
-                <marker id="v4-flow-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-                  <path d="M0,0 L8,4 L0,8 Z" fill="rgba(148,163,184,0.55)" />
-                </marker>
-              </defs>
-              {FLOW_EDGES.map((edge, index) => {
-                const from = nodeById(edge.from)
-                const to = nodeById(edge.to)
-                if (!from || !to) return null
-                return (
-                  <g key={edge.from + '-' + edge.to + '-' + index}>
-                    <path
-                      d={edgePath(from, to)}
-                      fill="none"
-                      stroke="rgba(148,163,184,0.34)"
-                      strokeWidth="1.2"
-                      strokeDasharray={edge.dashed ? '5 4' : undefined}
-                      markerEnd="url(#v4-flow-arrow)"
-                    />
-                    {edge.label && (
-                      <text
-                        x={(from.x + from.w + to.x) / 2}
-                        y={(from.y + from.h / 2 + to.y + to.h / 2) / 2 - 6}
-                        fill="rgba(148,163,184,0.6)"
-                        fontSize="10"
-                        textAnchor="middle"
-                      >{edge.label}</text>
-                    )}
-                  </g>
-                )
-              })}
-            </svg>
-            {FLOW_NODES.map((node) => {
-              const tools = STAGE_TOOL_WHITELIST[node.id] ?? []
-              const active = node.phase === phase
+      <div
+        className="relative h-[520px] cursor-grab overflow-hidden rounded-xl border border-slate-800 bg-[radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.14)_1px,transparent_0)] [background-size:24px_24px] active:cursor-grabbing"
+        onPointerDown={(event) => {
+          if (event.button !== 0) return
+          dragRef.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y }
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+        }}
+        onPointerMove={(event) => {
+          const drag = dragRef.current
+          if (!drag) return
+          setPan({ x: drag.panX + event.clientX - drag.x, y: drag.panY + event.clientY - drag.y })
+        }}
+        onPointerUp={() => { dragRef.current = null }}
+        onPointerLeave={() => { dragRef.current = null }}
+        onWheel={(event) => {
+          event.preventDefault()
+          setZoom((value) => clampZoom(value + (event.deltaY > 0 ? -0.06 : 0.06)))
+        }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            width: FLOW_WIDTH,
+            height: FLOW_HEIGHT,
+            transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px) scale(' + scale + ')',
+            transformOrigin: '0 0',
+          }}
+        >
+          <svg width={FLOW_WIDTH} height={FLOW_HEIGHT} className="pointer-events-none absolute inset-0">
+            <defs>
+              <marker id="v4-flow-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M0,0 L8,4 L0,8 Z" fill="rgba(148,163,184,0.55)" />
+              </marker>
+            </defs>
+            {FLOW_EDGES.map((edge, index) => {
+              const from = nodeById(edge.from)
+              const to = nodeById(edge.to)
+              if (!from || !to) return null
               return (
-                <div
-                  key={node.id}
-                  style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
-                  className={'absolute rounded-xl border px-3 py-2.5 shadow-lg transition ' + (active ? 'border-amber-400/60 bg-slate-900/95 ring-1 ring-amber-400/30' : 'border-slate-700/80 bg-slate-950/90')}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[9px] tabular-nums text-slate-600">{node.id}</span>
-                    {active && <span className="rounded bg-amber-400/15 px-1 py-0.5 text-[9px] text-amber-200">当前</span>}
-                  </div>
-                  <div className="mt-1 text-sm font-semibold text-slate-100">{node.label}</div>
-                  <div className="mt-0.5 line-clamp-2 text-[10px] leading-4 text-slate-500">{node.desc}</div>
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {tools.length > 0
-                      ? tools.map((tool) => <code key={tool} className="rounded bg-violet-500/10 px-1 py-0.5 text-[9px] text-violet-200">{tool}</code>)
-                      : <span className="text-[9px] text-slate-600">玩家操作 / 无工具</span>}
-                  </div>
-                </div>
+                <g key={edge.from + '-' + edge.to + '-' + index}>
+                  <path d={edgePath(from, to)} fill="none" stroke="rgba(148,163,184,0.34)" strokeWidth="1.2" strokeDasharray={edge.dashed ? '5 4' : undefined} markerEnd="url(#v4-flow-arrow)" />
+                  {edge.label && <text x={(from.x + from.w + to.x) / 2} y={(from.y + from.h / 2 + to.y + to.h / 2) / 2 - 6} fill="rgba(148,163,184,0.6)" fontSize="10" textAnchor="middle">{edge.label}</text>}
+                </g>
               )
             })}
+          </svg>
+          {FLOW_NODES.map((node) => {
+            const tools = STAGE_TOOL_WHITELIST[node.id] ?? []
+            const active = node.phase === phase
+            const selected = node.id === selectedNode.id
+            return (
+              <button
+                key={node.id}
+                type="button"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => setSelectedId(node.id)}
+                style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
+                className={'absolute cursor-pointer rounded-xl border px-3 py-2.5 text-left shadow-lg transition ' + (selected ? 'border-violet-400/70 bg-slate-900/95 ring-2 ring-violet-400/30' : active ? 'border-amber-400/60 bg-slate-900/95 ring-1 ring-amber-400/30' : 'border-slate-700/80 bg-slate-950/90 hover:border-slate-500')}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[9px] tabular-nums text-slate-600">{node.id}</span>
+                  {active && <span className="rounded bg-amber-400/15 px-1 py-0.5 text-[9px] text-amber-200">当前</span>}
+                </div>
+                <div className="mt-1 text-sm font-semibold text-slate-100">{node.label}</div>
+                <div className="mt-0.5 line-clamp-2 text-[10px] leading-4 text-slate-500">{node.desc}</div>
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {tools.length > 0
+                    ? tools.map((tool) => <code key={tool} className="rounded bg-violet-500/10 px-1 py-0.5 text-[9px] text-violet-200">{tool}</code>)
+                    : <span className="text-[9px] text-slate-600">玩家操作 / 无工具</span>}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      {selectedNode && (
+        <div className="mt-3 grid gap-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3 md:grid-cols-[1.1fr_1fr]">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-slate-200">{selectedNode.label}</span>
+              <code className="rounded bg-slate-800 px-1 py-0.5 text-[10px] text-slate-400">{selectedNode.id}</code>
+              <span className="text-[10px] text-slate-600">阶段 phase：{selectedNode.phase}</span>
+            </div>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">{selectedNode.desc}</p>
+            <div className="mt-2 flex flex-wrap gap-1">
+              {selectedTools.length > 0
+                ? selectedTools.map((tool) => <code key={tool} className="rounded bg-violet-500/10 px-1.5 py-0.5 text-[10px] text-violet-200">{tool}</code>)
+                : <span className="text-[10px] text-slate-600">该阶段由玩家操作，不调用工具</span>}
+            </div>
+          </div>
+          <div className="space-y-1.5 text-[11px] leading-5">
+            <div><span className="text-slate-500">提示词：</span>{selectedPrompt ? <span className="text-slate-200">{selectedPrompt.title} <code className="text-[9px] text-slate-500">{selectedPrompt.id}</code>{activePreset ? <span className="text-emerald-300"> · 启用「{activePreset.name}」</span> : <span className="text-slate-600"> · 默认</span>}</span> : <span className="text-slate-600">玩家操作，无 LLM 提示词</span>}</div>
+            <div><span className="text-slate-500">模型：</span>{modelConfig && selectedPrompt ? <span className="text-slate-200">{modelConfig.model || '未配置'} <span className="text-slate-600">· {modelConfig.name || '未配置提供商'}</span></span> : <span className="text-slate-600">不调用模型</span>}</div>
+            <div><span className="text-slate-500">出边：</span>{outgoing.length > 0 ? outgoing.map((edge) => (nodeById(edge.to)?.label ?? edge.to) + (edge.label ? '（' + edge.label + '）' : '')).join('；') : '结束节点'}</div>
           </div>
         </div>
+      )}
+      <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-[11px] leading-6 text-slate-500">
+        <span className="font-semibold text-slate-300">阶段工具白名单是什么？</span>
+        它不是给玩家看的剧情流程，而是程序的硬边界：每个 stage 只允许调用一个（或零个）工具，防止模型在该阶段乱调别的工具。例如 turn 只能 submit_turn，truth_review 不允许调用工具，epilogue 也不允许。完整表在「输出 Schema」页底部。
       </div>
     </div>
   )
