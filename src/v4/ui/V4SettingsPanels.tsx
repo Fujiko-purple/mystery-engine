@@ -779,6 +779,8 @@ interface FlowEdgeDef {
   from: string
   to: string
   label?: string
+  labelX?: number
+  labelY?: number
   dashed?: boolean
 }
 
@@ -801,16 +803,16 @@ const FLOW_EDGES: FlowEdgeDef[] = [
   { from: 'scene_select', to: 'difficulty_select' },
   { from: 'difficulty_select', to: 'truth_generate' },
   { from: 'truth_generate', to: 'truth_review' },
-  { from: 'truth_generate', to: 'truth_revise', label: '审查前' },
-  { from: 'truth_revise', to: 'truth_review', label: '再审' },
-  { from: 'truth_review', to: 'opening', label: 'PASS' },
-  { from: 'truth_review', to: 'truth_revise', label: 'FAIL' },
+  { from: 'truth_generate', to: 'truth_revise' },
+  { from: 'truth_revise', to: 'truth_review' },
+  { from: 'truth_review', to: 'opening', label: 'PASS', labelX: 1023, labelY: 150 },
+  { from: 'truth_review', to: 'truth_revise', label: 'FAIL', labelX: 900, labelY: 100 },
   { from: 'opening', to: 'turn' },
-  { from: 'turn', to: 'reasoning', label: '随时' },
-  { from: 'turn', to: 'accuse', label: '随时' },
-  { from: 'reasoning', to: 'turn', label: '返回', dashed: true },
-  { from: 'accuse', to: 'epilogue', label: '确认' },
-  { from: 'turn', to: 'epilogue', label: 'risk 触顶', dashed: true },
+  { from: 'turn', to: 'reasoning' },
+  { from: 'turn', to: 'accuse' },
+  { from: 'reasoning', to: 'turn', dashed: true },
+  { from: 'accuse', to: 'epilogue' },
+  { from: 'turn', to: 'epilogue', label: 'risk 触顶', labelX: 1340, labelY: 300, dashed: true },
 ]
 
 const FLOW_WIDTH = 1600
@@ -843,7 +845,8 @@ export function V4SettingsFlow() {
   const [promptVersionId, setPromptVersionId] = useState('')
   const [profileId, setProfileId] = useState('')
   const [modelId, setModelId] = useState('')
-  const [cardMsg, setCardMsg] = useState('')
+  const [promptMsg, setPromptMsg] = useState('')
+  const [modelMsg, setModelMsg] = useState('')
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
   const scale = Math.min(1.5, Math.max(0.45, zoom))
   const profiles = loadLlmProfiles().profiles
@@ -867,7 +870,8 @@ export function V4SettingsFlow() {
 
   function selectNode(node: FlowNodeDef): void {
     setSelectedId(node.id)
-    setCardMsg('')
+    setPromptMsg('')
+    setModelMsg('')
     const prompt = PROMPT_DEFS.find((item) => item.stage === node.id) ?? null
     setPromptDraft(prompt ? getV4PromptText(prompt.id) : '')
     setPromptVersionId(prompt ? loadV4PromptPresetState(prompt.id).activePresetId ?? '' : '')
@@ -882,9 +886,9 @@ export function V4SettingsFlow() {
       activateV4PromptPreset(selectedPrompt.id, value || null)
       setPromptVersionId(value)
       setPromptDraft(getV4PromptText(selectedPrompt.id))
-      setCardMsg(value ? '✓ 已切换并启用该版本' : '✓ 已切换为内置默认')
+      setPromptMsg(value ? '✓ 已切换并启用该版本' : '✓ 已切换为内置默认')
     } catch (error) {
-      setCardMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
+      setPromptMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
     }
   }
 
@@ -896,9 +900,9 @@ export function V4SettingsFlow() {
       const state = loadV4PromptPresetState(selectedPrompt.id)
       setPromptVersionId(state.activePresetId ?? '')
       setPromptDraft(getV4PromptText(selectedPrompt.id))
-      setCardMsg('✓ 提示词已同步；下一次 LLM 调用生效')
+      setPromptMsg('✓ 提示词已同步；下一次 LLM 调用生效')
     } catch (error) {
-      setCardMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
+      setPromptMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
     }
   }
 
@@ -910,9 +914,9 @@ export function V4SettingsFlow() {
       if (profileId && modelId) stages[selectedNode.id] = { profileId, model: modelId }
       else delete stages[selectedNode.id]
       saveLlmRouting({ ...routing, stages })
-      setCardMsg(profileId && modelId ? '✓ 模型路由已保存；下一次调用生效' : '✓ 已恢复跟随顶部模型')
+      setModelMsg(profileId && modelId ? '✓ 模型路由已保存；下一次调用生效' : '✓ 已恢复跟随顶部模型')
     } catch (error) {
-      setCardMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
+      setModelMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
     }
   }
 
@@ -989,10 +993,18 @@ export function V4SettingsFlow() {
               const from = nodeById(edge.from)
               const to = nodeById(edge.to)
               if (!from || !to) return null
+              const lx = edge.labelX ?? (from.x + from.w + to.x) / 2
+              const ly = edge.labelY ?? (from.y + from.h / 2 + to.y + to.h / 2) / 2 - 6
+              const labelWidth = (edge.label?.length ?? 0) * 11 + 12
               return (
                 <g key={edge.from + '-' + edge.to + '-' + index}>
                   <path d={edgePath(from, to)} fill="none" stroke="rgba(148,163,184,0.34)" strokeWidth="1.2" strokeDasharray={edge.dashed ? '5 4' : undefined} markerEnd="url(#v4-flow-arrow)" />
-                  {edge.label && <text x={(from.x + from.w + to.x) / 2} y={(from.y + from.h / 2 + to.y + to.h / 2) / 2 - 6} fill="rgba(148,163,184,0.6)" fontSize="10" textAnchor="middle">{edge.label}</text>}
+                  {edge.label && (
+                    <g>
+                      <rect x={lx - labelWidth / 2} y={ly - 11} width={labelWidth} height={16} rx="4" fill="rgba(2,6,23,0.92)" />
+                      <text x={lx} y={ly} fill="rgba(203,213,225,0.72)" fontSize="10" textAnchor="middle">{edge.label}</text>
+                    </g>
+                  )}
                 </g>
               )
             })}
@@ -1066,6 +1078,7 @@ export function V4SettingsFlow() {
                 </select>
                 <button type="button" onClick={saveModel} className="rounded border border-emerald-500/30 px-2 py-1 text-[10px] text-emerald-300 hover:bg-emerald-500/10">保存</button>
               </div>
+              {modelMsg && <div className={'mt-1 text-[9px] ' + (modelMsg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{modelMsg}</div>}
             </div>
             {selectedPrompt ? (
               <div className="mt-3 border-t border-slate-800 pt-2">
@@ -1091,6 +1104,7 @@ export function V4SettingsFlow() {
                   className="mt-1 h-[150px] w-full resize-y rounded border border-slate-700 bg-slate-900 p-2 font-mono text-[10px] leading-4 text-slate-300 outline-none focus:border-violet-500"
                 />
                 <button type="button" onClick={savePrompt} className="mt-1 rounded bg-violet-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-violet-500">保存提示词</button>
+                {promptMsg && <div className={'mt-1 text-[9px] ' + (promptMsg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{promptMsg}</div>}
               </div>
             ) : (
               <div className="mt-3 border-t border-slate-800 pt-2 text-[10px] text-slate-600">玩家操作 / 程序阶段，无 LLM 提示词。</div>
@@ -1115,10 +1129,10 @@ export function V4SettingsFlow() {
               }) : <div className="mt-1 text-[10px] text-slate-600">该阶段不调用工具。</div>}
             </div>
             <div className="mt-2 text-[9px] leading-4 text-slate-600">出边：{outgoing.length > 0 ? outgoing.map((edge) => (nodeById(edge.to)?.label ?? edge.to) + (edge.label ? '（' + edge.label + '）' : '')).join('；') : '结束节点'}</div>
-            {cardMsg && <div className={'mt-1 text-[10px] ' + (cardMsg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{cardMsg}</div>}
           </div>
         )}
       </div>
+      <div className="mt-2 text-[10px] leading-5 text-slate-600">条件：<span className="text-slate-400">PASS</span> → 开局；<span className="text-slate-400">FAIL</span> → 修正；<span className="text-slate-400">risk 触顶</span> → 后日谈；行动中可随时发起推理 / 终局。</div>
       <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-[11px] leading-6 text-slate-500">
         <span className="font-semibold text-slate-300">阶段工具白名单是什么？</span>
         它不是剧情流程，而是程序硬边界：每个 stage 只允许指定工具，防止模型在错误阶段调用工具。例如 turn 只能 submit_turn，truth_review 不允许调用工具，epilogue 也不允许。完整表在「输出 Schema」页底部。
