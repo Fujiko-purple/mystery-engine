@@ -470,8 +470,6 @@ export function V4SettingsPrompts() {
   const [name, setName] = useState('')
   const [draft, setDraft] = useState(PROMPT_DEFS[0]?.defaultText ?? '')
   const [msg, setMsg] = useState('')
-  const [creating, setCreating] = useState(false)
-  const [newName, setNewName] = useState('')
   const [selected, setSelected] = useState(PROMPT_DEFS[0]?.id ?? '')
   const def = PROMPT_DEFS.find((item) => item.id === selected) ?? PROMPT_DEFS[0]
 
@@ -489,6 +487,7 @@ export function V4SettingsPrompts() {
 
   useEffect(() => {
     if (!def) return
+    setMsg('')
     let state = loadV4PromptPresetState(def.id)
     // 旧版只有单一覆盖：首次打开时迁移成一个命名版本，避免用户找不到旧内容。
     if (state.presets.length === 0) {
@@ -535,24 +534,12 @@ export function V4SettingsPrompts() {
     }
   }
 
-  function startCreate(): void {
-    setNewName('版本 ' + String(presets.length + 1))
-    setCreating(true)
-    setMsg('')
-  }
-
-  function confirmCreate(): void {
+  function createNew(): void {
     if (!def) return
-    if (!newName.trim()) {
-      setMsg('✗ 请先填写版本名称')
-      return
-    }
     try {
-      const saved = createV4PromptPreset(def.id, newName.trim(), draft.trim() || def.defaultText)
+      const saved = createV4PromptPreset(def.id, '版本 ' + String(presets.length + 1), draft.trim() || def.defaultText)
       reload(saved.id)
-      setCreating(false)
-      setNewName('')
-      setMsg('✓ 已新建并启用版本「' + saved.name + '」')
+      setMsg('✓ 已新建版本「' + saved.name + '」；改名后点保存')
     } catch (error) {
       setMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
     }
@@ -639,20 +626,6 @@ export function V4SettingsPrompts() {
             {def.variables.map((variable) => <code key={variable} className="rounded bg-slate-950 px-1 py-0.5">{variable}</code>)}
           </div>
         )}
-        {creating && (
-          <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-violet-500/30 bg-violet-500/5 px-2 py-1.5">
-            <span className="text-[10px] text-violet-200">新版本名称</span>
-            <input
-              autoFocus
-              value={newName}
-              onChange={(event) => setNewName(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter') confirmCreate(); if (event.key === 'Escape') setCreating(false) }}
-              className="min-w-[140px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 outline-none focus:border-violet-500"
-            />
-            <button type="button" onClick={confirmCreate} className="rounded bg-violet-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-violet-500">创建</button>
-            <button type="button" onClick={() => setCreating(false)} className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-400">取消</button>
-          </div>
-        )}
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           <select
             value={selectedId ?? ''}
@@ -671,7 +644,7 @@ export function V4SettingsPrompts() {
             placeholder={selectedId ? '版本名称' : '默认内置不可改名'}
             className="min-w-[120px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none disabled:opacity-40"
           />
-          <button type="button" onClick={startCreate} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-violet-200">新建版本</button>
+          <button type="button" onClick={createNew} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-violet-200">新建版本</button>
           <button type="button" onClick={save} className="rounded-lg bg-violet-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-500">{selectedId ? '保存版本' : '另存为版本'}</button>
           <button type="button" onClick={activate} className="rounded-lg border border-emerald-500/30 px-2.5 py-1.5 text-[11px] text-emerald-300 hover:bg-emerald-500/10">{selectedId ? '启用' : '恢复内置'}</button>
           <button type="button" onClick={remove} disabled={!selectedId} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10 disabled:opacity-40">删除</button>
