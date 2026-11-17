@@ -23,7 +23,6 @@ import type {
   NpcDefinition,
   PressureRule,
   RiskRules,
-  TropeFingerprint,
   UITerminology,
   VerdictProofPath,
   VerdictSpec,
@@ -41,7 +40,6 @@ import type {
 } from '../domain/state'
 import { clampRisk } from '../domain/risk'
 import type {
-  CaseDesignContract,
   JudgeView,
   NarratorStaticView,
   NarratorTurnView,
@@ -54,7 +52,6 @@ import type {
   PlayerNoteView,
   PlayerSuspicionView,
   PlayerView,
-  ReviewerView,
 } from '../domain/views'
 
 /* ------------------------------------------------------------------ */
@@ -196,39 +193,6 @@ function mapVerdictSpec(value: VerdictSpec): VerdictSpec {
     validProofPaths: Array.isArray(value.validProofPaths) ? value.validProofPaths.map(mapProofPath) : [],
     minEvidenceFloor: Number.isFinite(value.minEvidenceFloor) ? Math.max(0, Math.trunc(value.minEvidenceFloor)) : 0,
   }
-}
-
-function mapTropeFingerprint(value: TropeFingerprint): TropeFingerprint {
-  return {
-    settingTag: String(value.settingTag),
-    mechanismTag: String(value.mechanismTag),
-    twistTag: String(value.twistTag),
-  }
-}
-
-function mapBlueprint(value: CaseBlueprint): CaseBlueprint {
-  const mapped: CaseBlueprint = {
-    caseId: String(value.caseId),
-    caseType: value.caseType,
-    caseName: String(value.caseName),
-    uiTerminology: mapUiTerminology(value.uiTerminology),
-    premise: {
-      sceneName: String(value.premise.sceneName),
-      sceneDesc: String(value.premise.sceneDesc),
-      openingHook: String(value.premise.openingHook),
-      initialLocationId: String(value.premise.initialLocationId),
-    },
-    worldTruth: mapWorldTruth(value.worldTruth),
-    locations: Array.isArray(value.locations) ? value.locations.map(mapLocation) : [],
-    npcs: Array.isArray(value.npcs) ? value.npcs.map(mapNpc) : [],
-    keyEvidence: Array.isArray(value.keyEvidence) ? value.keyEvidence.map(mapEvidence) : [],
-    riskRules: mapRiskRules(value.riskRules),
-    verdictSpec: mapVerdictSpec(value.verdictSpec),
-    tropeFingerprint: mapTropeFingerprint(value.tropeFingerprint),
-  }
-  if (value.premise.caseName != null) mapped.premise.caseName = String(value.premise.caseName)
-  if (value.scale != null) mapped.scale = value.scale
-  return mapped
 }
 
 /* ------------------------------------------------------------------ */
@@ -434,52 +398,6 @@ export function toNarratorTurnView(source: ProjectionSource): NarratorTurnView {
     unresolvedSuspicions: (state.suspicions ?? [])
       .filter((item) => item.resolved !== true)
       .map((item) => ({ id: String(item.id), text: String(item.text) })),
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* L2：逻辑审查视图                                                    */
-/* ------------------------------------------------------------------ */
-
-export const DEFAULT_CASE_DESIGN_CONTRACT: CaseDesignContract = {
-  caseTypeMustMatchScene: true,
-  everyAnomalyExplained: true,
-  visibleFieldsSpoilerFree: true,
-  npcVoicesDistinct: true,
-  atLeastOneReachableSolution: true,
-  redHerringsFalsifiable: true,
-  avoidTropeFingerprints: true,
-}
-
-export function createDefaultDesignContract(): CaseDesignContract {
-  return { ...DEFAULT_CASE_DESIGN_CONTRACT }
-}
-
-export interface ReviewerOptions {
-  contract?: CaseDesignContract
-  tropeHistory?: readonly TropeFingerprint[]
-}
-
-/**
- * L2：审查 AI 视图。完整蓝图（含 verdictSpec / tropeFingerprint）+ 设计契约 + 历史指纹。
- */
-/** @deprecated 未接线；运行时 truth_review 用原始蓝图 JSON，不调用本投影。 */
-export function toReviewerView(blueprint: CaseBlueprint, options: ReviewerOptions = {}): ReviewerView {
-  const contract: CaseDesignContract = options.contract
-    ? {
-        caseTypeMustMatchScene: options.contract.caseTypeMustMatchScene === true,
-        everyAnomalyExplained: options.contract.everyAnomalyExplained === true,
-        visibleFieldsSpoilerFree: options.contract.visibleFieldsSpoilerFree === true,
-        npcVoicesDistinct: options.contract.npcVoicesDistinct === true,
-        atLeastOneReachableSolution: options.contract.atLeastOneReachableSolution === true,
-        redHerringsFalsifiable: options.contract.redHerringsFalsifiable === true,
-        avoidTropeFingerprints: options.contract.avoidTropeFingerprints === true,
-      }
-    : createDefaultDesignContract()
-  return {
-    blueprint: mapBlueprint(blueprint),
-    designContract: contract,
-    tropeHistory: (options.tropeHistory ?? []).map(mapTropeFingerprint),
   }
 }
 

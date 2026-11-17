@@ -37,7 +37,6 @@ import {
   toNarratorStaticView,
   toNarratorTurnView,
   toPlayerView,
-  toReviewerView,
 } from '../src/game/engine/projection'
 
 let pass = 0
@@ -357,14 +356,6 @@ function main(): void {
   check('回合快照不泄露 secret / hiddenDetails', !narratorTurnJson.includes(SECRET_SENTINEL) && !narratorTurnJson.includes(HIDDEN_SENTINEL))
   check('回合快照不夹带旧 options', !narratorTurnJson.includes(OPTIONS_SENTINEL))
 
-  console.log('\n── 4. L2 审查视图 ──')
-  const reviewer = toReviewerView(blueprint, { tropeHistory: [{ settingTag: '旧雾港', mechanismTag: '旧透镜', twistTag: '旧双胞胎' }] })
-  check('L2 含完整蓝图 verdictSpec', reviewer.blueprint.verdictSpec.coreConclusion === VERDICT_CONCLUSION_SENTINEL)
-  check('L2 含 tropeFingerprint', reviewer.blueprint.tropeFingerprint.settingTag === TROPE_SENTINEL)
-  check('L2 含历史指纹', reviewer.tropeHistory.length === 1 && reviewer.tropeHistory[0].settingTag === '旧雾港')
-  check('L2 默认契约全为 true', Object.values(reviewer.designContract).every((item) => item === true))
-  check('L2 蓝图证据完整', reviewer.blueprint.keyEvidence.length === 3)
-
   console.log('\n── 5. L3 裁判视图：不看 transcript ──')
   const judge = toJudgeView({ blueprint, state, claim })
   const judgeJson = json(judge)
@@ -380,7 +371,6 @@ function main(): void {
   check('PlayerView 可 JSON 往返', json(JSON.parse(json(player))) === json(player))
   check('NarratorStaticView 可 JSON 往返', json(JSON.parse(json(narratorStatic))) === json(narratorStatic))
   check('NarratorTurnView 可 JSON 往返', json(JSON.parse(json(narratorTurn))) === json(narratorTurn))
-  check('ReviewerView 可 JSON 往返', json(JSON.parse(json(reviewer))) === json(reviewer))
   check('JudgeView 可 JSON 往返', json(JSON.parse(json(judge))) === json(judge))
 
   console.log('\n── 7. Risk 上限 / 阶段 / 转录约束 ──')

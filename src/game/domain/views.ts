@@ -6,7 +6,6 @@
  */
 
 import type {
-  CaseBlueprint,
   CaseScale,
   CaseType,
   Difficulty,
@@ -15,7 +14,6 @@ import type {
   Location,
   NpcDefinition,
   RiskRules,
-  TropeFingerprint,
   UITerminology,
   VerdictSpec,
   WorldTruth,
@@ -195,33 +193,6 @@ export interface NarratorTurnView {
   npcs: NarratorNpcSnapshot[]
   discoveredEvidence: NarratorEvidenceRef[]
   unresolvedSuspicions: NarratorSuspicionRef[]
-}
-
-/* ------------------------------------------------------------------ */
-/* L2：逻辑审查视图                                                    */
-/* ------------------------------------------------------------------ */
-
-/** 7 条设计契约（与蓝图 truth-review 对齐） */
-export interface CaseDesignContract {
-  caseTypeMustMatchScene: boolean
-  everyAnomalyExplained: boolean
-  visibleFieldsSpoilerFree: boolean
-  npcVoicesDistinct: boolean
-  atLeastOneReachableSolution: boolean
-  redHerringsFalsifiable: boolean
-  avoidTropeFingerprints: boolean
-}
-
-/**
- * L2：审查 AI 视图。
- * 可见完整蓝图（含 verdictSpec / tropeFingerprint）+ 设计契约 + 历史指纹；无可剥离项。
- */
-/** @deprecated 未接线的 L2 视图类型；运行时 truth_review 用原始蓝图 JSON。 */
-export interface ReviewerView {
-  blueprint: CaseBlueprint
-  designContract: CaseDesignContract
-  /** 过去 N 局 tropeFingerprint */
-  tropeHistory: TropeFingerprint[]
 }
 
 /* ------------------------------------------------------------------ */

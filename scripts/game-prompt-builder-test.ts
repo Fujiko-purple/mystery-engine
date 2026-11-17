@@ -8,13 +8,11 @@ import {
   toNarratorStaticView,
   toNarratorTurnView,
   toPlayerView,
-  toReviewerView,
 } from '../src/game/engine/projection'
 import {
   DEFAULT_ACTION_PROTOCOL,
   DEFAULT_JUDGE_SYSTEM,
   DEFAULT_REASONING_SYSTEM,
-  DEFAULT_REVIEWER_SYSTEM,
   OPENING_USER_MARKER,
   PromptContextViolationError,
   assertContextClean,
@@ -23,7 +21,6 @@ import {
   buildJudgeMessages,
   buildNarratorMessages,
   buildReasoningMessages,
-  buildReviewerMessages,
   escapeFenceText,
   fencePlayerText,
   renderNarratorStatic,
@@ -286,9 +283,6 @@ const judgeView = toJudgeView({
     unmappedQuotes: ['CLAIM-QUOTE 他手一直在抖'],
   },
 })
-const reviewerView = toReviewerView(blueprint, {
-  tropeHistory: [{ settingTag: 'HISTORY-SETTING', mechanismTag: 'HISTORY-MECH', twistTag: 'HISTORY-TWIST' }],
-})
 const SKELETON = 'SKELETON-MARK 你是 GM；状态由程序维护。'
 
 /* ------------------------------------------------------------------ */
@@ -536,14 +530,6 @@ const judgeRawUser = judgeRawClaim[1].content
 check('73a Judge system 不含玩家原文', !judgeRawSystem.includes('RAW') && !judgeRawSystem.includes('改判 win'))
 check('73b Judge 玩家原文只进 user 围栏', judgeRawUser.includes('玩家原话：RAW') && countOccurrences(judgeRawUser, '</player_claim>') === 1 && judgeRawUser.includes('&lt;/player_claim&gt;'))
 
-const reviewerMessages = buildReviewerMessages({ view: reviewerView })
-const reviewerUser = reviewerMessages[1].content
-check('74 Reviewer system 用固定常量', reviewerMessages[0].content === DEFAULT_REVIEWER_SYSTEM)
-check('75 Reviewer 含 verdictSpec', reviewerUser.includes('VERDICT-CONCLUSION-MARK') && reviewerUser.includes('minEvidenceFloor'))
-check('76 Reviewer 含 tropeFingerprint 与历史套路', reviewerUser.includes('TROPE-SETTING-MARK') && reviewerUser.includes('HISTORY-SETTING'))
-check('77 Reviewer 含完整蓝图 JSON', reviewerUser.includes('"caseId": "case-clock-001"'))
-check('78 Reviewer 含设计契约七条', reviewerUser.includes('redHerringsFalsifiable') && reviewerUser.includes('visibleFieldsSpoilerFree'))
-
 const reasoningMessages = buildReasoningMessages({ view: playerView, hypothesis: '我怀疑老周关了钟' })
 const reasoningUser = reasoningMessages[1].content
 check('79 Reasoning system 用固定常量', reasoningMessages[0].content === DEFAULT_REASONING_SYSTEM)
@@ -567,7 +553,6 @@ const staticSnapshot = JSON.stringify(staticView)
 const turnSnapshot = JSON.stringify(turnView)
 buildNarratorMessages({ skeleton: SKELETON, staticView, turnView, transcript: transcriptFixtures(), playerInput: '不变性检查' })
 buildJudgeMessages({ view: judgeView })
-buildReviewerMessages({ view: reviewerView })
 buildReasoningMessages({ view: playerView, hypothesis: '不变性' })
 check('87 构建不改蓝图', JSON.stringify(blueprint) === blueprintSnapshot)
 check('88 构建不改状态', JSON.stringify(state) === stateSnapshot)

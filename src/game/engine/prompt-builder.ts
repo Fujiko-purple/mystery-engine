@@ -19,7 +19,6 @@ import type {
   NarratorStaticView,
   NarratorTurnView,
   PlayerView,
-  ReviewerView,
 } from '../domain/views'
 
 /* ------------------------------------------------------------------ */
@@ -57,19 +56,6 @@ export const DEFAULT_JUDGE_SYSTEM = [
   '- citedEvidenceIds 只能填已发现证据中真实存在的 ID，不得引用未发现证据或编造 ID。',
   '- 对措辞宽容（同义改写、口语、推理顺序不同不算错），对实质严格（对象错、机制错、证据不足分别判错）。',
   '- 只输出 submit_verdict 的结构化字段，不写结局正文、不写状态栏、不解释过程。',
-].join('\n')
-
-/**
- * @deprecated 未接线的 L2 渲染路径，仅测试保留。
- * 运行时 truth_review 直接用 truth-review 文件 + 原始蓝图 JSON，不调用本常量。
- */
-export const DEFAULT_REVIEWER_SYSTEM = [
-  '你是本局的独立逻辑审查官，不是作者。你只审查输入蓝图的 JSON，不补写、不美化、不调用工具。',
-  '',
-  '- 逐条核验设计契约；七条全部满足才 PASS，任意一条不满足即 FAIL，不确定按 FAIL 处理。',
-  '- FAIL 的修改意见要具体到字段路径 + 问题 + 修正方向，按严重度排序，不要重写全文。',
-  '- 只看契约，不判文风、篇幅、命名喜好。',
-  '- 固定输出两行：审查结论:PASS|FAIL 与 修改意见:（FAIL 时逐条，PASS 时留空）。',
 ].join('\n')
 
 /** 推理复盘的固定 system（只看 L0 玩家视图） */
@@ -617,64 +603,6 @@ export function buildJudgeMessages(input: JudgeMessageInput): PromptMessage[] {
       content: typeof input.system === 'string' && input.system.trim() ? input.system.trim() : DEFAULT_JUDGE_SYSTEM,
     },
     { role: 'user', content: renderJudgeUser(input.view, input.protocol) },
-  ]
-  assertContextClean(messages)
-  return messages
-}
-
-/* ------------------------------------------------------------------ */
-/* Reviewer（L2）                                                      */
-/* ------------------------------------------------------------------ */
-
-export interface ReviewerMessageInput {
-  view: ReviewerView
-  system?: string
-  protocol?: string
-}
-
-export const DEFAULT_REVIEWER_PROTOCOL =
-  '固定输出两行：审查结论:PASS|FAIL 与 修改意见:（FAIL 时逐条写字段路径+问题+方向；PASS 时留空）。'
-
-/** 渲染 L2 审查材料：完整蓝图 JSON（含裁决标准与套路指纹）+ 设计契约 + 历史套路 */
-export function renderReviewerUser(view: ReviewerView, protocol?: string): string {
-  const contract = view.designContract
-  return [
-    '【案件蓝图 JSON】',
-    JSON.stringify(view.blueprint, null, 2),
-    '',
-    '【设计契约】',
-    bullets([
-      'caseTypeMustMatchScene：' + (contract.caseTypeMustMatchScene ? '是' : '否'),
-      'everyAnomalyExplained：' + (contract.everyAnomalyExplained ? '是' : '否'),
-      'visibleFieldsSpoilerFree：' + (contract.visibleFieldsSpoilerFree ? '是' : '否'),
-      'npcVoicesDistinct：' + (contract.npcVoicesDistinct ? '是' : '否'),
-      'atLeastOneReachableSolution：' + (contract.atLeastOneReachableSolution ? '是' : '否'),
-      'redHerringsFalsifiable：' + (contract.redHerringsFalsifiable ? '是' : '否'),
-      'avoidTropeFingerprints：' + (contract.avoidTropeFingerprints ? '是' : '否'),
-    ]),
-    '',
-    '【历史套路】',
-    bullets(
-      (view.tropeHistory ?? []).map(
-        (fingerprint) =>
-          nonEmpty(fingerprint.settingTag) + '｜' + nonEmpty(fingerprint.mechanismTag) + '｜' + nonEmpty(fingerprint.twistTag),
-      ),
-    ),
-    '',
-    '[本回合协议]',
-    text(protocol).trim() || DEFAULT_REVIEWER_PROTOCOL,
-  ].join('\n')
-}
-
-/** L2 审查消息：固定 system + 渲染后的审查材料 */
-/** @deprecated 未接线；保留仅为历史测试，运行时请用 truth-review 文件。 */
-export function buildReviewerMessages(input: ReviewerMessageInput): PromptMessage[] {
-  const messages: PromptMessage[] = [
-    {
-      role: 'system',
-      content: typeof input.system === 'string' && input.system.trim() ? input.system.trim() : DEFAULT_REVIEWER_SYSTEM,
-    },
-    { role: 'user', content: renderReviewerUser(input.view, input.protocol) },
   ]
   assertContextClean(messages)
   return messages

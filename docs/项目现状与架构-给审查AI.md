@@ -142,14 +142,14 @@ src/game/
   domain/
     blueprint.ts        CaseBlueprint / CharacterKernel / AccessPath / RiskRules / VerdictSpec
     state.ts            GameState / NPC 四态 / 证据 / 笔记 / 疑点 / links / ending
-    views.ts            PlayerView / NarratorStaticView / NarratorTurnView / ReviewerView / JudgeView
+    views.ts            PlayerView / NarratorStaticView / NarratorTurnView / JudgeView（L2 由 truth-review 文件承担）
     transcript.ts       玩家原文 + AI 正文的纯净流水
     checkpoint.ts       CaseInstance / Branch / TurnCheckpoint / RunManifest
     constraint-pack.ts  约束包类型、归一化、采样、渲染
     risk.ts             Risk 夹取
     migrate.ts          旧档迁移工具（当前不是产品主路径）
   engine/
-    projection.ts       L0/L1/L2/L3 白名单投影
+    projection.ts       L0/L1/L3 白名单投影（L2 用原始蓝图 JSON）
     state-reducer.ts    applyStartGame / applyTurnPatch / applyMindPalace / applyVerdict
     tool-defs.ts        6 工具 JSON Schema + 阶段白名单
     blueprint-validation.ts 结构、引用、可达性、零剧透校验
@@ -236,7 +236,7 @@ src/game/
 | L0 PlayerView | 玩家 UI | premise、uiTerminology、已去地点、公开 NPC、态度、已发现证据、notes、suspicions、links、risk/maxRisk、options、mindPalace、ending | worldTruth、未解锁证据、secret、pressureRule、hiddenDetails、verdictSpec、isRedHerring、trust/hostility |
 | L1 NarratorStaticView | 叙事 AI | worldTruth、locations（含 hiddenDetails）、NPC 完整 CharacterKernel、全部证据与 accessPaths、riskRules | verdictSpec、tropeFingerprint、Reviewer 意见、历史 options、tool JSON |
 | L1 NarratorTurnView | 叙事 AI 当前盘面 | 当前地点、risk、NPC 实时态度、已发现证据 ID+标题、未解疑点 | options、secret、未解锁证据、判据 |
-| L2 ReviewerView | 独立审查官 | 完整蓝图（含 verdictSpec）、设计契约、历史套路 | 玩家闲聊正文 |
+| L2 审查输入 | 独立审查官 | truth-review 文件 + 原始蓝图 JSON（含 verdictSpec） | 玩家闲聊正文 |
 | L3 JudgeView | 终局裁决 | worldTruth、verdictSpec、全部已发现证据、玩家主张 | transcript 多轮闲聊、未发现证据 |
 
 投影是逐字段显式构造，不 spread 源对象。
@@ -650,7 +650,7 @@ content/constraint-packs/
 
 ### 12.2 提示词风险
 
-1. **重复**：DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 与 verdict-judge-prompt / reasoning-prompt 文件同时使用，规则有重复；DEFAULT_REVIEWER_SYSTEM 只在未接线的测试路径使用，运行时 truth_review 直接用 truth-review 文件，不存在“三处同时双拼”。
+1. **重复**：DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 与 verdict-judge-prompt / reasoning-prompt 文件同时使用，规则有重复；DEFAULT_REVIEWER_SYSTEM 已删除，运行时 truth_review 直接用 truth-review 文件。
 2. **阶段组装不一致**：truth-review / truth-revise 的 system 只有对应协议文件，不包含 engine-skeleton + gm-rules；而 opening / turn / epilogue 的 system 包含 skeleton。需要确认这是有意的角色分离，还是遗漏。
 3. **epilogue 的静态视图**：epilogue 用 JSON.stringify(staticView)，而其他叙事阶段用 renderNarratorStatic 的人类可读格式。可能造成模型理解成本或风格不一致。
 4. **reasoning 的 system 与文件**：system 是代码常量，reasoning-prompt 文件作为尾部协议；两处规则重复，且文件里的「正文」规则与 system 的「内心独白」规则可能不完全一致。
@@ -698,7 +698,7 @@ content/constraint-packs/
 5. 11 份提示词中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
 6. truth-protocol（约 5600 字符）是否过长？是否应该拆成「生成契约 + 输出示例 + 自检清单」？拆分后如何保持模型遵守？
 7. truth-review 的 PASS/FAIL 解析是否足够鲁棒？如果模型输出解释、加粗、换行，程序会怎么处理？
-8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM / DEFAULT_REVIEWER_SYSTEM 与对应提示词文件是否应该合并？谁应该是唯一真源？
+8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 与对应提示词文件是否应该合并？谁应该是唯一真源？（DEFAULT_REVIEWER_SYSTEM 已删除）
 9. epilogue 用 JSON.stringify(staticView) 是否合适？是否应该改成 renderNarratorStatic？
 10. 约束包是否真的解决「场景同质化」？采样策略、桶设计、排除项、空包语义是否合理？
 11. State-Sync 的审计规则是否会产生误报/漏报？它是否应该更保守，绝不猜测证据解锁？
@@ -752,7 +752,7 @@ npx tsx scripts/game-live-full-e2e.ts
 | PlayerView / L0 | 玩家可见视图，零剧透 |
 | NarratorStaticView / L1 | 叙事 AI 的静态世界蓝图 |
 | NarratorTurnView / L1 | 叙事 AI 的当前盘面 |
-| ReviewerView / L2 | 独立审查官视图 |
+| L2 审查输入 | truth-review 文件 + 原始蓝图 JSON，不是投影类型 |
 | JudgeView / L3 | 终局裁判视图 |
 | State-Sync | 正文已生成但结构化字段漏填时的补丁层 |
 | Constraint Pack | 场景创作边界包，独立词条桶 + 排除项 |
