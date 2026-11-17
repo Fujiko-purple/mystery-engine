@@ -11,6 +11,7 @@ import { PROMPT_DEFS } from '../prompts'
 import { loadPromptOverrides } from '../prompts/overrides'
 import { useShellStore } from './shell-store'
 import { getContentPromptDefault, setContentPromptDefault } from '../runtime/prompt-content'
+import { ConfirmDialog } from './ConfirmDialog'
 import { deletePromptVersion, listPromptVersions, readPromptActive, readPromptVersion, writePromptActive, writePromptVersion } from '../runtime/content-client'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
@@ -711,18 +712,13 @@ export function SettingsPrompts() {
             </div>
           )}
         </section>
-        {pendingDelete && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => setPendingDelete('')}>
-            <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
-              <h3 className="text-sm font-semibold text-slate-100">删除提示词版本</h3>
-              <p className="mt-2 text-xs leading-6 text-slate-400">确认删除「{pendingDelete}」？文件会从 content/prompts 中移除。</p>
-              <div className="mt-4 flex justify-end gap-2">
-                <button type="button" onClick={() => setPendingDelete('')} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-400">取消</button>
-                <button type="button" onClick={() => { void deleteVersion(pendingDelete) }} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500">删除</button>
-              </div>
-            </div>
-          </div>
-        )}
+        <ConfirmDialog
+          open={Boolean(pendingDelete)}
+          title="删除提示词版本"
+          message={'确认删除「' + (pendingDelete || '') + '」？文件会从 content/prompts 中移除。'}
+          onConfirm={() => { void deleteVersion(pendingDelete) }}
+          onCancel={() => setPendingDelete('')}
+        />
         <section className="mb-2 rounded-lg border border-slate-800 bg-slate-950/40 p-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-semibold text-slate-300">新建 / 导入</span>

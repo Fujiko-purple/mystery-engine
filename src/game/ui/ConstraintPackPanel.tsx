@@ -4,6 +4,7 @@ import { createEmptyConstraintPack, type SceneConstraintPack } from '../domain/c
 import { importConstraintPack, saveConstraintPack, saveConstraintPackToContent } from '../runtime/constraint-pack-store'
 import { deleteContentFile, listContentFiles, readContentFile } from '../runtime/content-client'
 import { loadActiveConstraintPackId, saveActiveConstraintPackId } from '../runtime/constraint-pack-settings'
+import { ConfirmDialog } from './ConfirmDialog'
 
 interface PackFile {
   id: string
@@ -299,18 +300,13 @@ export function ConstraintPackPanel() {
           </section>
         </>
       ) : null}
-      {pendingPackDelete && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => setPendingPackDelete(false)}>
-          <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
-            <h3 className="text-sm font-semibold text-slate-100">删除约束包</h3>
-            <p className="mt-2 text-xs leading-6 text-slate-400">确认删除「{pack.name || activePackId}」？对应的 JSON 文件会被移除。</p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setPendingPackDelete(false)} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-400">取消</button>
-              <button type="button" onClick={() => { void deletePack() }} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500">删除</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={pendingPackDelete}
+        title="删除约束包"
+        message={'确认删除「' + (pack.name || activePackId) + '」？对应的 JSON 文件会被移除。'}
+        onConfirm={() => { void deletePack() }}
+        onCancel={() => setPendingPackDelete(false)}
+      />
     </div>
   )
 }
