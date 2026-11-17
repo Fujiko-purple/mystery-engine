@@ -1,6 +1,6 @@
 import { __setChatTransportForTest } from '../src/game/runtime/llm-http'
 import {
-  newV4Session,
+  newGameSession,
   requestSceneOptions,
   chooseScene,
   chooseDifficulty,
@@ -105,7 +105,7 @@ __setChatTransportForTest(async (_messages, _tools, opts) => {
   }
 })
 
-const session = newV4Session()
+const session = newGameSession()
 check('初始 lobby', session.state.phase === 'lobby')
 check('无 AP 字段', !('ap' in session.state))
 const sceneState = await requestSceneOptions(session)

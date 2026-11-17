@@ -2,7 +2,7 @@
  * V4 的 LLM 调用适配层。
  *
  * 复用 V4 自己的 llm-http.ts（多提供商/流式/日志实现），V4 不再依赖旧版引擎。
- * 对外只暴露干净的 PromptMessage 与 V4ToolDef，不把旧工具/旧消息格式带进新引擎。
+ * 对外只暴露干净的 PromptMessage 与 GameToolDef，不把旧工具/旧消息格式带进新引擎。
  *
  * 同时在这里完成「真实调用 -> JournalCall」的计时与归因：
  * - 每次调用前后计时，成功/失败都产出 JournalCall；
@@ -21,14 +21,14 @@ import {
 import { getLlmConfig } from '../../config'
 import type { JournalCall, JournalRequest } from '../governance/journal'
 import type { PromptMessage } from '../engine/prompt-builder'
-import type { V4ToolDef } from '../engine/tool-defs'
+import type { GameToolDef } from '../engine/tool-defs'
 
 /** V4 调用回调：在流式回调之外，额外把结构化 JournalCall 交给运行记录。 */
-export interface V4CallHooks extends StreamCallbacks {
+export interface CallHooks extends StreamCallbacks {
   onCall?: (call: JournalCall) => void
 }
 
-export interface V4CallOptions {
+export interface CallOptions {
   stage: string
   promptId: string
   runId: string
@@ -38,14 +38,14 @@ export interface V4CallOptions {
   maxTokens?: number
   /** 诊断用：强制工具调用；默认不传，走厂商 auto */
   toolChoice?: LlmToolChoice
-  callbacks?: V4CallHooks
+  callbacks?: CallHooks
 }
 
 export function toLlmMessages(messages: readonly PromptMessage[]): LlmMessage[] {
   return messages.map((message) => ({ role: message.role, content: message.content }))
 }
 
-export function toLlmTools(tools: readonly V4ToolDef[]): LlmTool[] {
+export function toLlmTools(tools: readonly GameToolDef[]): LlmTool[] {
   return tools.map((tool) => ({
     type: 'function',
     function: {
@@ -70,8 +70,8 @@ function modelOf(stage: string): string {
 
 function buildRequest(
   messages: readonly PromptMessage[],
-  tools: readonly V4ToolDef[],
-  options: V4CallOptions,
+  tools: readonly GameToolDef[],
+  options: CallOptions,
 ): JournalRequest {
   const params: Record<string, unknown> = {}
   if (options.temperature !== undefined) params.temperature = options.temperature
@@ -83,7 +83,7 @@ function buildRequest(
   }
 }
 
-function emitCall(options: V4CallOptions, call: JournalCall): void {
+function emitCall(options: CallOptions, call: JournalCall): void {
   try {
     options.callbacks?.onCall?.(call)
   } catch (error) {
@@ -95,8 +95,8 @@ function emitCall(options: V4CallOptions, call: JournalCall): void {
 /** 调用一次 V4 阶段。callbacks 只用于 UI 流式展示与运行记录，不参与状态。 */
 export async function callV4Stage(
   messages: readonly PromptMessage[],
-  tools: readonly V4ToolDef[],
-  options: V4CallOptions,
+  tools: readonly GameToolDef[],
+  options: CallOptions,
 ): Promise<ChatResult> {
   ;(options.callbacks as { onStage?: (stage: string) => void } | undefined)?.onStage?.(options.stage)
   const debug = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.V4_DEBUG_CALLS

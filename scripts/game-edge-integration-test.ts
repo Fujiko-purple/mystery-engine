@@ -6,7 +6,7 @@
  */
 import { __setChatTransportForTest, type ChatResult, type ChatTransport } from '../src/game/runtime/llm-http'
 import {
-  newV4Session,
+  newGameSession,
   requestSceneOptions,
   chooseScene,
   chooseDifficulty,
@@ -15,9 +15,9 @@ import {
   confirmVerdict,
   branchFromCheckpoint,
   playerView,
-  type V4Session,
+  type GameSession,
 } from '../src/game/runtime/game-controller'
-import { createV4CaseStore } from '../src/game/runtime/checkpoints'
+import { createCaseStore } from '../src/game/runtime/checkpoints'
 import { defaultUiTerminology, type CaseBlueprint, type Difficulty } from '../src/game/domain/blueprint'
 import type { GameState } from '../src/game/domain/state'
 
@@ -152,13 +152,13 @@ function installMock(spec: MockSpec): MockHandle {
   return { calls, counts }
 }
 
-function freshSession(): V4Session {
-  const session = newV4Session()
-  session.store = createV4CaseStore({ storage: null, autoLoad: false })
+function freshSession(): GameSession {
+  const session = newGameSession()
+  session.store = createCaseStore({ storage: null, autoLoad: false })
   return session
 }
 
-async function boot(spec: MockSpec, difficulty: Difficulty = '标准'): Promise<{ session: V4Session; mock: MockHandle }> {
+async function boot(spec: MockSpec, difficulty: Difficulty = '标准'): Promise<{ session: GameSession; mock: MockHandle }> {
   const mock = installMock(spec)
   const session = freshSession()
   await requestSceneOptions(session)

@@ -47,6 +47,13 @@ export function ConstraintPackPanel() {
     return () => { cancelled = true }
   }, [])
 
+  async function setEnabled(enabled: boolean): Promise<void> {
+    const next = saveConstraintPack({ ...pack, enabled })
+    setPack(next)
+    await saveConstraintPackToContent(next, activePackId)
+    setMessage(enabled ? '✓ 已启用；已保存到当前包文件' : '✓ 已停用；已保存到当前包文件')
+  }
+
   function updateBucket(bucketId: string, entries: string[]): void {
     setPack((previous) => ({
       ...previous,
@@ -151,17 +158,18 @@ export function ConstraintPackPanel() {
       <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
         <div className="flex flex-wrap items-center gap-3">
           <label className="inline-flex items-center gap-2 text-[11px] text-slate-300">
-            <input type="checkbox" checked={pack.enabled} onChange={(event) => setPack({ ...pack, enabled: event.target.checked })} className="accent-violet-500" />
-            启用约束包
+            <input type="checkbox" checked={pack.enabled} onChange={(event) => { void setEnabled(event.target.checked) }} className="accent-violet-500" />
+            启用此包
           </label>
+          <span className={'rounded px-1.5 py-0.5 text-[9px] ' + (pack.enabled ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-500')}>{pack.enabled ? '已启用' : '已停用'}</span>
           <input
             value={pack.name}
             onChange={(event) => setPack({ ...pack, name: event.target.value })}
             className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
-            placeholder="约束包名称"
+            placeholder="约束包显示名称"
           />
-          <button type="button" onClick={save} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500">保存</button>
-          <button type="button" onClick={reset} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200">恢复默认</button>
+          <button type="button" onClick={save} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500">保存当前包</button>
+          <button type="button" onClick={reset} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200">重置此包</button>
           <button type="button" onClick={exportPack} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200">导出 JSON</button>
           <label className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200">
             导入 JSON
@@ -178,6 +186,7 @@ export function ConstraintPackPanel() {
             />
           </label>
         </div>
+        <div className="mt-2 text-[10px] text-slate-600">文件：content/constraint-packs/{activePackId}.json · 修改词条后点“保存当前包”落盘</div>
         {message && <div className={'mt-2 text-[10px] ' + (message.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{message}</div>}
       </div>
       <div className="mt-3 grid gap-3 lg:grid-cols-2">

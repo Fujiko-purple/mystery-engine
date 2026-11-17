@@ -1,12 +1,12 @@
 import {
-  saveV4Journal,
-  loadV4Journal,
-  clearV4Journal,
+  saveGameJournal,
+  loadGameJournal,
+  clearGameJournal,
   journalKey,
-  V4_JOURNAL_STORAGE_KEY,
-  V4_JOURNAL_MAX_RUNS,
+  JOURNAL_STORAGE_KEY,
+  JOURNAL_MAX_RUNS,
   type JournalBundle,
-  type V4JournalStorage,
+  type JournalStorage,
 } from '../src/game/runtime/journal-store'
 import type { JournalCall, JournalEvent, JournalTurn } from '../src/game/governance/journal'
 
@@ -17,7 +17,7 @@ function check(name: string, ok: boolean) {
   else { fail++; console.log('  ❌ ' + name) }
 }
 
-function fakeStorage(): V4JournalStorage {
+function fakeStorage(): JournalStorage {
   const map = new Map<string, string>()
   return {
     getItem: (key) => map.get(key) ?? null,
@@ -45,8 +45,8 @@ function bundle(prefix = 'a'): JournalBundle {
 console.log('\n── 1. 保存 / 读取 ──')
 {
   const storage = fakeStorage()
-  check('保存返回 true', saveV4Journal(bundle(), 'case-1', 'run-1', { storage }))
-  const loaded = loadV4Journal('case-1', 'run-1', { storage })
+  check('保存返回 true', saveGameJournal(bundle(), 'case-1', 'run-1', { storage }))
+  const loaded = loadGameJournal('case-1', 'run-1', { storage })
   check('读取成功', !!loaded)
   check('calls 保留', loaded?.calls.length === 1)
   check('turns 保留', loaded?.turns.length === 1)
@@ -59,53 +59,53 @@ console.log('\n── 1. 保存 / 读取 ──')
 }
 {
   const storage = fakeStorage()
-  check('未知 run 返回 null', loadV4Journal('case-x', 'run-x', { storage }) === null)
-  check('无 storage 返回 null', loadV4Journal('case-1', 'run-1', { storage: null }) === null)
+  check('未知 run 返回 null', loadGameJournal('case-x', 'run-x', { storage }) === null)
+  check('无 storage 返回 null', loadGameJournal('case-1', 'run-1', { storage: null }) === null)
 }
 
 console.log('\n── 2. 多 run 隔离 / 上限 ──')
 {
   const storage = fakeStorage()
-  for (let i = 1; i <= 10; i++) saveV4Journal(bundle('r' + i), 'case-1', 'run-' + i, { storage })
-  const all = JSON.parse(storage.getItem(V4_JOURNAL_STORAGE_KEY) ?? '{}') as { runs: Record<string, unknown> }
-  check('只保留上限条数', Object.keys(all.runs).length === V4_JOURNAL_MAX_RUNS)
-  check('最新 run 在', !!loadV4Journal('case-1', 'run-10', { storage }))
-  check('最旧 run 被淘汰', loadV4Journal('case-1', 'run-1', { storage }) === null)
+  for (let i = 1; i <= 10; i++) saveGameJournal(bundle('r' + i), 'case-1', 'run-' + i, { storage })
+  const all = JSON.parse(storage.getItem(JOURNAL_STORAGE_KEY) ?? '{}') as { runs: Record<string, unknown> }
+  check('只保留上限条数', Object.keys(all.runs).length === JOURNAL_MAX_RUNS)
+  check('最新 run 在', !!loadGameJournal('case-1', 'run-10', { storage }))
+  check('最旧 run 被淘汰', loadGameJournal('case-1', 'run-1', { storage }) === null)
   check('key 含 case 与 run', journalKey('c', 'r') === 'c:r')
 }
 {
   const storage = fakeStorage()
-  saveV4Journal(bundle('a'), 'case-1', 'run-1', { storage })
-  saveV4Journal(bundle('b'), 'case-2', 'run-1', { storage })
-  check('同 run 不同案件隔离', loadV4Journal('case-1', 'run-1', { storage })?.calls[0]?.request?.messages[1]?.content === 'a')
-  check('同 run 不同案件 2', loadV4Journal('case-2', 'run-1', { storage })?.calls[0]?.request?.messages[1]?.content === 'b')
+  saveGameJournal(bundle('a'), 'case-1', 'run-1', { storage })
+  saveGameJournal(bundle('b'), 'case-2', 'run-1', { storage })
+  check('同 run 不同案件隔离', loadGameJournal('case-1', 'run-1', { storage })?.calls[0]?.request?.messages[1]?.content === 'a')
+  check('同 run 不同案件 2', loadGameJournal('case-2', 'run-1', { storage })?.calls[0]?.request?.messages[1]?.content === 'b')
 }
 
 console.log('\n── 3. 损坏隔离 / 清理 ──')
 {
   const storage = fakeStorage()
-  storage.setItem(V4_JOURNAL_STORAGE_KEY, '{bad json')
-  check('损坏 JSON 读取 null', loadV4Journal('case-1', 'run-1', { storage }) === null)
-  check('损坏后仍可保存', saveV4Journal(bundle(), 'case-1', 'run-1', { storage }))
-  check('保存后可读', !!loadV4Journal('case-1', 'run-1', { storage }))
+  storage.setItem(JOURNAL_STORAGE_KEY, '{bad json')
+  check('损坏 JSON 读取 null', loadGameJournal('case-1', 'run-1', { storage }) === null)
+  check('损坏后仍可保存', saveGameJournal(bundle(), 'case-1', 'run-1', { storage }))
+  check('保存后可读', !!loadGameJournal('case-1', 'run-1', { storage }))
 }
 {
   const storage = fakeStorage()
-  saveV4Journal(bundle(), 'case-1', 'run-1', { storage })
-  clearV4Journal('case-1', 'run-1', { storage })
-  check('clear 后为 null', loadV4Journal('case-1', 'run-1', { storage }) === null)
+  saveGameJournal(bundle(), 'case-1', 'run-1', { storage })
+  clearGameJournal('case-1', 'run-1', { storage })
+  check('clear 后为 null', loadGameJournal('case-1', 'run-1', { storage }) === null)
 }
 {
   const storage = fakeStorage()
-  check('空 case/run 保存 false', saveV4Journal(bundle(), '', 'run-1', { storage }) === false)
-  check('空 run 保存 false', saveV4Journal(bundle(), 'case-1', '', { storage }) === false)
+  check('空 case/run 保存 false', saveGameJournal(bundle(), '', 'run-1', { storage }) === false)
+  check('空 run 保存 false', saveGameJournal(bundle(), 'case-1', '', { storage }) === false)
 }
 
 console.log('\n── 4. 序列化稳定性 ──')
 {
   const storage = fakeStorage()
-  saveV4Journal(bundle('x'), 'case-1', 'run-1', { storage })
-  const raw = storage.getItem(V4_JOURNAL_STORAGE_KEY) ?? ''
+  saveGameJournal(bundle('x'), 'case-1', 'run-1', { storage })
+  const raw = storage.getItem(JOURNAL_STORAGE_KEY) ?? ''
   check('落盘为 JSON', raw.startsWith('{'))
   check('不含函数', !raw.includes('function'))
   check('含 version=1', raw.includes('"version":1'))

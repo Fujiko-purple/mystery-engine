@@ -2,7 +2,7 @@
  * 档案避重范围设置。
  * 0 = 全部已归档案件；正数 = 最近 N 局。
  */
-export const V4_HISTORY_LIMIT_KEY = 'mystery-v4-history-limit-v1'
+export const HISTORY_LIMIT_KEY = 'mystery-v4-history-limit-v1'
 export const DEFAULT_HISTORY_LIMIT = 0
 export const HISTORY_LIMIT_OPTIONS = [
   { value: 5, label: '最近 5 局' },
@@ -32,7 +32,7 @@ export function loadHistoryLimit(): number {
   const storage = resolveStorage()
   if (!storage) return DEFAULT_HISTORY_LIMIT
   try {
-    const raw = storage.getItem(V4_HISTORY_LIMIT_KEY)
+    const raw = storage.getItem(HISTORY_LIMIT_KEY)
     return raw === null ? DEFAULT_HISTORY_LIMIT : normalizeHistoryLimit(raw)
   } catch {
     return DEFAULT_HISTORY_LIMIT
@@ -43,7 +43,7 @@ export function saveHistoryLimit(value: unknown): number {
   const limit = normalizeHistoryLimit(value)
   const storage = resolveStorage()
   if (storage) {
-    try { storage.setItem(V4_HISTORY_LIMIT_KEY, String(limit)) } catch { /* 存储不可用时保持默认 */ }
+    try { storage.setItem(HISTORY_LIMIT_KEY, String(limit)) } catch { /* 存储不可用时保持默认 */ }
   }
   return limit
 }

@@ -376,5 +376,10 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       apiPlugin(env.LLM_API_KEY ?? env.DEEPSEEK_API_KEY ?? ''),
     ],
+    server: {
+      watch: {
+        ignored: ['**/content/**', '**/saves/**', '**/logs/**', '**/tmp/**'],
+      },
+    },
   }
 })

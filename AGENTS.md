@@ -24,37 +24,37 @@ npm run build
 
 ## 当前代码边界
 
-- 新玩法只写 `src/v4/`；入口是 `src/main.tsx` -> `src/v4/ui/V4App.tsx`。
-- `src/v4/domain`：纯类型/纯函数，零 React/网络。
-- `src/v4/engine`：投影、状态归约、6 工具 Schema、prompt builder、State-Sync、蓝图校验。
-- `src/v4/runtime`：LLM 适配、GameController、CaseInstance 仓库、事务。
-- `src/v4/store.ts`：Zustand 唯一桥；UI 只读 PlayerView。
-- 旧 V2 引擎/旧 store/旧 UI/旧测试已物理删除；不要恢复旧路径，所有新机制只写 `src/v4/`（shared 仅 config/log、通用 UI 组件）。
+- 新玩法只写 `src/game/`；入口是 `src/main.tsx` -> `src/game/ui/App.tsx`。
+- `src/game/domain`：纯类型/纯函数，零 React/网络。
+- `src/game/engine`：投影、状态归约、6 工具 Schema、prompt builder、State-Sync、蓝图校验。
+- `src/game/runtime`：LLM 适配、GameController、CaseInstance 仓库、事务。
+- `src/game/store.ts`：Zustand 唯一桥；UI 只读 PlayerView。
+- 旧 V2 引擎/旧 store/旧 UI/旧测试已物理删除；不要恢复旧路径，所有新机制只写 `src/game/`（shared 仅 config/log、通用 UI 组件）。
 
 ## 关键不变量
 
-- 状态只能由 `src/v4/engine/state-reducer.ts` 修改；AI 不得在正文自说自话改数值。
+- 状态只能由 `src/game/engine/state-reducer.ts` 修改；AI 不得在正文自说自话改数值。
 - `GameState` 没有 AP / final-call；risk 是唯一全局压力；单 NPC hostile/fled 不结束游戏。
 - 四层视图必须走 `projection.ts`；PlayerView 绝不带 worldTruth / 未解锁证据 / secret / pressureRule / verdictSpec。
 - 叙事 system = 固定 skeleton + NarratorStaticView；history 只允许「玩家原文 -> AI 正文」；当前盘面单独一份。
 - 6 工具：set_scene_options / save_case_outline / start_game / submit_turn / feedback_mind_palace / submit_verdict；阶段白名单在 `tool-defs.ts`。
 - 终局必须先 `prepareVerdict`（只展示理解卡）再 `confirmVerdict`；确认前不得显示胜负。
-- 新提示词默认放 `src/v4/prompts/`，Markdown 与 `prompts.generated.ts` 必须用 `scripts/v4-prompts-sync.ts` 保持同源。
+- 新提示词默认放 `src/game/prompts/`，Markdown 与 `prompts.generated.ts` 必须用 `scripts/game-prompts-sync.ts` 保持同源。
 - 不引入预设 API Key / .env；不设置任意模型输出上限；不做上下文占比提示/自动摘要降级。
 
 ## 验证
 
-- 改 V4 领域/投影：`npx tsx scripts/v4-domain-test.ts`
-- 改状态归约/工具：`npx tsx scripts/v4-reducer-test.ts`
-- 改 prompt：`npx tsx scripts/v4-prompt-test.ts` + `npx tsx scripts/v4-prompt-builder-test.ts`
-- 改持久化/分支：`npx tsx scripts/v4-checkpoint-test.ts`
-- 改 controller：`npx tsx scripts/v4-controller-test.ts`
+- 改 V4 领域/投影：`npx tsx scripts/game-domain-test.ts`
+- 改状态归约/工具：`npx tsx scripts/game-reducer-test.ts`
+- 改 prompt：`npx tsx scripts/game-prompt-test.ts` + `npx tsx scripts/game-prompt-builder-test.ts`
+- 改持久化/分支：`npx tsx scripts/game-checkpoint-test.ts`
+- 改 controller：`npx tsx scripts/game-controller-test.ts`
 - 全量：`npm run typecheck:all && npm test && npm run build`
 
 ## 治理中心
 
-- V4 治理/运行记录在 `src/v4/governance/`；V4 提示词注册表在 `src/v4/prompts/index.ts`。
+- V4 治理/运行记录在 `src/game/governance/`；V4 提示词注册表在 `src/game/prompts/index.ts`。
 - V4 提示词已可在 V4 设置中编辑/版本回退；V4 工具 Schema 的可视化治理尚未接管。
 - Trace：`logs/trace.jsonl` 由 V4 LLM 适配层写入；每次调用带 stage/promptId/turnId。
 
-- 2026-11-16：V2/AP 旧引擎、旧 UI、旧测试已删除；仓库只保留 V4 主线（src/v4、V4 UI、scripts/v4-*.ts）。
+- 2026-11-16：V2/AP 旧引擎、旧 UI、旧测试已删除；仓库只保留 V4 主线（src/game、V4 UI、scripts/game-*.ts）。

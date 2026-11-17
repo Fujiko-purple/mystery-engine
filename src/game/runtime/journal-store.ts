@@ -6,19 +6,19 @@
  * - 浏览器默认：内存 cache + IndexedDB（mystery-v4-journals-v2）；
  * - IndexedDB 不可用：回退 localStorage（mystery-v4-journals-v1）。
  *
- * loadV4Journal 保持同步：app 启动时先 await initializeJournalStore()，
+ * loadGameJournal 保持同步：app 启动时先 await initializeJournalStore()，
  * 把 IndexedDB 中的 run 读进内存 cache；controller 恢复存档时直接读 cache。
  */
 
 import type { JournalCall, JournalEvent, JournalTurn } from '../governance/journal'
 
 /** 旧 localStorage 键：仅作 fallback / 迁移清理用 */
-export const V4_JOURNAL_STORAGE_KEY = 'mystery-v4-journals-v1'
-export const V4_JOURNAL_DB_NAME = 'mystery-v4-journals-v2'
-export const V4_JOURNAL_DB_VERSION = 1
-const V4_JOURNAL_DB_STORE = 'runs'
+export const JOURNAL_STORAGE_KEY = 'mystery-v4-journals-v1'
+export const JOURNAL_DB_NAME = 'mystery-v4-journals-v2'
+export const JOURNAL_DB_VERSION = 1
+const JOURNAL_DB_STORE = 'runs'
 
-export const V4_JOURNAL_MAX_RUNS = 8
+export const JOURNAL_MAX_RUNS = 8
 const MAX_CALLS = 160
 const MAX_TURNS = 100
 const MAX_EVENTS = 100
@@ -40,7 +40,7 @@ export interface StoredRunJournal {
   events: JournalEvent[]
 }
 
-export type V4JournalStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+export type JournalStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 interface StoredRunRecord extends StoredRunJournal {
   key: string
@@ -55,7 +55,7 @@ let cache: JournalDatabase | null = null
 let writeChain: Promise<void> = Promise.resolve()
 let storageError: string | null = null
 
-function defaultStorage(): V4JournalStorage | null {
+function defaultStorage(): JournalStorage | null {
   try {
     return typeof localStorage !== 'undefined' ? localStorage : null
   } catch {
@@ -131,10 +131,10 @@ export function trimJournal(bundle: JournalBundle): JournalBundle {
   }
 }
 
-function readDb(storage: V4JournalStorage | null): JournalDatabase {
+function readDb(storage: JournalStorage | null): JournalDatabase {
   if (!storage) return { version: 1, runs: {} }
   try {
-    const raw = storage.getItem(V4_JOURNAL_STORAGE_KEY)
+    const raw = storage.getItem(JOURNAL_STORAGE_KEY)
     if (!raw) return { version: 1, runs: {} }
     const parsed = JSON.parse(raw) as Partial<JournalDatabase>
     if (!parsed || parsed.version !== 1 || !parsed.runs || typeof parsed.runs !== 'object') {
@@ -162,7 +162,7 @@ function readDb(storage: V4JournalStorage | null): JournalDatabase {
 function pruneRuns(db: JournalDatabase): string[] {
   const keys = Object.keys(db.runs)
   const removed: string[] = []
-  while (keys.length > V4_JOURNAL_MAX_RUNS) {
+  while (keys.length > JOURNAL_MAX_RUNS) {
     const oldest = keys.shift()
     if (!oldest) break
     delete db.runs[oldest]
@@ -171,10 +171,10 @@ function pruneRuns(db: JournalDatabase): string[] {
   return removed
 }
 
-function persistLocalDb(storage: V4JournalStorage, db: JournalDatabase, key: string): boolean {
+function persistLocalDb(storage: JournalStorage, db: JournalDatabase, key: string): boolean {
   const payload = JSON.stringify(db)
   try {
-    storage.setItem(V4_JOURNAL_STORAGE_KEY, payload)
+    storage.setItem(JOURNAL_STORAGE_KEY, payload)
     return true
   } catch {
     // 体积超限：降级为不含 request/response 的调用摘要再试一次
@@ -189,7 +189,7 @@ function persistLocalDb(storage: V4JournalStorage, db: JournalDatabase, key: str
       })),
     }
     try {
-      storage.setItem(V4_JOURNAL_STORAGE_KEY, JSON.stringify(db))
+      storage.setItem(JOURNAL_STORAGE_KEY, JSON.stringify(db))
       return true
     } catch {
       return false
@@ -199,11 +199,11 @@ function persistLocalDb(storage: V4JournalStorage, db: JournalDatabase, key: str
 
 function openDb(factory: IDBFactory): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = factory.open(V4_JOURNAL_DB_NAME, V4_JOURNAL_DB_VERSION)
+    const request = factory.open(JOURNAL_DB_NAME, JOURNAL_DB_VERSION)
     request.onupgradeneeded = () => {
       const db = request.result
-      if (!db.objectStoreNames.contains(V4_JOURNAL_DB_STORE)) {
-        db.createObjectStore(V4_JOURNAL_DB_STORE, { keyPath: 'key' })
+      if (!db.objectStoreNames.contains(JOURNAL_DB_STORE)) {
+        db.createObjectStore(JOURNAL_DB_STORE, { keyPath: 'key' })
       }
     }
     request.onsuccess = () => resolve(request.result)
@@ -214,8 +214,8 @@ function openDb(factory: IDBFactory): Promise<IDBDatabase> {
 function idbGetAll(factory: IDBFactory): Promise<StoredRunRecord[]> {
   return new Promise((resolve, reject) => {
     void openDb(factory).then((db) => {
-      const tx = db.transaction(V4_JOURNAL_DB_STORE, 'readonly')
-      const request = tx.objectStore(V4_JOURNAL_DB_STORE).getAll()
+      const tx = db.transaction(JOURNAL_DB_STORE, 'readonly')
+      const request = tx.objectStore(JOURNAL_DB_STORE).getAll()
       request.onsuccess = () => {
         const rows = Array.isArray(request.result) ? request.result as StoredRunRecord[] : []
         tx.oncomplete = () => {
@@ -234,8 +234,8 @@ function idbGetAll(factory: IDBFactory): Promise<StoredRunRecord[]> {
 function idbApply(factory: IDBFactory, puts: StoredRunRecord[], deletes: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     void openDb(factory).then((db) => {
-      const tx = db.transaction(V4_JOURNAL_DB_STORE, 'readwrite')
-      const store = tx.objectStore(V4_JOURNAL_DB_STORE)
+      const tx = db.transaction(JOURNAL_DB_STORE, 'readwrite')
+      const store = tx.objectStore(JOURNAL_DB_STORE)
       for (const item of puts) store.put(item)
       for (const key of deletes) store.delete(key)
       tx.oncomplete = () => {
@@ -260,7 +260,7 @@ function idbApply(factory: IDBFactory, puts: StoredRunRecord[], deletes: string[
  * IndexedDB 不可用时回退读取旧 localStorage。
  */
 export async function initializeJournalStore(options: {
-  storage?: V4JournalStorage | null
+  storage?: JournalStorage | null
   indexedDB?: IDBFactory | null
   clearLegacyStorage?: boolean
 } = {}): Promise<void> {
@@ -283,7 +283,7 @@ export async function initializeJournalStore(options: {
     storageError = null
     if (options.clearLegacyStorage !== false) {
       try {
-        storage?.removeItem(V4_JOURNAL_STORAGE_KEY)
+        storage?.removeItem(JOURNAL_STORAGE_KEY)
       } catch {
         // 清理旧 key 失败不影响新存储
       }
@@ -295,11 +295,11 @@ export async function initializeJournalStore(options: {
   }
 }
 
-export function saveV4Journal(
+export function saveGameJournal(
   bundle: JournalBundle,
   caseInstanceId: string,
   runId: string,
-  options: { storage?: V4JournalStorage | null; now?: () => Date } = {},
+  options: { storage?: JournalStorage | null; now?: () => Date } = {},
 ): boolean {
   if (!caseInstanceId || !runId) return false
   const storage = options.storage === undefined ? defaultStorage() : options.storage
@@ -344,10 +344,10 @@ export function saveV4Journal(
   return true
 }
 
-export function loadV4Journal(
+export function loadGameJournal(
   caseInstanceId: string,
   runId: string,
-  options: { storage?: V4JournalStorage | null } = {},
+  options: { storage?: JournalStorage | null } = {},
 ): JournalBundle | null {
   const key = journalKey(caseInstanceId, runId)
   if (options.storage !== undefined) {
@@ -359,10 +359,10 @@ export function loadV4Journal(
   return item ? { calls: item.calls, turns: item.turns, events: item.events } : null
 }
 
-export function clearV4Journal(
+export function clearGameJournal(
   caseInstanceId: string,
   runId: string,
-  options: { storage?: V4JournalStorage | null } = {},
+  options: { storage?: JournalStorage | null } = {},
 ): void {
   const key = journalKey(caseInstanceId, runId)
   if (options.storage !== undefined) {

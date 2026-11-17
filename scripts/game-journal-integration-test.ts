@@ -20,13 +20,13 @@ import {
   appendJournalCall,
   chooseScene,
   confirmVerdict,
-  newV4Session,
+  newGameSession,
   prepareVerdict,
   recordJournalEvent,
   startGame,
   submitHypothesis,
-  type V4Callbacks,
-  type V4Session,
+  type GameCallbacks,
+  type GameSession,
 } from '../src/game/runtime/game-controller'
 import {
   buildRunJournal,
@@ -145,8 +145,8 @@ const blueprint: CaseBlueprint = {
   tropeFingerprint: { settingTag: '灯塔', mechanismTag: '伪造日志', twistTag: '旧事故' },
 }
 
-function fixtureSession(): V4Session {
-  const session = newV4Session()
+function fixtureSession(): GameSession {
+  const session = newGameSession()
   session.state.sceneOptions = [
     { caseName: '雾港日志案', sceneName: '灯塔客厅', sceneDesc: '海雾漫进窗缝。', genreHint: '悬疑' },
   ]
@@ -164,7 +164,7 @@ async function main(): Promise<void> {
   console.log('========== V4 运行记录接入测试 ==========\n')
 
   const session = fixtureSession()
-  const callbacks: V4Callbacks = {
+  const callbacks: GameCallbacks = {
     onCall: (call) => appendJournalCall(session, call),
   }
   recordJournalEvent(session, 'difficulty_select', '标准', { difficulty: '标准' })

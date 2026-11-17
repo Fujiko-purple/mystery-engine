@@ -33,16 +33,16 @@ import type { TranscriptEntry } from '../domain/transcript'
 import { isTranscriptStepType } from '../domain/transcript'
 
 /** localStorage 键：V4 独立命名空间，绝不与旧引擎 checkpoint 混存 */
-export const V4_CASE_STORAGE_KEY = 'mystery-v4-cases-v1'
+export const CASE_STORAGE_KEY = 'mystery-v4-cases-v1'
 
 /** 持久化格式版本（结构变更必须 +1，导入时严格比对） */
-export const V4_CASE_SCHEMA_VERSION = 1
+export const CASE_SCHEMA_VERSION = 1
 
 /* ------------------------------------------------------------------ */
 /* 存储与记录形状                                                      */
 /* ------------------------------------------------------------------ */
 
-export interface V4StorageLike {
+export interface StorageLike {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
   removeItem?(key: string): void
@@ -98,7 +98,7 @@ interface StoredDatabaseV4 {
 }
 
 /** 单案导出信封（跨浏览器携带） */
-export interface V4CaseExport {
+export interface CaseExport {
   schemaVersion: number
   exportedAt: string
   case: StoredCaseV4
@@ -141,9 +141,9 @@ export interface ImportCaseOptions {
   overwrite?: boolean
 }
 
-export interface V4CaseStoreOptions {
+export interface CaseStoreOptions {
   /** 缺省用 globalThis.localStorage（Node 测试请显式注入） */
-  storage?: V4StorageLike | null
+  storage?: StorageLike | null
   key?: string
   /** 构造时是否立即读取本地数据（默认 true） */
   autoLoad?: boolean
@@ -151,7 +151,7 @@ export interface V4CaseStoreOptions {
   overwriteGuard?: boolean
 }
 
-export interface V4LoadReport {
+export interface LoadReport {
   storageKey: string
   loaded: number
   skipped: number
@@ -182,7 +182,7 @@ export interface CaseStats {
 /* 错误                                                                */
 /* ------------------------------------------------------------------ */
 
-export type V4StoreErrorCode =
+export type StoreErrorCode =
   | 'case_not_found'
   | 'case_exists'
   | 'branch_not_found'
@@ -200,13 +200,13 @@ export type V4StoreErrorCode =
   /** 叙事步骤没有对应正文（会导致刷新后丢正文） */
   | 'missing_transcript'
 
-export class V4StoreError extends Error {
-  readonly code: V4StoreErrorCode
+export class StoreError extends Error {
+  readonly code: StoreErrorCode
   readonly details: string[]
 
-  constructor(code: V4StoreErrorCode, message: string, details: string[] = []) {
+  constructor(code: StoreErrorCode, message: string, details: string[] = []) {
     super(message)
-    this.name = 'V4StoreError'
+    this.name = 'StoreError'
     this.code = code
     this.details = details
   }
@@ -330,8 +330,8 @@ export function validateStoredCase(
 ): { ok: true; value: StoredCaseV4 } | { ok: false; errors: string[] } {
   const errors: string[] = []
   if (!isRecord(raw)) return { ok: false, errors: ['案件记录不是对象'] }
-  if (raw.schemaVersion !== V4_CASE_SCHEMA_VERSION) {
-    errors.push(`schemaVersion 必须是 ${V4_CASE_SCHEMA_VERSION}`)
+  if (raw.schemaVersion !== CASE_SCHEMA_VERSION) {
+    errors.push(`schemaVersion 必须是 ${CASE_SCHEMA_VERSION}`)
   }
   if (!isNonEmptyString(raw.caseInstanceId)) errors.push('caseInstanceId 非法')
   if (!isNonEmptyString(raw.caseName)) errors.push('caseName 非法')
@@ -462,7 +462,7 @@ export function validateStoredCase(
 function serializeRecord(record: CaseRecord): StoredCaseV4 {
   const instance = record.instance
   return {
-    schemaVersion: V4_CASE_SCHEMA_VERSION,
+    schemaVersion: CASE_SCHEMA_VERSION,
     caseInstanceId: instance.caseInstanceId,
     caseName: instance.caseName,
     caseType: instance.caseType,
@@ -483,7 +483,7 @@ function serializeRecord(record: CaseRecord): StoredCaseV4 {
       checkpoints: branch.checkpoints.map((checkpoint) => {
         if (checkpoint.stateSeq === undefined) {
           // 不变量：落进仓库的 checkpoint 必须有状态指针，否则重建时无法回填 gameState
-          throw new V4StoreError('invalid_payload', `checkpoint ${checkpoint.turnId} 缺少 stateSeq，无法落盘`)
+          throw new StoreError('invalid_payload', `checkpoint ${checkpoint.turnId} 缺少 stateSeq，无法落盘`)
         }
         return {
           turnId: checkpoint.turnId,
@@ -565,7 +565,7 @@ function cloneCheckpoint(instance: CaseInstance, checkpoint: TurnCheckpoint): Tu
  */
 function normalizeStateForCase(instance: CaseInstance, raw: GameState): GameState {
   if (raw.caseBlueprint != null && raw.caseBlueprint.caseId !== instance.blueprint.caseId) {
-    throw new V4StoreError(
+    throw new StoreError(
       'blueprint_mismatch',
       `checkpoint 状态引用了别的案件蓝图：${raw.caseBlueprint.caseId} ≠ ${instance.blueprint.caseId}`,
     )
@@ -575,8 +575,8 @@ function normalizeStateForCase(instance: CaseInstance, raw: GameState): GameStat
   return cloned
 }
 
-function defaultStorage(): V4StorageLike | null {
-  const candidate = (globalThis as { localStorage?: V4StorageLike }).localStorage
+function defaultStorage(): StorageLike | null {
+  const candidate = (globalThis as { localStorage?: StorageLike }).localStorage
   return candidate ?? null
 }
 
@@ -589,18 +589,18 @@ function defaultStorage(): V4StorageLike | null {
  * 所有写操作后立即落盘（fail-open：写失败只记录，不影响游戏）；
  * 读失败或损坏数据不会静默覆盖（见 overwriteGuard）。
  */
-export class V4CaseStore {
-  private readonly storage: V4StorageLike | null
+export class CaseStore {
+  private readonly storage: StorageLike | null
   private readonly key: string
   private readonly overwriteGuard: boolean
   private records = new Map<string, CaseRecord>()
-  private report: V4LoadReport
+  private report: LoadReport
   private persistBlocked = false
   private storageError: string | null = null
 
-  constructor(options: V4CaseStoreOptions = {}) {
+  constructor(options: CaseStoreOptions = {}) {
     this.storage = options.storage === undefined ? defaultStorage() : options.storage
-    this.key = options.key?.trim() || V4_CASE_STORAGE_KEY
+    this.key = options.key?.trim() || CASE_STORAGE_KEY
     this.overwriteGuard = options.overwriteGuard ?? true
     this.report = { storageKey: this.key, loaded: 0, skipped: 0, warnings: [], hasUnreadableStorage: false }
     if (options.autoLoad !== false) this.load()
@@ -620,7 +620,7 @@ export class V4CaseStore {
     return this.storageError
   }
 
-  getLoadReport(): V4LoadReport {
+  getLoadReport(): LoadReport {
     return { ...this.report, warnings: [...this.report.warnings] }
   }
 
@@ -688,22 +688,22 @@ export class V4CaseStore {
   createCaseInstance(blueprint: CaseBlueprint, options: CreateCaseOptions): CaseInstance {
     const blueprintErrors = validateBlueprint(blueprint)
     if (blueprintErrors.length > 0) {
-      throw new V4StoreError('invalid_blueprint', '蓝图不合法：' + blueprintErrors.join('；'), blueprintErrors)
+      throw new StoreError('invalid_blueprint', '蓝图不合法：' + blueprintErrors.join('；'), blueprintErrors)
     }
     const runId = options.runId?.trim()
-    if (!runId) throw new V4StoreError('manifest_mismatch', 'createCaseInstance 需要非空 runId')
+    if (!runId) throw new StoreError('manifest_mismatch', 'createCaseInstance 需要非空 runId')
     if (options.manifest.runId !== runId) {
-      throw new V4StoreError('manifest_mismatch', `manifest.runId(${options.manifest.runId}) 与 runId(${runId}) 不一致`)
+      throw new StoreError('manifest_mismatch', `manifest.runId(${options.manifest.runId}) 与 runId(${runId}) 不一致`)
     }
     const caseInstanceId = options.caseInstanceId?.trim() || makeId('case')
     if (options.manifest.caseInstanceId && options.manifest.caseInstanceId !== caseInstanceId) {
-      throw new V4StoreError(
+      throw new StoreError(
         'manifest_mismatch',
         `manifest.caseInstanceId(${options.manifest.caseInstanceId}) 与 caseInstanceId(${caseInstanceId}) 不一致`,
       )
     }
     if (this.records.has(caseInstanceId)) {
-      throw new V4StoreError('case_exists', `案件已存在：${caseInstanceId}`)
+      throw new StoreError('case_exists', `案件已存在：${caseInstanceId}`)
     }
     this.assertWritable()
     const createdAt = options.createdAt ?? new Date().toISOString()
@@ -764,13 +764,13 @@ export class V4CaseStore {
     const branch = this.branchOf(record, branchId)
     const errors = validateCheckpointCore(checkpoint)
     if (errors.length > 0) {
-      throw new V4StoreError('invalid_checkpoint', 'checkpoint 不合法：' + errors.join('；'), errors)
+      throw new StoreError('invalid_checkpoint', 'checkpoint 不合法：' + errors.join('；'), errors)
     }
     if (branch.checkpoints.some((item) => item.turnId === checkpoint.turnId)) {
-      throw new V4StoreError('duplicate_turn', `分支 ${branchId} 已有 turnId=${checkpoint.turnId}`)
+      throw new StoreError('duplicate_turn', `分支 ${branchId} 已有 turnId=${checkpoint.turnId}`)
     }
     if (checkpoint.parentTurnId !== null && !this.hasTurn(record, checkpoint.parentTurnId)) {
-      throw new V4StoreError('unknown_parent', `parentTurnId 找不到：${checkpoint.parentTurnId}`)
+      throw new StoreError('unknown_parent', `parentTurnId 找不到：${checkpoint.parentTurnId}`)
     }
     const journalBefore = record.journal.length
     const transcriptBefore = branch.transcript.length
@@ -783,7 +783,7 @@ export class V4CaseStore {
       let journalSeq: number | undefined
       if (transcriptEntry) {
         if (transcriptEntry.turnId !== checkpoint.turnId) {
-          throw new V4StoreError('turn_id_mismatch', 'transcriptEntry.turnId(' + transcriptEntry.turnId + ') 与 checkpoint.turnId(' + checkpoint.turnId + ') 不一致')
+          throw new StoreError('turn_id_mismatch', 'transcriptEntry.turnId(' + transcriptEntry.turnId + ') 与 checkpoint.turnId(' + checkpoint.turnId + ') 不一致')
         }
         journalSeq = this.appendTranscriptInternal(record, branch, transcriptEntry, false)
         appendedTranscript = true
@@ -795,7 +795,7 @@ export class V4CaseStore {
       normalizedState = normalizeStateForCase(record.instance, checkpoint.gameState)
       if (journalSeq === undefined && NARRATIVE_STEP_TYPES.includes(checkpoint.stepType)) {
         // 叙事步骤必须指到真实正文：否则刷新重建时这段正文无处可取（静默丢文）
-        throw new V4StoreError(
+        throw new StoreError(
           'missing_transcript',
           '叙事步骤 ' + checkpoint.stepType + ' 缺少对应 transcript 正文（turnId=' + checkpoint.turnId + '）',
         )
@@ -842,7 +842,7 @@ export class V4CaseStore {
   /** 设置分支终局状态（win/lose/social_fail/abandoned） */
   setBranchStatus(handle: CaseHandle, branchId: string, status: BranchStatus): Branch {
     if (!isBranchStatus(status)) {
-      throw new V4StoreError('invalid_payload', `分支状态非法：${String(status)}`)
+      throw new StoreError('invalid_payload', `分支状态非法：${String(status)}`)
     }
     const record = this.resolve(handle)
     const branch = this.branchOf(record, branchId)
@@ -865,21 +865,21 @@ export class V4CaseStore {
     const record = this.resolve(handle)
     const instance = record.instance
     const runId = newRunId?.trim()
-    if (!runId) throw new V4StoreError('manifest_mismatch', 'forkBranch 需要非空 newRunId')
+    if (!runId) throw new StoreError('manifest_mismatch', 'forkBranch 需要非空 newRunId')
     if (Object.values(instance.branches).some((branch) => branch.runId === runId)) {
-      throw new V4StoreError('branch_exists', `runId 已被本案件占用：${runId}`)
+      throw new StoreError('branch_exists', `runId 已被本案件占用：${runId}`)
     }
     const found = this.findCheckpoint(record, fromTurnId)
-    if (!found) throw new V4StoreError('turn_not_found', `找不到 checkpoint：${fromTurnId}`)
+    if (!found) throw new StoreError('turn_not_found', `找不到 checkpoint：${fromTurnId}`)
     const { branch: source, checkpoint } = found
     if (options.manifest && options.manifest.runId !== runId) {
-      throw new V4StoreError(
+      throw new StoreError(
         'manifest_mismatch',
         `options.manifest.runId(${options.manifest.runId}) 与 newRunId(${runId}) 不一致`,
       )
     }
     if (options.branchId && instance.branches[options.branchId]) {
-      throw new V4StoreError('branch_exists', `分支已存在：${options.branchId}`)
+      throw new StoreError('branch_exists', `分支已存在：${options.branchId}`)
     }
     const branchId = options.branchId?.trim() || makeId('branch')
     const manifest: RunManifest = {
@@ -917,10 +917,10 @@ export class V4CaseStore {
 
   /* ---------------- 导出 / 导入 ---------------- */
 
-  exportCase(handle: CaseHandle): V4CaseExport {
+  exportCase(handle: CaseHandle): CaseExport {
     const record = this.resolve(handle)
     return {
-      schemaVersion: V4_CASE_SCHEMA_VERSION,
+      schemaVersion: CASE_SCHEMA_VERSION,
       exportedAt: new Date().toISOString(),
       case: serializeRecord(record),
     }
@@ -937,17 +937,17 @@ export class V4CaseStore {
       try {
         raw = JSON.parse(payload)
       } catch (error) {
-        throw new V4StoreError('invalid_payload', '导入内容不是合法 JSON：' + messageOf(error))
+        throw new StoreError('invalid_payload', '导入内容不是合法 JSON：' + messageOf(error))
       }
     }
     const caseRaw = isRecord(raw) && 'case' in raw ? (raw as { case: unknown }).case : raw
     const checked = validateStoredCase(caseRaw)
     if (!checked.ok) {
-      throw new V4StoreError('invalid_payload', '导入案件不合法：' + checked.errors.join('；'), checked.errors)
+      throw new StoreError('invalid_payload', '导入案件不合法：' + checked.errors.join('；'), checked.errors)
     }
     const stored = checked.value
     if (this.records.has(stored.caseInstanceId) && !options.overwrite) {
-      throw new V4StoreError('case_exists', `案件已存在：${stored.caseInstanceId}（需要覆盖请显式传 overwrite）`)
+      throw new StoreError('case_exists', `案件已存在：${stored.caseInstanceId}（需要覆盖请显式传 overwrite）`)
     }
     this.assertWritable()
     const record = deserializeRecord(stored)
@@ -959,8 +959,8 @@ export class V4CaseStore {
   /* ---------------- 加载 / 落盘 ---------------- */
 
   /** 从 storage 读取（替换内存内容）。返回逐条隔离报告 */
-  load(): V4LoadReport {
-    const report: V4LoadReport = {
+  load(): LoadReport {
+    const report: LoadReport = {
       storageKey: this.key,
       loaded: 0,
       skipped: 0,
@@ -1048,7 +1048,7 @@ export class V4CaseStore {
 
   private assertWritable(): void {
     if (!this.willBlockWrite()) return
-    throw new V4StoreError(
+    throw new StoreError(
       'storage_blocked',
       `本地 ${this.key} 已有无法解析的案件数据，拒绝用空内存覆盖；请先导出/清理后重试`,
     )
@@ -1068,7 +1068,7 @@ export class V4CaseStore {
     }
     try {
       const database: StoredDatabaseV4 = {
-        schemaVersion: V4_CASE_SCHEMA_VERSION,
+        schemaVersion: CASE_SCHEMA_VERSION,
         savedAt: new Date().toISOString(),
         cases: [...this.records.values()].map((record) => serializeRecord(record)),
       }
@@ -1090,13 +1090,13 @@ export class V4CaseStore {
   private resolve(handle: CaseHandle): CaseRecord {
     const id = typeof handle === 'string' ? handle : handle.caseInstanceId
     const record = this.records.get(id)
-    if (!record) throw new V4StoreError('case_not_found', `案件不存在：${id}`)
+    if (!record) throw new StoreError('case_not_found', `案件不存在：${id}`)
     return record
   }
 
   private branchOf(record: CaseRecord, branchId: string): Branch {
     const branch = record.instance.branches[branchId]
-    if (!branch) throw new V4StoreError('branch_not_found', `分支不存在：${branchId}`)
+    if (!branch) throw new StoreError('branch_not_found', `分支不存在：${branchId}`)
     return branch
   }
 
@@ -1125,10 +1125,10 @@ export class V4CaseStore {
   private appendTranscriptInternal(record: CaseRecord, branch: Branch, entry: TranscriptEntry, persist = true): number {
     const errors = validateTranscriptEntry(entry)
     if (errors.length > 0) {
-      throw new V4StoreError('invalid_payload', 'transcriptEntry 不合法：' + errors.join('；'), errors)
+      throw new StoreError('invalid_payload', 'transcriptEntry 不合法：' + errors.join('；'), errors)
     }
     if (record.journal.some((item) => item.turnId === entry.turnId)) {
-      throw new V4StoreError('duplicate_turn', `案件 journal 已有 turnId=${entry.turnId}`)
+      throw new StoreError('duplicate_turn', `案件 journal 已有 turnId=${entry.turnId}`)
     }
     const seq = record.journal.length
     const stored: TranscriptEntry = { ...entry }
@@ -1151,14 +1151,14 @@ export class V4CaseStore {
 }
 
 /** 默认仓库：首次调用才创建（避免模块导入即读 localStorage） */
-let defaultStore: V4CaseStore | null = null
+let defaultStore: CaseStore | null = null
 
-export function getV4CaseStore(): V4CaseStore {
-  if (!defaultStore) defaultStore = new V4CaseStore()
+export function getCaseStore(): CaseStore {
+  if (!defaultStore) defaultStore = new CaseStore()
   return defaultStore
 }
 
 /** 测试/多实例场景用工厂，避免污染默认单例 */
-export function createV4CaseStore(options: V4CaseStoreOptions = {}): V4CaseStore {
-  return new V4CaseStore(options)
+export function createCaseStore(options: CaseStoreOptions = {}): CaseStore {
+  return new CaseStore(options)
 }

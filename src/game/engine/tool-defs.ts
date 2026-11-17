@@ -12,7 +12,7 @@ export type JsonSchema = {
   [key: string]: unknown
 }
 
-export interface V4ToolDef {
+export interface GameToolDef {
   type: 'function'
   function: {
     name: ToolName
@@ -376,7 +376,7 @@ const riskDeltaSchema = objectSchema(
 const optionListSchema = (description: string, minItems: number, maxItems: number): JsonSchema =>
   arraySchema(stringSchema('纯文本行动建议，不带 cost 字段', { minLength: 1 }), description, { minItems, maxItems })
 
-const setSceneOptionsTool: V4ToolDef = {
+const setSceneOptionsTool: GameToolDef = {
   type: 'function',
   function: {
     name: 'set_scene_options',
@@ -405,7 +405,7 @@ const setSceneOptionsTool: V4ToolDef = {
   },
 }
 
-const saveCaseOutlineTool: V4ToolDef = {
+const saveCaseOutlineTool: GameToolDef = {
   type: 'function',
   function: {
     name: 'save_case_outline',
@@ -414,7 +414,7 @@ const saveCaseOutlineTool: V4ToolDef = {
   },
 }
 
-const startGameTool: V4ToolDef = {
+const startGameTool: GameToolDef = {
   type: 'function',
   function: {
     name: 'start_game',
@@ -435,7 +435,7 @@ const startGameTool: V4ToolDef = {
   },
 }
 
-const submitTurnTool: V4ToolDef = {
+const submitTurnTool: GameToolDef = {
   type: 'function',
   function: {
     name: 'submit_turn',
@@ -460,7 +460,7 @@ const submitTurnTool: V4ToolDef = {
   },
 }
 
-const feedbackMindPalaceTool: V4ToolDef = {
+const feedbackMindPalaceTool: GameToolDef = {
   type: 'function',
   function: {
     name: 'feedback_mind_palace',
@@ -476,7 +476,7 @@ const feedbackMindPalaceTool: V4ToolDef = {
   },
 }
 
-const submitVerdictTool: V4ToolDef = {
+const submitVerdictTool: GameToolDef = {
   type: 'function',
   function: {
     name: 'submit_verdict',
@@ -500,7 +500,7 @@ const submitVerdictTool: V4ToolDef = {
   },
 }
 
-export const TOOL_DEFS: readonly V4ToolDef[] = [
+export const TOOL_DEFS: readonly GameToolDef[] = [
   setSceneOptionsTool,
   saveCaseOutlineTool,
   startGameTool,
@@ -533,6 +533,6 @@ export function isToolAllowed(stage: string, toolName: string): boolean {
   return (STAGE_TOOL_WHITELIST[stage] ?? []).includes(toolName as ToolName)
 }
 
-export function getToolDef(toolName: ToolName): V4ToolDef | undefined {
+export function getToolDef(toolName: ToolName): GameToolDef | undefined {
   return TOOL_DEFS.find((tool) => tool.function.name === toolName)
 }

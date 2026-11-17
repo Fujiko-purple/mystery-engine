@@ -9,14 +9,14 @@
 
 ## 0. 结论速览
 
-1. **当前仓库正在迁移到 V4**：`src/v4/domain|engine` 已有基础实现，但 V4 controller/UI/正式 E2E 尚未完成；现有 `scripts/e2e-final-engine.ts` 等仍是旧 AP 架构（`ap/maxAp/clues/accuseWithClaim/final-call`）。本矩阵是 V4 验收入口，不能拿旧脚本结果冒充 V4。
+1. **当前仓库正在迁移到 V4**：`src/game/domain|engine` 已有基础实现，但 V4 controller/UI/正式 E2E 尚未完成；现有 `scripts/e2e-final-engine.ts` 等仍是旧 AP 架构（`ap/maxAp/clues/accuseWithClaim/final-call`）。本矩阵是 V4 验收入口，不能拿旧脚本结果冒充 V4。
 2. **V4 终局字段是 `ending.outcome`**：`win | lose_wrong_target | lose_insufficient | social_fail`。旧脚本的 `ending.result` 必须全部替换。
 3. **真实模型全链路 = fixture 蓝图 + 真实 LLM 叙事/裁决**：固定 `CaseBlueprint` 保证 win/lose/风险边界可重复；场景生成、真相生成/审查由独立 live smoke 覆盖。否则模型每次生成不同 NPC/证据 ID，无法稳定断言。
 4. **本矩阵共 22 个场景**：10 个核心全链路（含 25 回合、Turn 3 分支）、7 个稳定性/对抗（其中 500/断网合并为一个场景的双变体）、4 个可观测性/UI，另有 1 个 live smoke。
 5. **旧签收不能继承**：`docs/qa-e2e-final-signoff.md` 记录 lose 13/13 通过，但 win 在数据层/flow 重构后复测未通过（真实模型未稳定登记 required 证据）。V4 的 win 必须重新跑通。
 6. **失败即失败**：任一 P0 断言失败、未捕获异常、回滚后 hash 不一致，都不得写成「通过」；模型不稳定只允许同 seed 重跑一次，仍失败即签收失败。
 
-> 写作时已存在的基础模块：`src/v4/domain/{blueprint,state,checkpoint,transcript}.ts`、`src/v4/engine/{projection,state-reducer,state-sync,tool-defs,prompt-builder}.ts`、`src/v4/runtime/transaction.ts`、`src/v4/governance/journal.ts`；controller/pipeline/LLM gateway/UI 尚未完成。本矩阵按完整 V4 契约编写，不按当前半成品打折。
+> 写作时已存在的基础模块：`src/game/domain/{blueprint,state,checkpoint,transcript}.ts`、`src/game/engine/{projection,state-reducer,state-sync,tool-defs,prompt-builder}.ts`、`src/game/runtime/transaction.ts`、`src/game/governance/journal.ts`；controller/pipeline/LLM gateway/UI 尚未完成。本矩阵按完整 V4 契约编写，不按当前半成品打折。
 
 ---
 
@@ -95,10 +95,10 @@
 
 | 层 | 名称 | 覆盖 | 命令 | 预计耗时 | 失败判定 |
 |---|---|---|---|---|---|
-| L0 | 纯单测 | 投影 L0–L3、状态归约、Risk、证据去重、硬边界、State-Sync 纯函数、事务回滚、fixture 契约、分支快照 | `npm run typecheck:all && npm test`；新增 `npx tsx scripts/v4-domain-test.ts`、`v4-state-sync-test.ts` | < 60s | 任一断言 false 或测试进程非 0 退出 |
-| L1 | mock LLM 集成 | 漏调 submit_turn、漏填 unlockedEvidenceIds、500、超时、断网、非法 JSON；调用计划与回滚 | `npx tsx scripts/v4-mock-integration.ts` | 30–90s | mock 调用计划不符、回滚 hash/长度不一致、错误码不符、未捕获异常 |
-| L2 | 真实模型 smoke | live 场景生成 → truth/review → opening → 2 个真实回合；不要求 win | `npx tsx scripts/v4-e2e.ts smoke --real` | 5–12 分钟 | 蓝图 schema/审查 PASS、phase/transcript/调用记录任一失败；15 分钟超时 |
-| L3 | 真实模型全链路 | 第 5–8 节全部场景（fixture 注入保证可判） | `npx tsx scripts/v4-e2e.ts full --real --scenario <id>` 或 `--all` | 单场景 8–25 分钟；25 回合 35–60 分钟；全矩阵 2–4 小时 | 任一 P0/P1 结构化断言失败、超时、无法回滚、证据包缺断言 |
+| L0 | 纯单测 | 投影 L0–L3、状态归约、Risk、证据去重、硬边界、State-Sync 纯函数、事务回滚、fixture 契约、分支快照 | `npm run typecheck:all && npm test`；新增 `npx tsx scripts/game-domain-test.ts`、`v4-state-sync-test.ts` | < 60s | 任一断言 false 或测试进程非 0 退出 |
+| L1 | mock LLM 集成 | 漏调 submit_turn、漏填 unlockedEvidenceIds、500、超时、断网、非法 JSON；调用计划与回滚 | `npx tsx scripts/game-mock-integration.ts` | 30–90s | mock 调用计划不符、回滚 hash/长度不一致、错误码不符、未捕获异常 |
+| L2 | 真实模型 smoke | live 场景生成 → truth/review → opening → 2 个真实回合；不要求 win | `npx tsx scripts/game-e2e.ts smoke --real` | 5–12 分钟 | 蓝图 schema/审查 PASS、phase/transcript/调用记录任一失败；15 分钟超时 |
+| L3 | 真实模型全链路 | 第 5–8 节全部场景（fixture 注入保证可判） | `npx tsx scripts/game-e2e.ts full --real --scenario <id>` 或 `--all` | 单场景 8–25 分钟；25 回合 35–60 分钟；全矩阵 2–4 小时 | 任一 P0/P1 结构化断言失败、超时、无法回滚、证据包缺断言 |
 
 L2 通过不能替代 L3；L3 全矩阵可并行 2 个 worker，但同一端点有速率限制时必须串行，避免 429 误判为产品失败。
 
@@ -477,12 +477,12 @@ Mock：截断 JSON、unlockedEvidenceIds 类型错误、空 body。
 
 | 文件 | 职责 |
 |---|---|
-| `scripts/v4-e2e-lib.ts` | 环境、fixture 加载/校验、内存 storage、session、断言、报告、分支/刷新/导入辅助 |
-| `scripts/v4-e2e.ts` | CLI runner：smoke/full/mock + --scenario/--all/--real |
-| `scripts/v4-mock-integration.ts` | L1：注入 ChatTransport，覆盖 7.1–7.7 |
-| `scripts/v4-domain-test.ts` | L0：V4 domain/projection/risk/evidence/state-sync 纯单测 |
+| `scripts/game-e2e-lib.ts` | 环境、fixture 加载/校验、内存 storage、session、断言、报告、分支/刷新/导入辅助 |
+| `scripts/game-e2e.ts` | CLI runner：smoke/full/mock + --scenario/--all/--real |
+| `scripts/game-mock-integration.ts` | L1：注入 ChatTransport，覆盖 7.1–7.7 |
+| `scripts/game-domain-test.ts` | L0：V4 domain/projection/risk/evidence/state-sync 纯单测 |
 | `scripts/fixtures/v4/*.json` | 第 5 节 fixture |
-| `scripts/v4-ui-bubble-check.ts` | E2E-21：CDP 渲染断行核对（可选独立） |
+| `scripts/game-ui-bubble-check.ts` | E2E-21：CDP 渲染断行核对（可选独立） |
 
 ### 10.2 v4-e2e-lib.ts 关键类型
 
@@ -584,22 +584,22 @@ npm run build
 
 ```bash
 # 1) 冒烟：live 生成链路
-npx tsx scripts/v4-e2e.ts smoke --real
+npx tsx scripts/game-e2e.ts smoke --real
 
 # 2) 核心 P0
-npx tsx scripts/v4-e2e.ts full --real --scenario V4-E2E-01
-npx tsx scripts/v4-e2e.ts full --real --scenario V4-E2E-02
-npx tsx scripts/v4-e2e.ts full --real --scenario V4-E2E-03
-npx tsx scripts/v4-e2e.ts full --real --scenario V4-E2E-04
-npx tsx scripts/v4-e2e.ts full --real --scenario V4-E2E-05
-npx tsx scripts/v4-e2e.ts full --real --scenario V4-E2E-08
-npx tsx scripts/v4-e2e.ts full --real --scenario V4-E2E-09
+npx tsx scripts/game-e2e.ts full --real --scenario V4-E2E-01
+npx tsx scripts/game-e2e.ts full --real --scenario V4-E2E-02
+npx tsx scripts/game-e2e.ts full --real --scenario V4-E2E-03
+npx tsx scripts/game-e2e.ts full --real --scenario V4-E2E-04
+npx tsx scripts/game-e2e.ts full --real --scenario V4-E2E-05
+npx tsx scripts/game-e2e.ts full --real --scenario V4-E2E-08
+npx tsx scripts/game-e2e.ts full --real --scenario V4-E2E-09
 
 # 3) 稳定性/可观测/长局
-npx tsx scripts/v4-e2e.ts mock
-npx tsx scripts/v4-e2e.ts full --real --scenario V4-E2E-10
-npx tsx scripts/v4-e2e.ts full --real --scenario V4-E2E-18
-npx tsx scripts/v4-e2e.ts full --real --scenario V4-E2E-20
+npx tsx scripts/game-e2e.ts mock
+npx tsx scripts/game-e2e.ts full --real --scenario V4-E2E-10
+npx tsx scripts/game-e2e.ts full --real --scenario V4-E2E-18
+npx tsx scripts/game-e2e.ts full --real --scenario V4-E2E-20
 ```
 
 ### 11.3 签收表
@@ -630,7 +630,7 @@ npx tsx scripts/v4-e2e.ts full --real --scenario V4-E2E-20
 3. **0 NPC 日常的「无凶手字样」**：模型正文可能误用词；本矩阵先硬约束 UI 术语/选项/结局标题，正文用禁止剧透与术语抽检（P1），失败记录为待修提示词，不伪造通过。
 4. **25 回合上下文**：如果模型窗口不足，V4 只允许提示/折叠，不允许静默摘要；E2E-10 必须记录上下文占用与是否触发保护。
 5. **真实模型成本/时长**：全矩阵串行 2–4 小时；只允许网络限流重跑一次；不要把 429 当产品失败，也不要为省时间跳过 P0。
-6. **V4 仍在实现中**：`src/v4/domain|engine` 已有基础模块，但 controller/UI/正式 E2E 尚未完成；在 V4 全链路可运行前，任何现有 `e2e-final-engine.ts` 结果都只能证明旧链路，不能证明 V4。
+6. **V4 仍在实现中**：`src/game/domain|engine` 已有基础模块，但 controller/UI/正式 E2E 尚未完成；在 V4 全链路可运行前，任何现有 `e2e-final-engine.ts` 结果都只能证明旧链路，不能证明 V4。
 
 ---
 

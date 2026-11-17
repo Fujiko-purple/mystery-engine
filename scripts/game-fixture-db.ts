@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { __setChatTransportForTest } from '../src/game/runtime/llm-http'
-import { createV4CaseStore } from '../src/game/runtime/checkpoints'
-import { newV4Session, generateBlueprint, startGame, act } from '../src/game/runtime/game-controller'
+import { createCaseStore } from '../src/game/runtime/checkpoints'
+import { newGameSession, generateBlueprint, startGame, act } from '../src/game/runtime/game-controller'
 import type { CaseBlueprint } from '../src/game/domain/blueprint'
 
 const bp: CaseBlueprint = {
@@ -26,8 +26,8 @@ const bp: CaseBlueprint = {
 
 const fake = new Map<string, string>()
 const storage = { getItem: (key: string) => fake.get(key) ?? null, setItem: (key: string, value: string) => { fake.set(key, value) }, removeItem: (key: string) => { fake.delete(key) } }
-const store = createV4CaseStore({ storage, autoLoad: false })
-const session = newV4Session()
+const store = createCaseStore({ storage, autoLoad: false })
+const session = newGameSession()
 session.store = store
 session.selectedCaseName = bp.caseName
 session.state = { ...session.state, phase: 'difficulty-select', sceneName: bp.premise.sceneName, sceneDesc: bp.premise.sceneDesc }

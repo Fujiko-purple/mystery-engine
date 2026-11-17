@@ -8,10 +8,10 @@
 
 > 这一节是当前真实状态。V2/AP 章节保留为历史设计记录；与本节冲突时以本节、`docs/V4全链路运行文档.md` 和代码为准。
 
-- **V4 已接管入口**：`src/main.tsx` -> `src/v4/ui/V4App.tsx`。旧 V2 引擎/旧 UI/旧测试已物理删除；仓库只保留 V4 主线。
+- **V4 已接管入口**：`src/main.tsx` -> `src/game/ui/App.tsx`。旧 V2 引擎/旧 UI/旧测试已物理删除；仓库只保留 V4 主线。
 - **无 AP**：改为全局 `risk`（简单 4 / 标准 3 / 困难 2）+ NPC 态度（配合/戒备/敌对/已离开）；常规探索不扣分，只有无据污蔑、威胁、破坏现场等明确踩线才升高。
 - **6 个原子工具**：`set_scene_options` / `save_case_outline` / `start_game` / `submit_turn` / `feedback_mind_palace` / `submit_verdict`。
-- **四层视野**：PlayerView（零剧透）/ NarratorStatic+NarratorTurn / Reviewer / Judge；投影在 `src/v4/engine/projection.ts`。
+- **四层视野**：PlayerView（零剧透）/ NarratorStatic+NarratorTurn / Reviewer / Judge；投影在 `src/game/engine/projection.ts`。
 - **干净上下文**：system 固定 + 历史只含「玩家原文 -> AI 正文」+ 当前盘面单独注入；不夹带旧工具 JSON/options/状态快照。
 - **State-Sync 兜底**：漏调 submit_turn、漏填证据 ID、漏填 NPC/risk 增量时自动补丁，不丢好正文。
 - **案件/分支仓库**：`mystery-v4-cases-v1`，长文只存一份、state 去重、任意 checkpoint fork、导出/导入。
@@ -24,7 +24,7 @@
 ### 已知边界（不是阻塞项）
 
 - 旧 AP 工具与旧 UI 死代码尚未物理删除。
-- 旧治理中心「提示词 / Schema / 运行记录」仍指向 V2 注册表；V4 提示词读取已走 `src/v4/prompts`。
+- 旧治理中心「提示词 / Schema / 运行记录」仍指向 V2 注册表；V4 提示词读取已走 `src/game/prompts`。
 - 真实模型生成一局需要数分钟（真相生成/审查/修正都是推理调用）；界面会显示当前阶段，不设任意输出上限。
 
 ---
@@ -477,4 +477,4 @@ UI 与渲染 / 网络代理与外部服务 / 数据归档 / 工程与工具链�
 *项目状态：V4 主线已完成；V2/AP 旧引擎、旧 UI、旧测试已物理删除；`npm test` 仅跑 V4 测试链。*
 
 
-> V4 主线清理（2026-11-16）：V2/AP 旧引擎、旧 UI 与旧测试已物理删除；当前仓库只保留 V4（src/v4、V4 UI、scripts/v4-*.ts），上文旧路径/命令仅作历史记录。
+> V4 主线清理（2026-11-16）：V2/AP 旧引擎、旧 UI 与旧测试已物理删除；当前仓库只保留 V4（src/game、V4 UI、scripts/game-*.ts），上文旧路径/命令仅作历史记录。

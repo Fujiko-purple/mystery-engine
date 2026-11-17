@@ -2,7 +2,7 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInitialGameState } from '../src/game/domain/state'
 import type { CaseBlueprint } from '../src/game/domain/blueprint'
-import { newV4Session, startGame, act } from '../src/game/runtime/game-controller'
+import { newGameSession, startGame, act } from '../src/game/runtime/game-controller'
 
 const keyData = JSON.parse(readFileSync(process.env.V4_KEY_FILE ?? 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json', 'utf8')) as { keys?: Array<{ secret?: string; enabled?: boolean }> }
 const secret = keyData.keys?.find((item) => item.enabled && item.secret)?.secret
@@ -24,7 +24,7 @@ const bp: CaseBlueprint = {
   tropeFingerprint: { settingTag: '旧书店', mechanismTag: '日期涂改', twistTag: '面子' },
 }
 
-const session = newV4Session()
+const session = newGameSession()
 session.blueprint = bp
 session.selectedCaseName = bp.caseName
 session.state = createInitialGameState(bp, '困难') // maxRisk=2

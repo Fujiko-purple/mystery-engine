@@ -7,7 +7,7 @@ import { loadPromptContentFiles } from '../runtime/prompt-content'
 import { Lobby, SceneSelect, DifficultySelect } from './Screens'
 import { Game } from './Game'
 import { Hud, ErrorBanner, Thinking } from './Hud'
-import { V4VerdictModal, V4ReasoningModal, V4TimelineModal, V4ArchiveModal, V4EndingModal, V4RunLogModal } from './Modals'
+import { VerdictModal, ReasoningModal, TimelineModal, ArchiveModal, EndingModal, RunLogModal } from './Modals'
 import { ProcessPanel } from './ProcessPanel'
 
 export function App() {
@@ -26,7 +26,7 @@ export function App() {
   useEffect(() => {
     let cancelled = false
     void (async () => {
-      // 先 hydrate IndexedDB journal，再 restoreLatest；controller 的 loadV4Journal 是同步 cache。
+      // 先 hydrate IndexedDB journal，再 restoreLatest；controller 的 loadGameJournal 是同步 cache。
       await initializeJournalStore()
       await loadPromptContentFiles()
       if (cancelled) return
@@ -55,13 +55,13 @@ export function App() {
       {phase === 'scene-select' && <SceneSelect />}
       {phase === 'difficulty-select' && <DifficultySelect />}
       {inGame && <Game onReasoning={() => setReasoningOpen(true)} onVerdict={() => setVerdictOpen(true)} onTimeline={() => setTimelineOpen(true)} onArchive={() => setArchiveOpen(true)} onEnding={() => setEndingOpen(true)} onLog={() => setLogOpen(true)} />}
-      <V4ReasoningModal open={reasoningOpen} onClose={() => setReasoningOpen(false)} />
-      <V4VerdictModal open={verdictOpen} onClose={() => setVerdictOpen(false)} />
-      <V4TimelineModal open={timelineOpen} onClose={() => setTimelineOpen(false)} />
-      <V4ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
-      <V4RunLogModal open={logOpen} onClose={() => setLogOpen(false)} />
+      <ReasoningModal open={reasoningOpen} onClose={() => setReasoningOpen(false)} />
+      <VerdictModal open={verdictOpen} onClose={() => setVerdictOpen(false)} />
+      <TimelineModal open={timelineOpen} onClose={() => setTimelineOpen(false)} />
+      <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
+      <RunLogModal open={logOpen} onClose={() => setLogOpen(false)} />
       <ProcessPanel open={processOpen} onClose={() => setProcessOpen(false)} />
-      <V4EndingModal open={endingOpen && phase === 'ended'} onClose={() => setEndingOpen(false)} onTimeline={() => setTimelineOpen(true)} />
+      <EndingModal open={endingOpen && phase === 'ended'} onClose={() => setEndingOpen(false)} onTimeline={() => setTimelineOpen(true)} />
     </Background>
   )
 }

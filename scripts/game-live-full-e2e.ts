@@ -19,7 +19,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import {
-  newV4Session,
+  newGameSession,
   requestSceneOptions,
   chooseScene,
   generateBlueprint,
@@ -27,8 +27,8 @@ import {
   act,
   prepareVerdict,
   confirmVerdict,
-  type V4Callbacks,
-  type V4Session,
+  type GameCallbacks,
+  type GameSession,
 } from '../src/game/runtime/game-controller'
 import type { AccessPath, CaseBlueprint, Difficulty, KeyEvidence } from '../src/game/domain/blueprint'
 import type { EndingOutcome } from '../src/game/domain/state'
@@ -240,13 +240,13 @@ function difficultyFromEnv(): Difficulty {
   return (DIFFICULTIES as readonly string[]).includes(raw) ? raw as Difficulty : '标准'
 }
 
-function phaseOf(session: V4Session): string {
+function phaseOf(session: GameSession): string {
   const phase = String(session.state.phase)
   phaseHistory.push(phase)
   return phase
 }
 
-function discoveredIds(session: V4Session): string[] {
+function discoveredIds(session: GameSession): string[] {
   return Object.keys(session.state.discoveredEvidence)
 }
 
@@ -284,7 +284,7 @@ function makeClaim(blueprint: CaseBlueprint, cited: string[]): string {
   return '我指认' + blueprint.verdictSpec.target + '。' + blueprint.verdictSpec.coreConclusion + '。关键依据：' + (titles.join('、') || '目前掌握的线索') + '。'
 }
 
-function assertV4State(session: V4Session, label: string): void {
+function assertV4State(session: GameSession, label: string): void {
   const raw = session.state as unknown as Record<string, unknown>
   check('state.no-ap.' + label, !('ap' in raw) && !('maxAp' in raw), 'V4 state 不得有 ap/maxAp')
   check('state.risk.' + label, typeof session.state.risk === 'number' && typeof session.state.maxRisk === 'number', 'risk=' + String(session.state.risk) + ' maxRisk=' + String(session.state.maxRisk))
@@ -292,7 +292,7 @@ function assertV4State(session: V4Session, label: string): void {
   check('state.no-final-call.' + label, String(session.state.phase) !== 'final-call', 'phase=' + String(session.state.phase))
 }
 
-function recordAction(session: V4Session, input: string, evidence: KeyEvidence, accessPath: AccessPath, before: number, beforeSyncs: number): ActionRecord {
+function recordAction(session: GameSession, input: string, evidence: KeyEvidence, accessPath: AccessPath, before: number, beforeSyncs: number): ActionRecord {
   const after = discoveredIds(session).length
   const lastAction = [...session.transcript].reverse().find((entry) => entry.stepType === 'action')
   return {
@@ -345,7 +345,7 @@ async function main(): Promise<void> {
   }
   log('LLM endpoint host=' + llm.endpointHost + ' model=' + llm.model + ' keySource=' + key.source)
 
-  const callbacks: V4Callbacks = {
+  const callbacks: GameCallbacks = {
     onStage: (stageName) => log('  · LLM call stage=' + stageName),
     onStateSync: (info) => {
       stateSyncs.push({ issues: info.issues, at: nowIso() })
@@ -353,7 +353,7 @@ async function main(): Promise<void> {
     },
   }
 
-  const session = newV4Session()
+  const session = newGameSession()
   check('session.created', session.state.phase === 'lobby', 'phase=' + session.state.phase)
 
   const sceneState = await stage('scene-generate', () => requestSceneOptions(session, callbacks))

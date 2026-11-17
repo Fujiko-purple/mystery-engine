@@ -32,8 +32,8 @@ import {
   rollback,
   runInTransaction,
 } from '../src/game/runtime/transaction'
-import type { V4StorageLike } from '../src/game/runtime/checkpoints'
-import { V4CaseStore, V4StoreError, V4_CASE_STORAGE_KEY } from '../src/game/runtime/checkpoints'
+import type { StorageLike } from '../src/game/runtime/checkpoints'
+import { CaseStore, StoreError, CASE_STORAGE_KEY } from '../src/game/runtime/checkpoints'
 
 let pass = 0
 let fail = 0
@@ -58,7 +58,7 @@ function json(value: unknown): string {
 
 function errorCode(error: unknown): string {
   if (error instanceof TransactionError) return 'tx:' + error.code
-  if (error instanceof V4StoreError) return 'store:' + error.code
+  if (error instanceof StoreError) return 'store:' + error.code
   return error instanceof Error ? 'error:' + error.message : 'unknown'
 }
 
@@ -132,7 +132,7 @@ function makeManifest(runId: string, caseInstanceId = ''): RunManifest {
   }
 }
 
-class FakeStorage implements V4StorageLike {
+class FakeStorage implements StorageLike {
   private map = new Map<string, string>()
   getItem(key: string): string | null {
     return this.map.get(key) ?? null
@@ -374,7 +374,7 @@ async function asyncSection(): Promise<void> {
 /* ------------------------------------------------------------------ */
 
 const storage = new FakeStorage()
-const store = new V4CaseStore({ storage })
+const store = new CaseStore({ storage })
 const instance = store.createCaseInstance(blueprint, { manifest: makeManifest('run-root'), runId: 'run-root' })
 const root = instance.branches[instance.activeBranchId]
 
@@ -392,7 +392,7 @@ function storeSection(): void {
   check('activeBranchId 指向根分支', instance.activeBranchId === root.branchId)
   check('根分支标题为原始分支', store.listBranches(instance)[0]?.title === '原始分支')
   check('listCases/getCase 可读', store.listCases().length === 1 && store.getCase(instance.caseInstanceId) === instance)
-  check('落盘键为 ' + V4_CASE_STORAGE_KEY, (storage.getItem(V4_CASE_STORAGE_KEY) ?? '').includes(instance.caseInstanceId))
+  check('落盘键为 ' + CASE_STORAGE_KEY, (storage.getItem(CASE_STORAGE_KEY) ?? '').includes(instance.caseInstanceId))
 
   let manifestMismatch: unknown
   try {
@@ -568,7 +568,7 @@ function storeSection(): void {
   )
 
   const storage2 = new FakeStorage()
-  const store2 = new V4CaseStore({ storage: storage2 })
+  const store2 = new CaseStore({ storage: storage2 })
   const imported = store2.importCase(exportedJson)
   check('导入:案件数一致', store2.listCases().length === 1)
   check('导入:分支数一致', Object.keys(imported.branches).length === Object.keys(instance.branches).length)
@@ -613,24 +613,24 @@ function storeSection(): void {
   section('6. 损坏隔离 / 防覆盖')
 
   const storage3 = new FakeStorage()
-  const store3 = new V4CaseStore({ storage: storage3 })
+  const store3 = new CaseStore({ storage: storage3 })
   for (const name of ['案一', '案二', '案三']) {
     const caseBlueprint: CaseBlueprint = { ...blueprint, caseId: 'case-' + name, caseName: name }
     store3.createCaseInstance(caseBlueprint, { manifest: makeManifest('run-' + name), runId: 'run-' + name })
   }
-  const database = JSON.parse(storage3.getItem(V4_CASE_STORAGE_KEY) ?? '{}') as { cases: Array<Record<string, unknown>> }
+  const database = JSON.parse(storage3.getItem(CASE_STORAGE_KEY) ?? '{}') as { cases: Array<Record<string, unknown>> }
   check('损坏隔离:三案已落盘', database.cases.length === 3)
   database.cases[1].branches = 'oops'
-  storage3.setItem(V4_CASE_STORAGE_KEY, json(database))
+  storage3.setItem(CASE_STORAGE_KEY, json(database))
 
-  const reloaded = new V4CaseStore({ storage: storage3 })
+  const reloaded = new CaseStore({ storage: storage3 })
   const report = reloaded.getLoadReport()
   check('损坏隔离:好案照常加载', report.loaded === 2 && report.skipped === 1, json({ loaded: report.loaded, skipped: report.skipped }))
   check('损坏隔离:warning 指明序号', report.warnings.some((warning) => warning.includes('#1')))
   check('损坏隔离:内存只剩好案', reloaded.listCases().length === 2)
 
   const storage4 = new FakeStorage()
-  const store4 = new V4CaseStore({ storage: storage4 })
+  const store4 = new CaseStore({ storage: storage4 })
   const instance4 = store4.createCaseInstance(blueprint, { manifest: makeManifest('run-4'), runId: 'run-4' })
   store4.appendCheckpoint(
     instance4,
@@ -638,17 +638,17 @@ function storeSection(): void {
     checkpointFor('turn-4', 'opening', 0, freshState()),
     transcriptEntry('turn-4', 'opening', '', '开场'),
   )
-  const database4 = JSON.parse(storage4.getItem(V4_CASE_STORAGE_KEY) ?? '{}') as {
+  const database4 = JSON.parse(storage4.getItem(CASE_STORAGE_KEY) ?? '{}') as {
     cases: Array<{ branches: Array<{ checkpoints: Array<Record<string, unknown>> }> }>
   }
   database4.cases[0].branches[0].checkpoints[0].stateSeq = 999
-  storage4.setItem(V4_CASE_STORAGE_KEY, json(database4))
-  const reloaded4 = new V4CaseStore({ storage: storage4 })
+  storage4.setItem(CASE_STORAGE_KEY, json(database4))
+  const reloaded4 = new CaseStore({ storage: storage4 })
   check('损坏隔离:引用越界按损坏跳过', reloaded4.getLoadReport().loaded === 0 && reloaded4.getLoadReport().skipped === 1)
 
   const storage5 = new FakeStorage()
-  storage5.setItem(V4_CASE_STORAGE_KEY, '{broken json')
-  const store5 = new V4CaseStore({ storage: storage5 })
+  storage5.setItem(CASE_STORAGE_KEY, '{broken json')
+  const store5 = new CaseStore({ storage: storage5 })
   check('损坏隔离:整段损坏不抛错', store5.getLoadReport().hasUnreadableStorage === true && store5.listCases().length === 0)
 
   let blocked: unknown
@@ -658,16 +658,16 @@ function storeSection(): void {
     blocked = error
   }
   check('防覆盖:内存空 + 本地有数据时拒绝写入', errorCode(blocked) === 'store:storage_blocked')
-  check('防覆盖:原文件未被清空', storage5.getItem(V4_CASE_STORAGE_KEY) === '{broken json')
+  check('防覆盖:原文件未被清空', storage5.getItem(CASE_STORAGE_KEY) === '{broken json')
 
-  const store5b = new V4CaseStore({ storage: storage5, overwriteGuard: false })
+  const store5b = new CaseStore({ storage: storage5, overwriteGuard: false })
   store5b.createCaseInstance(blueprint, { manifest: makeManifest('run-5b'), runId: 'run-5b' })
-  check('防覆盖:显式关闭守卫后可重建', (storage5.getItem(V4_CASE_STORAGE_KEY) ?? '').includes('run-5b'))
+  check('防覆盖:显式关闭守卫后可重建', (storage5.getItem(CASE_STORAGE_KEY) ?? '').includes('run-5b'))
 
   section('7. 持久化体积 / state 去重')
 
   const storage6 = new FakeStorage()
-  const store6 = new V4CaseStore({ storage: storage6 })
+  const store6 = new CaseStore({ storage: storage6 })
   const instance6 = store6.createCaseInstance(blueprint, { manifest: makeManifest('run-6'), runId: 'run-6' })
   const longBody = 'LONG-MARKER-' + 'x'.repeat(1200)
   let state6 = freshState()
@@ -683,7 +683,7 @@ function storeSection(): void {
     )
     parent6 = turnId
   }
-  const payload6 = storage6.getItem(V4_CASE_STORAGE_KEY) ?? ''
+  const payload6 = storage6.getItem(CASE_STORAGE_KEY) ?? ''
   check('体积:长正文只存一份(3 条正文 = 3 次)', payload6.split('LONG-MARKER').length - 1 === 3)
   check('体积:蓝图只存一份', payload6.split(BLUEPRINT_SENTINEL).length - 1 === 1)
   check('体积:落盘 checkpoint 不含 gameState', !payload6.includes('"gameState"'))
@@ -692,7 +692,7 @@ function storeSection(): void {
   check('体积:journal/checkpoint 数量', stats6.journalEntries === 3 && stats6.checkpoints === 3)
 
   const storage7 = new FakeStorage()
-  const store7 = new V4CaseStore({ storage: storage7 })
+  const store7 = new CaseStore({ storage: storage7 })
   const instance7 = store7.createCaseInstance(blueprint, { manifest: makeManifest('run-7'), runId: 'run-7' })
   const sameState = freshState()
   store7.appendCheckpoint(instance7, instance7.activeBranchId, checkpointFor('t7-1', 'opening', 0, sameState), transcriptEntry('t7-1', 'opening', '', 'a'))
@@ -711,7 +711,7 @@ function storeSection(): void {
 
   section('8. 刷新重建')
 
-  const refreshed = new V4CaseStore({ storage })
+  const refreshed = new CaseStore({ storage })
   const refreshedInstance = refreshed.getCase(instance.caseInstanceId)
   check('刷新:案件仍在', refreshedInstance !== null)
   check('刷新:分支数一致', Object.keys(refreshedInstance?.branches ?? {}).length === Object.keys(instance.branches).length)
@@ -796,7 +796,7 @@ function storageSection(): void {
   section('10. 原子写 / 写失败可观测 / 中途回滚')
 
   const counting = new CountingStorage()
-  const countingStore = new V4CaseStore({ storage: counting })
+  const countingStore = new CaseStore({ storage: counting })
   const countingCase = countingStore.createCaseInstance(blueprint, { manifest: makeManifest('run-atomic'), runId: 'run-atomic' })
   counting.writes = 0
   countingStore.appendCheckpoint(
@@ -806,10 +806,10 @@ function storageSection(): void {
     transcriptEntry('atomic-turn-1', 'opening', '', '开场正文'),
   )
   check('原子写:appendCheckpoint 只写一次', counting.writes === 1)
-  check('原子写:正文与 checkpoint 同一次落盘', (counting.getItem(V4_CASE_STORAGE_KEY) ?? '').includes('开场正文'))
+  check('原子写:正文与 checkpoint 同一次落盘', (counting.getItem(CASE_STORAGE_KEY) ?? '').includes('开场正文'))
 
   const failing = new FailingStorage()
-  const failingStore = new V4CaseStore({ storage: failing })
+  const failingStore = new CaseStore({ storage: failing })
   const failingCase = failingStore.createCaseInstance(blueprint, { manifest: makeManifest('run-fail'), runId: 'run-fail' })
   failingStore.appendCheckpoint(
     failingCase,
@@ -817,7 +817,7 @@ function storageSection(): void {
     checkpointFor('fail-turn-1', 'opening', 0, freshState()),
     transcriptEntry('fail-turn-1', 'opening', '', '第一段正文'),
   )
-  const beforeFailure = failing.getItem(V4_CASE_STORAGE_KEY) ?? ''
+  const beforeFailure = failing.getItem(CASE_STORAGE_KEY) ?? ''
   failing.failNext = true
   const failedCheckpoint = failingStore.appendCheckpoint(
     failingCase,
@@ -841,7 +841,7 @@ function storageSection(): void {
   )
   check('写失败:下一次成功写入后清空错误', failingStore.lastStorageError === null)
 
-  const rollbackStore = new V4CaseStore({ storage: new FakeStorage() })
+  const rollbackStore = new CaseStore({ storage: new FakeStorage() })
   const rollbackCase = rollbackStore.createCaseInstance(blueprint, { manifest: makeManifest('run-rollback'), runId: 'run-rollback' })
   rollbackStore.appendCheckpoint(
     rollbackCase,

@@ -15,7 +15,7 @@ const OUTCOME_META: Record<string, { title: string; icon: 'trophy' | 'moon' | 'd
   social_fail: { title: '调查中断', icon: 'door', color: 'text-slate-300', desc: '现场压力到达上限，调查无法继续。' },
 }
 
-export function V4VerdictModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const view = useV4Store((s) => s.view)
   const busy = useV4Store((s) => s.busy)
   const pending = useV4Store((s) => s.pendingUnderstanding)
@@ -80,7 +80,7 @@ export function V4VerdictModal({ open, onClose }: { open: boolean; onClose: () =
   )
 }
 
-export function V4ReasoningModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ReasoningModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const view = useV4Store((s) => s.view)
   const busy = useV4Store((s) => s.busy)
   const submit = useV4Store((s) => s.submitHypothesis)
@@ -104,7 +104,7 @@ export function V4ReasoningModal({ open, onClose }: { open: boolean; onClose: ()
   )
 }
 
-export function V4TimelineModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function TimelineModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const session = useV4Store((s) => s.session)
   const branch = useV4Store((s) => s.branch)
   const switchBranch = useV4Store((s) => s.switchBranch)
@@ -149,7 +149,7 @@ export function V4TimelineModal({ open, onClose }: { open: boolean; onClose: () 
   )
 }
 
-export function V4ArchiveModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const session = useV4Store((s) => s.session)
   const loadCase = useV4Store((s) => s.loadCase)
   const recordArchive = useV4Store((s) => s.recordArchive)
@@ -182,7 +182,7 @@ export function V4ArchiveModal({ open, onClose }: { open: boolean; onClose: () =
   )
 }
 
-export function V4EndingModal({ open, onClose, onTimeline }: { open: boolean; onClose: () => void; onTimeline: () => void }) {
+export function EndingModal({ open, onClose, onTimeline }: { open: boolean; onClose: () => void; onTimeline: () => void }) {
   const view = useV4Store((s) => s.view)
   const truth = useV4Store((s) => s.truthView)
   const reveal = useV4Store((s) => s.revealTruth)
@@ -219,7 +219,7 @@ function Stat({ label, value }: { label: string; value: number }) {
   return <div className="rounded-lg border border-slate-800 bg-slate-950/40 py-2"><div className="text-lg font-bold text-slate-200">{value}</div><div className="text-[10px] text-slate-500">{label}</div></div>
 }
 
-export function V4RunLogModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const session = useV4Store((s) => s.session)
   const journal = useV4Store((s) => s.journal)
   if (!session.blueprint) return null

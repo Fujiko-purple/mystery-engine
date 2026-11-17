@@ -176,7 +176,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   )
 }
 
-export function V4Dock({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onArchive: () => void; onEnding: () => void; onLog: () => void }) {
+export function Dock({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onArchive: () => void; onEnding: () => void; onLog: () => void }) {
   const view = useV4Store((s) => s.view)
   const busy = useV4Store((s) => s.busy)
   const act = useV4Store((s) => s.act)
@@ -289,7 +289,7 @@ export function Game({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, 
           </div>
         </aside>
       </div>
-      <V4Dock onReasoning={onReasoning} onVerdict={onVerdict} onTimeline={onTimeline} onArchive={onArchive} onEnding={onEnding} onLog={onLog} />
+      <Dock onReasoning={onReasoning} onVerdict={onVerdict} onTimeline={onTimeline} onArchive={onArchive} onEnding={onEnding} onLog={onLog} />
     </div>
   )
 }

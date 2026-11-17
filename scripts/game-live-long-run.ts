@@ -10,13 +10,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import {
-  newV4Session,
+  newGameSession,
   requestSceneOptions,
   chooseScene,
   chooseDifficulty,
   act,
   branchFromCheckpoint,
-  type V4Session,
+  type GameSession,
 } from '../src/game/runtime/game-controller'
 
 const DEFAULT_KEY_FILE = 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json'
@@ -32,8 +32,8 @@ interface TurnRecord { turn: number; turnId: string; bodyLength: number; evidenc
 const stages: StageRecord[] = []
 const turns: TurnRecord[] = []
 const checks: Array<{ id: string; ok: boolean; detail: string }> = []
-let session: V4Session = newV4Session()
-let branch: V4Session | null = null
+let session: GameSession = newGameSession()
+let branch: GameSession | null = null
 let parentTranscriptLength = 0
 
 function nowIso(): string { return new Date().toISOString() }
@@ -79,7 +79,7 @@ async function stage<T>(name: string, fn: () => Promise<T> | T): Promise<T> {
   }
 }
 
-function inputFor(index: number, target: V4Session): string {
+function inputFor(index: number, target: GameSession): string {
   const blueprint = target.blueprint
   const locations = blueprint ? blueprint.locations : []
   const npcs = blueprint ? blueprint.npcs : []
@@ -102,7 +102,7 @@ function inputFor(index: number, target: V4Session): string {
   return '我整理目前已经发现的证据和笔记，比较它们之间的矛盾，再检查当前房间一处还没有看清的细节。'
 }
 
-function recordTurn(target: V4Session, turn: number): void {
+function recordTurn(target: GameSession, turn: number): void {
   const last = target.transcript[target.transcript.length - 1]
   turns.push({
     turn,

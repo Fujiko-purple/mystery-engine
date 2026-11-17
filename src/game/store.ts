@@ -7,11 +7,11 @@
 import { create } from 'zustand'
 import type { PlayerView } from './domain/views'
 import type { TruthRevealView } from './engine/truth-reveal'
-import type { V4Session, V4PendingVerdict, V4Journal } from './runtime/game-controller'
+import type { GameSession, PendingVerdict, GameJournal } from './runtime/game-controller'
 import {
   appendJournalCall,
   recordArchiveEvent,
-  newV4Session,
+  newGameSession,
   playerView,
   requestSceneOptions,
   chooseScene as chooseSceneController,
@@ -24,16 +24,16 @@ import {
   revealTruth as revealTruthController,
   truthRevealView,
   branchFromCheckpoint,
-  resumeV4Case,
+  resumeCase,
   resumeLatestV4Case,
-  switchV4Branch,
+  switchGameBranch,
 } from './runtime/game-controller'
 import type { TranscriptEntry } from './domain/transcript'
 import type { TurnCheckpoint } from './domain/checkpoint'
-import type { V4Callbacks } from './runtime/game-controller'
+import type { GameCallbacks } from './runtime/game-controller'
 import type { JournalCall } from './governance/journal'
-import { getJournalStorageError, saveV4Journal } from './runtime/journal-store'
-import { createV4AiOperation, type V4AiOperation } from './runtime/ai-operation'
+import { getJournalStorageError, saveGameJournal } from './runtime/journal-store'
+import { createAiOperation, type AiOperation } from './runtime/ai-operation'
 
 export interface ProcessEntry {
   id: string
@@ -61,8 +61,8 @@ export interface PendingUnderstanding {
   missingEvidenceIds: string[]
 }
 
-interface V4StoreState {
-  session: V4Session
+interface StoreState {
+  session: GameSession
   view: PlayerView | null
   history: TranscriptEntry[]
   busy: boolean
@@ -74,11 +74,11 @@ interface V4StoreState {
   truthView: TruthRevealView | null
   checkpoints: TurnCheckpoint[]
   /** 当前 Run 的人话运行记录（calls/turns/events）；无记录时 UI 回退 transcript 时间线 */
-  journal: V4Journal
+  journal: GameJournal
   /** 当前会话的实时阶段时间线（含尚未写入 journal 的生成/审查） */
   process: ProcessEntry[]
   /** 最近一次 AI 操作；用于统一重试 / 重新生成入口。 */
-  lastOperation: V4AiOperation | null
+  lastOperation: AiOperation | null
 
   init(): void
   restoreLatest(): boolean
@@ -122,7 +122,7 @@ function stageLabelOf(stage: string): string {
   return labels[stage] ?? '正在处理…'
 }
 
-function understandingOf(pending: V4PendingVerdict | null): PendingUnderstanding | null {
+function understandingOf(pending: PendingVerdict | null): PendingUnderstanding | null {
   if (!pending) return null
   return {
     rawText: pending.rawText,
@@ -135,14 +135,14 @@ function understandingOf(pending: V4PendingVerdict | null): PendingUnderstanding
   }
 }
 
-function persistJournal(session: V4Session): string | null {
+function persistJournal(session: GameSession): string | null {
   if (!session.caseInstanceId) return null
-  const ok = saveV4Journal(journalOf(session), session.caseInstanceId, session.runId)
+  const ok = saveGameJournal(journalOf(session), session.caseInstanceId, session.runId)
   if (!ok) return '本局运行记录未能保存（本地存储可能已满）'
   return getJournalStorageError()
 }
 
-function processFromJournal(journal: V4Journal): ProcessEntry[] {
+function processFromJournal(journal: GameJournal): ProcessEntry[] {
   return journal.calls.map((call, index) => {
     const startedAt = Date.parse(call.startedAt)
     const started = Number.isFinite(startedAt) ? startedAt : Date.now() + index
@@ -161,7 +161,7 @@ function processFromJournal(journal: V4Journal): ProcessEntry[] {
   })
 }
 
-function journalOf(session: V4Session): V4Journal {
+function journalOf(session: GameSession): GameJournal {
   return {
     calls: [...session.journal.calls],
     turns: [...session.journal.turns],
@@ -169,7 +169,7 @@ function journalOf(session: V4Session): V4Journal {
   }
 }
 
-function safeSnapshot(session: V4Session) {
+function safeSnapshot(session: GameSession) {
   try {
     return snapshot(session)
   } catch (error) {
@@ -185,7 +185,7 @@ function safeSnapshot(session: V4Session) {
   }
 }
 
-function snapshot(session: V4Session) {
+function snapshot(session: GameSession) {
   return {
     session,
     view: playerView(session),
@@ -197,13 +197,13 @@ function snapshot(session: V4Session) {
   }
 }
 
-const initialSession = newV4Session()
+const initialSession = newGameSession()
 
-export const useV4Store = create<V4StoreState>((set, get) => {
+export const useV4Store = create<StoreState>((set, get) => {
   /** 统一异步包装：busy/错误/流式状态，失败保留 controller 已回滚的状态。 */
   async function run(
-    fn: (session: V4Session, callbacks: V4Callbacks) => Promise<unknown>,
-    operation?: V4AiOperation,
+    fn: (session: GameSession, callbacks: GameCallbacks) => Promise<unknown>,
+    operation?: AiOperation,
   ): Promise<void> {
     if (get().busy) return
     set((state) => ({
@@ -216,7 +216,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       process: state.process.map((entry) => entry.status === 'running' ? { ...entry, status: 'failed' as const, endedAt: Date.now() } : entry),
     }))
     const session = get().session
-    const callbacks: V4Callbacks = {
+    const callbacks: GameCallbacks = {
       onText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
       onReasoning: (delta) => set((state) => ({ thinkingStream: state.thinkingStream + delta })),
       onStage: (stage) => set((state) => ({
@@ -309,7 +309,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     journal: journalOf(initialSession),
 
     init() {
-      const session = newV4Session()
+      const session = newGameSession()
       set({ ...snapshot(session), process: [], lastOperation: null, busy: false, error: null, thinkingStream: '', streamText: '', stageLabel: '' })
     },
 
@@ -329,7 +329,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     loadCase(caseInstanceId) {
       const current = get().session
       try {
-        const restored = resumeV4Case(current, caseInstanceId)
+        const restored = resumeCase(current, caseInstanceId)
         set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -337,7 +337,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async requestScenes() {
-      await run((session, callbacks) => requestSceneOptions(session, callbacks), createV4AiOperation({
+      await run((session, callbacks) => requestSceneOptions(session, callbacks), createAiOperation({
         label: '生成场景候选',
         stage: 'scene_generate',
         retry: () => get().requestScenes(),
@@ -345,7 +345,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async rerollScenes() {
-      await run((session, callbacks) => requestSceneOptions(session, callbacks, { reroll: true }), createV4AiOperation({
+      await run((session, callbacks) => requestSceneOptions(session, callbacks, { reroll: true }), createAiOperation({
         label: '换一批场景候选',
         stage: 'scene_generate',
         retry: () => get().rerollScenes(),
@@ -359,7 +359,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async chooseDifficulty(difficulty) {
-      await run((session, callbacks) => chooseDifficultyController(session, difficulty as never, callbacks), createV4AiOperation({
+      await run((session, callbacks) => chooseDifficultyController(session, difficulty as never, callbacks), createAiOperation({
         label: '生成案件真相并开局',
         stage: 'truth_generate',
         retry: () => get().chooseDifficulty(difficulty),
@@ -367,7 +367,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async act(text) {
-      await run((session, callbacks) => actController(session, text, callbacks), createV4AiOperation({
+      await run((session, callbacks) => actController(session, text, callbacks), createAiOperation({
         label: '推演行动回合',
         stage: 'turn',
         retry: () => get().act(text),
@@ -420,7 +420,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async submitHypothesis(text) {
-      await run((session, callbacks) => submitHypothesisController(session, text, callbacks), createV4AiOperation({
+      await run((session, callbacks) => submitHypothesisController(session, text, callbacks), createAiOperation({
         label: '推理复盘',
         stage: 'reasoning',
         retry: () => get().submitHypothesis(text),
@@ -428,7 +428,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async prepareAccusation(text, attachedIds) {
-      await run((session, callbacks) => prepareVerdict(session, text, attachedIds, callbacks), createV4AiOperation({
+      await run((session, callbacks) => prepareVerdict(session, text, attachedIds, callbacks), createAiOperation({
         label: '理解终局主张',
         stage: 'accuse',
         retry: () => get().prepareAccusation(text, attachedIds),
@@ -436,7 +436,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     },
 
     async confirmAccusation() {
-      await run((session, callbacks) => confirmVerdict(session, callbacks), createV4AiOperation({
+      await run((session, callbacks) => confirmVerdict(session, callbacks), createAiOperation({
         label: '终局裁决并写后日谈',
         stage: 'epilogue',
         retry: () => get().confirmAccusation(),
@@ -472,7 +472,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     switchBranch(branchId) {
       const session = get().session
       try {
-        const switched = switchV4Branch(session, branchId)
+        const switched = switchGameBranch(session, branchId)
         set({ ...snapshot(switched), process: processFromJournal(switched.journal), lastOperation: null, error: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -493,6 +493,6 @@ export const useV4Store = create<V4StoreState>((set, get) => {
 })
 
 /** 便捷选择器：只给 UI 的玩家视图。 */
-export function selectV4View(state: V4StoreState): PlayerView | null {
+export function selectV4View(state: StoreState): PlayerView | null {
   return state.view
 }

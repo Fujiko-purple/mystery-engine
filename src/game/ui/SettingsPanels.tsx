@@ -9,14 +9,14 @@ import { Icon, type IconName } from '../../ui/Icon'
 import { useV4Store } from '../store'
 import { PROMPT_DEFS } from '../prompts'
 import {
-  activateV4PromptPreset,
-  createV4PromptPreset,
-  deleteV4PromptPreset,
-  getV4PromptText,
-  loadV4PromptOverrides,
-  loadV4PromptPresetState,
-  updateV4PromptPreset,
-  type V4PromptPreset,
+  activatePromptPreset,
+  createPromptPreset,
+  deletePromptPreset,
+  getPromptText,
+  loadPromptOverrides,
+  loadPromptPresetState,
+  updatePromptPreset,
+  type PromptPreset,
 } from '../prompts/overrides'
 import { useShellStore } from './shell-store'
 import { getContentPromptDefault, setContentPromptDefault } from '../runtime/prompt-content'
@@ -58,7 +58,7 @@ export function SettingsOverview() {
   const risk = view?.risk ?? session.state.risk
   const maxRisk = view?.maxRisk ?? session.state.maxRisk
   const promptCount = PROMPT_DEFS.length
-  const overrideCount = Object.keys(loadV4PromptOverrides()).length
+  const overrideCount = Object.keys(loadPromptOverrides()).length
   const archiveCount = session.store.listCases().length
   const modelName = modelCfg.model || modelCfg.models?.[0]?.id || '未配置'
   const provider = modelCfg.name || '未配置'
@@ -255,7 +255,7 @@ export function SettingsAppearance() {
           type="range"
           min={0.85}
           max={1.3}
-          step={0.05}
+          step={0.01}
           value={fontScaleDraft}
           onChange={(event) => setFontScaleDraft(Number(event.target.value))}
           onPointerUp={() => setFontScale(fontScaleDraft)}
@@ -508,7 +508,7 @@ export function SettingsVersions() {
   )
 }
 
-const V4_PROMPT_STAGE_LABELS: Record<string, string> = {
+const PROMPT_STAGE_LABELS: Record<string, string> = {
   system: '系统提示',
   scene_generate: '场景生成',
   truth_generate: '真相生成',
@@ -523,7 +523,7 @@ const V4_PROMPT_STAGE_LABELS: Record<string, string> = {
 
 /** 提示词：多个命名版本，选择/启用其中一份；启用版本优先于旧覆盖。 */
 export function SettingsPrompts() {
-  const [presets, setPresets] = useState<V4PromptPreset[]>([])
+  const [presets, setPresets] = useState<PromptPreset[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -554,7 +554,7 @@ export function SettingsPrompts() {
     void refreshFileVersions()
   }, [def?.id])
 
-  function applyState(state: ReturnType<typeof loadV4PromptPresetState>, selectId?: string | null): void {
+  function applyState(state: ReturnType<typeof loadPromptPresetState>, selectId?: string | null): void {
     if (!def) return
     setPresets(state.presets)
     setActiveId(state.activePresetId)
@@ -570,13 +570,13 @@ export function SettingsPrompts() {
     if (!def) return
     setMsg('')
     setConfirmDelete(false)
-    let state = loadV4PromptPresetState(def.id)
+    let state = loadPromptPresetState(def.id)
     // 旧版只有单一覆盖：首次打开时迁移成一个命名版本，避免用户找不到旧内容。
     if (state.presets.length === 0) {
-      const legacy = loadV4PromptOverrides()[def.id]
+      const legacy = loadPromptOverrides()[def.id]
       if (legacy?.text) {
-        createV4PromptPreset(def.id, '旧覆盖', legacy.text)
-        state = loadV4PromptPresetState(def.id)
+        createPromptPreset(def.id, '旧覆盖', legacy.text)
+        state = loadPromptPresetState(def.id)
         setMsg('✓ 已把旧覆盖迁移为命名版本')
       }
     }
@@ -587,7 +587,7 @@ export function SettingsPrompts() {
 
   function reload(selectId?: string | null): void {
     if (!def) return
-    applyState(loadV4PromptPresetState(def.id), selectId)
+    applyState(loadPromptPresetState(def.id), selectId)
   }
 
   function choose(id: string | null): void {
@@ -610,12 +610,12 @@ export function SettingsPrompts() {
     if (!def) return
     try {
       if (selectedId) {
-        const saved = updateV4PromptPreset(def.id, selectedId, { name: name.trim() || '未命名版本', text: draft })
+        const saved = updatePromptPreset(def.id, selectedId, { name: name.trim() || '未命名版本', text: draft })
         reload(saved.id)
         syncContent(saved.text)
         setMsg('✓ 已保存版本「' + saved.name + '」；文件与运行时同时更新')
       } else {
-        const saved = createV4PromptPreset(def.id, name.trim() || '自定义版本', draft)
+        const saved = createPromptPreset(def.id, name.trim() || '自定义版本', draft)
         reload(saved.id)
         syncContent(saved.text)
         setMsg('✓ 已新建并启用版本「' + saved.name + '」')
@@ -628,7 +628,7 @@ export function SettingsPrompts() {
   function createNew(): void {
     if (!def) return
     try {
-      const saved = createV4PromptPreset(def.id, '版本 ' + String(presets.length + 1), draft.trim() || effectiveDefaultText)
+      const saved = createPromptPreset(def.id, '版本 ' + String(presets.length + 1), draft.trim() || effectiveDefaultText)
       reload(saved.id)
       syncContent(saved.text)
       setMsg('✓ 已新建版本「' + saved.name + '」；改名后点保存')
@@ -640,7 +640,7 @@ export function SettingsPrompts() {
   function activate(): void {
     if (!def) return
     try {
-      activateV4PromptPreset(def.id, selectedId)
+      activatePromptPreset(def.id, selectedId)
       reload(selectedId)
       const activeText = selectedId ? presets.find((item) => item.id === selectedId)?.text : effectiveDefaultText
       if (activeText) syncContent(activeText)
@@ -658,7 +658,7 @@ export function SettingsPrompts() {
   function remove(): void {
     if (!def || !selectedId) return
     try {
-      deleteV4PromptPreset(def.id, selectedId)
+      deletePromptPreset(def.id, selectedId)
       setConfirmDelete(false)
       reload()
       setMsg('✓ 已删除版本')
@@ -702,7 +702,7 @@ export function SettingsPrompts() {
     const ok = await writeContentFile('prompts', def.id, text)
     if (!ok) { setFileMsg('✗ 写入默认提示词失败'); return }
     setContentPromptDefault(def.id, text)
-    activateV4PromptPreset(def.id, null)
+    activatePromptPreset(def.id, null)
     setDraft(text)
     setSelectedId(null)
     setFileMsg('✓ 已启用文件版本「' + versionName + '」')
@@ -719,7 +719,7 @@ export function SettingsPrompts() {
   }
 
   function renderPromptButton(prompt: typeof PROMPT_DEFS[number]) {
-    const presetState = loadV4PromptPresetState(prompt.id)
+    const presetState = loadPromptPresetState(prompt.id)
     return (
       <button
         key={prompt.id}
@@ -734,7 +734,7 @@ export function SettingsPrompts() {
           <Icon name="note" size={13} className="shrink-0 text-violet-300/80" />
           <div className="min-w-0 flex-1">
             <div className="truncate font-medium">{prompt.title}</div>
-            <div className="truncate text-[10px] text-slate-600">{V4_PROMPT_STAGE_LABELS[prompt.stage] ?? prompt.stage} · {prompt.id}</div>
+            <div className="truncate text-[10px] text-slate-600">{PROMPT_STAGE_LABELS[prompt.stage] ?? prompt.stage} · {prompt.id}</div>
           </div>
           {(() => {
             const active = presetState.presets.find((item) => item.id === presetState.activePresetId) ?? null
@@ -860,7 +860,7 @@ export function SettingsPrompts() {
   )
 }
 
-const V4_ROUTING_STAGES: Array<{ id: string; label: string }> = [
+const ROUTING_STAGES: Array<{ id: string; label: string }> = [
   { id: 'scene_generate', label: '场景生成' },
   { id: 'truth_generate', label: '真相生成' },
   { id: 'truth_review', label: '真相审查' },
@@ -904,7 +904,7 @@ export function SettingsRouting() {
         <p className="rounded-xl border border-dashed border-slate-800 px-3 py-8 text-center text-xs text-slate-500">还没有模型提供商，请先在「提供商与模型」里添加。</p>
       ) : (
         <div className="space-y-2">
-          {V4_ROUTING_STAGES.map((stage) => {
+          {ROUTING_STAGES.map((stage) => {
             const choice = routing.stages[stage.id]
             const profile = profiles.find((item) => item.id === choice?.profileId)
             return (
@@ -1032,7 +1032,7 @@ export function SettingsFlow() {
   const profiles = loadLlmProfiles().profiles
   const selectedNode = selectedId ? nodeById(selectedId) : null
   const selectedPrompt = selectedNode ? PROMPT_DEFS.find((item) => item.stage === selectedNode.id) ?? null : null
-  const promptState = selectedPrompt ? loadV4PromptPresetState(selectedPrompt.id) : null
+  const promptState = selectedPrompt ? loadPromptPresetState(selectedPrompt.id) : null
   const activePreset = promptState ? promptState.presets.find((item) => item.id === promptState.activePresetId) ?? null : null
   const selectedTools = selectedNode ? STAGE_TOOL_WHITELIST[selectedNode.id] ?? [] : []
   const selectedToolDefs = TOOL_DEFS.filter((tool) => selectedTools.includes(tool.function.name))
@@ -1053,8 +1053,8 @@ export function SettingsFlow() {
     setPromptMsg('')
     setModelMsg('')
     const prompt = PROMPT_DEFS.find((item) => item.stage === node.id) ?? null
-    setPromptDraft(prompt ? getV4PromptText(prompt.id) : '')
-    setPromptVersionId(prompt ? loadV4PromptPresetState(prompt.id).activePresetId ?? '' : '')
+    setPromptDraft(prompt ? getPromptText(prompt.id) : '')
+    setPromptVersionId(prompt ? loadPromptPresetState(prompt.id).activePresetId ?? '' : '')
     const route = loadLlmRouting().stages[node.id]
     setProfileId(route?.profileId ?? '')
     setModelId(route?.model ?? '')
@@ -1063,9 +1063,9 @@ export function SettingsFlow() {
   function changePromptVersion(value: string): void {
     if (!selectedPrompt) return
     try {
-      activateV4PromptPreset(selectedPrompt.id, value || null)
+      activatePromptPreset(selectedPrompt.id, value || null)
       setPromptVersionId(value)
-      setPromptDraft(getV4PromptText(selectedPrompt.id))
+      setPromptDraft(getPromptText(selectedPrompt.id))
       setPromptMsg(value ? '✓ 已切换并启用该版本' : '✓ 已切换为内置默认')
     } catch (error) {
       setPromptMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
@@ -1075,11 +1075,11 @@ export function SettingsFlow() {
   function savePrompt(): void {
     if (!selectedPrompt) return
     try {
-      if (promptVersionId) updateV4PromptPreset(selectedPrompt.id, promptVersionId, { text: promptDraft })
-      else createV4PromptPreset(selectedPrompt.id, '节点编辑版本', promptDraft)
-      const state = loadV4PromptPresetState(selectedPrompt.id)
+      if (promptVersionId) updatePromptPreset(selectedPrompt.id, promptVersionId, { text: promptDraft })
+      else createPromptPreset(selectedPrompt.id, '节点编辑版本', promptDraft)
+      const state = loadPromptPresetState(selectedPrompt.id)
       setPromptVersionId(state.activePresetId ?? '')
-      setPromptDraft(getV4PromptText(selectedPrompt.id))
+      setPromptDraft(getPromptText(selectedPrompt.id))
       setPromptMsg('✓ 提示词已同步；下一次 LLM 调用生效')
     } catch (error) {
       setPromptMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
