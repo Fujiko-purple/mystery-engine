@@ -216,6 +216,7 @@ export interface CaseDesignContract {
  * L2：审查 AI 视图。
  * 可见完整蓝图（含 verdictSpec / tropeFingerprint）+ 设计契约 + 历史指纹；无可剥离项。
  */
+/** @deprecated 未接线的 L2 视图类型；运行时 truth_review 用原始蓝图 JSON。 */
 export interface ReviewerView {
   blueprint: CaseBlueprint
   designContract: CaseDesignContract

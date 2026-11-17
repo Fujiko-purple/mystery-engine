@@ -59,7 +59,10 @@ export const DEFAULT_JUDGE_SYSTEM = [
   '- 只输出 submit_verdict 的结构化字段，不写结局正文、不写状态栏、不解释过程。',
 ].join('\n')
 
-/** 逻辑审查的固定 system（L2：唯一能看到完整蓝图（含裁决标准）的角色） */
+/**
+ * @deprecated 未接线的 L2 渲染路径，仅测试保留。
+ * 运行时 truth_review 直接用 truth-review 文件 + 原始蓝图 JSON，不调用本常量。
+ */
 export const DEFAULT_REVIEWER_SYSTEM = [
   '你是本局的独立逻辑审查官，不是作者。你只审查输入蓝图的 JSON，不补写、不美化、不调用工具。',
   '',
@@ -664,6 +667,7 @@ export function renderReviewerUser(view: ReviewerView, protocol?: string): strin
 }
 
 /** L2 审查消息：固定 system + 渲染后的审查材料 */
+/** @deprecated 未接线；保留仅为历史测试，运行时请用 truth-review 文件。 */
 export function buildReviewerMessages(input: ReviewerMessageInput): PromptMessage[] {
   const messages: PromptMessage[] = [
     {

@@ -463,6 +463,7 @@ export interface ReviewerOptions {
 /**
  * L2：审查 AI 视图。完整蓝图（含 verdictSpec / tropeFingerprint）+ 设计契约 + 历史指纹。
  */
+/** @deprecated 未接线；运行时 truth_review 用原始蓝图 JSON，不调用本投影。 */
 export function toReviewerView(blueprint: CaseBlueprint, options: ReviewerOptions = {}): ReviewerView {
   const contract: CaseDesignContract = options.contract
     ? {

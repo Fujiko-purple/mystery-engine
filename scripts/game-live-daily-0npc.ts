@@ -18,7 +18,7 @@ const bp: CaseBlueprint = {
   worldTruth: { summary: '黑伞是修理师傅落下的，他下午来修灯，走时雨停了。', coreMechanism: '修灯师傅把伞靠在门口，离开时忘了拿。', motiveOrRootCause: '一次普通的遗落。', timeline: [{ time: '下午', event: '师傅修完灯离开', actors: [] }] },
   locations: [{ id: 'loc-1', name: '社区活动室', publicDesc: '旧桌椅、雨伞架和一排储物柜。', hiddenDetails: '门后的维修登记本上写着下午换灯泡。', connectedIds: [] }],
   npcs: [],
-  keyEvidence: [{ id: 'ev-1', title: '门后的维修登记本', category: '记录', evidence: '登记本上写着下午两点修灯，签名字迹与伞柄贴纸一致。', pointsTo: '黑伞属于修灯师傅。', isRedHerring: false, accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '翻看门后的维修登记本' }] }],
+  keyEvidence: [{ id: 'ev-1', title: '门后的维修登记本', category: '记录', evidence: '登记本上写着下午两点修灯，签名字迹与伞柄贴纸一致。', pointsTo: '黑伞属于修灯师傅。', isRedHerring: false, accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '翻看门后的维修登记本', requiredLocationId: 'loc-1' }] }],
   riskRules: { maxRisk: 4, protectedActions: ['常规探索', '查看登记本'], triggers: ['破坏活动室物品'] },
   verdictSpec: { target: '修灯师傅落下的黑伞', coreConclusion: '师傅下午修灯后把伞忘在门口', validProofPaths: [{ description: '登记本与伞柄贴纸对应', requiredEvidenceIds: ['ev-1'] }], minEvidenceFloor: 1 },
   tropeFingerprint: { settingTag: '社区活动室', mechanismTag: '遗落', twistTag: '误会' },
