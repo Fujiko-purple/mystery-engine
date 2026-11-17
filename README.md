@@ -21,6 +21,7 @@
 - **真实模型**：wb2api `cn:deepseek-v4.1-flash` 控制器链路（真相 131s -> 审查 28s -> 开局 11s）与真实 UI 冒烟（大厅 -> 三卷宗 -> 难度 -> 开局 -> 第一回合）已通过；截图见 `screenshots/v4-live-2026-11-16T12-34-52-698Z/`。
 - **真实模型终局**：fixture 蓝图 + 真实 LLM 回合/裁决/后日谈，win 与 lose 路径均通过（截图见 `screenshots/v4-live-verdict-2026-11-16T13-11-14-836Z/` 与 `...13-13-04-316Z/`）。
 - **真实模型完整生成**：场景 → 真相（8 证据/3 NPC）→ 审查/修正 → 开局 → 5 个真实行动发现完整证明路径 → 真实裁决 win → 后日谈；64 项断言通过，报告 `logs/e2e-final/v4-full.json`。另一局生成 `被撕掉的三页`（9 证据）只做 1 个行动，被真实裁决为 `lose_insufficient`，报告 `logs/e2e-final/v4-full-lose.json`。真实 0 NPC 日常 `迟到的那把伞` win、社交崩盘 `不肯交出的登记簿` social_fail 也已通过。
+- **2026-11-18 内容/UI 重构后回归**：真实模型重新跑完整链路（场景 `末班车多出的二十七分钟`，10 证据，真开局 → 5 个行动 → 真实裁决 win → 后日谈），63 项断言通过 / 0 失败，总耗时 8m17s；报告 `logs/e2e-final/v4-regression-2026-11-18.json`。
 - **真实模型覆盖**：单 NPC 激怒后转物证 win、0 NPC 日常 win、社交崩盘 social_fail、25 回合长局 + Turn 3 分支隔离均已跑通；报告在 `logs/e2e-final/`。
 - **尚未签收**：真实模型下的 State-Sync 故障注入（漏调 submit_turn / 漏填 evidence ID）、500/断网/超时回滚、刷新恢复与导出/导入的浏览器全链路。详见 `docs/全链路运行文档.md` 第 10 节。
 
