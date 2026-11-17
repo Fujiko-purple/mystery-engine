@@ -13,9 +13,11 @@ import { useV4Store } from '../store'
 import {
   V4SettingsAppearance,
   V4SettingsArchive,
+  V4SettingsFlow,
   V4SettingsOverview,
   V4SettingsPrompts,
   V4SettingsRouting,
+  V4SettingsSchema,
   V4SettingsVersions,
 } from './V4SettingsPanels'
 
@@ -28,6 +30,8 @@ export type V4SettingsTab =
   | 'guide'
   | 'providers'
   | 'routing'
+  | 'flow'
+  | 'schema'
 
 interface V4SettingsTabDef {
   id: V4SettingsTab
@@ -39,6 +43,8 @@ interface V4SettingsTabDef {
 const TABS: V4SettingsTabDef[] = [
   { id: 'overview', label: '概览', icon: 'gamepad', group: '游戏' },
   { id: 'prompts', label: 'V4提示词', icon: 'note', group: '治理' },
+  { id: 'flow', label: '流程拓扑', icon: 'network', group: '治理' },
+  { id: 'schema', label: '输出 Schema', icon: 'note', group: '治理' },
   { id: 'appearance', label: '外观', icon: 'picture', group: '游戏' },
   { id: 'archive', label: '档案', icon: 'archive', group: '游戏' },
   { id: 'versions', label: '案件版本', icon: 'network', group: '游戏' },
@@ -110,7 +116,7 @@ export function V4SettingsModal({
             ))}
           </nav>
           <div className="mt-auto rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-2 text-[10px] leading-relaxed text-slate-600">
-            V4 治理界面：不含旧 V2 的流程画布、治理 Agent 与输出 Schema。
+            V4 治理界面：流程拓扑与输出 Schema 为只读展示；不再提供旧 V2 的自由编辑画布/Schema 页。
           </div>
         </aside>
 
@@ -141,6 +147,8 @@ export function V4SettingsModal({
           {tab === 'guide' && <GuidePanel />}
           {tab === 'providers' && <ApiSettingsPanel />}
           {tab === 'routing' && <V4SettingsRouting />}
+          {tab === 'flow' && <V4SettingsFlow />}
+          {tab === 'schema' && <V4SettingsSchema />}
         </section>
       </div>
     </ModalFrame>

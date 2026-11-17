@@ -18,6 +18,7 @@ import {
   type V4PromptPreset,
 } from '../prompts/overrides'
 import { useShellStore } from './shell-store'
+import { STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 
 function PanelHeader({ title, desc, icon }: { title: string; desc?: string; icon: IconName }) {
   return (
@@ -71,7 +72,7 @@ export function V4SettingsOverview() {
         <StatCard label="当前分支" value={session.branchId ? session.branchId.slice(0, 18) : '—'} hint={session.caseInstanceId ?? '无 CaseInstance'} />
       </div>
       <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-[11px] leading-relaxed text-slate-500">
-        说明：V4 设置只展示 V4 引擎的数据；旧 V2 的流程、治理 Agent、输出 Schema 页不会出现在这里，避免把两套状态混在一起。
+        说明：V4 设置只展示 V4 引擎的数据；流程拓扑与输出 Schema 是只读契约展示，不提供旧 V2 的自由编辑，避免把两套状态混在一起。
       </div>
     </div>
   )
@@ -748,6 +749,107 @@ export function V4SettingsRouting() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+const FLOW_STAGES: Array<{ id: string; label: string; desc: string; phase: string }> = [
+  { id: 'scene_generate', label: '场景生成', desc: '生成 3 份不同题材的卷宗候选', phase: 'lobby' },
+  { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件名与场景', phase: 'scene-select' },
+  { id: 'difficulty_select', label: '选择难度', desc: '难度决定 Risk 带与生成取向', phase: 'difficulty-select' },
+  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select' },
+  { id: 'truth_review', label: '真相审查', desc: '独立审查七条契约', phase: 'difficulty-select' },
+  { id: 'truth_revise', label: '真相修正', desc: '按审查意见定向修正', phase: 'difficulty-select' },
+  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing' },
+  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing' },
+  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing' },
+  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认卡', phase: 'playing' },
+  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended' },
+]
+
+/** 只读流程拓扑：展示当前代码里的阶段与工具，不可编辑。 */
+export function V4SettingsFlow() {
+  const phase = useV4Store((s) => s.session.state.phase)
+  return (
+    <div>
+      <PanelHeader title="流程拓扑" desc="V4 当前代码的只读阶段图；不可拖拽改拓扑。真正的流程顺序由 game-controller 状态机控制。" icon="network" />
+      <div className="mb-3 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+        当前阶段：<span className="text-amber-200">{phase}</span> · 这个页面展示事实，不提供编辑器，避免把 V4 状态机改回旧 V2 的画布配置。
+      </div>
+      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+        {FLOW_STAGES.map((stage, index) => {
+          const tools = STAGE_TOOL_WHITELIST[stage.id] ?? []
+          const active = stage.phase === phase
+          return (
+            <div key={stage.id} className={'rounded-xl border px-3 py-2.5 ' + (active ? 'border-amber-400/40 bg-amber-400/5' : 'border-slate-800 bg-slate-950/40')}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] tabular-nums text-slate-600">步骤 {String(index + 1).padStart(2, '0')}</span>
+                <span className="text-[9px] text-slate-600">{stage.id}</span>
+              </div>
+              <div className="mt-1 text-sm font-semibold text-slate-200">{stage.label}</div>
+              <p className="mt-0.5 text-[10px] leading-5 text-slate-500">{stage.desc}</p>
+              <div className="mt-2 flex flex-wrap gap-1">
+                {tools.length > 0
+                  ? tools.map((tool) => <code key={tool} className="rounded bg-violet-500/10 px-1 py-0.5 text-[9px] text-violet-200">{tool}</code>)
+                  : <span className="text-[9px] text-slate-600">玩家操作 / 无工具</span>}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-[11px] leading-6 text-slate-500">
+          <span className="text-slate-300">生成循环：</span>truth_generate → truth_review → truth_revise → 重新审查，最多 3 次审查；失败进入恢复出口。
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-[11px] leading-6 text-slate-500">
+          <span className="text-slate-300">游玩循环：</span>playing 内 turn / reasoning / accuse 并行可发起；risk 触顶或终局确认后进入 ended → epilogue。
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** 只读输出 Schema：直接展示 tool-defs.ts 的 6 工具契约。 */
+export function V4SettingsSchema() {
+  return (
+    <div>
+      <PanelHeader title="输出 Schema" desc="V4 六个工具的只读契约；参数结构来自 tool-defs.ts，不提供自由编辑。" icon="note" />
+      <p className="mb-3 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-6 text-slate-500">
+        工具参数与 state-reducer / tool-executor 强耦合。这里只读展示，避免把必填字段、类型和枚举改坏；要改契约请改代码并走测试。
+      </p>
+      <div className="space-y-2">
+        {TOOL_DEFS.map((tool) => {
+          const schema = tool.function.parameters as Record<string, unknown>
+          const required = Array.isArray(schema.required) ? schema.required.map(String) : []
+          const stages = Object.entries(STAGE_TOOL_WHITELIST)
+            .filter(([, tools]) => tools.includes(tool.function.name))
+            .map(([stage]) => stage)
+          return (
+            <details key={tool.function.name} className="rounded-xl border border-slate-800 bg-slate-950/40">
+              <summary className="cursor-pointer px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="rounded bg-violet-500/10 px-1.5 py-0.5 text-[11px] text-violet-200">{tool.function.name}</code>
+                  <span className="text-[10px] text-slate-500">{stages.join(' / ') || '无阶段'}</span>
+                  {required.length > 0 && <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] text-amber-200">必填：{required.join(', ')}</span>}
+                </div>
+                <p className="mt-1 text-[10px] leading-5 text-slate-500">{tool.function.description}</p>
+              </summary>
+              <pre className="max-h-96 overflow-auto border-t border-slate-800/80 p-3 font-mono text-[10px] leading-5 text-slate-400">{JSON.stringify(schema, null, 2)}</pre>
+            </details>
+          )
+        })}
+      </div>
+      <section className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+        <div className="text-[11px] font-semibold text-slate-300">阶段白名单</div>
+        <div className="mt-2 space-y-1 text-[10px] text-slate-500">
+          {Object.entries(STAGE_TOOL_WHITELIST).map(([stage, tools]) => (
+            <div key={stage} className="flex flex-wrap items-center gap-1.5">
+              <span className="w-32 shrink-0 text-slate-400">{stage}</span>
+              {tools.length > 0 ? tools.map((tool) => <code key={tool} className="rounded bg-slate-800 px-1 py-0.5">{tool}</code>) : <span className="text-slate-600">（无工具）</span>}
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   )
 }
