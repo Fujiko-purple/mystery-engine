@@ -77,6 +77,8 @@ interface V4StoreState {
   journal: V4Journal
   /** 当前会话的实时阶段时间线（含尚未写入 journal 的生成/审查） */
   process: ProcessEntry[]
+  /** 最近一次 AI 操作；用于统一重试 / 重新生成入口。 */
+  lastOperation: V4AiOperation | null
 
   init(): void
   restoreLatest(): boolean
@@ -87,6 +89,8 @@ interface V4StoreState {
   act(text: string): Promise<void>
   /** 从上一回合前的检查点分叉，并用同一玩家输入重新生成；旧分支保留。 */
   regenerateLastTurn(): Promise<void>
+  /** 统一入口：按最近一次操作重试或重新生成。 */
+  replayLastOperation(mode: 'retry' | 'regenerate'): Promise<void>
   submitHypothesis(text: string): Promise<void>
   prepareAccusation(text: string, attachedIds: string[]): Promise<void>
   confirmAccusation(): Promise<void>
@@ -203,6 +207,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     set((state) => ({
       busy: true,
       error: null,
+      lastOperation: operation ?? state.lastOperation,
       thinkingStream: '',
       streamText: '',
       stageLabel: '准备中…',
@@ -295,6 +300,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     streamText: '',
     stageLabel: '',
     process: [],
+    lastOperation: null,
     pendingUnderstanding: null,
     truthView: null,
     checkpoints: [],
@@ -302,7 +308,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
 
     init() {
       const session = newV4Session()
-      set({ ...snapshot(session), process: [], busy: false, error: null, thinkingStream: '', streamText: '', stageLabel: '' })
+      set({ ...snapshot(session), process: [], lastOperation: null, busy: false, error: null, thinkingStream: '', streamText: '', stageLabel: '' })
     },
 
     restoreLatest() {
@@ -310,7 +316,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       try {
         const restored = resumeLatestV4Case(current)
         if (!restored) return false
-        set({ ...snapshot(restored), process: processFromJournal(restored.journal), busy: false, error: null })
+        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null })
         return true
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -322,7 +328,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       const current = get().session
       try {
         const restored = resumeV4Case(current, caseInstanceId)
-        set({ ...snapshot(restored), process: processFromJournal(restored.journal), busy: false, error: null })
+        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -386,6 +392,23 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       }
     },
 
+    async replayLastOperation(mode) {
+      const operation = get().lastOperation
+      if (!operation) {
+        set({ error: '没有可重放的 AI 操作' })
+        return
+      }
+      if (mode === 'retry') {
+        await operation.retry()
+        return
+      }
+      if (!operation.regenerate) {
+        set({ error: '当前操作不支持重新生成；可以重试或从历史检查点手动分支' })
+        return
+      }
+      await operation.regenerate()
+    },
+
     async submitHypothesis(text) {
       await run((session, callbacks) => submitHypothesisController(session, text, callbacks), createV4AiOperation({
         label: '推理复盘',
@@ -430,7 +453,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       const session = get().session
       try {
         const branched = branchFromCheckpoint(session, checkpointId, title)
-        set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null })
+        set({ ...snapshot(branched), process: processFromJournal(branched.journal), lastOperation: null, error: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -440,7 +463,7 @@ export const useV4Store = create<V4StoreState>((set, get) => {
       const session = get().session
       try {
         const switched = switchV4Branch(session, branchId)
-        set({ ...snapshot(switched), process: processFromJournal(switched.journal), error: null })
+        set({ ...snapshot(switched), process: processFromJournal(switched.journal), lastOperation: null, error: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
