@@ -594,11 +594,15 @@ content/constraint-packs/
 
 - npm run typecheck:all：通过。
 - npm test：15 个 V4 测试脚本全部通过 / 0 失败。
-- npm run build：通过；设置页拆包后主包约 472 KB，设置 chunk 约 80 KB，构建时已无 >500 KB 警告。
+- npm run build：通过；设置页拆包后主包约 476 KB，设置 chunk 约 80 KB，构建时已无 >500 KB 警告。
 
 ### 11.2 真实模型 E2E
 
-- 2026-11-18 内容/UI 重构后完整回归：场景「末班车多出的二十七分钟」，10 条证据，真实开局 → 5 个行动 → 真实裁决 win → 后日谈；63 项断言通过 / 0 失败，总耗时 8m17s。
+- 2026-11-18 收口后回归（`logs/e2e-final/v4-full-closeout.json`）：场景「验货台上的空盒」，8 条证据，真实开局 → 2 个行动 → 真实裁决 win → 后日谈；总耗时 3m36s。
+- 2026-11-18 收口后回归（`v4-daily-0npc.json`）：0 NPC 日常「迟到的那把伞」，真实开局 → 1 个行动 → win → 后日谈。
+- 2026-11-18 收口后回归（`v4-social-fail-closeout.json`）：连续鲁莽 2 回合，risk 触顶 social_fail，后日谈正常。
+- 浏览器终局 UI：错误主张走通「结论有误」ending 卡与后日谈（`screenshots/v4-live-verdict-2026-11-17T19-31-12-757Z/`）。
+- 25 回合长局 + Turn 3 分支：本轮尝试在蓝图阶段超过 10 分钟未返回，已停止，**不计为通过**。
 - 报告：logs/e2e-final/v4-regression-2026-11-18.json。
 - 历史通过：多 NPC 凶案 win/lose、0 NPC 日常 win、单 NPC 激怒后转物证 win、社交崩盘 social_fail、25 回合长局 + Turn 3 分支隔离。
 - 已知失败保留：蓝图阶段审查拒绝的一次尝试保留在 logs/e2e-final/v4-full.blueprint-failed.json，不伪装成通过。
