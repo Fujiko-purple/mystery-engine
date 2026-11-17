@@ -652,7 +652,7 @@ content/constraint-packs/
 4. **reasoning 的 system 与文件**：system 是代码常量，reasoning-prompt 文件作为尾部协议；两处规则重复，且文件里的「正文」规则与 system 的「内心独白」规则可能不完全一致。
 5. **judge 的 system 与文件**：DEFAULT_JUDGE_SYSTEM 与 verdict-judge-prompt 文件都描述裁决纪律；需要确认是否重复、是否有一处过时。
 6. **action protocol 双层**：完整 action-protocol 在 system，user 末尾又加 DEFAULT_ACTION_PROTOCOL 极短协议；重复但可能是有意的「近场提醒」。需要评估 token 与冲突。
-7. **truth-protocol 很长**（约 8700 字符），包含完整 JSON 示例和大量规则；需要评估是否可拆分、是否有重复、是否会让模型忽略后半段。
+7. **truth-protocol 很长**（约 5600 字符），包含完整 JSON 示例和大量规则；需要评估是否可拆分、是否有重复、是否会让模型忽略后半段。
 8. **truth-review 输出解析**：只靠正则匹配「审查结论:PASS|FAIL」，若模型加粗/换行/前后解释可能误判；需要审查解析鲁棒性。
 9. **变量占位符**：{{difficulty}} / {{riskBand}} / {{tropeHistory}} / {{blueprintJson}} / {{reviewAdvice}} / {{caseName}} / {{sceneDesc}} / {{hypothesis}} / {{playerClaim}} / {{selectedEvidenceIds}} / {{outcome}} / {{endingSummary}}；润色时绝不能改名。
 10. **JSON Schema 与提示词重复**：工具字段说明在 action-protocol 与 tool-defs 中各有一份；需要确认 Schema 描述是否与提示词一致。
@@ -692,7 +692,7 @@ content/constraint-packs/
 3. 六工具 Schema 与阶段白名单是否有遗漏、重复或可被模型误解的字段？
 4. Prompt Builder 的 system / history / current user 组装是否真的干净？有没有旧工具 JSON、options、状态快照偷偷进入？
 5. 11 份提示词中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
-6. truth-protocol（约 8700 字符）是否过长？是否应该拆成「生成契约 + 输出示例 + 自检清单」？拆分后如何保持模型遵守？
+6. truth-protocol（约 5600 字符）是否过长？是否应该拆成「生成契约 + 输出示例 + 自检清单」？拆分后如何保持模型遵守？
 7. truth-review 的 PASS/FAIL 解析是否足够鲁棒？如果模型输出解释、加粗、换行，程序会怎么处理？
 8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM / DEFAULT_REVIEWER_SYSTEM 与对应提示词文件是否应该合并？谁应该是唯一真源？
 9. epilogue 用 JSON.stringify(staticView) 是否合适？是否应该改成 renderNarratorStatic？
