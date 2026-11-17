@@ -31,7 +31,15 @@ try {
   const archiveText = await browser.evaluate<string>('document.body.innerText')
   const archiveOk = archiveText.includes('案件档案')
 
-  const report = { ok: processOk && archiveOk, processOk, archiveOk, shots: outDir }
+  // 关闭档案弹窗后打开分支时间线。
+  await browser.evaluate<boolean>(`(() => { const list = [...document.querySelectorAll('button')].filter((x) => ((x.textContent || '').trim() === '关闭')); const b = list[list.length - 1]; if (!b) return false; b.click(); return true })()`)
+  await browser.evaluate<boolean>(`(() => { const list = [...document.querySelectorAll('button')].filter((x) => ((x.textContent || '').trim() === '分支')); const b = list[list.length - 1]; if (!b) return false; b.click(); return true })()`)
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("时间线分支")'), 15_000, '等待时间线分支')
+  await browser.shoot(join(outDir, '03-timeline.png'))
+  const timelineText = await browser.evaluate<string>('document.body.innerText')
+  const timelineOk = timelineText.includes('时间线分支')
+
+  const report = { ok: processOk && archiveOk && timelineOk, processOk, archiveOk, timelineOk, shots: outDir }
   console.log(JSON.stringify(report, null, 2))
   if (!report.ok) process.exit(1)
 } finally {
