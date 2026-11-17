@@ -31,6 +31,7 @@ const upstream = createServer((req, res) => {
       object: 'chat.completion.chunk',
       choices: [{ delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: 'set_scene_options', arguments: args } }] } }],
     }) + '\n\n')
+    res.write('data: ' + JSON.stringify({ choices: [{ delta: { reasoning_content: '分析场景约束 A/B/C。', content: '候选已生成。' } }] }) + '\n\n')
     res.write('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }) + '\n\n')
     res.write('data: [DONE]\n\n')
     res.end()
@@ -64,7 +65,7 @@ try {
   // 生成过程中打开过程面板，确认请求内容已经可以展开查看。
   await browser.click('button[title*="推理过程"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("生成场景候选")'), 10_000, '等待过程面板')
-  await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('summary')].find((x) => (x.textContent || '').includes('查看本轮已发送给模型的内容')); if (!b) return false; b.click(); return true })()`)
+  await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('summary')].find((x) => (x.textContent || '').includes('发送给模型')); if (!b) return false; b.click(); return true })()`)
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("场景候选生成协议")'), 10_000, '等待运行中请求展开')
   await browser.shoot(join(outDir, '00-running-request.png'))
   const runningText = await browser.evaluate<string>('document.body.innerText')
@@ -82,8 +83,16 @@ try {
   await sleep(500)
   await browser.shoot(join(outDir, '02-after-retry.png'))
   const ok = await browser.evaluate<boolean>('document.body.innerText.includes("选择一份卷宗")')
-  console.log(JSON.stringify({ ok, calls, hasRetry, runningRequestVisible, lobbySpinner, shots: outDir }, null, 2))
-  if (!ok || !runningRequestVisible || !lobbySpinner) process.exit(1)
+
+  // 完成后重新打开过程面板，确认输入/工具 Schema/思考/工具调用/回复是独立条目。
+  await browser.click('button[title*="推理过程"]')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("生成场景候选")'), 10_000, '等待完成后的过程面板')
+  const detailText = await browser.evaluate<string>('document.body.innerText')
+  const separateItems = ['发送给模型', '工具 Schema', '模型思考', '工具调用', '模型回复'].every((label) => detailText.includes(label))
+  await browser.shoot(join(outDir, '03-separated-items.png'))
+
+  console.log(JSON.stringify({ ok, calls, hasRetry, runningRequestVisible, lobbySpinner, separateItems, shots: outDir }, null, 2))
+  if (!ok || !runningRequestVisible || !lobbySpinner || !separateItems) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

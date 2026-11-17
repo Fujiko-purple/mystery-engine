@@ -694,20 +694,19 @@ function formatToolValue(value: unknown): string {
   return JSON.stringify(value)
 }
 
-/** 只渲染「发给模型」的部分：阶段、参数、全部请求消息；不混入回复。 */
+/** 调用元信息：模型 / prompt / 参数。这些不是发给模型的正文消息，UI 不应放进「发送内容」。 */
+export function formatCallMetadataForDisplay(call: JournalCall): string {
+  const lines = ['【调用】' + (asText(call.stage) || 'unknown') + ' · ' + (asText(call.promptId) || '—') + ' · ' + (asText(call.model) || '—')]
+  const params = call.request?.params
+  if (params && Object.keys(params).length > 0) lines.push('【参数】' + JSON.stringify(params))
+  return lines.join('\n')
+}
+
+/** 只渲染真正发给模型的消息；不含调用模型/参数/工具 Schema。 */
 export function formatRequestForDisplay(call: JournalCall): string {
   const lines: string[] = []
-  lines.push('【调用】' + (asText(call.stage) || 'unknown') + ' · ' + (asText(call.promptId) || '—') + ' · ' + (asText(call.model) || '—'))
-  const params = call.request?.params
-  if (params && Object.keys(params).length > 0) {
-    lines.push('【参数】' + JSON.stringify(params))
-  }
-
   const messages = call.request?.messages ?? []
-  if (messages.length === 0) {
-    lines.push('')
-    lines.push('【请求】(无消息)')
-  }
+  if (messages.length === 0) return '【请求】(无消息)'
   for (const message of messages) {
     lines.push('')
     lines.push('【' + roleLabel(message.role) + (message.name ? ' · ' + message.name : '') + '】')
@@ -721,51 +720,67 @@ export function formatRequestForDisplay(call: JournalCall): string {
       lines.push(indentBlock(JSON.stringify(content, null, 2)))
     }
   }
+  return lines.join('\n').trimStart()
+}
+
+/** 只取模型思考；UI 放在回复正文之前。 */
+export function formatReasoningForDisplay(call: JournalCall): string {
+  const reasoning = call.response?.reasoning
+  return typeof reasoning === 'string' ? reasoning : ''
+}
+
+/** 只取模型回复正文。 */
+export function formatOutputForDisplay(call: JournalCall): string {
+  const content = call.response?.content
+  return typeof content === 'string' ? content : ''
+}
+
+/** 只取工具调用；与回复正文分开成独立条目。 */
+export function formatToolCallsForDisplay(call: JournalCall): string {
+  const toolCalls = call.response?.toolCalls ?? []
+  if (toolCalls.length === 0) return ''
+  const lines: string[] = []
+  for (const tool of toolCalls) {
+    lines.push('▸ ' + (asText(tool.name) || 'unknown'))
+    for (const [key, value] of Object.entries(tool.args ?? {})) {
+      lines.push('  ' + key + ': ' + formatToolValue(value))
+    }
+  }
   return lines.join('\n')
 }
 
-/** 只渲染「模型回复」的部分：结果、失败原因、工具调用、正文与思考。 */
+/** 模型回复结果：失败原因、思考、正文、工具调用；思考在正文之前。 */
 export function formatResponseForDisplay(call: JournalCall): string {
-  const lines: string[] = []
-  lines.push('【结果】' + (call.ok ? '成功' : '失败') + ' · ' + formatDuration(call.durationMs))
+  const lines: string[] = ['【结果】' + (call.ok ? '成功' : '失败') + ' · ' + formatDuration(call.durationMs)]
   if (!call.ok) {
     lines.push('')
     lines.push('【失败原因】')
     lines.push(indentBlock(asText(call.response?.error) || '未记录错误详情'))
   }
-
-  const toolCalls = call.response?.toolCalls ?? []
-  if (toolCalls.length > 0) {
-    lines.push('')
-    lines.push('【工具调用】')
-    for (const tool of toolCalls) {
-      lines.push('▸ ' + (asText(tool.name) || 'unknown'))
-      for (const [key, value] of Object.entries(tool.args ?? {})) {
-        lines.push('  ' + key + ': ' + formatToolValue(value))
-      }
-    }
-  }
-
-  const responseText = call.response?.content
-  if (typeof responseText === 'string' && responseText.trim()) {
-    lines.push('')
-    lines.push('【回复正文】')
-    lines.push(indentBlock(responseText))
-  }
-
-  const reasoning = call.response?.reasoning
-  if (typeof reasoning === 'string' && reasoning.trim()) {
+  const reasoning = formatReasoningForDisplay(call)
+  if (reasoning.trim()) {
     lines.push('')
     lines.push('【思考】')
     lines.push(indentBlock(reasoning))
   }
-
+  const responseText = formatOutputForDisplay(call)
+  if (responseText.trim()) {
+    lines.push('')
+    lines.push('【回复正文】')
+    lines.push(indentBlock(responseText))
+  }
+  const toolCalls = formatToolCallsForDisplay(call)
+  if (toolCalls.trim()) {
+    lines.push('')
+    lines.push('【工具调用】')
+    lines.push(indentBlock(toolCalls))
+  }
   return lines.join('\n')
 }
 
-/** 兼容导出/旧调用：请求 + 回复合在一起。 */
+/** 兼容导出/旧调用：调用元信息 + 请求 + 回复合在一起。 */
 export function formatCallForDisplay(call: JournalCall): string {
-  return [formatRequestForDisplay(call), '', formatResponseForDisplay(call)].join('\n')
+  return [formatCallMetadataForDisplay(call), '', formatRequestForDisplay(call), '', formatResponseForDisplay(call)].join('\n')
 }
 
 function markdownCell(value: unknown): string {

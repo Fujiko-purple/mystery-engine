@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useV4Store, type ProcessEntry } from '../store'
-import { formatRequestForDisplay, formatResponseForDisplay } from '../governance/journal'
+import { formatOutputForDisplay, formatReasoningForDisplay, formatRequestForDisplay, formatToolCallsForDisplay } from '../governance/journal'
 import { TOOL_DEFS } from '../engine/tool-defs'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
-import { renderAiText } from '../../ui/renderText'
 import { ElapsedTime } from './ElapsedTime'
 
 const PROCESS_LABEL: Record<string, string> = {
@@ -76,6 +75,24 @@ function callCharsLabel(call: NonNullable<ProcessEntry['call']>): string {
   return '消息 ' + stats.request + ' / 工具Schema ' + stats.tools + ' / 输出 ' + stats.response + ' 字符'
 }
 
+/** 一条可折叠的"输入/思考/工具调用/输出"记录；每条独立，不混在一起。 */
+function TraceItem({ title, meta, text, defaultOpen = false }: { title: string; meta?: string; text: string; defaultOpen?: boolean }) {
+  return (
+    <details className="rounded-lg border border-slate-800 bg-slate-950/60" open={defaultOpen || undefined}>
+      <summary className="cursor-pointer list-none px-2.5 py-2 text-[10px] text-slate-400 transition hover:text-violet-200">
+        <span className="font-semibold text-slate-300">{title}</span>
+        {meta ? <span className="ml-2 text-[9px] text-slate-600">{meta}</span> : null}
+      </summary>
+      <pre className="max-h-64 overflow-auto whitespace-pre-wrap border-t border-slate-800/70 px-2.5 py-2 font-mono text-[10px] leading-5 text-slate-400">{text}</pre>
+    </details>
+  )
+}
+
+function callMetaLabel(call: NonNullable<ProcessEntry['call']>): string {
+  const params = call.request?.params
+  return [call.model || '—', 'prompt ' + (call.promptId || '—'), params ? '参数 ' + JSON.stringify(params) : ''].filter(Boolean).join(' · ')
+}
+
 /** 客户端按工具名还原本轮实际发送的 Schema；只用于过程面板展示。 */
 function toolSchemaText(names: readonly string[] | undefined): string {
   const defs = (names ?? [])
@@ -136,7 +153,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
           <div>
             <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100"><Icon name="scroll" size={16} className="text-violet-300" />推理过程</h2>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">按发生顺序展示模型阶段、工具调用与生成内容；展开「发送给模型的内容」可看到 system / 历史 / 本轮 / 工具 Schema，内容默认折叠，展开可能剧透。</p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">按发生顺序展示阶段；发送给模型的输入、工具 Schema、模型思考、工具调用、模型回复分别是独立条目，默认折叠，展开可能剧透。</p>
             {turnStats && (
               <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-[10px] leading-5 text-slate-400">
                 本轮请求+输出 <span className="font-semibold text-slate-200">{turnStats.stats.total} 字符</span>
@@ -152,6 +169,13 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
             {entries.map((entry) => {
               const meta = statusMeta(entry)
               const isRunning = entry.status === 'running'
+              const call = entry.call
+              const stats = call ? callCharStats(call) : null
+              const requestText = call ? formatRequestForDisplay(call) : ''
+              const reasoningText = call ? formatReasoningForDisplay(call) : ''
+              const outputText = call ? formatOutputForDisplay(call) : ''
+              const toolCallsText = call ? formatToolCallsForDisplay(call) : ''
+              const metadata = call ? callMetaLabel(call) : ''
               return (
                 <li key={entry.id} className="relative pl-9">
                   <span className={cx('absolute left-1.5 top-2 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950', isRunning ? 'border-violet-400/60 text-violet-200' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}>
@@ -167,54 +191,46 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                       {entry.tools?.length ? <span className="text-[9px] text-slate-500">工具：{entry.tools.join(' / ')}</span> : null}
                     </div>
                     <div className="px-3 pb-3 pt-2">
-                      {isRunning && (
-                        <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 px-2.5 py-2">
-                          <div className="flex items-center gap-1.5 text-[10px] text-violet-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-300" />模型正在处理；请求已经发出，可以在下面展开查看。</div>
-                          {entry.call && canReveal(entry, ended) && (
-                            <details className="mt-2">
-                              <summary className="cursor-pointer text-[10px] text-violet-200">查看本轮已发送给模型的内容</summary>
-                              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded border border-violet-500/20 bg-slate-950/60 p-2 font-mono text-[10px] leading-5 text-slate-400">{formatRequestForDisplay(entry.call)}</pre>
-                            </details>
-                          )}
-                          {streamText && <div className="mt-2 max-h-32 overflow-y-auto whitespace-pre-wrap text-[11px] leading-6 text-slate-300">{renderAiText(streamText)}</div>}
-                          {thinkingStream && <details className="mt-2"><summary className="cursor-pointer text-[10px] text-slate-500">查看思考流</summary><div className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap text-[10px] leading-5 text-slate-500">{thinkingStream}</div></details>}
-                        </div>
-                      )}
-                      {!isRunning && entry.status === 'failed' && (
+                      {entry.status === 'failed' && (
                         <div className="mb-2 rounded-lg border border-red-500/25 bg-red-500/5 px-2.5 py-2 text-[10px] leading-5 text-red-200">
                           <div className="font-semibold text-red-300">调用失败</div>
-                          <div className="mt-0.5 break-words text-red-200/90">{entry.error ?? entry.call?.response?.error ?? '模型调用失败，未返回错误详情'}</div>
+                          <div className="mt-0.5 break-words text-red-200/90">{entry.error ?? call?.response?.error ?? '模型调用失败，未返回错误详情'}</div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-2">
                             {entry.retry && <button type="button" disabled={busy} onClick={() => { void entry.retry?.() }} className="rounded border border-red-400/40 px-2 py-1 text-[10px] text-red-200 hover:bg-red-500/15 disabled:cursor-not-allowed disabled:opacity-40">重试</button>}
-                            {entry.call && <span className="text-[9px] text-red-300/60">模型：{entry.call.model || '未记录'} · prompt：{entry.call.promptId || '未记录'} · 耗时 {durationLabel(entry) || '未知'}</span>}
+                            {call && <span className="text-[9px] text-red-300/60">模型：{call.model || '未记录'} · prompt：{call.promptId || '未记录'} · 耗时 {durationLabel(entry) || '未知'}</span>}
                           </div>
                         </div>
                       )}
-                      {!isRunning && entry.call && canReveal(entry, ended) && (
-                        <details className="group">
-                          <summary className="cursor-pointer list-none text-[10px] text-slate-500 transition hover:text-violet-200">
-                            <span className="inline-flex items-center gap-1"><Icon name="scroll" size={11} />{entry.status === 'failed' ? '查看失败请求 / 模型回复' : '查看发送内容与模型回复（system / 历史 / 本轮 / 工具 Schema）'}</span>
-                            <span className="ml-1 text-slate-700 group-open:hidden">{entry.status === 'failed' ? '' : '（可能剧透）'}</span>
-                          </summary>
-                          <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                            <div className="mb-2 text-[9px] leading-5 text-slate-500">
-                              本条：消息 {callCharStats(entry.call).request} 字符 · 工具Schema {callCharStats(entry.call).tools} 字符 · 输出 {callCharStats(entry.call).response} 字符
-                            </div>
-                            <div className="mb-1 text-[10px] font-semibold text-violet-300">① 发送给模型</div>
-                            <pre className="max-h-72 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-5 text-slate-400">{formatRequestForDisplay(entry.call)}</pre>
-                            {entry.tools?.length ? (
-                              <details className="mt-2 border-t border-slate-800 pt-2">
-                                <summary className="cursor-pointer text-[10px] text-slate-500 hover:text-violet-200">工具 Schema（{entry.tools.join(' / ')}）</summary>
-                                <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-5 text-slate-500">{toolSchemaText(entry.tools)}</pre>
-                              </details>
-                            ) : null}
-                            <div className="mb-1 mt-3 border-t border-slate-800 pt-2 text-[10px] font-semibold text-emerald-300">② 模型回复</div>
-                            <pre className="max-h-72 overflow-auto whitespace-pre-wrap font-mono text-[10px] leading-5 text-slate-400">{formatResponseForDisplay(entry.call)}</pre>
+
+                      {call && canReveal(entry, ended) && (
+                        <div className="space-y-1.5">
+                          <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-1.5 text-[9px] leading-5 text-slate-500">
+                            调用信息（不发给模型）：{metadata}
                           </div>
-                        </details>
+                          <TraceItem title="发送给模型" meta={'消息 ' + (stats?.request ?? 0) + ' 字符'} text={requestText} />
+                          {entry.tools?.length ? (
+                            <TraceItem title="工具 Schema" meta={entry.tools.join(' / ') + ' · ' + (stats?.tools ?? 0) + ' 字符'} text={toolSchemaText(entry.tools)} />
+                          ) : null}
+                          {isRunning ? (
+                            <>
+                              {thinkingStream ? <TraceItem title="模型思考（生成中）" meta={thinkingStream.length + ' 字符'} text={thinkingStream} /> : null}
+                              {streamText ? <TraceItem title="模型回复（生成中）" meta={streamText.length + ' 字符'} text={streamText} /> : null}
+                              <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 px-2.5 py-2 text-[10px] text-violet-300">等待模型返回；输入内容已经可以展开查看。</div>
+                            </>
+                          ) : (
+                            <>
+                              {reasoningText.trim() ? <TraceItem title="模型思考" meta={reasoningText.length + ' 字符'} text={reasoningText} /> : null}
+                              {toolCallsText.trim() ? <TraceItem title="工具调用" meta={entry.tools?.join(' / ') || ''} text={toolCallsText} /> : null}
+                              {outputText.trim() ? <TraceItem title="模型回复" meta={outputText.length + ' 字符'} text={outputText} /> : null}
+                              {!outputText.trim() && !toolCallsText.trim() && !reasoningText.trim() && call.ok ? <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-2 text-[10px] text-slate-500">模型没有返回正文、思考或工具调用。</div> : null}
+                            </>
+                          )}
+                        </div>
                       )}
-                      {!isRunning && entry.call && !canReveal(entry, ended) && <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 text-[10px] leading-5 text-amber-200/80">裁决已返回，等待你在确认卡确认；判定内容在结算前不会展示。</p>}
-                      {!isRunning && !entry.call && <p className="text-[10px] text-slate-600">未保留该阶段的调用明细。</p>}
+
+                      {!call && isRunning && <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 px-2.5 py-2 text-[10px] text-violet-300">请求正在构造，稍后可以展开查看。</div>}
+                      {!isRunning && call && !canReveal(entry, ended) && <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 text-[10px] leading-5 text-amber-200/80">裁决已返回，等待你在确认卡确认；判定内容在结算前不会展示。</p>}
+                      {!isRunning && !call && <p className="text-[10px] text-slate-600">未保留该阶段的调用明细。</p>}
                     </div>
                   </div>
                 </li>

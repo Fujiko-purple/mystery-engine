@@ -4,6 +4,9 @@ import {
   toHumanTimeline,
   summarizeRun,
   formatCallForDisplay,
+  formatRequestForDisplay,
+  formatResponseForDisplay,
+  formatToolCallsForDisplay,
   exportRunJournal,
   isPlayableRun,
   filterPlayableRuns,
@@ -294,6 +297,14 @@ async function main(): Promise<void> {
   check('回复正文单独成块', display.includes('【回复正文】') && display.includes('回复正文'))
   const noRequest = formatCallForDisplay({ ...calls[0], request: undefined })
   check('无请求快照时给出明确提示', noRequest.includes('【请求】(无消息)'), noRequest)
+
+  const requestOnly = formatRequestForDisplay(calls[0])
+  check('发送给模型不含调用元信息', !requestOnly.includes('【调用】') && !requestOnly.includes('【参数】'), requestOnly)
+  const withReasoning = { ...calls[0], response: { ...calls[0].response, reasoning: '思考内容' } }
+  const responseDisplay = formatResponseForDisplay(withReasoning)
+  check('思考在回复正文之前', responseDisplay.indexOf('【思考】') >= 0 && responseDisplay.indexOf('【思考】') < responseDisplay.indexOf('【回复正文】'), responseDisplay)
+  const toolDisplay = formatToolCallsForDisplay(calls[0])
+  check('工具调用可独立成块', toolDisplay.includes('▸ submit_turn') && toolDisplay.includes('body: 正文内容'), toolDisplay)
 
   console.log('\n── 9. 导出 / round-trip ──')
   const json = exportRunJournal(run, 'json')
