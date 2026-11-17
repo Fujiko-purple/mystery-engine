@@ -55,8 +55,13 @@ try {
   const clicked = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').replace(/\\s+/g, '').trim()).includes('开始游戏')); if (!b) return false; b.click(); return true })()`)
   if (!clicked) throw new Error('找不到开始游戏')
 
-  // 生成过程中打开过程面板，确认请求内容已经可以展开查看。
+  // 生成过程中先确认大厅卡片内出现计时/转圈状态，而不是顶部横幅。
   await sleep(800)
+  await browser.shoot(join(outDir, '00-lobby-generating.png'))
+  const lobbyText = await browser.evaluate<string>('document.body.innerText')
+  const lobbySpinner = lobbyText.includes('生成中') && !lobbyText.includes('查看推理')
+
+  // 生成过程中打开过程面板，确认请求内容已经可以展开查看。
   await browser.click('button[title*="推理过程"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("生成场景候选")'), 10_000, '等待过程面板')
   await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('summary')].find((x) => (x.textContent || '').includes('查看本轮已发送给模型的内容')); if (!b) return false; b.click(); return true })()`)
@@ -77,8 +82,8 @@ try {
   await sleep(500)
   await browser.shoot(join(outDir, '02-after-retry.png'))
   const ok = await browser.evaluate<boolean>('document.body.innerText.includes("选择一份卷宗")')
-  console.log(JSON.stringify({ ok, calls, hasRetry, runningRequestVisible, shots: outDir }, null, 2))
-  if (!ok || !runningRequestVisible) process.exit(1)
+  console.log(JSON.stringify({ ok, calls, hasRetry, runningRequestVisible, lobbySpinner, shots: outDir }, null, 2))
+  if (!ok || !runningRequestVisible || !lobbySpinner) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

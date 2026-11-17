@@ -4,13 +4,17 @@ import { riskBandText } from '../domain/blueprint'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
+import { ElapsedTime } from './ElapsedTime'
 
 export function Lobby() {
   const busy = useV4Store((s) => s.busy)
+  const stageLabel = useV4Store((s) => s.stageLabel)
+  const process = useV4Store((s) => s.process)
   const session = useV4Store((s) => s.session)
   const requestScenes = useV4Store((s) => s.requestScenes)
   const restoreLatest = useV4Store((s) => s.restoreLatest)
   const hasSaved = session.store.listCases().length > 0
+  const runningStartedAt = [...process].reverse().find((entry) => entry.status === 'running')?.startedAt
 
   return (
     <div className="relative flex min-h-[60vh] flex-col items-center justify-center px-4">
@@ -37,23 +41,37 @@ export function Lobby() {
           </div>
 
           <div className="border-t border-white/10 px-8 py-7 text-center">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void requestScenes()}
-              className="btn-bounce rounded-full bg-gradient-to-r from-rose-300 to-pink-400 px-14 py-3.5 text-lg font-bold tracking-[0.2em] text-rose-950 shadow-lg transition-colors duration-200 hover:brightness-95 disabled:opacity-50"
-            >
-              {busy ? '正在生成案件…' : '开 始 游 戏'}
-            </button>
-            {hasSaved && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => { restoreLatest() }}
-                className="mt-4 block w-full text-center text-[11px] text-slate-500 transition hover:text-amber-200 disabled:opacity-50"
-              >
-                继续上次调查
-              </button>
+            {busy ? (
+              <div className="flex flex-col items-center gap-3 py-2">
+                <span className="relative flex h-11 w-11 items-center justify-center">
+                  <span className="absolute inset-0 animate-spin rounded-full border-2 border-violet-400/20 border-t-violet-300" />
+                  <Icon name="sparkles" size={17} className="text-violet-300" />
+                </span>
+                <div className="text-sm font-medium text-violet-100">{stageLabel || '正在生成案件候选…'}</div>
+                <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                  {runningStartedAt ? <ElapsedTime startedAt={runningStartedAt} /> : null}
+                  <span>生成中 · 可以先打开「过程」查看已发送内容</span>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void requestScenes()}
+                  className="btn-bounce rounded-full bg-gradient-to-r from-rose-300 to-pink-400 px-14 py-3.5 text-lg font-bold tracking-[0.2em] text-rose-950 shadow-lg transition-colors duration-200 hover:brightness-95"
+                >
+                  开 始 游 戏
+                </button>
+                {hasSaved && (
+                  <button
+                    type="button"
+                    onClick={() => { restoreLatest() }}
+                    className="mt-4 block w-full text-center text-[11px] text-slate-500 transition hover:text-amber-200"
+                  >
+                    继续上次调查
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>

@@ -50,7 +50,7 @@ export function App() {
     <Background wide={inGame}>
       <Hud onArchive={() => setArchiveOpen(true)} onProcess={() => setProcessOpen(true)} />
       <ErrorBanner />
-      <Thinking />
+      {phase !== 'lobby' && <Thinking />}
       {phase === 'lobby' && <Lobby />}
       {phase === 'scene-select' && <SceneSelect />}
       {phase === 'difficulty-select' && <DifficultySelect />}
