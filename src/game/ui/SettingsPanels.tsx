@@ -659,47 +659,47 @@ export function SettingsPrompts() {
           </div>
           <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">当前：{activeVersion}</span>
         </div>
-        <div className="mb-2 flex flex-wrap items-center gap-1.5">
-          <span className="shrink-0 text-[10px] text-slate-500">切换版本</span>
-          <select
-            value={activeVersion}
-            onChange={(event) => { void activateVersion(event.target.value) }}
-            className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
-          >
-            {versions.length === 0 && <option value="default">default（内置）</option>}
-            {versions.map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
-          </select>
-          <button type="button" onClick={() => { void createVersion() }} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-violet-200">新建版本</button>
-          <button type="button" onClick={() => { void saveVersion() }} className="rounded-lg bg-violet-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-500">保存版本</button>
-          <button type="button" onClick={() => fileRef.current?.click()} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-slate-200">导入 .md</button>
-          <button type="button" onClick={resetDraft} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-slate-200">重置未保存修改</button>
-          <input ref={fileRef} type="file" accept=".md,text/markdown" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importVersion(file) }} />
-        </div>
-        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/40 px-2 py-1.5">
-          <span className="text-[10px] text-slate-500">文件版本</span>
-          <code className="text-[9px] text-slate-600">content/prompts/{def.id}/{activeVersion}.md</code>
-          <input
-            value={versionName}
-            onChange={(event) => setVersionName(event.target.value)}
-            placeholder="新版本文件名（必填，不含 .md）"
-            className="min-w-[180px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] text-slate-200 outline-none"
-          />
-          {versions.map((version) => (
-            <span key={version.id} className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-300">
-              {version.id}
-              <button type="button" onClick={() => { void deleteVersion(version.id) }} onMouseLeave={() => { if (pendingDelete === version.id) setPendingDelete('') }} className={pendingDelete === version.id ? 'text-red-300' : 'text-slate-500 hover:text-red-300'}>{pendingDelete === version.id ? '确认' : '×'}</button>
-            </span>
-          ))}
-        </div>
+        <section className="mb-2 rounded-lg border border-slate-800 bg-slate-950/40 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-300">当前版本</span>
+            <code className="text-[9px] text-slate-600">content/prompts/{def.id}/{activeVersion}.md</code>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <select
+              value={activeVersion}
+              onChange={(event) => { void activateVersion(event.target.value) }}
+              className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
+            >
+              <option value="default">default（内置）</option>
+              {versions.map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
+            </select>
+            <button type="button" disabled={activeVersion === 'default'} onClick={() => { void deleteVersion(activeVersion) }} onMouseLeave={() => { if (pendingDelete === activeVersion) setPendingDelete('') }} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40">{pendingDelete === activeVersion ? '确认删除' : '删除当前版本'}</button>
+          </div>
+        </section>
+        <section className="mb-2 rounded-lg border border-slate-800 bg-slate-950/40 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-slate-300">新建 / 导入</span>
+            <input
+              value={versionName}
+              onChange={(event) => setVersionName(event.target.value)}
+              placeholder="新版本文件名（必填，不含 .md）"
+              className="min-w-[180px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-slate-200 outline-none"
+            />
+            <button type="button" onClick={() => { void createVersion() }} className="rounded-lg border border-violet-500/30 px-2.5 py-1.5 text-[11px] text-violet-200 hover:bg-violet-500/10">新建并启用</button>
+            <button type="button" onClick={() => fileRef.current?.click()} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-slate-200">导入 .md</button>
+            <input ref={fileRef} type="file" accept=".md,text/markdown" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importVersion(file) }} />
+          </div>
+        </section>
         <textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           spellCheck={false}
           className="min-h-[280px] flex-1 resize-none rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-300 outline-none focus:border-violet-500"
         />
-        <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-slate-600">
-          <span>当前正文 {draft.length} 字符</span>
-          <span>内置默认 {builtinDefault.length} 字符</span>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => { void saveVersion() }} className="rounded-lg bg-violet-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-500">保存当前版本</button>
+          <button type="button" onClick={resetDraft} className="rounded-lg border border-slate-700 px-3 py-1.5 text-[11px] text-slate-400 hover:text-slate-200">重置未保存修改</button>
+          <span className="ml-auto text-[10px] text-slate-600">当前正文 {draft.length} 字符 · 内置默认 {builtinDefault.length} 字符</span>
         </div>
         <div className="mt-1 flex items-center gap-2">
           <span className={'text-xs ' + (msg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{msg}</span>
@@ -1128,7 +1128,7 @@ export function SettingsFlow() {
                     onChange={(event) => { void changePromptVersion(event.target.value) }}
                     className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none"
                   >
-                    {promptVersions.length === 0 && <option value="default">default（内置）</option>}
+                    <option value="default">default（内置）</option>
                     {promptVersions.map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
                   </select>
                 </div>

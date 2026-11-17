@@ -61,7 +61,8 @@ export function normalizeConstraintPack(raw: unknown): SceneConstraintPack {
     const id = text(bucket.id, 40)
     const label = text(bucket.label, 40)
     const entries = [...new Set((Array.isArray(bucket.entries) ? bucket.entries : []).map((entry) => text(entry, 80)).filter(Boolean))].slice(0, 80)
-    if (id && label && entries.length > 0) buckets.push({ id, label, entries })
+    // 显式给出的空桶是合法的“空约束包”，不能回填默认词条。
+    if (id && label) buckets.push({ id, label, entries })
   }
   const exclusions = [...new Set((Array.isArray(value.exclusions) ? value.exclusions : []).map((item) => text(item, 80)).filter(Boolean))].slice(0, 80)
   return {

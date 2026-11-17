@@ -30,7 +30,7 @@ check('normalize 去空白和重复', normalized.buckets[0].entries.length === 1
 check('normalize 保留 enabled=false', normalized.enabled === false)
 
 const noEntries = normalizeConstraintPack({ buckets: [{ id: 'setting', label: '场景', entries: [] }] })
-check('空桶回退默认桶', noEntries.buckets.length === 5)
+check('显式空桶保持为空', noEntries.buckets.length === 1 && noEntries.buckets[0].entries.length === 0)
 
 const noExclusions = normalizeConstraintPack({ ...pack, exclusions: [] })
 check('排除项可以清空保存', noExclusions.exclusions.length === 0)
