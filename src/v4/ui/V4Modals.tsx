@@ -6,13 +6,13 @@ import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { buildRunJournal, formatCallForDisplay, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
 
-const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '社交崩盘', abandoned: '已放弃' }
+const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '调查中断', abandoned: '已放弃' }
 
 const OUTCOME_META: Record<string, { title: string; icon: 'trophy' | 'moon' | 'door' | 'alert'; color: string; desc: string }> = {
   win: { title: '真相大白', icon: 'trophy', color: 'text-amber-300', desc: '你以完整的证据链还原了真相。' },
   lose_wrong_target: { title: '指认有误', icon: 'moon', color: 'text-red-300', desc: '你的结论与真相擦肩而过。' },
   lose_insufficient: { title: '证据不足', icon: 'alert', color: 'text-red-300', desc: '你看到了方向，但还缺少能站住的证据。' },
-  social_fail: { title: '社交崩盘', icon: 'door', color: 'text-slate-300', desc: '现场的关系被推到了无法挽回的地步。' },
+  social_fail: { title: '调查中断', icon: 'door', color: 'text-slate-300', desc: '现场压力到达上限，调查无法继续。' },
 }
 
 export function V4VerdictModal({ open, onClose }: { open: boolean; onClose: () => void }) {

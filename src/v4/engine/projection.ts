@@ -424,6 +424,7 @@ export function toNarratorTurnView(source: ProjectionSource): NarratorTurnView {
         name: String(npc.name),
         locationId: String(runtime?.locationId ?? npc.initialLocationId),
         attitude: runtime?.attitude ?? npc.initialAttitude,
+        recentNotes: (runtime?.recentNotes ?? []).slice(-8).map(String),
       }
     }),
     discoveredEvidence: Object.values(state.discoveredEvidence ?? {}).map((item) => ({

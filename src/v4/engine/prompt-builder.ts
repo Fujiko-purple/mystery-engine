@@ -265,7 +265,8 @@ export function renderNarratorStatic(view: NarratorStaticView): string {
 export function renderNarratorTurn(view: NarratorTurnView): string {
   const npcLine = joinList(
     (view.npcs ?? []).map(
-      (npc) => nonEmpty(npc.name) + '（' + nonEmpty(npc.attitude) + '，' + nonEmpty(npc.locationId) + '）',
+      (npc) => nonEmpty(npc.name) + '（' + nonEmpty(npc.attitude) + '，' + nonEmpty(npc.locationId) + '）' +
+        ((npc.recentNotes ?? []).length > 0 ? '｜口供锚点：' + (npc.recentNotes ?? []).slice(-6).join('；') : ''),
     ),
   )
   const evidenceLine = joinList(
@@ -299,6 +300,8 @@ export function buildHistoryMessages(transcript: readonly TranscriptEntry[]): Pr
   const messages: PromptMessage[] = []
   for (const entry of Array.isArray(transcript) ? transcript : []) {
     if (!entry) continue
+    // 推理复盘是 L0 旁路，不是叙事对话；不能进入 Narrator history。
+    if (entry.stepType === 'reasoning') continue
     const body = text(entry.narratorBody)
     if (body.trim().length === 0) continue
     const player = text(entry.playerInput)

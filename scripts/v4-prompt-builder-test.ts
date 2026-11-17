@@ -228,7 +228,7 @@ function buildState(blueprint: CaseBlueprint): GameState {
     { id: 'sus-2', text: 'SUSPICION-RESOLVED 门是谁锁的', resolved: true, resolutionNote: '老周承认锁门', isNew: false },
   ]
   state.notes = [{ id: 'note-1', category: '观察', text: 'NOTE-MARK 杯底有一圈干涸茶渍', turnId: 'turn-1', isNew: false }]
-  state.npcStates['npc-butler'] = { ...state.npcStates['npc-butler'], attitude: 'guarded', locationId: 'loc-hall', met: true }
+  state.npcStates['npc-butler'] = { ...state.npcStates['npc-butler'], attitude: 'guarded', locationId: 'loc-hall', met: true, recentNotes: ['口供锚点A：他说十点后没上过钟楼'] }
   state.npcStates['npc-ling'] = { ...state.npcStates['npc-ling'], attitude: 'cooperative', locationId: 'loc-study', met: true }
   state.currentLocationId = 'loc-hall'
   return state
@@ -326,6 +326,7 @@ const turnLines = turnText.split('\n')
 check('16 盘面行数在 10~15 之间', turnLines.length >= 10 && turnLines.length <= 15)
 check('17 盘面含 risk / maxRisk', turnText.includes('警戒：1 / 3'))
 check('18 盘面含 NPC 实时态度', turnText.includes('老周（guarded') && turnText.includes('阿绫（cooperative'))
+check('18b 盘面含 NPC 口供锚点', turnText.includes('口供锚点') && turnText.includes('十点后没上过钟楼'))
 check('19 盘面含已发现证据 ID+标题', turnText.includes('ev-1 EV1-TITLE') && turnText.includes('ev-2 EV2-TITLE'))
 check('20 盘面只列未解决疑点', turnText.includes('SUSPICION-MARK') && !turnText.includes('SUSPICION-RESOLVED'))
 check('21 盘面不含 hiddenDetails', !turnText.includes('HIDDEN-MARK'))
@@ -344,6 +345,18 @@ check('27 history 开场空 playerInput 用稳定占位', history[0].content ===
 check('28 history 正文原样带入（不压缩/不改写）', history[1].content === 'OPENING-BODY 雨声压住了钟摆的动静。')
 check('29 history 玩家原文原样带入', history[2].content === 'TURN2-PLAYER 我走近钟楼')
 check('30 history 不夹带 transcript 之外字段', !JSON.stringify(history).includes('stepType') && !JSON.stringify(history).includes('turnId'))
+const reasoningHistory = buildHistoryMessages([
+  ...transcriptFixtures(),
+  {
+    turnId: 'turn-reasoning',
+    stepType: 'reasoning',
+    turnSeq: 9,
+    playerInput: '我怀疑老周',
+    narratorBody: 'REASONING-BODY 这是思维殿堂的反馈，不该进叙事历史。',
+    timestamp: '2026-11-16T10:09:00.000Z',
+  },
+])
+check('30b reasoning 不进入叙事 history', reasoningHistory.length === 6 && !JSON.stringify(reasoningHistory).includes('REASONING-BODY'))
 
 const longTranscript: TranscriptEntry[] = []
 for (let i = 0; i < 120; i += 1) {

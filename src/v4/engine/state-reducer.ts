@@ -11,7 +11,7 @@
  * 单个 NPC 翻脸或跑路不结束游戏；risk 触顶才进入 social_fail。
  */
 
-import type { AccessPath, CaseBlueprint, KeyEvidence } from '../domain/blueprint'
+import type { AccessPath, CaseBlueprint, CaseType, KeyEvidence } from '../domain/blueprint'
 import { findKeyEvidence, findLocation, findNpc } from '../domain/blueprint'
 import { clampRisk } from '../domain/risk'
 import type {
@@ -228,37 +228,42 @@ function normalizedTextKey(value: string): string {
   return value.replace(/\s+/g, ' ').trim()
 }
 
-function endingTitle(outcome: EndingOutcome): string {
-  switch (outcome) {
-    case 'win':
-      return '真相大白'
-    case 'lose_wrong_target':
-      return '指认有误'
-    case 'lose_insufficient':
-      return '证据不足'
-    case 'social_fail':
-      return '社交崩盘'
-  }
+export interface EndingCopy {
+  title: string
+  summary: string
 }
 
-function endingSummary(outcome: EndingOutcome): string {
-  switch (outcome) {
-    case 'win':
-      return '你以完整的证据链还原了真相。'
-    case 'lose_wrong_target':
-      return '指认对象或核心结论与真相不符。'
-    case 'lose_insufficient':
-      return '关键证据不足，无法支撑你的结论。'
-    case 'social_fail':
-      return '现场警戒值达到上限，社交关系崩溃。'
+/**
+ * 结局文案按题材/人数适配：0 NPC 与日常案不出现「社交崩盘/指认凶手」。
+ * 这是纯函数，测试不需要构造完整 GameState。
+ */
+export function endingCopyFor(caseType: CaseType, npcCount: number, outcome: EndingOutcome): EndingCopy {
+  if (outcome === 'social_fail') {
+    if (npcCount === 0) {
+      return { title: '现场失控', summary: '关键现场被破坏或无法继续追查，调查被迫中断。' }
+    }
+    if (caseType === 'daily') {
+      return { title: '调查中断', summary: '现场状况失控，调查无法继续。' }
+    }
+    return { title: '社交崩盘', summary: '现场警戒值达到上限，社交关系崩溃。' }
   }
+  if (outcome === 'lose_wrong_target') {
+    return caseType === 'daily' || npcCount === 0
+      ? { title: '结论有误', summary: '你的结论与事情原委不符。' }
+      : { title: '指认有误', summary: '指认对象或核心结论与真相不符。' }
+  }
+  if (outcome === 'lose_insufficient') {
+    return { title: '证据不足', summary: '关键证据不足，无法支撑你的结论。' }
+  }
+  return { title: '真相大白', summary: '你以完整的证据链还原了真相。' }
 }
 
-function makeSocialFailEnding(reason: string | null): EndingInfo {
+function makeSocialFailEnding(reason: string | null, blueprint: CaseBlueprint): EndingInfo {
+  const copy = endingCopyFor(blueprint.caseType, blueprint.npcs.length, 'social_fail')
   return {
     outcome: 'social_fail',
-    title: endingTitle('social_fail'),
-    summary: reason ? endingSummary('social_fail') + '（' + reason + '）' : endingSummary('social_fail'),
+    title: copy.title,
+    summary: reason ? copy.summary + '（' + reason + '）' : copy.summary,
     epilogueText: '',
     missedEvidenceIds: [],
     truthRevealedToPlayer: false,
@@ -480,7 +485,7 @@ function applyNpcDeltas(
       fail('invalid_attitude', 'npcDeltas[' + index + '].attitude 非法：' + String(delta.attitude))
     }
     const reason = text(delta.reason)
-    const recentNotes = reason ? [...previous.recentNotes, reason].slice(-20) : [...previous.recentNotes]
+    const recentNotes = reason ? [...previous.recentNotes, reason].slice(-8) : [...previous.recentNotes]
     next[npcId] = {
       ...previous,
       attitude: delta.attitude ?? previous.attitude,
@@ -705,7 +710,7 @@ export function applyTurnPatch(state: GameState, blueprint: CaseBlueprint, patch
   const nextRisk = clampRisk(state.risk + riskPatch.delta, state.maxRisk)
   const maxed = state.maxRisk > 0 && nextRisk >= state.maxRisk
   const lastRiskReason = riskPatch.delta !== 0 ? riskPatch.reason || state.lastRiskReason || '现场行为触发警戒' : state.lastRiskReason
-  const ending = maxed ? makeSocialFailEnding(lastRiskReason) : state.ending
+  const ending = maxed ? makeSocialFailEnding(lastRiskReason, blueprint) : state.ending
   const phase = maxed ? 'ended' : 'playing'
 
   return {
@@ -776,13 +781,14 @@ export function applyVerdict(state: GameState, blueprint: CaseBlueprint, verdict
 
   const socialFail = verdict.outcome === 'social_fail'
   const outcome: EndingOutcome = socialFail || evidenceOk ? verdict.outcome : 'lose_insufficient'
-  const summary = text(verdict.summary) || endingSummary(outcome)
+  const endingCopy = endingCopyFor(blueprint.caseType, blueprint.npcs.length, outcome)
+  const summary = text(verdict.summary) || endingCopy.summary
   const missingEvidenceIds = normalizeEvidenceIds(verdict.missingEvidenceIds ?? []).filter((id) =>
     blueprint.keyEvidence.some((item) => item.id === id),
   )
   const ending: EndingInfo = {
     outcome,
-    title: endingTitle(outcome),
+    title: endingCopy.title,
     summary,
     epilogueText: text(verdict.epilogueText),
     missedEvidenceIds: missingEvidenceIds,

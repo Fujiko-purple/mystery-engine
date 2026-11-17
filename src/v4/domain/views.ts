@@ -163,6 +163,8 @@ export interface NarratorNpcSnapshot {
   name: string
   locationId: string
   attitude: NpcAttitude
+  /** 最近 5~8 条关键口供/态度锚点，防止长局口供漂移。 */
+  recentNotes: string[]
 }
 
 export interface NarratorEvidenceRef {

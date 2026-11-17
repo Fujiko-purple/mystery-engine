@@ -28,6 +28,7 @@ import {
   applyTurnPatch,
   applyVerdict,
   clearTurnFlags,
+  endingCopyFor,
 } from '../src/v4/engine/state-reducer'
 import type { JsonSchema } from '../src/v4/engine/tool-defs'
 import {
@@ -424,6 +425,12 @@ function main(): void {
     options: ['继续查看'],
   }, turnContext(1))
   check('到达 requiredLocationId 后可解锁', Boolean(gatedMove.discoveredEvidence['ev-1']))
+
+  console.log('\n── 2c. 结局文案按题材/人数适配 ──')
+  check('0 NPC 不再叫社交崩盘', endingCopyFor('daily', 0, 'social_fail').title === '现场失控')
+  check('日常案风险触顶不叫社交崩盘', endingCopyFor('daily', 2, 'social_fail').title === '调查中断')
+  check('凶案仍保留社交崩盘', endingCopyFor('murder', 2, 'social_fail').title === '社交崩盘')
+  check('日常失败结论不用指认', endingCopyFor('daily', 1, 'lose_wrong_target').title === '结论有误')
 
   console.log('\n── 3. Risk / social_fail ──')
   const risk1 = applyTurnPatch(started, blueprint, { riskDelta: { delta: 1, reason: '威胁船工' } }, turnContext(1))
