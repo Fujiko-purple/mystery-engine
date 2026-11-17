@@ -57,8 +57,10 @@ export function isAccessSourceType(value: unknown): value is AccessSourceType {
 }
 
 /**
- * 难度 -> Risk 上限（蓝图 3.1 riskRules.maxRisk）。
- * 简单=4 / 标准=3 / 困难=2。Risk 是唯一全局压力指标，没有 AP。
+ * 难度 -> Risk 基数（不是固定上限）。
+ * 生成 AI 用「基数 + 案件复杂度加成」得到本局 maxRisk：
+ * 简单 4~7 / 标准 3~6 / 困难 2~5。
+ * Risk 是唯一全局压力指标，没有 AP。
  */
 export const RISK_MAX_BY_DIFFICULTY: Record<Difficulty, number> = {
   简单: 4,
@@ -66,6 +68,33 @@ export const RISK_MAX_BY_DIFFICULTY: Record<Difficulty, number> = {
   困难: 2,
 }
 
+/** 案件越长/越大，允许在基数上加的复杂度上限 */
+export const RISK_COMPLEXITY_BONUS_MAX = 3
+
+export interface RiskBand {
+  min: number
+  max: number
+}
+
+/** 当前难度的风险带；改规则只改这里，prompt/UI/校验都从这里取。 */
+export function riskBandForDifficulty(difficulty: Difficulty): RiskBand {
+  const base = RISK_MAX_BY_DIFFICULTY[difficulty]
+  return { min: base, max: base + RISK_COMPLEXITY_BONUS_MAX }
+}
+
+/** 给提示词/UI 用的人话风险带，例如「2–5」。 */
+export function riskBandText(difficulty: Difficulty): string {
+  const band = riskBandForDifficulty(difficulty)
+  return band.min + '–' + band.max
+}
+
+/** 生成期校验：maxRisk 是否落在该难度的风险带内。 */
+export function isRiskInBand(maxRisk: number, difficulty: Difficulty): boolean {
+  const band = riskBandForDifficulty(difficulty)
+  return Number.isFinite(maxRisk) && Number.isInteger(maxRisk) && maxRisk >= band.min && maxRisk <= band.max
+}
+
+/** 旧档/迁移兜底：只返回难度基数，不是固定上限。 */
 export function maxRiskForDifficulty(difficulty: Difficulty): number {
   return RISK_MAX_BY_DIFFICULTY[difficulty]
 }
@@ -206,7 +235,10 @@ export interface NpcDefinition {
   antagonistSpec?: AntagonistSpec
 }
 
-/** 设计期解锁路径：只用于叙事披露与设计审查，不是运行时死锁检测 */
+/**
+ * 设计期解锁路径：用于叙事披露 + 可选的运行时物理/在场硬门槛。
+ * 旧蓝图可以只有 conditionText；以下 required* 全部可选，未填就按软路径处理。
+ */
 export interface AccessPath {
   id: string
   sourceType: AccessSourceType
@@ -214,6 +246,14 @@ export interface AccessPath {
   sourceId: string
   /** 解锁所需玩家行动（自然语言） */
   conditionText: string
+  /** 纯物理证据：玩家必须在该地点才能发现 */
+  requiredLocationId?: string
+  /** 当面询问/对峙：NPC 必须在玩家当前地点且未 fled */
+  requiredNpcId?: string
+  /** 前置实锤：这些证据必须已发现（AND） */
+  requiredEvidenceIds?: string[]
+  /** 允许通过转述/间接获得；为 true 时地点/NPC 条件不硬拒 */
+  allowProxy?: boolean
 }
 
 /** 核心与误导证据节点 */

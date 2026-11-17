@@ -6,15 +6,17 @@
  */
 
 import type { CaseBlueprint, Difficulty } from '../domain/blueprint'
+import { isRiskInBand, riskBandForDifficulty, riskBandText } from '../domain/blueprint'
 import { createInitialGameState } from '../domain/state'
 import type { GameState, EndingOutcome } from '../domain/state'
 import type { RunManifest, TurnCheckpoint } from '../domain/checkpoint'
 import { getV4CaseStore, type V4CaseStore } from './checkpoints'
 import { loadV4Journal } from './journal-store'
+import { runInTransaction } from './transaction'
 import type { TranscriptEntry } from '../domain/transcript'
 import { toJudgeView, toNarratorStaticView, toNarratorTurnView, toPlayerView } from '../engine/projection'
 import { toTruthRevealView } from '../engine/truth-reveal'
-import { applyMindPalace, applyStartGame, applyTurnPatch, applyVerdict, clearTurnFlags, StateReducerError } from '../engine/state-reducer'
+import { applyMindPalace, applyStartGame, applyTurnPatch, applyVerdict, clearTurnFlags, isEvidenceUnlockable, StateReducerError } from '../engine/state-reducer'
 import type { NpcDeltaInput, RiskDeltaInput, TurnPatch } from '../engine/state-reducer'
 import { validateCaseBlueprint } from '../engine/blueprint-validation'
 import { buildJudgeMessages, buildNarratorMessages, buildReasoningMessages, DEFAULT_JUDGE_SYSTEM, DEFAULT_REASONING_SYSTEM, renderNarratorStatic } from '../engine/prompt-builder'
@@ -449,7 +451,7 @@ export function chooseScene(session: V4Session, index: number): GameState {
 /* ------------------------------------------------------------------ */
 
 function difficultyRiskMax(difficulty: Difficulty): number {
-  return difficulty === '简单' ? 4 : difficulty === '困难' ? 2 : 3
+  return riskBandForDifficulty(difficulty).min
 }
 
 function normalizeBlueprintForDifficulty(raw: CaseBlueprint, difficulty: Difficulty): CaseBlueprint {
@@ -462,6 +464,7 @@ function normalizeBlueprintForDifficulty(raw: CaseBlueprint, difficulty: Difficu
 function buildGenerationMessages(session: V4Session, difficulty: Difficulty, extraError = ''): { role: 'system' | 'user'; content: string }[] {
   const protocol = replace(promptText('truth-protocol'), {
     '{{difficulty}}': difficulty,
+    '{{riskBand}}': riskBandText(difficulty),
     '{{tropeHistory}}': session.tropeHistory.join('\n') || '（无历史案件）',
   })
   const user = [
@@ -499,17 +502,23 @@ async function generateBlueprintOnce(
   if (!checked.ok || !checked.blueprint) {
     throw new Error('案件蓝图结构不合法：' + checked.errors.slice(0, 8).join('；'))
   }
-  return normalizeBlueprintForDifficulty(checked.blueprint, difficulty)
+  const normalized = normalizeBlueprintForDifficulty(checked.blueprint, difficulty)
+  if (!isRiskInBand(normalized.riskRules.maxRisk, difficulty)) {
+    throw new Error('riskRules.maxRisk=' + normalized.riskRules.maxRisk + ' 不在本局难度风险带 ' + riskBandText(difficulty) + ' 内')
+  }
+  return normalized
 }
 
 async function reviewBlueprint(
   session: V4Session,
   blueprint: CaseBlueprint,
+  difficulty: Difficulty,
   callbacks: V4Callbacks,
 ): Promise<{ pass: boolean; advice: string }> {
   const protocol = replace(promptText('truth-review'), {
     '{{blueprintJson}}': JSON.stringify(blueprint, null, 2),
     '{{tropeHistory}}': session.tropeHistory.join('\n') || '（无历史案件）',
+    '{{riskBand}}': riskBandText(difficulty),
   })
   const messages = [
     { role: 'system' as const, content: protocol },
@@ -539,6 +548,7 @@ async function reviseBlueprint(
   const protocol = replace(promptText('truth-revise'), {
     '{{blueprintJson}}': JSON.stringify(blueprint, null, 2),
     '{{reviewAdvice}}': advice,
+    '{{riskBand}}': riskBandText(difficulty),
   })
   const messages = [
     { role: 'system' as const, content: protocol },
@@ -555,7 +565,11 @@ async function reviseBlueprint(
   if (!args) throw new Error('truth_revise 没有提交 CaseBlueprint（既没有调用 save_case_outline，也没有可解析的 JSON）')
   const checked = validateCaseBlueprint(args)
   if (!checked.ok || !checked.blueprint) throw new Error('修正后的蓝图结构不合法：' + checked.errors.slice(0, 8).join('；'))
-  return normalizeBlueprintForDifficulty(checked.blueprint, difficulty)
+  const normalized = normalizeBlueprintForDifficulty(checked.blueprint, difficulty)
+  if (!isRiskInBand(normalized.riskRules.maxRisk, difficulty)) {
+    throw new Error('修正后的 riskRules.maxRisk=' + normalized.riskRules.maxRisk + ' 不在本局难度风险带 ' + riskBandText(difficulty) + ' 内')
+  }
+  return normalized
 }
 
 /** 生成并审查一份完整蓝图；最多 3 次生成、2 次定向修正。 */
@@ -578,7 +592,7 @@ export async function generateBlueprint(
   // 《V4 蓝图》允许最多 2 次定向修正；旧实现只给了 1 次，真实模型第一次改不干净时
   // 会把本来可救的案件直接判死。这里改为 review + revise 最多两轮（共 3 次审查）。
   for (let revise = 0; revise < 3; revise++) {
-    const review = await reviewBlueprint(session, blueprint, callbacks)
+    const review = await reviewBlueprint(session, blueprint, difficulty, callbacks)
     if (review.pass) break
     if (revise === 2) throw new Error('真相审查连续未通过：' + review.advice.slice(0, 500))
     blueprint = await reviseBlueprint(session, blueprint, review.advice, difficulty, callbacks)
@@ -665,17 +679,39 @@ export async function startGame(
   const options = Array.isArray(args.options) ? args.options.map((item) => String(item ?? '').trim()).filter(Boolean) : []
   if (options.length === 0) options.push('观察四周', '询问在场的人', '检查最近异常的地方')
   const beforeOpening = cloneState(session.state)
-  session.state = applyStartGame(session.state, session.blueprint, {
-    body,
-    options,
-    unlockedEvidenceIds: (Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id)),
-    notes: noteInputs(args.notes),
-    suspicions: suspicionInputs(args.suspicions),
-    sceneLocationId: args.sceneLocationId && session.blueprint!.locations.some((item) => item.id === String(args.sceneLocationId)) ? String(args.sceneLocationId) : undefined,
-    sceneImage: args.sceneImage ? String(args.sceneImage) : undefined,
+  const openingTurnSeq = session.turnSeq + 1
+  const draft = {
+    state: session.state,
+    transcript: session.transcript,
+    checkpoint: null,
+    turnId: openingTurnId,
+    callCount: 0,
+  }
+  const committedOpening = await runInTransaction(draft, openingTurnId, () => {
+    draft.state = applyStartGame(draft.state, session.blueprint!, {
+      body,
+      options,
+      unlockedEvidenceIds: (Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id)),
+      notes: noteInputs(args.notes),
+      suspicions: suspicionInputs(args.suspicions),
+      sceneLocationId: args.sceneLocationId && session.blueprint!.locations.some((item) => item.id === String(args.sceneLocationId)) ? String(args.sceneLocationId) : undefined,
+      sceneImage: args.sceneImage ? String(args.sceneImage) : undefined,
+    })
+    draft.state = { ...draft.state, lastAction: '' }
+    draft.transcript = [...draft.transcript, {
+      turnId: openingTurnId,
+      stepType: 'opening',
+      turnSeq: openingTurnSeq,
+      playerInput: '',
+      narratorBody: body,
+      timestamp: nowIso(),
+    }]
+    return { state: draft.state, transcript: draft.transcript }
   })
-  session.state = { ...session.state, lastAction: '' }
-  const openingEntry = appendTranscript(session, 'opening', '', body, openingTurnId)
+  session.state = committedOpening.state
+  session.transcript = committedOpening.transcript
+  session.turnSeq = openingTurnSeq
+  const openingEntry = session.transcript[session.transcript.length - 1]
   persistStep(session, openingEntry, checkpoint(session, 'opening', 0, '开场', openingTurnId))
   logTurn(session, beforeOpening, session.state, '开场', session.state.options)
   logFlow(session, 'opening', 'done')
@@ -749,6 +785,7 @@ function mergeSyncPatch(args: Record<string, unknown>, patch: ReturnType<typeof 
       next.npcDeltas = [...byId.values()]
     }
     if (patch.riskDelta && next.riskDelta === undefined) next.riskDelta = patch.riskDelta
+    if (patch.sceneLocationId && !next.sceneLocationId) next.sceneLocationId = patch.sceneLocationId
   }
   return next
 }
@@ -762,6 +799,11 @@ async function syncTurnPatch(
 ): Promise<Record<string, unknown>> {
   if (!session.blueprint) return args
   const available = evidenceCandidates(session)
+  const locations = session.blueprint.locations.map((location) => ({
+    id: location.id,
+    name: location.name,
+    connectedIds: [...location.connectedIds],
+  }))
   const issues = auditTurnSubmission({
     body,
     hasSubmitTurn,
@@ -773,6 +815,8 @@ async function syncTurnPatch(
     npcs: session.blueprint.npcs.map((npc) => ({ id: npc.id, name: npc.name })),
     riskRules: session.blueprint.riskRules.triggers.map((text) => ({ text })),
     discoveredEvidenceIds: Object.keys(session.state.discoveredEvidence),
+    currentLocationId: session.state.currentLocationId,
+    locations,
   })
   if (issues.length === 0) return args
   callbacks.onStateSync?.({ issues: issues.map((item) => item.code + ':' + item.message), used: true })
@@ -786,6 +830,8 @@ async function syncTurnPatch(
     npcs: session.blueprint.npcs.map((npc) => ({ id: npc.id, name: npc.name })),
     riskRules: session.blueprint.riskRules.triggers.map((text) => ({ text })),
     discoveredEvidenceIds: Object.keys(session.state.discoveredEvidence),
+    currentLocationId: session.state.currentLocationId,
+    locations,
   })
   try {
     const result = await callV4Stage(messages.map((m) => ({ role: m.role, content: m.content })), [], {
@@ -795,20 +841,17 @@ async function syncTurnPatch(
     const patch = parseStateSyncResult(String(result.content ?? ''), {
       evidenceIds: session.blueprint.keyEvidence.map((item) => item.id),
       npcIds: session.blueprint.npcs.map((item) => item.id),
+      locationIds: session.blueprint.locations.map((item) => item.id),
     })
     if (patch) return mergeSyncPatch(args, patch)
   } catch {
-    // State-Sync 失败不阻塞：下方确定性兜底仍可补齐正文提到的证据。
+    // State-Sync 失败不阻塞；但绝不能用「正文出现标题」猜证据解锁。
   }
-  // 确定性兜底：正文出现了未解锁证据标题，但补丁调用失败时，按标题直接补 ID。
+  // 兜底只补「不带事实判断」的行动建议；证据解锁必须来自模型/补丁 + accessPaths 校验。
+  // 也不复用上一回合 options：正文-only 时玩家可能已经移动/调查过，旧选项会把人钉在原地。
   const next = { ...args }
-  const existing = new Set(Array.isArray(next.unlockedEvidenceIds) ? next.unlockedEvidenceIds.map(String) : [])
-  for (const evidence of available) {
-    if (evidence.title.length >= 2 && body.includes(evidence.title)) existing.add(evidence.id)
-  }
-  if (existing.size) next.unlockedEvidenceIds = [...existing]
   if (!Array.isArray(next.options) || next.options.length === 0) {
-    next.options = session.state.options.length ? [...session.state.options] : ['继续观察四周', '与在场人物交谈', '整理已有线索']
+    next.options = ['继续观察四周', '与在场人物交谈', '整理已有线索']
   }
   return next
 }
@@ -846,30 +889,83 @@ export async function act(session: V4Session, playerInput: string, callbacks: V4
   args.body = body
   args = await syncTurnPatch(session, args, body, hasSubmitTurn, callbacks)
   const options = Array.isArray(args.options) ? args.options.map(String).map((item) => item.trim()).filter(Boolean) : []
-  if (options.length === 0) options.push(...(session.state.options.length ? session.state.options : ['继续观察四周', '与在场人物交谈', '整理已有线索']))
+  if (options.length === 0) options.push('继续观察四周', '与在场人物交谈', '整理已有线索')
+  const requestedEvidenceIds = (Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id))
+  const gateLocationId = args.sceneLocationId ? String(args.sceneLocationId) : session.state.currentLocationId
+  const unlockedEvidenceIds = requestedEvidenceIds.filter((id) => isEvidenceUnlockable(session.state, session.blueprint!, id, gateLocationId))
+  if (unlockedEvidenceIds.length !== requestedEvidenceIds.length) {
+    console.warn('[v4] 丢弃 ' + (requestedEvidenceIds.length - unlockedEvidenceIds.length) + ' 个当前 gate 不满足的 evidence ID')
+  }
+  // links 是风味补充：模型偶尔会链到 NPC/地点等非证据 ID，直接在 controller 丢弃，
+  // 不因此毁掉整回合正文。真正的 schema 校验仍在 reducer。
+  const visibleLinkIds = new Set<string>([
+    ...Object.keys(session.state.discoveredEvidence),
+    ...session.state.notes.map((note) => note.id),
+    ...unlockedEvidenceIds,
+  ])
+  const links = (Array.isArray(args.links) ? args.links as Array<Record<string, unknown> | null> : [])
+    .filter((link): link is Record<string, unknown> => !!link && typeof link === 'object')
+    .filter((link) => visibleLinkIds.has(String(link.fromId)) && visibleLinkIds.has(String(link.toId)))
+  if (Array.isArray(args.links) && links.length !== args.links.length) {
+    console.warn('[v4] 丢弃 ' + (args.links.length - links.length) + ' 条指向非证据/非笔记的 links')
+  }
+  const normalizeSuspicionKey = (value: unknown): string => String(value ?? '').replace(/\s+/g, ' ').trim()
+  const visibleSuspicionKeys = new Set<string>([
+    ...session.state.suspicions.flatMap((item) => [item.id, normalizeSuspicionKey(item.text)]),
+    ...(suspicionInputs(args.suspicions) as Array<{ text: string }>).map((item) => normalizeSuspicionKey(item.text)),
+  ])
+  const resolvedSuspicions = (Array.isArray(args.resolvedSuspicions) ? args.resolvedSuspicions as Array<Record<string, unknown> | null> : [])
+    .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+    .filter((item) => visibleSuspicionKeys.has(normalizeSuspicionKey(item.idOrText)))
+  if (Array.isArray(args.resolvedSuspicions) && resolvedSuspicions.length !== args.resolvedSuspicions.length) {
+    console.warn('[v4] 丢弃 ' + (args.resolvedSuspicions.length - resolvedSuspicions.length) + ' 条找不到目标的 resolvedSuspicions')
+  }
   const patch: TurnPatch = {
     body,
     options,
-    unlockedEvidenceIds: (Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id)),
+    unlockedEvidenceIds,
     notes: noteInputs(args.notes) as TurnPatch['notes'],
     suspicions: suspicionInputs(args.suspicions) as TurnPatch['suspicions'],
-    resolvedSuspicions: Array.isArray(args.resolvedSuspicions) ? args.resolvedSuspicions as TurnPatch['resolvedSuspicions'] : [],
-    links: Array.isArray(args.links) ? args.links as TurnPatch['links'] : [],
+    resolvedSuspicions: resolvedSuspicions as unknown as TurnPatch['resolvedSuspicions'],
+    links: links as unknown as TurnPatch['links'],
     npcDeltas: normalizeNpcDeltas(args.npcDeltas).filter((item) => session.blueprint!.npcs.some((npc) => npc.id === item.npcId)),
     riskDelta: normalizeRiskDelta(args.riskDelta),
     sceneLocationId: args.sceneLocationId ? String(args.sceneLocationId) : undefined,
     sceneImage: args.sceneImage ? String(args.sceneImage) : undefined,
   }
+  // 提交段事务：LLM 已返回，apply + transcript 在草稿上完成；失败不碰真实 session。
+  // 不把 LLM 调用包进事务，避免几分钟持锁。
+  const draft = {
+    state: cloneState(session.state),
+    transcript: [...session.transcript],
+    checkpoint: null,
+    turnId,
+    callCount: 0,
+  }
+  let committed: { state: GameState; transcript: TranscriptEntry[] }
   try {
-    session.state = clearTurnFlags(session.state)
-    session.state = applyTurnPatch(session.state, session.blueprint, patch, {
-      turnId, turnNumber, playerAction: clean,
+    committed = await runInTransaction(draft, turnId, () => {
+      draft.state = applyTurnPatch(clearTurnFlags(draft.state), session.blueprint!, patch, {
+        turnId, turnNumber, playerAction: clean,
+      })
+      draft.transcript = [...draft.transcript, {
+        turnId,
+        stepType: 'action',
+        turnSeq,
+        playerInput: clean,
+        narratorBody: body,
+        timestamp: nowIso(),
+      }]
+      return { state: draft.state, transcript: draft.transcript }
     })
   } catch (error) {
     if (error instanceof StateReducerError) throw new Error('状态归约失败：' + error.message)
     throw error
   }
-  const actionEntry = appendTranscript(session, 'action', clean, body, turnId)
+  session.state = committed.state
+  session.transcript = committed.transcript
+  session.turnSeq = turnSeq
+  const actionEntry = session.transcript[session.transcript.length - 1]
   persistStep(session, actionEntry, checkpoint(session, 'action', turnNumber, clean, turnId))
   logTurn(session, beforeTurn, session.state, clean, session.state.options)
   logFlow(session, 'turn', session.state.phase === 'ended' ? 'ended' : 'done')
@@ -1086,15 +1182,26 @@ export async function confirmVerdict(session: V4Session, callbacks: V4Callbacks 
   if (!pending) throw new Error('没有待确认的终局裁决')
   const beforeVerdict = cloneState(session.state)
   const outcome = outcomeOfVerdict(pending)
-  session.state = applyVerdict(session.state, session.blueprint, {
-    outcome,
-    summary: pending.reason,
-    missingEvidenceIds: pending.missingEvidenceIds,
-    citedEvidenceIds: pending.citedEvidenceIds,
+  const confirmTurnId = session.runId + ':verdict:confirm:' + (session.turnSeq + 1)
+  const draft = {
+    state: session.state,
+    transcript: session.transcript,
+    checkpoint: null,
+    turnId: confirmTurnId,
+    callCount: 0,
+  }
+  const committedVerdict = await runInTransaction(draft, confirmTurnId, () => {
+    draft.state = applyVerdict(draft.state, session.blueprint!, {
+      outcome,
+      summary: pending.reason,
+      missingEvidenceIds: pending.missingEvidenceIds,
+      citedEvidenceIds: pending.citedEvidenceIds,
+    })
+    return draft.state
   })
+  session.state = committedVerdict
   session.pendingVerdict = null
   const verdictState = cloneState(session.state)
-  const confirmTurnId = session.runId + ':verdict:confirm:' + (session.turnSeq + 1)
   recordJournalTurn(session, {
     turnId: confirmTurnId,
     turnNumber: session.state.turnCount,

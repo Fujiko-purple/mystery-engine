@@ -2,8 +2,8 @@
  * Risk（警戒/鲁莽值）纯函数。
  *
  * Risk 是 V4 唯一全局压力指标：没有 AP，探索自由；
- * 只有明确踩线（无据污蔑、威胁暴力、破坏现场、拒客后死缠）才 +1。
- * 上限由难度决定（简单 4 / 标准 3 / 困难 2），达到 maxRisk 即社交崩盘。
+ * 只有明确踩线（无据污蔑、威胁暴力、破坏现场、拒客后死缠）才 +1，且不可降。
+ * 上限来自蓝图 riskRules.maxRisk（难度基数 + 案件复杂度加成），达到 maxRisk 即社交崩盘。
  */
 
 /** 把任意数值夹到 [0, maxRisk]；非有限数一律归零（纯函数） */
@@ -22,6 +22,7 @@ export function applyRiskDelta(
   delta: number,
   maxRisk: number,
 ): { risk: number; maxed: boolean } {
-  const next = clampRisk((Number.isFinite(current) ? current : 0) + (Number.isFinite(delta) ? delta : 0), maxRisk)
+  const safeDelta = Number.isFinite(delta) ? Math.max(0, delta) : 0
+  const next = clampRisk((Number.isFinite(current) ? current : 0) + safeDelta, maxRisk)
   return { risk: next, maxed: next >= Math.max(0, Math.trunc(maxRisk)) && next > 0 }
 }

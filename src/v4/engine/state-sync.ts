@@ -4,7 +4,7 @@
  * 职责：
  * 1. 审计已生成 body 与 submit_turn 结构化字段，找出漏填；
  * 2. 构造一次极小上下文的补丁请求（不重写正文、不重抽叙事）；
- * 3. 解析并过滤补丁，未知 evidence/npc ID 丢弃，riskDelta 限制在 [-1, +1]。
+ * 3. 解析并过滤补丁，未知 evidence/npc ID 丢弃，riskDelta 限制在 [0, +1]（Risk 不可降）。
  *
  * 本文件不依赖尚未完成的 V4 类型，输入/输出都是本模块自包含的轻量结构。
  */
@@ -42,6 +42,12 @@ export interface StateSyncNpcCandidate {
   name: string
 }
 
+export interface StateSyncLocationCandidate {
+  id: string
+  name: string
+  connectedIds?: string[]
+}
+
 export interface StateSyncRiskRule {
   id?: string
   text: string
@@ -54,11 +60,12 @@ export interface StateSyncNpcDelta {
   attitude?: 'cooperative' | 'guarded' | 'hostile' | 'fled'
   trustDelta?: number
   hostilityDelta?: number
+  locationId?: string
   reason?: string
 }
 
 export interface StateSyncRiskDelta {
-  /** 已夹到 [-1, +1]。 */
+  /** 已夹到 [0, +1]。 */
   delta: number
   reason: string
 }
@@ -76,6 +83,8 @@ export interface StateSyncInput {
   npcs?: StateSyncNpcCandidate[]
   riskRules?: StateSyncRiskRule[]
   discoveredEvidenceIds?: string[]
+  currentLocationId?: string | null
+  locations?: StateSyncLocationCandidate[]
 }
 
 export interface StateSyncMessage {
@@ -86,6 +95,8 @@ export interface StateSyncMessage {
 export interface StateSyncAllowed {
   evidenceIds: readonly string[]
   npcIds: readonly string[]
+  /** 可选：若提供，sceneLocationId 只允许这些地点。 */
+  locationIds?: readonly string[]
 }
 
 export interface StateSyncPatch {
@@ -93,6 +104,8 @@ export interface StateSyncPatch {
   options: string[]
   npcDeltas: StateSyncNpcDelta[]
   riskDelta: StateSyncRiskDelta | null
+  /** 正文明确移动时补目标地点；reducer 仍校验存在且直连。 */
+  sceneLocationId?: string
 }
 
 const NPC_ATTITUDES: ReadonlyArray<StateSyncNpcDelta['attitude']> = ['cooperative', 'guarded', 'hostile', 'fled']
@@ -222,6 +235,12 @@ export function buildStateSyncMessages(input: StateSyncInput): StateSyncMessage[
     })
   const payload = {
     body: asString(input.body),
+    currentLocationId: input.currentLocationId ?? null,
+    locations: (input.locations ?? []).map((location) => ({
+      id: location.id,
+      name: location.name,
+      connectedIds: [...(location.connectedIds ?? [])],
+    })),
     undiscoveredEvidence,
     npcs: (input.npcs ?? []).map((npc) => ({ id: npc.id, name: npc.name })),
     riskRules: (input.riskRules ?? []).map((rule) => rule.text).filter(Boolean),
@@ -230,9 +249,9 @@ export function buildStateSyncMessages(input: StateSyncInput): StateSyncMessage[
   const system = [
     '你是状态同步补丁提取器。',
     '只根据玩家本轮正文和给定候选资料，补全结构化字段。',
-    '绝不改写、续写或评价正文；绝不发明候选资料之外的证据/NPC。',
+    '绝不改写、续写或评价正文；绝不发明候选资料之外的证据/NPC/地点。',
     '只输出一个 JSON 对象，不要 Markdown 代码块或解释。',
-    '允许字段：unlockedEvidenceIds（字符串数组）、options（1-4 条纯文本数组）、npcDeltas（{npcId,attitude?,trustDelta?,hostilityDelta?,reason?} 数组）、riskDelta（{delta,reason}，delta 只能是 -1/0/1）。',
+    '允许字段：unlockedEvidenceIds（字符串数组）、options（1-4 条纯文本数组）、npcDeltas（{npcId,attitude?,trustDelta?,hostilityDelta?,locationId?,reason?} 数组）、riskDelta（{delta,reason}，delta 只能是 0/1；Risk 不可降）、sceneLocationId（仅当正文明确移动到某个候选地点时填目标地点 ID；不要瞬移）。',
   ].join('\n')
   return [
     { role: 'system', content: system },
@@ -266,9 +285,9 @@ function clampInt(value: number, min: number, max: number): number {
 /**
  * 解析补丁；任何解析失败返回 null，不抛异常。
  * - 未知字段忽略；
- * - 未知 evidence/npc ID 丢弃；
+ * - 未知 evidence/npc/location ID 丢弃；
  * - options 去重、最多 4 条；
- * - riskDelta 夹到 [-1, +1]。
+ * - riskDelta 夹到 [0, +1]。
  */
 export function parseStateSyncResult(raw: string, allowed: StateSyncAllowed): StateSyncPatch | null {
   try {
@@ -277,11 +296,12 @@ export function parseStateSyncResult(raw: string, allowed: StateSyncAllowed): St
     const parsed: unknown = JSON.parse(json)
     if (!isRecord(parsed)) return null
 
-    const recognized = ['unlockedEvidenceIds', 'options', 'npcDeltas', 'riskDelta'].some((key) => key in parsed)
+    const recognized = ['unlockedEvidenceIds', 'options', 'npcDeltas', 'riskDelta', 'sceneLocationId'].some((key) => key in parsed)
     if (!recognized) return null
 
     const allowedEvidence = new Set((allowed.evidenceIds ?? []).filter((id) => typeof id === 'string'))
     const allowedNpc = new Set((allowed.npcIds ?? []).filter((id) => typeof id === 'string'))
+    const allowedLocation = new Set((allowed.locationIds ?? []).filter((id) => typeof id === 'string'))
 
     const unlockedEvidenceIds = Array.isArray(parsed.unlockedEvidenceIds)
       ? uniqueStrings(parsed.unlockedEvidenceIds.filter((id): id is string => typeof id === 'string').filter((id) => allowedEvidence.has(id)))
@@ -304,20 +324,27 @@ export function parseStateSyncResult(raw: string, allowed: StateSyncAllowed): St
         if (trust !== null) delta.trustDelta = clampInt(trust, -100, 100)
         const hostility = finiteNumber(item.hostilityDelta)
         if (hostility !== null) delta.hostilityDelta = clampInt(hostility, -100, 100)
+        const locationId = asString(item.locationId).trim()
+        if (locationId) delta.locationId = locationId
         const reason = asString(item.reason).trim()
         if (reason) delta.reason = reason
-        if (delta.attitude || delta.trustDelta !== undefined || delta.hostilityDelta !== undefined || delta.reason) {
+        if (delta.attitude || delta.trustDelta !== undefined || delta.hostilityDelta !== undefined || delta.locationId || delta.reason) {
           npcMap.set(npcId, { ...(npcMap.get(npcId) ?? { npcId }), ...delta })
         }
       }
     }
+
+    const sceneCandidate = asString(parsed.sceneLocationId).trim()
+    const sceneLocationId = sceneCandidate && (allowedLocation.size === 0 || allowedLocation.has(sceneCandidate))
+      ? sceneCandidate
+      : undefined
 
     let riskDelta: StateSyncRiskDelta | null = null
     if (isRecord(parsed.riskDelta)) {
       const delta = finiteNumber(parsed.riskDelta.delta)
       if (delta !== null) {
         riskDelta = {
-          delta: clampInt(delta, -1, 1),
+          delta: clampInt(delta, 0, 1),
           reason: asString(parsed.riskDelta.reason).trim(),
         }
       }
@@ -328,6 +355,7 @@ export function parseStateSyncResult(raw: string, allowed: StateSyncAllowed): St
       options,
       npcDeltas: [...npcMap.values()],
       riskDelta,
+      ...(sceneLocationId ? { sceneLocationId } : {}),
     }
   } catch {
     return null

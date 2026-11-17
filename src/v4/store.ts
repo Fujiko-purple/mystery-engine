@@ -32,7 +32,7 @@ import type { TranscriptEntry } from './domain/transcript'
 import type { TurnCheckpoint } from './domain/checkpoint'
 import type { V4Callbacks } from './runtime/game-controller'
 import type { JournalCall } from './governance/journal'
-import { saveV4Journal } from './runtime/journal-store'
+import { getJournalStorageError, saveV4Journal } from './runtime/journal-store'
 
 export interface ProcessEntry {
   id: string
@@ -122,9 +122,11 @@ function understandingOf(pending: V4PendingVerdict | null): PendingUnderstanding
   }
 }
 
-function persistJournal(session: V4Session): void {
-  if (!session.caseInstanceId) return
-  saveV4Journal(journalOf(session), session.caseInstanceId, session.runId)
+function persistJournal(session: V4Session): string | null {
+  if (!session.caseInstanceId) return null
+  const ok = saveV4Journal(journalOf(session), session.caseInstanceId, session.runId)
+  if (!ok) return '本局运行记录未能保存（本地存储可能已满）'
+  return getJournalStorageError()
 }
 
 function processFromJournal(journal: V4Journal): ProcessEntry[] {
@@ -238,14 +240,17 @@ export const useV4Store = create<V4StoreState>((set, get) => {
     }
     try {
       await fn(session, callbacks)
-      persistJournal(session)
-      set({ ...safeSnapshot(session), busy: false, thinkingStream: '', streamText: '', stageLabel: '' })
+      const journalError = persistJournal(session)
+      const storageError = session.store.lastStorageError ?? journalError
+      set({ ...safeSnapshot(session), busy: false, error: storageError, thinkingStream: '', streamText: '', stageLabel: '' })
     } catch (error) {
-      persistJournal(session)
+      const journalError = persistJournal(session)
+      const storageError = session.store.lastStorageError ?? journalError
+      const message = error instanceof Error ? error.message : String(error)
       set({
         ...safeSnapshot(session),
         busy: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: storageError ? message + '；' + storageError : message,
         thinkingStream: '',
         streamText: '',
         stageLabel: '',

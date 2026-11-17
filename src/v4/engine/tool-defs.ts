@@ -216,6 +216,10 @@ const accessPathSchema = objectSchema(
     sourceType: stringSchema('来源类型', { enum: ['location', 'npc', 'confront', 'document'] }),
     sourceId: stringSchema('locationId / npcId / 文档 ID', { minLength: 1 }),
     conditionText: stringSchema('解锁所需玩家行动', { minLength: 1 }),
+    requiredLocationId: stringSchema('纯物理证据：必须在该地点（可选）'),
+    requiredNpcId: stringSchema('当面询问/对峙：NPC 必须在该地点且未 fled（可选）'),
+    requiredEvidenceIds: stringListSchema('前置实锤证据 ID（AND，可选）'),
+    allowProxy: booleanSchema('允许通过转述/间接获得；地点/NPC 条件不硬拒（可选）'),
   },
   ['id', 'sourceType', 'sourceId', 'conditionText'],
 )
@@ -354,15 +358,16 @@ const npcDeltaSchema = objectSchema(
     attitude: stringSchema('新态度（可选）', { enum: ['cooperative', 'guarded', 'hostile', 'fled'] }),
     trustDelta: integerSchema('信任增量', { minimum: -100, maximum: 100 }),
     hostilityDelta: integerSchema('敌意增量', { minimum: -100, maximum: 100 }),
+    locationId: stringSchema('NPC 移动到哪个地点（可选，必须是蓝图地点 ID）'),
     reason: stringSchema('变化原因（可选）'),
   },
   ['npcId'],
 )
 
 const riskDeltaSchema = objectSchema(
-  'Risk 增量；只有明确触发 riskRules.triggers 时才填 1',
+  'Risk 增量；只有明确触发 riskRules.triggers 时才填 1；Risk 不可降',
   {
-    delta: integerSchema('Risk 变化', { enum: [-1, 0, 1] }),
+    delta: integerSchema('Risk 变化（只能 0 或 1）', { enum: [0, 1] }),
     reason: stringSchema('触发原因；填 1 时必填'),
   },
   ['delta'],

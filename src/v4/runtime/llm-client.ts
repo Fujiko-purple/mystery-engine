@@ -15,6 +15,7 @@ import {
   type ChatResult,
   type LlmMessage,
   type LlmTool,
+  type LlmToolChoice,
   type StreamCallbacks,
 } from './llm-http'
 import { getLlmConfig } from '../../config'
@@ -35,6 +36,8 @@ export interface V4CallOptions {
   turnId?: string
   temperature?: number
   maxTokens?: number
+  /** 诊断用：强制工具调用；默认不传，走厂商 auto */
+  toolChoice?: LlmToolChoice
   callbacks?: V4CallHooks
 }
 
@@ -100,6 +103,10 @@ export async function callV4Stage(
   const startedAt = nowIso()
   const startMs = Date.now()
   const turnId = String(options.turnId ?? options.runId + ':' + options.stage)
+  const forceToolChoice = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.V4_FORCE_TOOL_CHOICE === '1'
+    && tools.length === 1
+    ? 'required' as const
+    : undefined
   const request = buildRequest(messages, tools, options)
   if (debug) console.error('[v4 call] -> ' + options.stage + ' ' + options.promptId + ' ' + turnId)
   try {
@@ -114,11 +121,15 @@ export async function callV4Stage(
         turnId: options.turnId,
         temperature: options.temperature,
         maxTokens: options.maxTokens,
+        toolChoice: options.toolChoice ?? forceToolChoice,
       },
       options.callbacks ?? {},
     )
     const durationMs = Math.max(0, Date.now() - startMs)
     if (debug) console.error('[v4 call] <- ' + options.stage + ' ' + durationMs + 'ms tools=' + result.toolCalls.map((call) => call.name).join(','))
+    if (result.truncated) {
+      throw new Error('LLM 输出被截断（finish_reason=length），本回合不会落盘，请重试')
+    }
     emitCall(options, {
       runId: options.runId,
       turnId,

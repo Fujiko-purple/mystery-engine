@@ -236,7 +236,26 @@ function normalizeAccessPaths(value: unknown, evidenceId: string, locationIds: S
     const id = text(raw.id) || 'ap-' + evidenceId + '-' + (index + 1)
     if (ids.has(id)) errors.push(field + '.id 重复: ' + id)
     ids.add(id)
-    out.push({ id, sourceType: sourceType as AccessSourceType, sourceId, conditionText })
+    const requiredLocationId = text(raw.requiredLocationId)
+    if (requiredLocationId && !locationIds.has(requiredLocationId)) {
+      errors.push(field + '.requiredLocationId 指向不存在的地点: ' + requiredLocationId)
+    }
+    const requiredNpcId = text(raw.requiredNpcId)
+    if (requiredNpcId && !npcIds.has(requiredNpcId)) {
+      errors.push(field + '.requiredNpcId 指向不存在的 NPC: ' + requiredNpcId)
+    }
+    const requiredEvidenceIds = stringList(raw.requiredEvidenceIds)
+    const path: AccessPath = {
+      id,
+      sourceType: sourceType as AccessSourceType,
+      sourceId,
+      conditionText,
+      ...(requiredLocationId ? { requiredLocationId } : {}),
+      ...(requiredNpcId ? { requiredNpcId } : {}),
+      ...(requiredEvidenceIds.length > 0 ? { requiredEvidenceIds } : {}),
+      ...(bool(raw.allowProxy) ? { allowProxy: true } : {}),
+    }
+    out.push(path)
   }
   if (out.length === 0) errors.push('keyEvidence[' + evidenceId + '] 至少需要一条 accessPath')
   return out
@@ -276,6 +295,13 @@ function normalizeEvidence(value: unknown, locationIds: Set<string>, npcIds: Set
   for (const item of out) {
     for (const target of item.debunkedByIds ?? []) {
       if (!ids.has(target)) errors.push('证据 ' + item.id + ' 的 debunkedByIds 指向不存在的证据: ' + target)
+    }
+    for (const path of item.accessPaths) {
+      for (const requiredId of path.requiredEvidenceIds ?? []) {
+        if (!ids.has(requiredId)) {
+          errors.push('证据 ' + item.id + ' 的 accessPath ' + path.id + ' 引用不存在的前置证据: ' + requiredId)
+        }
+      }
     }
   }
   return out

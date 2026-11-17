@@ -6,6 +6,7 @@
 
 - CaseBlueprint：{{blueprintJson}}
 - 历史套路：{{tropeHistory}}
+- 本局难度风险带：{{riskBand}}
 
 ## 七条契约（逐条核验）
 
@@ -15,7 +16,7 @@
 4. 人物区分度与边界：有 NPC 时，personality 的 traits、speechStyle、valuesAndFears 必须能区分人物；knowledgeScope 必须明确且被遵守，NPC 不得全知；pressureRule 四种压力反应必须具体；relationships 必须指向真实 NPC。0 NPC 案件通过，不强行加人。
 5. 至少一条可达解法：所有 location、npc、evidence 引用都必须存在；每条 keyEvidence 至少有一个 accessPath，sourceId 可解析，conditionText 是玩家能执行的具体行动；至少一条 validProofPath 的全部 requiredEvidenceIds 都可达；minEvidenceFloor 大于等于 1 且不高于最短合法路径的证据数；不得存在只有设计者知道的路径。
 6. 误导可证伪：isRedHerring 为 true 的证据必须基于事实，debunkedByIds 必须指向真实存在且可获得的证据；每条误导至少有一个可被玩家找到的证伪出口；不能靠无解谜语、纯巧合或作者硬拗制造反转。
-7. 不重复历史：tropeFingerprint 的 settingTag、mechanismTag、twistTag 不得与历史案件三项全同；核心机制不得复刻；只换名字、换地点的换皮案件判 FAIL。
+7. 不重复历史与风险带：tropeFingerprint 的 settingTag、mechanismTag、twistTag 不得与历史案件三项全同；核心机制不得复刻；只换名字、换地点的换皮案件判 FAIL；riskRules.maxRisk 必须落在输入给定的风险带内，并与案件规模/长度相称。
 
 ## 判定纪律
 

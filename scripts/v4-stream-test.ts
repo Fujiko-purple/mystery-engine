@@ -241,14 +241,14 @@ async function main() {
     eq(messages.length, 2, 'C1 sync 请求只有 system+user 两条')
     ok(messages[0].role === 'system' && messages[0].content.includes('不改写'), 'C2 system 明确不改写正文')
     const payload = JSON.parse(messages[1].content) as Record<string, unknown>
-    deepEqual(Object.keys(payload).sort(), ['body', 'discoveredEvidenceIds', 'npcs', 'riskRules', 'undiscoveredEvidence'], 'C3 sync 上下文只含允许字段')
+    deepEqual(Object.keys(payload).sort(), ['body', 'currentLocationId', 'discoveredEvidenceIds', 'locations', 'npcs', 'riskRules', 'undiscoveredEvidence'], 'C3 sync 上下文只含允许字段')
     ok(!messages[1].content.includes('worldTruth') && !messages[1].content.includes('verdictSpec'), 'C4 不夹带完整蓝图/判据')
     const ids = (payload.undiscoveredEvidence as Array<{ id: string }>).map((item) => item.id)
     ok(!ids.includes('ev-log'), 'C5 已发现证据不进入未解锁候选')
     ok(ids.includes('ev-extra'), 'C6 未解锁证据进入候选')
     deepEqual((payload.npcs as Array<{ id: string }>).map((item) => item.id), ['npc-chen', 'npc-cheng'], 'C7 NPC 只传 id/name')
   }
-  const allowed = { evidenceIds: evidence.map((item) => item.id), npcIds: npcs.map((item) => item.id) }
+  const allowed = { evidenceIds: evidence.map((item) => item.id), npcIds: npcs.map((item) => item.id), locationIds: ['loc-1', 'loc-2'] }
   {
     const raw = JSON.stringify({
       unlockedEvidenceIds: ['ev-lens', 'ev-lens', 'ev-unknown'],
@@ -274,8 +274,14 @@ async function main() {
     deepEqual(patch?.options, ['A'], 'C15 Markdown 代码块可解析')
   }
   {
+    const patch = parseStateSyncResult(JSON.stringify({ sceneLocationId: 'loc-2' }), allowed)
+    eq(patch?.sceneLocationId, 'loc-2', 'C15b 合法移动地点可补')
+    const invalid = parseStateSyncResult(JSON.stringify({ sceneLocationId: 'loc-unknown' }), allowed)
+    eq(invalid?.sceneLocationId, undefined, 'C15c 未知地点丢弃')
+  }
+  {
     const patch = parseStateSyncResult(JSON.stringify({ riskDelta: { delta: -9, reason: '缓和' } }), allowed)
-    eq(patch?.riskDelta?.delta, -1, 'C16 riskDelta-9 夹到 -1')
+    eq(patch?.riskDelta?.delta, 0, 'C16 riskDelta-9 夹到 0（不可降）')
   }
   {
     const patch = parseStateSyncResult(JSON.stringify({ npcDeltas: [{ npcId: 'npc-chen', attitude: 'angry', trustDelta: 10 }] }), allowed)

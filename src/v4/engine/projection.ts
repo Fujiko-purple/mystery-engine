@@ -15,6 +15,7 @@
  */
 
 import type {
+  AccessPath,
   CaseBlueprint,
   CharacterPersonality,
   KeyEvidence,
@@ -152,12 +153,19 @@ function mapEvidence(value: KeyEvidence): KeyEvidence {
     pointsTo: String(value.pointsTo),
     isRedHerring: value.isRedHerring === true,
     accessPaths: Array.isArray(value.accessPaths)
-      ? value.accessPaths.map((item) => ({
-          id: String(item.id),
-          sourceType: item.sourceType,
-          sourceId: String(item.sourceId),
-          conditionText: String(item.conditionText),
-        }))
+      ? value.accessPaths.map((item) => {
+          const mappedPath: AccessPath = {
+            id: String(item.id),
+            sourceType: item.sourceType,
+            sourceId: String(item.sourceId),
+            conditionText: String(item.conditionText),
+          }
+          if (item.requiredLocationId != null) mappedPath.requiredLocationId = String(item.requiredLocationId)
+          if (item.requiredNpcId != null) mappedPath.requiredNpcId = String(item.requiredNpcId)
+          if (Array.isArray(item.requiredEvidenceIds)) mappedPath.requiredEvidenceIds = mapStringArray(item.requiredEvidenceIds)
+          if (item.allowProxy != null) mappedPath.allowProxy = item.allowProxy === true
+          return mappedPath
+        })
       : [],
   }
   if (Array.isArray(value.debunkedByIds)) {

@@ -11,7 +11,7 @@
  * 单个 NPC 翻脸或跑路不结束游戏；risk 触顶才进入 social_fail。
  */
 
-import type { CaseBlueprint, KeyEvidence } from '../domain/blueprint'
+import type { AccessPath, CaseBlueprint, KeyEvidence } from '../domain/blueprint'
 import { findKeyEvidence, findLocation, findNpc } from '../domain/blueprint'
 import { clampRisk } from '../domain/risk'
 import type {
@@ -46,6 +46,7 @@ export type StateReducerErrorCode =
   | 'invalid_body'
   | 'invalid_options'
   | 'invalid_evidence_id'
+  | 'evidence_locked'
   | 'invalid_scene_location'
   | 'unreachable_location'
   | 'invalid_note'
@@ -103,6 +104,8 @@ export interface NpcDeltaInput {
   attitude?: NpcAttitude
   trustDelta?: number
   hostilityDelta?: number
+  /** 可选：NPC 本回合真实移动到哪个地点；必须是蓝图地点 ID。 */
+  locationId?: string
   reason?: string
 }
 
@@ -274,17 +277,68 @@ function evidenceCard(definition: KeyEvidence, turnId: string, source: string): 
   }
 }
 
+function hasExplicitAccessGate(path: AccessPath): boolean {
+  return Boolean(
+    path.requiredLocationId ||
+    path.requiredNpcId ||
+    (path.requiredEvidenceIds && path.requiredEvidenceIds.length > 0),
+  )
+}
+
+function accessPathSatisfied(path: AccessPath, state: GameState): boolean {
+  const requiredEvidence = path.requiredEvidenceIds ?? []
+  if (requiredEvidence.some((id) => !state.discoveredEvidence[id])) return false
+  if (path.allowProxy) return true
+  if (path.requiredLocationId && state.currentLocationId !== path.requiredLocationId) return false
+  if (path.requiredNpcId) {
+    const runtime = state.npcStates[path.requiredNpcId]
+    if (!runtime) return false
+    if (runtime.attitude === 'fled') return false
+    if (runtime.locationId !== state.currentLocationId) return false
+  }
+  return true
+}
+
+/** 证据是否有可用的显式 gate；旧蓝图/无 gate 路径一律放行（软路径）。 */
+function canUnlockEvidence(definition: KeyEvidence, state: GameState): boolean {
+  const paths = definition.accessPaths ?? []
+  if (paths.length === 0) return true
+  if (paths.some((path) => !hasExplicitAccessGate(path))) return true
+  return paths.some((path) => accessPathSatisfied(path, state))
+}
+
+/**
+ * 给 controller 的预过滤用：模型偶尔会多报一个当前条件不满足的 evidence ID。
+ * 已发现的证据永远允许复述；新证据按 gate 判断。Reducer 仍保留最终硬校验。
+ */
+export function isEvidenceUnlockable(
+  state: GameState,
+  blueprint: CaseBlueprint,
+  evidenceId: string,
+  currentLocationId: string | null = state.currentLocationId,
+): boolean {
+  const definition = findKeyEvidence(blueprint, evidenceId)
+  if (!definition) return false
+  if (state.discoveredEvidence[evidenceId]) return true
+  const gateState: GameState = { ...state, currentLocationId }
+  return canUnlockEvidence(definition, gateState)
+}
+
 function mergeEvidenceIds(
   existing: Record<string, DiscoveredEvidence>,
   ids: readonly string[],
   blueprint: CaseBlueprint,
   turnId: string,
   source: string,
+  gateState: GameState,
 ): Record<string, DiscoveredEvidence> {
   let next = { ...existing }
   for (const evidenceId of uniqueStrings(ids)) {
     const definition = findKeyEvidence(blueprint, evidenceId)
     if (!definition) fail('invalid_evidence_id', '证据 ID 不存在于蓝图：' + evidenceId)
+    if (!existing[evidenceId] && !canUnlockEvidence(definition, gateState)) {
+      fail('evidence_locked', '证据「' + definition.title + '」的当前地点/NPC/前置条件不满足，不能解锁')
+    }
     next = mergeDiscoveredEvidence(next, evidenceCard(definition, turnId, source))
   }
   return next
@@ -415,6 +469,13 @@ function applyNpcDeltas(
     const hostilityDelta = delta.hostilityDelta ?? 0
     if (!Number.isInteger(trustDelta)) fail('invalid_npc_delta', 'npcDeltas[' + index + '].trustDelta 必须是整数')
     if (!Number.isInteger(hostilityDelta)) fail('invalid_npc_delta', 'npcDeltas[' + index + '].hostilityDelta 必须是整数')
+    let locationId = previous.locationId
+    if (delta.locationId !== undefined) {
+      locationId = text(delta.locationId)
+      if (!findLocation(blueprint, locationId)) {
+        fail('invalid_npc_delta', 'npcDeltas[' + index + '].locationId 不在蓝图地点中：' + locationId)
+      }
+    }
     if (delta.attitude !== undefined && !isNpcAttitude(delta.attitude)) {
       fail('invalid_attitude', 'npcDeltas[' + index + '].attitude 非法：' + String(delta.attitude))
     }
@@ -425,6 +486,8 @@ function applyNpcDeltas(
       attitude: delta.attitude ?? previous.attitude,
       trust: clampPercent(previous.trust + trustDelta),
       hostility: clampPercent(previous.hostility + hostilityDelta),
+      locationId,
+      met: previous.met === true || locationId === currentLocationId,
       recentNotes,
     }
   }
@@ -434,16 +497,16 @@ function applyNpcDeltas(
 function parseRiskDelta(value: unknown): { delta: number; reason: string } {
   if (value === undefined || value === null) return { delta: 0, reason: '' }
   if (typeof value === 'number') {
-    if (!Number.isInteger(value) || value < -1 || value > 1) {
-      fail('invalid_risk_delta', 'riskDelta 必须是 -1 / 0 / 1 的整数')
+    if (!Number.isInteger(value) || value < 0 || value > 1) {
+      fail('invalid_risk_delta', 'riskDelta 只能是 0 / 1 的整数（Risk 不可降）')
     }
     return { delta: value, reason: '' }
   }
   if (typeof value === 'object' && !Array.isArray(value)) {
     const record = value as { delta?: unknown; reason?: unknown }
     const delta = record.delta ?? 0
-    if (!Number.isInteger(delta) || (delta as number) < -1 || (delta as number) > 1) {
-      fail('invalid_risk_delta', 'riskDelta.delta 必须是 -1 / 0 / 1 的整数')
+    if (!Number.isInteger(delta) || (delta as number) < 0 || (delta as number) > 1) {
+      fail('invalid_risk_delta', 'riskDelta.delta 只能是 0 / 1 的整数（Risk 不可降）')
     }
     if (record.reason !== undefined && typeof record.reason !== 'string') {
       fail('invalid_risk_delta', 'riskDelta.reason 必须是字符串')
@@ -520,7 +583,8 @@ export function applyStartGame(state: GameState, blueprint: CaseBlueprint, input
   }
 
   const base = createInitialGameState(blueprint, state.difficulty)
-  const discoveredEvidence = mergeEvidenceIds({}, normalizeEvidenceIds(input?.unlockedEvidenceIds), blueprint, 'opening', '开场')
+  const gateState: GameState = { ...base, currentLocationId, sceneName: currentLocation.name, sceneDesc: currentLocation.publicDesc }
+  const discoveredEvidence = mergeEvidenceIds({}, normalizeEvidenceIds(input?.unlockedEvidenceIds), blueprint, 'opening', '开场', gateState)
   const notes = buildNotes([], asArray(input?.notes ?? [], 'invalid_note', 'notes') as NoteInput[], 'opening', 'note-open')
   const suspicions = buildSuspicions(
     [],
@@ -576,12 +640,20 @@ export function applyTurnPatch(state: GameState, blueprint: CaseBlueprint, patch
   const body = patch?.body === undefined ? state.lastText : requireText(patch.body, 'invalid_body', '回合 body')
   const options = patch?.options === undefined ? [...state.options] : normalizeOptions(patch.options, 0, 4)
   const evidenceIds = normalizeEvidenceIds(patch?.unlockedEvidenceIds)
+  const npcDeltas = asArray(patch?.npcDeltas ?? [], 'invalid_npc_delta', 'npcDeltas') as NpcDeltaInput[]
+  const gateLocationId = patch?.sceneLocationId !== undefined ? patch.sceneLocationId : state.currentLocationId
+  // 同一回合 NPC 可以移动到玩家所在地点再交出证据；用移动后的 NPC 位置做 gate。
+  const gateNpcStates = npcDeltas.length > 0
+    ? applyNpcDeltas(state.npcStates, blueprint, npcDeltas, gateLocationId)
+    : state.npcStates
+  const gateState: GameState = { ...state, currentLocationId: gateLocationId, npcStates: gateNpcStates }
   const discoveredEvidence = mergeEvidenceIds(
     state.discoveredEvidence,
     evidenceIds,
     blueprint,
     turnId,
     '第' + turnNumber + '回合',
+    gateState,
   )
 
   const notes = buildNotes(
@@ -617,7 +689,7 @@ export function applyTurnPatch(state: GameState, blueprint: CaseBlueprint, patch
   let npcStates = applyNpcDeltas(
     state.npcStates,
     blueprint,
-    asArray(patch?.npcDeltas ?? [], 'invalid_npc_delta', 'npcDeltas') as NpcDeltaInput[],
+    npcDeltas,
     currentLocationId,
   )
   if (patch?.sceneLocationId !== undefined) {

@@ -38,6 +38,8 @@ export interface LlmMessage {
 }
 
 /** 一次聊天返回:正文 + 思维链 + 工具调用(保留原始结构以便回传) */
+export type LlmToolChoice = 'auto' | 'required' | { type: 'function'; function: { name: string } }
+
 export interface ChatResult {
   content: string | null
   /** AI 思维链(deepseek reasoning_content / anthropic thinking) */
@@ -84,6 +86,8 @@ interface ChatOptions {
   turnId?: string
   /** 测试连接等场景:不写 trace/prompt 日志 */
   silent?: boolean
+  /** 诊断用：强制工具调用（auto / required / 指定函数） */
+  toolChoice?: LlmToolChoice
 }
 
 /** 流式增量回调:前端可实时展示思维链/正文,不用等全部生成完 */
@@ -130,6 +134,7 @@ function buildOpenAiBody(messages: LlmMessage[], tools: LlmTool[], opts: ChatOpt
       ...(tool_call_id ? { tool_call_id } : {}),
     })),
     ...(tools.length ? { tools } : {}),
+    ...(opts.toolChoice ? { tool_choice: opts.toolChoice } : {}),
     temperature: opts.temperature ?? 0.7,
     // 不设默认输出上限:未显式配置时省略 max_tokens,使用厂商默认值
     ...(opts.maxTokens !== undefined ? { max_tokens: opts.maxTokens } : {}),
@@ -161,6 +166,13 @@ function parseOpenAiResponse(data: unknown): ChatResult {
 }
 
 /* ---------------- Anthropic 格式转换 ---------------- */
+
+function toAnthropicToolChoice(choice: LlmToolChoice | undefined): Record<string, unknown> | undefined {
+  if (!choice) return undefined
+  if (choice === 'auto') return { type: 'auto' }
+  if (choice === 'required') return { type: 'any' }
+  return { type: 'tool', name: choice.function.name }
+}
 
 /** OpenAI 消息历史 → Anthropic 格式(system 单独抽取,相邻 user 合并) */
 function toAnthropic(messages: LlmMessage[], tools: LlmTool[], opts: ChatOptions) {
@@ -207,6 +219,7 @@ function toAnthropic(messages: LlmMessage[], tools: LlmTool[], opts: ChatOptions
     ...(system ? { system } : {}),
     messages: out,
     ...(tools.length ? { tools: tools.map((t) => ({ name: t.function.name, description: t.function.description, input_schema: t.function.parameters })) } : {}),
+    ...(toAnthropicToolChoice(opts.toolChoice) ? { tool_choice: toAnthropicToolChoice(opts.toolChoice) } : {}),
   }
 }
 

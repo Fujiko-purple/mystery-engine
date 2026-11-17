@@ -223,7 +223,7 @@ function dailyZeroNpcBlueprint(): CaseBlueprint {
       },
     ],
     riskRules: {
-      maxRisk: 2,
+      maxRisk: 3,
       protectedActions: ['常规探索', '移动', '查看展品', '核对记录'],
       triggers: ['破坏关键物证'],
     },
@@ -419,7 +419,7 @@ async function testSocialFail(): Promise<void> {
       },
     )),
     epilogue: () => textResult('后日谈：你被请出了旧书店。门在身后合上，雨水把台阶冲得发亮，老周没有再回头。'),
-  })
+  }, '困难')
 
   const first = await act(session, '我揪住老周威胁他')
   checkEqual('social 第 1 回合 risk', first.risk, 1)
@@ -604,6 +604,34 @@ async function testStateSync(): Promise<void> {
   check('漏填 ID 提交仍成功 turnCount=1', missingState.turnCount === 1)
   check('漏填 ID 后 transcript 正文一致', missingSession.transcript[missingSession.transcript.length - 1]?.narratorBody === missingIdBody)
   checkNoLegacy('State-Sync', missingState, playerView(missingSession))
+
+  console.log('\n=== 5c. State-Sync 失败：标题命中也不自动解锁 ===')
+  const fallbackBody = '你翻开借书登记，看到「借书登记上的错行」：第七行与第八行写反了。'
+  const { session: fallbackSession, mock: fallbackMock } = await boot({
+    blueprint,
+    opening: openingFor(blueprint),
+    turn: () => textResult(fallbackBody),
+    stateSync: () => { throw new Error('simulated state_sync failure') },
+  })
+  const fallbackState = await act(fallbackSession, '检查借书登记')
+  check('State-Sync 失败仍能提交正文', fallbackState.lastText === fallbackBody)
+  check('State-Sync 失败不按标题自动解锁证据', !fallbackState.discoveredEvidence['ev-1'])
+  check('State-Sync 失败给中性兜底选项', fallbackState.options.length === 3 && fallbackState.options[0] === '继续观察四周')
+  checkEqual('State-Sync 失败仍只尝试一次补丁', fallbackMock.counts.state_sync, 1)
+
+  console.log('\n=== 5d. State-Sync 补 sceneLocationId ===')
+  const moveBody = '你穿过侧门，沿着湿漉漉的墙根走进后巷，雨声一下子变得很近。'
+  const { session: moveSession, mock: moveMock } = await boot({
+    blueprint,
+    opening: openingFor(blueprint),
+    turn: () => textResult(moveBody),
+    stateSync: () => textResult(JSON.stringify({ sceneLocationId: 'loc-2', options: ['检查垃圾桶里的收据', '回书店'] })),
+  })
+  const moved = await act(moveSession, '我去后巷看看')
+  checkEqual('State-Sync 补移动后 currentLocationId', moved.currentLocationId, 'loc-2')
+  checkEqual('State-Sync 补移动后正文保留', moved.lastText, moveBody)
+  check('State-Sync 补移动后选项生效', moved.options[0] === '检查垃圾桶里的收据')
+  checkEqual('State-Sync 补移动只调用一次', moveMock.counts.state_sync, 1)
 }
 
 // ---------------------------------------------------------------------

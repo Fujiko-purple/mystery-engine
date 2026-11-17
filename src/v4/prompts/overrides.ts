@@ -145,6 +145,210 @@ function lastVersion(versions: VersionMap, id: string): number {
   return list[list.length - 1]?.version ?? 0
 }
 
+
+/* ------------------------------------------------------------------ */
+/* 命名版本（预设）                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 与旧「覆盖 + 版本历史」并存的命名版本层：
+ * - 每条提示词可以有多个命名预设；
+ * - activePresetId 指向当前启用的预设；
+ * - active 预设优先于旧 override；没有预设时仍回退旧 override / 默认。
+ *
+ * 这样旧数据不会被破坏，新 UI 可以把「文风 / 口径」保存成多个可切换版本。
+ */
+export const V4_PROMPT_PRESETS_KEY = 'mystery-v4-prompt-presets-v1'
+export const MAX_V4_PROMPT_PRESETS = 50
+
+export interface V4PromptPreset {
+  id: string
+  name: string
+  text: string
+  updatedAt: string
+}
+
+export interface V4PromptPresetState {
+  activePresetId: string | null
+  presets: V4PromptPreset[]
+}
+
+type PresetMap = Record<string, V4PromptPresetState>
+
+function normalizePreset(raw: unknown): V4PromptPreset | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  const id = String(value.id ?? '').trim()
+  const name = String(value.name ?? '').trim()
+  const text = String(value.text ?? '').trim()
+  const updatedAt = String(value.updatedAt ?? '').trim()
+  if (!id || !name || !text || !updatedAt) return null
+  return { id, name, text, updatedAt }
+}
+
+function readPresetMap(store: V4PromptStorage): PresetMap {
+  const parsed = parseJson(readRaw(store, V4_PROMPT_PRESETS_KEY))
+  const out: PresetMap = {}
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out
+  for (const [promptId, value] of Object.entries(parsed as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const raw = value as Record<string, unknown>
+    const presets: V4PromptPreset[] = []
+    for (const item of Array.isArray(raw.presets) ? raw.presets : []) {
+      const preset = normalizePreset(item)
+      if (preset) presets.push(preset)
+    }
+    if (!presets.length) continue
+    const ids = new Set(presets.map((item) => item.id))
+    const activeRaw = String(raw.activePresetId ?? '').trim()
+    out[promptId] = {
+      activePresetId: activeRaw && ids.has(activeRaw) ? activeRaw : null,
+      presets: presets.slice(-MAX_V4_PROMPT_PRESETS),
+    }
+  }
+  return out
+}
+
+function writePresetMap(store: V4PromptStorage, map: PresetMap): void {
+  if (Object.keys(map).length === 0) {
+    store.removeItem(V4_PROMPT_PRESETS_KEY)
+    return
+  }
+  store.setItem(V4_PROMPT_PRESETS_KEY, JSON.stringify(map))
+}
+
+function normalizePresetName(value: unknown): string {
+  const name = String(value ?? '').trim()
+  if (!name) throw new Error('版本名称不能为空')
+  return name.slice(0, 80)
+}
+
+function normalizePresetText(value: unknown): string {
+  const text = String(value ?? '').trim()
+  if (!text) throw new Error('版本正文不能为空')
+  return text
+}
+
+/** 读取某提示词的命名版本状态；未知 id 也可以返回空状态。 */
+export function loadV4PromptPresetState(
+  id: string,
+  storage?: V4PromptStorage | null,
+): V4PromptPresetState {
+  const store = resolveStorage(storage)
+  if (!store) return { activePresetId: null, presets: [] }
+  const state = readPresetMap(store)[id]
+  if (!state) return { activePresetId: null, presets: [] }
+  return {
+    activePresetId: state.activePresetId,
+    presets: state.presets.map((preset) => ({ ...preset })),
+  }
+}
+
+export function listV4PromptPresets(
+  id: string,
+  storage?: V4PromptStorage | null,
+): V4PromptPreset[] {
+  return loadV4PromptPresetState(id, storage).presets
+}
+
+export function getActiveV4PromptPreset(
+  id: string,
+  storage?: V4PromptStorage | null,
+): V4PromptPreset | null {
+  const state = loadV4PromptPresetState(id, storage)
+  if (!state.activePresetId) return null
+  return state.presets.find((preset) => preset.id === state.activePresetId) ?? null
+}
+
+function writeState(store: V4PromptStorage, id: string, state: V4PromptPresetState): void {
+  const map = readPresetMap(store)
+  map[id] = {
+    activePresetId: state.activePresetId,
+    presets: state.presets.slice(-MAX_V4_PROMPT_PRESETS),
+  }
+  writePresetMap(store, map)
+}
+
+/** 新建命名版本，并默认启用它。 */
+export function createV4PromptPreset(
+  id: string,
+  name: string,
+  text: string,
+  storage?: V4PromptStorage | null,
+): V4PromptPreset {
+  const def = getPrompt(id)
+  if (!def) throw new Error('缺少提示词: ' + id)
+  const store = requireStorage(storage)
+  const state = loadV4PromptPresetState(id, store)
+  const preset: V4PromptPreset = {
+    id: 'pp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7),
+    name: normalizePresetName(name),
+    text: normalizePresetText(text),
+    updatedAt: new Date().toISOString(),
+  }
+  const presets = [...state.presets, preset].slice(-MAX_V4_PROMPT_PRESETS)
+  writeState(store, id, { activePresetId: preset.id, presets })
+  return { ...preset }
+}
+
+/** 更新一个命名版本；不自动改变当前启用项。 */
+export function updateV4PromptPreset(
+  id: string,
+  presetId: string,
+  patch: { name?: string; text?: string },
+  storage?: V4PromptStorage | null,
+): V4PromptPreset {
+  const def = getPrompt(id)
+  if (!def) throw new Error('缺少提示词: ' + id)
+  const store = requireStorage(storage)
+  const state = loadV4PromptPresetState(id, store)
+  const index = state.presets.findIndex((preset) => preset.id === presetId)
+  if (index < 0) throw new Error('版本不存在: ' + presetId)
+  const previous = state.presets[index]
+  const next: V4PromptPreset = {
+    ...previous,
+    name: patch.name === undefined ? previous.name : normalizePresetName(patch.name),
+    text: patch.text === undefined ? previous.text : normalizePresetText(patch.text),
+    updatedAt: new Date().toISOString(),
+  }
+  const presets = state.presets.map((preset, itemIndex) => itemIndex === index ? next : preset)
+  writeState(store, id, { activePresetId: state.activePresetId, presets })
+  return { ...next }
+}
+
+/** 启用某个版本；传 null 表示取消启用（回退旧 override / 默认）。 */
+export function activateV4PromptPreset(
+  id: string,
+  presetId: string | null,
+  storage?: V4PromptStorage | null,
+): void {
+  const def = getPrompt(id)
+  if (!def) throw new Error('缺少提示词: ' + id)
+  const store = requireStorage(storage)
+  const state = loadV4PromptPresetState(id, store)
+  if (presetId !== null && !state.presets.some((preset) => preset.id === presetId)) {
+    throw new Error('版本不存在: ' + presetId)
+  }
+  writeState(store, id, { activePresetId: presetId, presets: state.presets })
+}
+
+/** 删除一个版本；若删的是当前启用项，则自动停用。 */
+export function deleteV4PromptPreset(
+  id: string,
+  presetId: string,
+  storage?: V4PromptStorage | null,
+): void {
+  const store = resolveStorage(storage)
+  if (!store) return
+  const state = loadV4PromptPresetState(id, store)
+  const presets = state.presets.filter((preset) => preset.id !== presetId)
+  if (presets.length === state.presets.length) return
+  writeState(store, id, {
+    activePresetId: state.activePresetId === presetId ? null : state.activePresetId,
+    presets,
+  })
+}
+
 /** 读取全部覆盖。损坏数据返回 {}，不抛异常；返回副本，调用方可安全修改。 */
 export function loadV4PromptOverrides(storage?: V4PromptStorage | null): Record<string, V4PromptOverride> {
   const store = resolveStorage(storage)
@@ -162,6 +366,11 @@ export function getV4PromptText(id: string, storage?: V4PromptStorage | null): s
   if (!def) throw new Error('缺少提示词: ' + id)
   const store = resolveStorage(storage)
   if (!store) return def.defaultText
+  const presetState = readPresetMap(store)[id]
+  if (presetState?.activePresetId) {
+    const preset = presetState.presets.find((item) => item.id === presetState.activePresetId)
+    if (preset) return preset.text
+  }
   const override = readOverrides(store)[id]
   return override?.text ?? def.defaultText
 }

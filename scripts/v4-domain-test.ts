@@ -16,7 +16,10 @@ import {
   RISK_MAX_BY_DIFFICULTY,
   defaultUiTerminology,
   isCaseType,
+  isRiskInBand,
   maxRiskForDifficulty,
+  riskBandForDifficulty,
+  riskBandText,
 } from '../src/v4/domain/blueprint'
 import type { GameState } from '../src/v4/domain/state'
 import {
@@ -385,11 +388,15 @@ function main(): void {
   check('JudgeView 可 JSON 往返', json(JSON.parse(json(judge))) === json(judge))
 
   console.log('\n── 7. Risk 上限 / 阶段 / 转录约束 ──')
-  check('难度 Risk 上限表', RISK_MAX_BY_DIFFICULTY['简单'] === 4 && RISK_MAX_BY_DIFFICULTY['标准'] === 3 && RISK_MAX_BY_DIFFICULTY['困难'] === 2)
-  check('maxRiskForDifficulty 取值', maxRiskForDifficulty('困难') === 2)
+  check('难度 Risk 基数表', RISK_MAX_BY_DIFFICULTY['简单'] === 4 && RISK_MAX_BY_DIFFICULTY['标准'] === 3 && RISK_MAX_BY_DIFFICULTY['困难'] === 2)
+  check('maxRiskForDifficulty 返回基数', maxRiskForDifficulty('困难') === 2)
+  check('风险带：困难 2–5', riskBandForDifficulty('困难').min === 2 && riskBandForDifficulty('困难').max === 5)
+  check('风险带文案：标准 3–6', riskBandText('标准') === '3–6')
+  check('风险带校验：困难 5 合法 / 6 越界', isRiskInBand(5, '困难') && !isRiskInBand(6, '困难'))
   check('clampRisk 夹住上限', clampRisk(9, 3) === 3)
   check('clampRisk 夹住负数', clampRisk(-5, 3) === 0)
   check('applyRiskDelta 触顶标记', applyRiskDelta(2, 1, 3).risk === 3 && applyRiskDelta(2, 1, 3).maxed === true)
+  check('applyRiskDelta 不接受降低', applyRiskDelta(2, -1, 3).risk === 2)
   check('applyRiskDelta 不越界', applyRiskDelta(3, 5, 3).risk === 3)
   check('初始状态 risk=0 且 maxRisk 来自蓝图', (() => { const s = createInitialGameState(blueprint, '标准'); return s.risk === 0 && s.maxRisk === 3 })())
   check('GamePhase 只有五态且无 final-call', GAME_PHASES.length === 5 && !(GAME_PHASES as readonly string[]).includes('final-call'))

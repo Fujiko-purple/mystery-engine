@@ -172,9 +172,15 @@ function renderNpc(npc: NarratorStaticView['npcs'][number]): string {
 }
 
 function renderEvidence(evidence: NarratorStaticView['keyEvidence'][number]): string {
-  const paths = (evidence.accessPaths ?? []).map(
-    (path) => nonEmpty(path.sourceType) + ':' + nonEmpty(path.sourceId) + ' → ' + nonEmpty(path.conditionText),
-  )
+  const paths = (evidence.accessPaths ?? []).map((path) => {
+    const gates: string[] = []
+    if (path.requiredLocationId) gates.push('需地点=' + path.requiredLocationId)
+    if (path.requiredNpcId) gates.push('需NPC=' + path.requiredNpcId)
+    if (path.requiredEvidenceIds?.length) gates.push('需前置=' + path.requiredEvidenceIds.join(','))
+    if (path.allowProxy) gates.push('可转述')
+    return nonEmpty(path.sourceType) + ':' + nonEmpty(path.sourceId) + ' → ' + nonEmpty(path.conditionText) +
+      (gates.length ? '（' + gates.join('；') + '）' : '')
+  })
   const lines: string[] = [
     '- ' + nonEmpty(evidence.id) + '｜' + nonEmpty(evidence.title) + '｜分类=' + nonEmpty(evidence.category) +
       '｜误导=' + (evidence.isRedHerring === true ? '是' : '否'),
@@ -335,9 +341,49 @@ function jsonFieldPattern(field: string): RegExp {
   return new RegExp('"' + field + '"\\s*:', 'i')
 }
 
+const PROTOCOL_JSON_KEYS = [
+  ...PROTOCOL_JSON_FIELDS,
+  'tool_calls',
+  'tool_call_id',
+  'function_call',
+] as const
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** 只有「整段 content 就是一个 JSON 对象」时才可能是工具协议残留。 */
+function parseProtocolJsonObject(content: string): Record<string, unknown> | null {
+  const candidate = text(content).trim()
+  if (!candidate.startsWith('{') || !candidate.endsWith('}')) return null
+  try {
+    const parsed: unknown = JSON.parse(candidate)
+    return isRecord(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function collectProtocolKeys(value: unknown, out: Set<string>, depth = 0): void {
+  if (depth > 8 || out.size > 20) return
+  if (Array.isArray(value)) {
+    for (const item of value) collectProtocolKeys(item, out, depth + 1)
+    return
+  }
+  if (!isRecord(value)) return
+  for (const [key, child] of Object.entries(value)) {
+    if ((PROTOCOL_JSON_KEYS as readonly string[]).includes(key)) out.add(key)
+    collectProtocolKeys(child, out, depth + 1)
+  }
+}
+
 /**
  * 审计消息数组：返回违规列表（空数组 = 干净）。
- * 检查项：角色白名单、content 为非空字符串、无多余字段、无 tool 协议残留、无协议 JSON 字段、无旧 options。
+ * 检查项：角色白名单、content 为非空字符串、无多余字段、tool 协议残留。
+ *
+ * 协议字段只按「整段 JSON 对象」识别，不能在玩家自由文本或叙事正文里按
+ * 子串扫（玩家完全可能说「我念道："body": 1」；剧情也可能引用 JSON）。
+ * system 仍可按原文扫描（includeSystem 时），因为那是引擎生成的 Schema 示例。
  */
 export function auditContextClean(
   messages: readonly PromptMessage[],
@@ -371,8 +417,25 @@ export function auditContextClean(
     if (extraKeys.length > 0) {
       violations.push(label + ' 含不应存在的字段：' + extraKeys.join(','))
     }
-    if (role === 'system' && options.includeSystem !== true) return
 
+    // 玩家原文（user）与普通叙事正文（assistant 非 JSON）不按协议字段扫描。
+    if (role === 'user') return
+    if (role === 'assistant') {
+      const parsed = parseProtocolJsonObject(content)
+      if (!parsed) return
+      const keys = new Set<string>()
+      collectProtocolKeys(parsed, keys)
+      for (const key of keys) violations.push(label + ' 含协议 JSON 字段：' + key)
+      for (const marker of PROTOCOL_MARKERS) {
+        if (JSON.stringify(parsed).includes(marker)) {
+          violations.push(label + ' 含工具协议标记：' + marker)
+        }
+      }
+      return
+    }
+
+    // system：默认不审；显式 includeSystem 时才按原文扫描 Schema 示例。
+    if (options.includeSystem !== true) return
     for (const marker of PROTOCOL_MARKERS) {
       if (content.includes(marker)) violations.push(label + ' 含工具协议标记：' + marker)
     }

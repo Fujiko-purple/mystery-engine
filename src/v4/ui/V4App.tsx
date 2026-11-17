@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { V4Background } from './V4Background'
 import { useShellStore } from './shell-store'
 import { useV4Store } from '../store'
+import { initializeJournalStore } from '../runtime/journal-store'
 import { V4Lobby, V4SceneSelect, V4DifficultySelect } from './V4Screens'
 import { V4Game } from './V4Game'
 import { V4Hud, V4ErrorBanner, V4Thinking } from './V4Hud'
@@ -22,9 +23,18 @@ export function V4App() {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    restoreLatest()
-    void loadWallpapers()
-    setReady(true)
+    let cancelled = false
+    void (async () => {
+      // 先 hydrate IndexedDB journal，再 restoreLatest；controller 的 loadV4Journal 是同步 cache。
+      await initializeJournalStore()
+      if (cancelled) return
+      restoreLatest()
+      void loadWallpapers()
+      setReady(true)
+    })()
+    return () => {
+      cancelled = true
+    }
   }, [restoreLatest, loadWallpapers])
 
   useEffect(() => {

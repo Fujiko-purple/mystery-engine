@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useV4Store } from '../store'
+import { riskBandText } from '../domain/blueprint'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
@@ -101,9 +102,9 @@ export function V4DifficultySelect() {
   const chooseDifficulty = useV4Store((s) => s.chooseDifficulty)
   const [picked, setPicked] = useState<string | null>(null)
   const difficulty = [
-    { id: '简单', desc: '线索更明显，警戒上限 4；适合第一次进入这个案件。' },
-    { id: '标准', desc: '误导有深度，警戒上限 3；需要认真核对证词与物证。' },
-    { id: '困难', desc: '误导更难识破，警戒上限 2；一个鲁莽举动就可能让关系崩盘。' },
+    { id: '简单', desc: '线索更明显，风险带 ' + riskBandText('简单') + '；长案会取更高容错。' },
+    { id: '标准', desc: '误导有深度，风险带 ' + riskBandText('标准') + '；需要认真核对证词与物证。' },
+    { id: '困难', desc: '误导更难识破，风险带 ' + riskBandText('困难') + '；具体上限由案件长度决定。' },
   ]
   return (
     <div className="mx-auto max-w-3xl">

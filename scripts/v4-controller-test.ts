@@ -167,6 +167,93 @@ check('分支 transcript 截断到检查点', branched.transcript.length === 2)
 check('原 session 未被分支修改', session.state.phase === 'ended')
 check('分支 checkpoint 只有 1 个', branched.checkpoints.length === 1)
 
+__setChatTransportForTest(async (_messages, _tools, opts) => {
+  if (opts.stage === 'turn') {
+    const args = {
+      body: '你把登记推到老周面前，又指了指他的袖口。',
+      options: ['继续追问'],
+      links: [{ fromId: 'ev-1', toId: 'npc-2', relation: '关联', note: '模型误把人物当成证据链目标' }],
+      riskDelta: { delta: 0, reason: '' },
+      sceneLocationId: 'loc-1',
+    }
+    return {
+      content: null,
+      reasoning: null,
+      toolCalls: [{ id: 'call-link', name: 'submit_turn', args, raw: { id: 'call-link', type: 'function' as const, function: { name: 'submit_turn', arguments: JSON.stringify(args) } } }],
+    }
+  }
+  return { content: 'ok', reasoning: null, toolCalls: [] }
+})
+const linkTurn = await act(branched, '把登记推给老周')
+check('非法 link 目标被丢弃而不是毁掉回合', linkTurn.turnCount === 2 && linkTurn.links.length === 0)
+
+__setChatTransportForTest(async (_messages, _tools, opts) => {
+  if (opts.stage === 'turn') {
+    const args = {
+      body: '你把记录本合上，暂时没有继续追问。',
+      options: ['继续观察'],
+      resolvedSuspicions: [{ idOrText: '一个根本不存在的疑点' }],
+      riskDelta: { delta: 0, reason: '' },
+      sceneLocationId: 'loc-1',
+    }
+    return {
+      content: null,
+      reasoning: null,
+      toolCalls: [{ id: 'call-suspicion', name: 'submit_turn', args, raw: { id: 'call-suspicion', type: 'function' as const, function: { name: 'submit_turn', arguments: JSON.stringify(args) } } }],
+    }
+  }
+  return { content: 'ok', reasoning: null, toolCalls: [] }
+})
+const suspicionTurn = await act(branched, '合上记录本')
+check('未知 resolvedSuspicions 被丢弃而不是毁掉回合', suspicionTurn.turnCount === 3)
+
+const stateBeforeInvalid = JSON.stringify(branched.state)
+const transcriptBeforeInvalid = branched.transcript.length
+const checkpointsBeforeInvalid = branched.checkpoints.length
+__setChatTransportForTest(async (_messages, _tools, opts) => {
+  if (opts.stage === 'turn') {
+    const args = {
+      body: '你翻开登记，发现了一条不存在的证据。',
+      options: ['继续'],
+      unlockedEvidenceIds: [],
+      riskDelta: { delta: -1, reason: '测试非法降 Risk' },
+      sceneLocationId: 'loc-1',
+    }
+    return {
+      content: null,
+      reasoning: null,
+      toolCalls: [{ id: 'call-invalid', name: 'submit_turn', args, raw: { id: 'call-invalid', type: 'function' as const, function: { name: 'submit_turn', arguments: JSON.stringify(args) } } }],
+    }
+  }
+  return { content: 'ok', reasoning: null, toolCalls: [] }
+})
+let invalidError = ''
+try {
+  await act(branched, '提交非法证据')
+} catch (error) {
+  invalidError = error instanceof Error ? error.message : String(error)
+}
+check('非法状态增量被状态归约拒绝', invalidError.includes('状态归约失败'))
+check('事务回滚: state 未变', JSON.stringify(branched.state) === stateBeforeInvalid)
+check('事务回滚: transcript 未变', branched.transcript.length === transcriptBeforeInvalid)
+check('事务回滚: checkpoint 未变', branched.checkpoints.length === checkpointsBeforeInvalid)
+
+const transcriptBeforeTruncated = branched.transcript.length
+__setChatTransportForTest(async () => ({
+  content: '半截正文，话还没说完',
+  reasoning: null,
+  toolCalls: [],
+  truncated: true,
+}))
+let truncatedError = ''
+try {
+  await act(branched, '继续调查')
+} catch (error) {
+  truncatedError = error instanceof Error ? error.message : String(error)
+}
+check('截断输出被拒绝', truncatedError.includes('截断'))
+check('截断不写 transcript', branched.transcript.length === transcriptBeforeTruncated)
+
 __setChatTransportForTest(null)
 console.log('\n========== 结果 ==========')
 console.log('通过: ' + pass + '，失败: ' + fail)

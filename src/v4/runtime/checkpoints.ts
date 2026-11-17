@@ -596,6 +596,7 @@ export class V4CaseStore {
   private records = new Map<string, CaseRecord>()
   private report: V4LoadReport
   private persistBlocked = false
+  private storageError: string | null = null
 
   constructor(options: V4CaseStoreOptions = {}) {
     this.storage = options.storage === undefined ? defaultStorage() : options.storage
@@ -612,6 +613,11 @@ export class V4CaseStore {
   /** 最近一次写入是否因「内存为空 + 本地有数据」被拒绝 */
   get lastPersistBlocked(): boolean {
     return this.persistBlocked
+  }
+
+  /** 最近一次落盘失败的可读原因；成功后清空。UI 用它提示「未保存」。 */
+  get lastStorageError(): string | null {
+    return this.storageError
   }
 
   getLoadReport(): V4LoadReport {
@@ -766,44 +772,71 @@ export class V4CaseStore {
     if (checkpoint.parentTurnId !== null && !this.hasTurn(record, checkpoint.parentTurnId)) {
       throw new V4StoreError('unknown_parent', `parentTurnId 找不到：${checkpoint.parentTurnId}`)
     }
-    let journalSeq: number | undefined
-    if (transcriptEntry) {
-      if (transcriptEntry.turnId !== checkpoint.turnId) {
-        throw new V4StoreError('turn_id_mismatch', `transcriptEntry.turnId(${transcriptEntry.turnId}) 与 checkpoint.turnId(${checkpoint.turnId}) 不一致`)
+    const journalBefore = record.journal.length
+    const transcriptBefore = branch.transcript.length
+    const seqsBefore = record.branchSeqs[branchId].length
+    const stateBefore = record.stateJournal.length
+    let appendedTranscript = false
+    let normalizedState: GameState | null = null
+    let addedStateSeq: number | null = null
+    try {
+      let journalSeq: number | undefined
+      if (transcriptEntry) {
+        if (transcriptEntry.turnId !== checkpoint.turnId) {
+          throw new V4StoreError('turn_id_mismatch', 'transcriptEntry.turnId(' + transcriptEntry.turnId + ') 与 checkpoint.turnId(' + checkpoint.turnId + ') 不一致')
+        }
+        journalSeq = this.appendTranscriptInternal(record, branch, transcriptEntry, false)
+        appendedTranscript = true
+      } else {
+        const index = branch.transcript.findIndex((item) => item.turnId === checkpoint.turnId)
+        journalSeq = index >= 0 ? record.branchSeqs[branchId][index] : undefined
       }
-      journalSeq = this.appendTranscriptInternal(record, branch, transcriptEntry)
-    } else {
-      const index = branch.transcript.findIndex((item) => item.turnId === checkpoint.turnId)
-      journalSeq = index >= 0 ? record.branchSeqs[branchId][index] : undefined
+      // 先把状态挂到案件蓝图（串案蓝图优先报错，比缺正文更接近真实原因）
+      normalizedState = normalizeStateForCase(record.instance, checkpoint.gameState)
+      if (journalSeq === undefined && NARRATIVE_STEP_TYPES.includes(checkpoint.stepType)) {
+        // 叙事步骤必须指到真实正文：否则刷新重建时这段正文无处可取（静默丢文）
+        throw new V4StoreError(
+          'missing_transcript',
+          '叙事步骤 ' + checkpoint.stepType + ' 缺少对应 transcript 正文（turnId=' + checkpoint.turnId + '）',
+        )
+      }
+      const stateSeq = this.indexState(record, normalizedState)
+      if (stateSeq >= stateBefore) addedStateSeq = stateSeq
+      const transcriptLength = journalSeq !== undefined
+        ? branch.transcript.findIndex((item) => item.turnId === checkpoint.turnId) + 1
+        : branch.transcript.length
+      const stored: TurnCheckpoint = {
+        turnId: checkpoint.turnId,
+        parentTurnId: checkpoint.parentTurnId,
+        stepType: checkpoint.stepType,
+        turnNumber: checkpoint.turnNumber,
+        actionSummary: checkpoint.actionSummary,
+        gameState: record.stateJournal[stateSeq],
+        transcriptLength,
+        createdAt: checkpoint.createdAt || new Date().toISOString(),
+        ...(journalSeq !== undefined ? { journalSeq } : {}),
+        stateSeq,
+      }
+      branch.checkpoints.push(stored)
+      // 一次 persist 同时写 transcript + checkpoint；失败时内存保留，storage 仍是上一次完整快照。
+      this.persist()
+      return stored
+    } catch (error) {
+      // 任何中途失败都回滚本次 append，避免内存里出现「有正文、没 checkpoint」的孤儿。
+      if (branch.checkpoints[branch.checkpoints.length - 1]?.turnId === checkpoint.turnId) {
+        branch.checkpoints.pop()
+      }
+      if (appendedTranscript) {
+        if (record.journal.length > journalBefore) record.journal.pop()
+        if (branch.transcript.length > transcriptBefore) branch.transcript.pop()
+        if (record.branchSeqs[branchId].length > seqsBefore) record.branchSeqs[branchId].pop()
+      }
+      if (addedStateSeq !== null && normalizedState) {
+        record.stateJournal.length = stateBefore
+        record.stateIndex.delete(stateKey(normalizedState))
+      }
+      throw error
     }
-    // 先把状态挂到案件蓝图（串案蓝图优先报错，比缺正文更接近真实原因）
-    const state = normalizeStateForCase(record.instance, checkpoint.gameState)
-    if (journalSeq === undefined && NARRATIVE_STEP_TYPES.includes(checkpoint.stepType)) {
-      // 叙事步骤必须指到真实正文：否则刷新重建时这段正文无处可取（静默丢文）
-      throw new V4StoreError(
-        'missing_transcript',
-        `叙事步骤 ${checkpoint.stepType} 缺少对应 transcript 正文（turnId=${checkpoint.turnId}）`,
-      )
-    }
-    const stateSeq = this.indexState(record, state)
-    const transcriptLength = journalSeq !== undefined
-      ? branch.transcript.findIndex((item) => item.turnId === checkpoint.turnId) + 1
-      : branch.transcript.length
-    const stored: TurnCheckpoint = {
-      turnId: checkpoint.turnId,
-      parentTurnId: checkpoint.parentTurnId,
-      stepType: checkpoint.stepType,
-      turnNumber: checkpoint.turnNumber,
-      actionSummary: checkpoint.actionSummary,
-      gameState: record.stateJournal[stateSeq],
-      transcriptLength,
-      createdAt: checkpoint.createdAt || new Date().toISOString(),
-      ...(journalSeq !== undefined ? { journalSeq } : {}),
-      stateSeq,
-    }
-    branch.checkpoints.push(stored)
-    this.persist()
-    return stored
   }
 
   /** 设置分支终局状态（win/lose/social_fail/abandoned） */
@@ -1023,9 +1056,13 @@ export class V4CaseStore {
 
   private persist(): boolean {
     const storage = this.storage
-    if (!storage) return false
+    if (!storage) {
+      this.storageError = '当前环境没有可用的本地存储，案件不会自动保存'
+      return false
+    }
     if (this.willBlockWrite()) {
       this.persistBlocked = true
+      this.storageError = '本地已有无法解析的案件数据，已拒绝覆盖；请先导出或清理后重试'
       console.error('[v4-cases] 内存案件为空但本地已有数据，拒绝覆盖')
       return false
     }
@@ -1037,10 +1074,12 @@ export class V4CaseStore {
       }
       storage.setItem(this.key, JSON.stringify(database))
       this.persistBlocked = false
+      this.storageError = null
       return true
     } catch (error) {
-      // 配额/隐私模式失败：不阻塞游戏，但记录原因
+      // 配额/隐私模式失败：不阻塞游戏，但要让 UI 能看到「未保存」
       this.persistBlocked = false
+      this.storageError = '写入本地存储失败：' + messageOf(error)
       console.warn('[v4-cases] 写入本地存储失败：' + messageOf(error))
       return false
     }
@@ -1083,7 +1122,7 @@ export class V4CaseStore {
     return null
   }
 
-  private appendTranscriptInternal(record: CaseRecord, branch: Branch, entry: TranscriptEntry): number {
+  private appendTranscriptInternal(record: CaseRecord, branch: Branch, entry: TranscriptEntry, persist = true): number {
     const errors = validateTranscriptEntry(entry)
     if (errors.length > 0) {
       throw new V4StoreError('invalid_payload', 'transcriptEntry 不合法：' + errors.join('；'), errors)
@@ -1096,7 +1135,7 @@ export class V4CaseStore {
     record.journal.push(stored)
     branch.transcript.push(stored)
     record.branchSeqs[branch.branchId].push(seq)
-    this.persist()
+    if (persist) this.persist()
     return seq
   }
 

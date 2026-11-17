@@ -145,6 +145,22 @@ class FakeStorage implements V4StorageLike {
   }
 }
 
+class CountingStorage extends FakeStorage {
+  writes = 0
+  override setItem(key: string, value: string): void {
+    this.writes++
+    super.setItem(key, value)
+  }
+}
+
+class FailingStorage extends FakeStorage {
+  failNext = false
+  override setItem(key: string, value: string): void {
+    if (this.failNext) throw new Error('QuotaExceededError: simulated')
+    super.setItem(key, value)
+  }
+}
+
 let turnSeq = 0
 
 function transcriptEntry(
@@ -773,6 +789,86 @@ function storeSection(): void {
 }
 
 /* ------------------------------------------------------------------ */
+/* 10. 原子写 / 写失败可观测 / 中途回滚                                 */
+/* ------------------------------------------------------------------ */
+
+function storageSection(): void {
+  section('10. 原子写 / 写失败可观测 / 中途回滚')
+
+  const counting = new CountingStorage()
+  const countingStore = new V4CaseStore({ storage: counting })
+  const countingCase = countingStore.createCaseInstance(blueprint, { manifest: makeManifest('run-atomic'), runId: 'run-atomic' })
+  counting.writes = 0
+  countingStore.appendCheckpoint(
+    countingCase,
+    countingCase.activeBranchId,
+    checkpointFor('atomic-turn-1', 'opening', 0, freshState()),
+    transcriptEntry('atomic-turn-1', 'opening', '', '开场正文'),
+  )
+  check('原子写:appendCheckpoint 只写一次', counting.writes === 1)
+  check('原子写:正文与 checkpoint 同一次落盘', (counting.getItem(V4_CASE_STORAGE_KEY) ?? '').includes('开场正文'))
+
+  const failing = new FailingStorage()
+  const failingStore = new V4CaseStore({ storage: failing })
+  const failingCase = failingStore.createCaseInstance(blueprint, { manifest: makeManifest('run-fail'), runId: 'run-fail' })
+  failingStore.appendCheckpoint(
+    failingCase,
+    failingCase.activeBranchId,
+    checkpointFor('fail-turn-1', 'opening', 0, freshState()),
+    transcriptEntry('fail-turn-1', 'opening', '', '第一段正文'),
+  )
+  const beforeFailure = failing.getItem(V4_CASE_STORAGE_KEY) ?? ''
+  failing.failNext = true
+  const failedCheckpoint = failingStore.appendCheckpoint(
+    failingCase,
+    failingCase.activeBranchId,
+    checkpointFor('fail-turn-2', 'action', 1, { ...freshState(), turnCount: 1 }, 'fail-turn-1'),
+    transcriptEntry('fail-turn-2', 'action', '行动', '第二段正文'),
+  )
+  check('写失败:appendCheckpoint 不抛错', !!failedCheckpoint)
+  check('写失败:内存仍保留本次 checkpoint', failingStore.getStats(failingCase).checkpoints === 2)
+  check('写失败:错误可被 UI 读取', (failingStore.lastStorageError ?? '').includes('写入本地存储失败'))
+  check(
+    '写失败:storage 仍是上一次完整快照',
+    JSON.parse(beforeFailure).cases[0].branches[0].checkpoints.length === 1,
+  )
+  failing.failNext = false
+  failingStore.appendCheckpoint(
+    failingCase,
+    failingCase.activeBranchId,
+    checkpointFor('fail-turn-3', 'action', 2, { ...freshState(), turnCount: 2 }, 'fail-turn-2'),
+    transcriptEntry('fail-turn-3', 'action', '继续', '第三段正文'),
+  )
+  check('写失败:下一次成功写入后清空错误', failingStore.lastStorageError === null)
+
+  const rollbackStore = new V4CaseStore({ storage: new FakeStorage() })
+  const rollbackCase = rollbackStore.createCaseInstance(blueprint, { manifest: makeManifest('run-rollback'), runId: 'run-rollback' })
+  rollbackStore.appendCheckpoint(
+    rollbackCase,
+    rollbackCase.activeBranchId,
+    checkpointFor('rollback-turn-1', 'opening', 0, freshState()),
+    transcriptEntry('rollback-turn-1', 'opening', '', '开场正文'),
+  )
+  const beforeRollback = rollbackStore.getJournal(rollbackCase.caseInstanceId).length
+  let rollbackError: unknown
+  try {
+    const alienState = { ...freshState(), caseBlueprint: { ...blueprint, caseId: 'case-alien' } }
+    rollbackStore.appendCheckpoint(
+      rollbackCase,
+      rollbackCase.activeBranchId,
+      checkpointFor('rollback-turn-2', 'action', 1, alienState, 'rollback-turn-1'),
+      transcriptEntry('rollback-turn-2', 'action', '行动', '不该留下的正文'),
+    )
+  } catch (error) {
+    rollbackError = error
+  }
+  check('中途失败:蓝图不匹配被拒', errorCode(rollbackError) === 'store:blueprint_mismatch')
+  check('中途失败:journal 回滚', rollbackStore.getJournal(rollbackCase.caseInstanceId).length === beforeRollback)
+  check('中途失败:分支 transcript 回滚', rollbackCase.branches[rollbackCase.activeBranchId].transcript.length === 1)
+  check('中途失败:checkpoint 回滚', rollbackCase.branches[rollbackCase.activeBranchId].checkpoints.length === 1)
+}
+
+/* ------------------------------------------------------------------ */
 /* 主流程                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -780,6 +876,7 @@ async function main(): Promise<void> {
   txSection()
   await asyncSection()
   storeSection()
+  storageSection()
 
   console.log('\n========== 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ==========')
   if (fail > 0) process.exit(1)

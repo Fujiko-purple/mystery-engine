@@ -15,6 +15,7 @@ import {
   V4SettingsArchive,
   V4SettingsOverview,
   V4SettingsPrompts,
+  V4SettingsRouting,
   V4SettingsVersions,
 } from './V4SettingsPanels'
 
@@ -26,6 +27,7 @@ export type V4SettingsTab =
   | 'versions'
   | 'guide'
   | 'providers'
+  | 'routing'
 
 interface V4SettingsTabDef {
   id: V4SettingsTab
@@ -42,6 +44,7 @@ const TABS: V4SettingsTabDef[] = [
   { id: 'versions', label: '案件版本', icon: 'network', group: '游戏' },
   { id: 'guide', label: '操作手册', icon: 'book', group: '治理' },
   { id: 'providers', label: '提供商与模型', icon: 'key', group: '接入' },
+  { id: 'routing', label: '模型路由', icon: 'network', group: '接入' },
 ]
 
 const GROUPS = ['游戏', '治理', '接入']
@@ -137,6 +140,7 @@ export function V4SettingsModal({
           {tab === 'versions' && <V4SettingsVersions />}
           {tab === 'guide' && <GuidePanel />}
           {tab === 'providers' && <ApiSettingsPanel />}
+          {tab === 'routing' && <V4SettingsRouting />}
         </section>
       </div>
     </ModalFrame>

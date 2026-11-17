@@ -340,6 +340,15 @@ function main(): void {
     () => applyTurnPatch(started, blueprint, { npcDeltas: [{ npcId: 'npc-404' }] }, turnContext(1)),
     'invalid_npc',
   )
+  const movedNpc = applyTurnPatch(started, blueprint, {
+    npcDeltas: [{ npcId: 'npc-1', locationId: 'loc-2', reason: '沈望上了顶层' }],
+  }, turnContext(1))
+  check('npcDeltas.locationId 更新 NPC 位置', movedNpc.npcStates['npc-1']?.locationId === 'loc-2')
+  expectThrows(
+    'npcDeltas.locationId 必须存在',
+    () => applyTurnPatch(started, blueprint, { npcDeltas: [{ npcId: 'npc-1', locationId: 'loc-404' }] }, turnContext(1)),
+    'invalid_npc_delta',
+  )
   expectThrows(
     '回合非法态度被拒绝',
     () => applyTurnPatch(started, blueprint, { npcDeltas: [{ npcId: 'npc-1', attitude: 'furious' as never }] }, turnContext(1)),
@@ -382,6 +391,40 @@ function main(): void {
   check('冻结入参上仍可成功归约', frozenTurn.turnCount === 1 && frozenTurn.lastText === '在冻结状态上提交')
   check('成功归约后冻结入参完全未变', JSON.stringify(frozen) === frozenSnapshot)
 
+  console.log('\n── 2b. accessPaths 物理/在场 gate ──')
+  const gatedBlueprint = makeBlueprint({
+    keyEvidence: [
+      {
+        ...blueprint.keyEvidence[0],
+        accessPaths: [{
+          id: 'ap-gated',
+          sourceType: 'location',
+          sourceId: 'loc-2',
+          conditionText: '在灯塔顶层查看日志',
+          requiredLocationId: 'loc-2',
+        }],
+      },
+      blueprint.keyEvidence[1],
+      blueprint.keyEvidence[2],
+    ],
+  })
+  const gatedStart = applyStartGame(createInitialGameState(gatedBlueprint, '标准'), gatedBlueprint, {
+    body: '海雾贴着窗缝爬进来。',
+    options: ['在客厅查看'],
+    unlockedEvidenceIds: [],
+  })
+  expectThrows(
+    '不在地点不能解锁纯物理证据',
+    () => applyTurnPatch(gatedStart, gatedBlueprint, { unlockedEvidenceIds: ['ev-1'] }, turnContext(1)),
+    'evidence_locked',
+  )
+  const gatedMove = applyTurnPatch(gatedStart, gatedBlueprint, {
+    unlockedEvidenceIds: ['ev-1'],
+    sceneLocationId: 'loc-2',
+    options: ['继续查看'],
+  }, turnContext(1))
+  check('到达 requiredLocationId 后可解锁', Boolean(gatedMove.discoveredEvidence['ev-1']))
+
   console.log('\n── 3. Risk / social_fail ──')
   const risk1 = applyTurnPatch(started, blueprint, { riskDelta: { delta: 1, reason: '威胁船工' } }, turnContext(1))
   check('riskDelta=1 累加', risk1.risk === 1)
@@ -399,8 +442,11 @@ function main(): void {
     () => applyTurnPatch(risk3, blueprint, {}, turnContext(4)),
     'invalid_phase',
   )
-  const riskDown = applyTurnPatch(risk2, blueprint, { riskDelta: -1 }, turnContext(3))
-  check('riskDelta=-1 生效', riskDown.risk === 1)
+  expectThrows(
+    'riskDelta=-1 被拒绝（Risk 不可降）',
+    () => applyTurnPatch(risk2, blueprint, { riskDelta: -1 }, turnContext(3)),
+    'invalid_risk_delta',
+  )
   expectThrows(
     'riskDelta=0.5 被拒绝',
     () => applyTurnPatch(started, blueprint, { riskDelta: { delta: 0.5 } }, turnContext(1)),
@@ -568,7 +614,7 @@ function main(): void {
   check('submit_turn 含 sceneImage', hasKey(submitProps, 'sceneImage'))
   const riskSchema = submitProps.riskDelta as JsonSchema
   const riskProps = (riskSchema.properties ?? {}) as Record<string, JsonSchema>
-  check('riskDelta.delta 枚举为 -1/0/1', JSON.stringify(riskProps.delta.enum) === JSON.stringify([-1, 0, 1]))
+  check('riskDelta.delta 枚举为 0/1', JSON.stringify(riskProps.delta.enum) === JSON.stringify([0, 1]))
 
   const startGame = getToolDef('start_game')
   const startProps = (startGame?.function.parameters.properties ?? {}) as Record<string, JsonSchema>

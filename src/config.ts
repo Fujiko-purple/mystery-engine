@@ -291,6 +291,25 @@ export function loadLlmRouting(): LlmRouting {
   }
 }
 
+/** 保存模型路由（阶段/角色/参数）；阶段优先级高于角色，角色高于顶部选择。 */
+export function saveLlmRouting(routing: LlmRouting): void {
+  try {
+    const clean: LlmRouting = {
+      roles: routing.roles ?? {},
+      stages: routing.stages ?? {},
+      params: routing.params ?? {},
+    }
+    localStorage.setItem(ROUTING_KEY, JSON.stringify(clean))
+    try {
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('llm-routing-changed'))
+    } catch {
+      /* 忽略 UI 通知失败 */
+    }
+  } catch {
+    /* 存储不可用时静默失败 */
+  }
+}
+
 /** 解析实际生效选择:stage > role > 顶部当前选择 */
 export function resolveLlmChoice(stage?: string): LlmModelChoice | null {
   const state = loadLlmProfiles()

@@ -277,7 +277,7 @@ export function V4Game({ onReasoning, onVerdict, onTimeline, onArchive, onEnding
               </div>
               <div className="mt-3 rounded-xl border border-slate-800/70 bg-slate-950/50 p-3">
                 <div className="text-[10px] text-slate-500">在场人物</div>
-                {view.npcs.length === 0 ? <p className="mt-2 text-[11px] text-slate-600">暂无人物。</p> : <ul className="mt-2 space-y-2">{view.npcs.map((npc) => <li key={npc.id} className="flex items-center justify-between gap-2"><span className="text-[11px] text-slate-300">{npc.name}</span><AttitudeBadge attitude={npc.attitude} /></li>)}</ul>}
+                {view.npcs.filter((npc) => npc.attitude !== 'fled').length === 0 ? <p className="mt-2 text-[11px] text-slate-600">暂无人物。</p> : <ul className="mt-2 space-y-2">{view.npcs.filter((npc) => npc.attitude !== 'fled').map((npc) => <li key={npc.id} className="flex items-center justify-between gap-2"><span className="text-[11px] text-slate-300">{npc.name}</span><AttitudeBadge attitude={npc.attitude} /></li>)}</ul>}
               </div>
             </div>
           </div>

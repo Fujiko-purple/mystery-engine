@@ -10,8 +10,14 @@ import { PROMPT_TEXTS } from '../src/v4/prompts/prompts.generated'
 import {
   MAX_V4_PROMPT_VERSIONS,
   V4_PROMPT_OVERRIDES_KEY,
+  V4_PROMPT_PRESETS_KEY,
   V4_PROMPT_VERSIONS_KEY,
+  activateV4PromptPreset,
+  createV4PromptPreset,
+  deleteV4PromptPreset,
   getV4PromptText,
+  loadV4PromptPresetState,
+  updateV4PromptPreset,
   listV4PromptVersions,
   loadV4PromptOverrides,
   resetV4PromptOverride,
@@ -161,6 +167,23 @@ try {
   if (originalGlobal === undefined) delete globalRef.localStorage
   else globalRef.localStorage = originalGlobal
 }
+
+console.log('\n── 命名版本 / 启用切换 ──')
+const presetStorage = makeStorage()
+const presetA = createV4PromptPreset(PROMPT_ID, '文风A', 'PRESET-A', presetStorage)
+check('新建版本自动启用', getV4PromptText(PROMPT_ID, presetStorage) === 'PRESET-A')
+const presetB = createV4PromptPreset(PROMPT_ID, '文风B', 'PRESET-B', presetStorage)
+check('第二个版本自动启用', getV4PromptText(PROMPT_ID, presetStorage) === 'PRESET-B')
+activateV4PromptPreset(PROMPT_ID, presetA.id, presetStorage)
+check('切换启用版本生效', getV4PromptText(PROMPT_ID, presetStorage) === 'PRESET-A')
+const updatedPreset = updateV4PromptPreset(PROMPT_ID, presetA.id, { name: '文风A2', text: 'PRESET-A2' }, presetStorage)
+check('更新版本正文/名称', updatedPreset.name === '文风A2' && getV4PromptText(PROMPT_ID, presetStorage) === 'PRESET-A2')
+check('版本状态保留两个条目', loadV4PromptPresetState(PROMPT_ID, presetStorage).presets.length === 2)
+deleteV4PromptPreset(PROMPT_ID, presetB.id, presetStorage)
+check('删除非启用版本不影响当前', getV4PromptText(PROMPT_ID, presetStorage) === 'PRESET-A2')
+deleteV4PromptPreset(PROMPT_ID, presetA.id, presetStorage)
+check('删除启用版本后回退默认', getV4PromptText(PROMPT_ID, presetStorage) === DEF.defaultText)
+check('预设落盘 key 存在', (presetStorage.getItem(V4_PROMPT_PRESETS_KEY) ?? '').length > 0)
 
 console.log('\n========== 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ==========')
 if (fail > 0) process.exit(1)

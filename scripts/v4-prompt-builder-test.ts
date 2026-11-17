@@ -447,6 +447,32 @@ const poisonError = throws(() =>
 )
 check('56 历史里的 options JSON 触发构建失败', poisonError instanceof PromptContextViolationError)
 check('57 违规列表指出 options 字段', poisonError instanceof PromptContextViolationError && poisonError.violations.some((item) => item.includes('options')))
+
+const playerProtocolText = buildNarratorMessages({
+  skeleton: SKELETON,
+  staticView,
+  turnView,
+  transcript: [],
+  playerInput: '我指着纸条念道："body": 1，然后把纸折起来。',
+})
+check('57a 玩家文本里的协议字段不触发审计', playerProtocolText.length === 2 && playerProtocolText[1].content.includes('"body": 1'))
+
+const proseTranscript: TranscriptEntry[] = [
+  ...transcriptFixtures(),
+  {
+    turnId: 'turn-prose',
+    stepType: 'action',
+    turnSeq: 9,
+    playerInput: '我继续看',
+    narratorBody: '他写下 "riskDelta": 1 这几个字，又很快划掉。',
+    timestamp: '2026-11-16T10:05:00.000Z',
+  },
+]
+const proseMessages = buildNarratorMessages({ skeleton: SKELETON, staticView, turnView, transcript: proseTranscript, playerInput: '继续' })
+check('57b 叙事正文里的协议词不触发审计', proseMessages.length > 2)
+
+const playerJson = buildNarratorMessages({ skeleton: SKELETON, staticView, turnView, transcript: [], playerInput: '{"body":1}' })
+check('57c 玩家整段 JSON 也不当工具协议', playerJson.length === 2)
 check('58 审计能识别 tool 角色', auditContextClean([{ role: 'tool', content: 'x' } as unknown as PromptMessage]).some((item) => item.includes('角色非法')))
 check('59 审计能识别 tool_calls 标记', auditContextClean([{ role: 'assistant', content: '{"tool_calls":[]}' }]).some((item) => item.includes('tool_calls')))
 check('60 审计能识别多余字段', auditContextClean([{ role: 'user', content: 'hi', tool_calls: [] } as unknown as PromptMessage]).some((item) => item.includes('不应存在的字段')))

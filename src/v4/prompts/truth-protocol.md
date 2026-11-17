@@ -133,6 +133,7 @@
 - 每条 keyEvidence 至少有一个 accessPath；sourceType 只能是 location、npc、confront、document。
 - sourceId 必须指向真实存在的 location 或 npc；document 类型指向真实文档来源。
 - conditionText 必须是具体玩家行动，例如「在书房检查抽屉夹层」「向老周出示 ev-1 并追问时间线」，不能写「调查现场」这种空话。
+- 可选硬门槛（不填则按软路径处理）：requiredLocationId（纯物理证据必须在该地点）、requiredNpcId（当面询问/对峙必须在该地点且未 fled）、requiredEvidenceIds（前置实锤，AND）、allowProxy（允许转述，地点/NPC 不硬拒）。纯物理 location 证据必须填 requiredLocationId；当面 npc/confront 证据建议填 requiredNpcId。
 - 至少有一条路径能从初始地点通过正常探索到达；不得依赖不存在的地点、未定义的人物、玩家的特殊能力或场外信息。
 - 同一证据可以有多条路径，但不得用重复路径凑数。
 
@@ -149,7 +150,7 @@
 - keyEvidence 只保留支撑推理所需的核心与误导节点；数量按案件自然需要，不凑数、不写固定条数。
 - isRedHerring 为 true 时，debunkedByIds 必须指向真实存在且可获得的证据；每条误导至少有一个可证伪出口。
 - 误导必须基于事实与人物动机，不能是无解谜语、纯巧合或作者硬拗。
-- riskRules.maxRisk 按难度：简单 4、标准 3、困难 2。
+- riskRules.maxRisk 必须落在本局风险带 {{riskBand}} 内：根据 scale、timeline 事件数、地点/NPC 数、关键对峙/危险节点数量、主线长度在带内选择；长案取高值，短案取低值；不得超出风险带。
 - protectedActions 必须包含常规探索、移动、基于已发现证据的质疑与正常对话；triggers 只写无据污蔑、暴力威胁、破坏现场、被拒后死缠等明确红线，不得把好奇心写成违规。
 - 0 NPC 或日常案件没有社交对象时，不要生成社交处罚触发器；仅对破坏物理现场等行为记 risk。
 
