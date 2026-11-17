@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useV4Store } from '../store'
 import { useShellStore } from './shell-store'
 import { ModelSwitcher } from './ModelSwitcher'
 import { Icon } from '../../ui/Icon'
-import { SettingsModal, type SettingsTab } from './SettingsModal'
+import type { SettingsTab } from './SettingsModal'
 import { ElapsedTime } from './ElapsedTime'
+
+const SettingsModal = lazy(() => import('./SettingsModal').then((module) => ({ default: module.SettingsModal })))
 
 function DifficultyBadge({ difficulty }: { difficulty: string }) {
   const color = difficulty === '简单' ? 'bg-green-500/15 text-green-300' : difficulty === '困难' ? 'bg-red-500/15 text-red-300' : 'bg-yellow-500/15 text-yellow-300'
@@ -49,7 +51,11 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
           <Icon name="cog" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">设置</span>
         </button>
       </div>
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab={settingsTab} />
+      {settingsOpen && (
+        <Suspense fallback={<div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/50 text-xs text-slate-400">正在打开设置…</div>}>
+          <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab={settingsTab} />
+        </Suspense>
+      )}
     </div>
   )
 }
