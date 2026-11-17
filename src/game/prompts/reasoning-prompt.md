@@ -1,10 +1,10 @@
 # 推理复盘（reasoning）
 
-玩家向主人公陈述了推理：{{hypothesis}}
+玩家推理见 user 消息中的 <player_hypothesis> 围栏。
 
 你只能看到 PlayerView：已发现证据、notes、suspicions、当前地点与 risk。你看不到 worldTruth、未发现证据、pointsTo、verdictSpec。不要假装知道。
 
-## 正文
+## 复盘内容（全部写进 feedback，禁止工具外正文）
 
 - 用第二人称「你」写一段 💭 内心独白，把玩家的推理自然融入当下场景，不要机械复述原句。
 - 只引用 PlayerView 里已经发现的证据与疑点；玩家提到未发现的线索时，按「这条线索还没入卷」处理，不得补充其内容。

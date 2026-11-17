@@ -80,6 +80,12 @@ function nonEmpty(value: unknown, field: string, errors: string[]): string {
   return out
 }
 
+/** 玩家可见字段的剧透词扫描：只给 warning，不硬失败（语义判断仍交给审查 AI/玩家）。 */
+function warnSpoilerField(field: string, value: unknown, warnings: string[]): void {
+  const content = text(value)
+  if (content && containsLikelySpoiler(content)) warnings.push(field + ' 可能剧透: ' + content)
+}
+
 function normalizeUiTerminology(value: unknown, caseType: CaseType): UITerminology {
   const raw = asRecord(value)
   const fallback = defaultUiTerminology(caseType)
@@ -245,6 +251,15 @@ function normalizeAccessPaths(value: unknown, evidenceId: string, locationIds: S
       errors.push(field + '.requiredNpcId 指向不存在的 NPC: ' + requiredNpcId)
     }
     const requiredEvidenceIds = stringList(raw.requiredEvidenceIds)
+    const allowProxy = bool(raw.allowProxy)
+    // 硬 gate：物理地点证据必须写 requiredLocationId；当面 NPC / 对峙证据必须写 requiredNpcId。
+    // 不自动补齐，避免程序替 AI 编世界事实；不满足就退回重提交。
+    if (sourceType === 'location' && !requiredLocationId && !allowProxy) {
+      errors.push(field + '.requiredLocationId 不能为空：location 路径必须指向具体地点，或显式 allowProxy: true')
+    }
+    if ((sourceType === 'npc' || sourceType === 'confront') && !requiredNpcId && !allowProxy) {
+      errors.push(field + '.requiredNpcId 不能为空：npc/confront 路径必须指向在场 NPC，或显式 allowProxy: true')
+    }
     const path: AccessPath = {
       id,
       sourceType: sourceType as AccessSourceType,
@@ -253,7 +268,7 @@ function normalizeAccessPaths(value: unknown, evidenceId: string, locationIds: S
       ...(requiredLocationId ? { requiredLocationId } : {}),
       ...(requiredNpcId ? { requiredNpcId } : {}),
       ...(requiredEvidenceIds.length > 0 ? { requiredEvidenceIds } : {}),
-      ...(bool(raw.allowProxy) ? { allowProxy: true } : {}),
+      ...(allowProxy ? { allowProxy: true } : {}),
     }
     out.push(path)
   }
@@ -273,9 +288,7 @@ function normalizeEvidence(value: unknown, locationIds: Set<string>, npcIds: Set
     const category = text(raw.category)
     if (!isEvidenceCategory(category)) errors.push(field + '.category 非法: ' + category)
     const title = nonEmpty(raw.title, field + '.title', errors)
-    if (/凶手|真凶|死者|作案|毒杀|伪造|密室手法/.test(title)) {
-      warnings.push(field + '.title 可能剧透: ' + title)
-    }
+    warnSpoilerField(field + '.title', title, warnings)
     const evidence = nonEmpty(raw.evidence, field + '.evidence', errors)
     const pointsTo = nonEmpty(raw.pointsTo, field + '.pointsTo', errors)
     const debunkedByIds = stringList(raw.debunkedByIds)
@@ -333,7 +346,7 @@ function normalizeVerdictSpec(value: unknown, evidenceIds: Set<string>, errors: 
   }
   if (paths.length === 0) errors.push('verdictSpec.validProofPaths 至少一条合法证明路径')
   const minEvidenceFloor = integer(raw.minEvidenceFloor, 1)
-  if (minEvidenceFloor < 0) errors.push('verdictSpec.minEvidenceFloor 不能为负')
+  if (minEvidenceFloor < 1) errors.push('verdictSpec.minEvidenceFloor 必须 >= 1（不允许空手盲猜通过）')
   const minPathLength = paths.length ? Math.min(...paths.map((p) => p.requiredEvidenceIds.length)) : 0
   if (minEvidenceFloor > minPathLength) errors.push('verdictSpec.minEvidenceFloor 高于最短合法路径的证据数，案件不可解')
   return {
@@ -363,13 +376,25 @@ export function validateCaseBlueprint(input: unknown): BlueprintValidationResult
   const caseType = text(raw.caseType)
   if (!isCaseType(caseType)) errors.push('caseType 只能是 murder/mystery/daily')
   const caseName = nonEmpty(raw.caseName, 'caseName', errors)
+  warnSpoilerField('caseName', caseName, warnings)
   const rawPremise = asRecord(raw.premise)
+  warnSpoilerField('premise.sceneName', rawPremise.sceneName, warnings)
+  warnSpoilerField('premise.sceneDesc', rawPremise.sceneDesc, warnings)
+  warnSpoilerField('premise.openingHook', rawPremise.openingHook, warnings)
   const locations = normalizeLocations(raw.locations, errors)
+  for (const [index, location] of locations.entries()) {
+    warnSpoilerField('locations[' + index + '].name', location.name, warnings)
+    warnSpoilerField('locations[' + index + '].publicDesc', location.publicDesc, warnings)
+  }
   const locationIds = new Set(locations.map((item) => item.id))
   if (!locationIds.size) locationIds.add('loc-1')
   const initialLocationId = text(rawPremise.initialLocationId)
   if (!locationIds.has(initialLocationId)) errors.push('premise.initialLocationId 指向不存在的地点: ' + initialLocationId)
   const npcs = normalizeNpcs(raw.npcs, locations, errors)
+  for (const [index, npc] of npcs.entries()) {
+    warnSpoilerField('npcs[' + index + '].name', npc.name, warnings)
+    warnSpoilerField('npcs[' + index + '].publicIdentity', npc.publicIdentity, warnings)
+  }
   const npcIds = new Set(npcs.map((item) => item.id))
   const keyEvidence = normalizeEvidence(raw.keyEvidence, locationIds, npcIds, errors, warnings)
   const evidenceIds = new Set(keyEvidence.map((item) => item.id))

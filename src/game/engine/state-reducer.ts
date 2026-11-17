@@ -102,8 +102,6 @@ export interface LinkInput {
 export interface NpcDeltaInput {
   npcId: string
   attitude?: NpcAttitude
-  trustDelta?: number
-  hostilityDelta?: number
   /** 可选：NPC 本回合真实移动到哪个地点；必须是蓝图地点 ID。 */
   locationId?: string
   reason?: string
@@ -219,11 +217,6 @@ function validateSceneImage(value: unknown): void {
   }
 }
 
-function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  return Math.max(0, Math.min(100, Math.trunc(value)))
-}
-
 function normalizedTextKey(value: string): string {
   return value.replace(/\s+/g, ' ').trim()
 }
@@ -248,9 +241,8 @@ export function endingCopyFor(caseType: CaseType, npcCount: number, outcome: End
     return { title: '社交崩盘', summary: '现场警戒值达到上限，社交关系崩溃。' }
   }
   if (outcome === 'lose_wrong_target') {
-    return caseType === 'daily' || npcCount === 0
-      ? { title: '结论有误', summary: '你的结论与事情原委不符。' }
-      : { title: '指认有误', summary: '指认对象或核心结论与真相不符。' }
+    // wrong_target 与 wrong_mechanism 共用这个结局；用中性标题，具体原因由 ending.summary 说明。
+    return { title: '结论有误', summary: '你的指认或对关键经过的判断与事情原委不符。' }
   }
   if (outcome === 'lose_insufficient') {
     return { title: '证据不足', summary: '关键证据不足，无法支撑你的结论。' }
@@ -304,12 +296,21 @@ function accessPathSatisfied(path: AccessPath, state: GameState): boolean {
   return true
 }
 
-/** 证据是否有可用的显式 gate；旧蓝图/无 gate 路径一律放行（软路径）。 */
+/**
+ * 证据是否有可用的解锁路径。
+ *
+ * 硬 gate 规则：
+ * - 有显式 gate 的路径按 gate 判断；
+ * - 没有任何 gate 的 location / npc / confront 路径不再放行（防止“正文提到就能拿”）；
+ * - document 路径与 allowProxy 路径保留软路径语义。
+ */
 function canUnlockEvidence(definition: KeyEvidence, state: GameState): boolean {
   const paths = definition.accessPaths ?? []
   if (paths.length === 0) return true
-  if (paths.some((path) => !hasExplicitAccessGate(path))) return true
-  return paths.some((path) => accessPathSatisfied(path, state))
+  return paths.some((path) => {
+    if (hasExplicitAccessGate(path)) return accessPathSatisfied(path, state)
+    return path.allowProxy === true || path.sourceType === 'document'
+  })
 }
 
 /**
@@ -448,8 +449,6 @@ function defaultNpcState(blueprint: CaseBlueprint, npcId: string, fallbackLocati
     npcId: definition.id,
     locationId: definition.initialLocationId || fallbackLocationId || blueprint.premise.initialLocationId,
     attitude: definition.initialAttitude,
-    trust: 50,
-    hostility: 0,
     recentNotes: [],
     met: false,
   }
@@ -470,10 +469,6 @@ function applyNpcDeltas(
     const definition = findNpc(blueprint, npcId)
     if (!definition) fail('invalid_npc', 'npcDeltas[' + index + '] 引用了未知 NPC：' + npcId)
     const previous = next[npcId] ?? defaultNpcState(blueprint, npcId, currentLocationId)
-    const trustDelta = delta.trustDelta ?? 0
-    const hostilityDelta = delta.hostilityDelta ?? 0
-    if (!Number.isInteger(trustDelta)) fail('invalid_npc_delta', 'npcDeltas[' + index + '].trustDelta 必须是整数')
-    if (!Number.isInteger(hostilityDelta)) fail('invalid_npc_delta', 'npcDeltas[' + index + '].hostilityDelta 必须是整数')
     let locationId = previous.locationId
     if (delta.locationId !== undefined) {
       locationId = text(delta.locationId)
@@ -489,8 +484,6 @@ function applyNpcDeltas(
     next[npcId] = {
       ...previous,
       attitude: delta.attitude ?? previous.attitude,
-      trust: clampPercent(previous.trust + trustDelta),
-      hostility: clampPercent(previous.hostility + hostilityDelta),
       locationId,
       met: previous.met === true || locationId === currentLocationId,
       recentNotes,
@@ -774,10 +767,18 @@ export function applyVerdict(state: GameState, blueprint: CaseBlueprint, verdict
   const invalidCited = cited.length !== validCited.length
 
   const coreEvidenceIds = blueprint.keyEvidence.filter((item) => !item.isRedHerring).map((item) => item.id)
+  const coreIdSet = new Set(coreEvidenceIds)
   const discoveredCoreCount = coreEvidenceIds.filter((id) => discoveredIds.has(id)).length
+  const coreCited = validCited.filter((id) => coreIdSet.has(id))
   // 「0 核心证据直接强行终局」必须被硬拦截（蓝图验收矩阵）；最小硬底线从 1 起。
   const floor = Math.max(1, Math.trunc(blueprint.verdictSpec.minEvidenceFloor || 0))
-  const evidenceOk = !invalidCited && validCited.length >= floor && discoveredCoreCount >= floor
+  // win 还必须覆盖至少一条合法证明路径；这是纯 ID 集合判断，不做语义猜测。
+  const proofCovered = (blueprint.verdictSpec.validProofPaths ?? []).some((path) => {
+    const required = path.requiredEvidenceIds ?? []
+    return required.length > 0 && required.every((id) => coreCited.includes(id))
+  })
+  const evidenceOk = !invalidCited && coreCited.length >= floor && discoveredCoreCount >= floor &&
+    (verdict.outcome !== 'win' || proofCovered)
 
   const socialFail = verdict.outcome === 'social_fail'
   const outcome: EndingOutcome = socialFail || evidenceOk ? verdict.outcome : 'lose_insufficient'

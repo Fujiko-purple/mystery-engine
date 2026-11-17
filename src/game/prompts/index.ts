@@ -111,14 +111,14 @@ const PROMPT_META: readonly PromptMeta[] = [
     stage: 'reasoning',
     title: '思维殿堂 / 推理复盘',
     description: '只看 PlayerView，用第二人称 💭 内心独白校验已知证据自洽性，不对照真相判错，不推进回合。',
-    variables: ['{{hypothesis}}'],
+    variables: [],
   },
   {
     id: 'verdict-judge-prompt',
     stage: 'accuse',
     title: '终局裁决',
     description: '基于 L3 JudgeView 一次完成主张理解与语义裁决，提交 submit_verdict，不写状态与结局。',
-    variables: ['{{playerClaim}}', '{{selectedEvidenceIds}}'],
+    variables: [],
   },
   {
     id: 'epilogue-prompt',

@@ -81,14 +81,15 @@
         "title": "简短、可观察、零剧透",
         "category": "证言 | 物证 | 记录 | 矛盾",
         "evidence": "发现后记入档案的完整事实",
-        "pointsTo": "真正指向的推论（仅审查/裁判可见）",
+        "pointsTo": "真正指向的推论（仅叙事参考与审查可见，严禁暴露给玩家）",
         "isRedHerring": false,
         "debunkedByIds": ["ev-2"],
         "accessPaths": [{
           "id": "ap-1",
-          "sourceType": "location | npc | confront | document",
+          "sourceType": "location",
           "sourceId": "loc-1",
-          "conditionText": "玩家需要做出的具体行动"
+          "conditionText": "玩家需要做出的具体行动",
+          "requiredLocationId": "loc-1"
         }]
       }],
       "riskRules": {
@@ -114,7 +115,7 @@
 
 ## 3. 零剧透红线
 
-- premise.sceneName、premise.sceneDesc、premise.openingHook、npc.publicIdentity、keyEvidence.title 是玩家可见字段，绝对零剧透。
+- caseName、premise.sceneName、premise.sceneDesc、premise.openingHook、locations[].name、locations[].publicDesc、npcs[].name、npcs[].publicIdentity、keyEvidence.title（数组元素写作 keyEvidence[].title）是玩家可见字段，绝对零剧透。
 - 这些字段不得写出真凶身份、作案定性、作案手法、动机、最终反转或「凶手」「死者」「毒杀」「伪造」等定性词。
 - 证据标题只写可观察现象，不写结论：写「杯底干涸的茶渍」，不写「凶手留下的茶渍」。
 - worldTruth、pointsTo、secret、hiddenDetails、verdictSpec 只给导演、审查、裁判，不得复制进玩家可见字段。
@@ -133,7 +134,7 @@
 - 每条 keyEvidence 至少有一个 accessPath；sourceType 只能是 location、npc、confront、document。
 - sourceId 必须指向真实存在的 location 或 npc；document 类型指向真实文档来源。
 - conditionText 必须是具体玩家行动，例如「在书房检查抽屉夹层」「向老周出示 ev-1 并追问时间线」，不能写「调查现场」这种空话。
-- 可选硬门槛（不填则按软路径处理）：requiredLocationId（纯物理证据必须在该地点）、requiredNpcId（当面询问/对峙必须在该地点且未 fled）、requiredEvidenceIds（前置实锤，AND）、allowProxy（允许转述，地点/NPC 不硬拒）。纯物理 location 证据必须填 requiredLocationId；当面 npc/confront 证据建议填 requiredNpcId。
+- 硬门槛（不满足会被 save_case_outline 校验拒绝）：location 路径必须填 requiredLocationId；npc/confront 路径必须填 requiredNpcId；只有确实允许转述/间接获得时才设 allowProxy: true 来豁免地点/NPC 门槛。requiredEvidenceIds 是可选的前置实锤（AND）。不要依赖“不填就按软路径”的旧行为。
 - 至少有一条路径能从初始地点通过正常探索到达；不得依赖不存在的地点、未定义的人物、玩家的特殊能力或场外信息。
 - 同一证据可以有多条路径，但不得用重复路径凑数。
 

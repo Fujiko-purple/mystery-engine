@@ -101,11 +101,6 @@ function firstNonEmpty(...values: Array<string | null | undefined>): string {
   return ''
 }
 
-function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  return Math.min(100, Math.max(0, Math.trunc(value)))
-}
-
 function deriveTitle(evidenceText: string): string {
   const clean = evidenceText.replace(/\s+/g, ' ').trim()
   if (!clean) return '未命名证据'
@@ -587,8 +582,6 @@ function mapNpcStates(value: unknown, blueprint: CaseBlueprint, warnings: string
       npcId: npc.id,
       locationId: firstNonEmpty(text(runtime?.locationId), npc.initialLocationId),
       attitude,
-      trust: clampPercent(integer(runtime?.trust, 50)),
-      hostility: clampPercent(integer(runtime?.hostility, 0)),
       recentNotes: stringList(runtime?.recentNotes),
       met: runtime?.met === true,
     }

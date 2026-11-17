@@ -7,8 +7,7 @@
 - worldTruth：完整世界真相。
 - verdictSpec：target、coreConclusion、validProofPaths、minEvidenceFloor。
 - discoveredEvidence：玩家已发现证据的 ID、标题与事实。
-- 玩家主张：{{playerClaim}}
-- 玩家勾选证据：{{selectedEvidenceIds}}
+- 玩家主张：见 user 消息里的 `<player_claim>` 围栏（包含玩家原话与勾选证据）。
 - 不要读取或推测多轮闲聊正文；只依据以上客观材料。
 
 ## 一次完成两件事

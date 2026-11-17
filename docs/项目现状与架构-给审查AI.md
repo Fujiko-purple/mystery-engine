@@ -646,7 +646,7 @@ content/constraint-packs/
 
 ### 12.2 提示词风险
 
-1. **重复**：DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM / DEFAULT_REVIEWER_SYSTEM 是代码常量，同时又有 verdict-judge-prompt / reasoning-prompt / truth-review 文件，部分规则重复。需要审查是否有冲突或 token 浪费。
+1. **重复**：DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 与 verdict-judge-prompt / reasoning-prompt 文件同时使用，规则有重复；DEFAULT_REVIEWER_SYSTEM 只在未接线的测试路径使用，运行时 truth_review 直接用 truth-review 文件，不存在“三处同时双拼”。
 2. **阶段组装不一致**：truth-review / truth-revise 的 system 只有对应协议文件，不包含 engine-skeleton + gm-rules；而 opening / turn / epilogue 的 system 包含 skeleton。需要确认这是有意的角色分离，还是遗漏。
 3. **epilogue 的静态视图**：epilogue 用 JSON.stringify(staticView)，而其他叙事阶段用 renderNarratorStatic 的人类可读格式。可能造成模型理解成本或风格不一致。
 4. **reasoning 的 system 与文件**：system 是代码常量，reasoning-prompt 文件作为尾部协议；两处规则重复，且文件里的「正文」规则与 system 的「内心独白」规则可能不完全一致。
@@ -654,12 +654,12 @@ content/constraint-packs/
 6. **action protocol 双层**：完整 action-protocol 在 system，user 末尾又加 DEFAULT_ACTION_PROTOCOL 极短协议；重复但可能是有意的「近场提醒」。需要评估 token 与冲突。
 7. **truth-protocol 很长**（约 5600 字符），包含完整 JSON 示例和大量规则；需要评估是否可拆分、是否有重复、是否会让模型忽略后半段。
 8. **truth-review 输出解析**：只靠正则匹配「审查结论:PASS|FAIL」，若模型加粗/换行/前后解释可能误判；需要审查解析鲁棒性。
-9. **变量占位符**：{{difficulty}} / {{riskBand}} / {{tropeHistory}} / {{blueprintJson}} / {{reviewAdvice}} / {{caseName}} / {{sceneDesc}} / {{hypothesis}} / {{playerClaim}} / {{selectedEvidenceIds}} / {{outcome}} / {{endingSummary}}；润色时绝不能改名。
+9. **变量占位符**：{{difficulty}} / {{riskBand}} / {{tropeHistory}} / {{blueprintJson}} / {{reviewAdvice}} / {{caseName}} / {{sceneDesc}} / {{outcome}} / {{endingSummary}}；润色时绝不能改名。
 10. **JSON Schema 与提示词重复**：工具字段说明在 action-protocol 与 tool-defs 中各有一份；需要确认 Schema 描述是否与提示词一致。
 
 ### 12.3 约束包风险
 
-1. 采样是独立桶随机抽，A/B/C 可能出现相同词条组合；程序没有强制「三组必须不同」，只靠提示词要求候选不同。
+1. 采样已经对每个桶做无放回洗牌（Fisher-Yates），A/B/C 在同一桶内不会抽到同一条；只有桶内条目少于 3 条时才循环复用。程序不判断语义是否雷同，只提供结构差异；最终候选差异仍由提示词要求。
 2. 桶条目不足时循环复用，可能让 A/B/C 某几个桶完全相同；这是否可接受？
 3. exclusions 只是负样本，不保证模型一定避开；是否需要程序侧更强约束？
 4. 约束包文件由玩家编辑，可能出现非法 JSON、空桶、重复词条；当前 normalize 会清理，但 UI 是否对所有错误都有可读提示？

@@ -127,7 +127,7 @@ const blueprint: CaseBlueprint = {
       pointsTo: '有人销毁登塔记录',
       isRedHerring: false,
       accessPaths: [
-        { id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查木桌抽屉' },
+        { id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查木桌抽屉', requiredLocationId: 'loc-1' },
       ],
     },
   ],

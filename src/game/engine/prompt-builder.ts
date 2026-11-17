@@ -547,6 +547,21 @@ export interface JudgeMessageInput {
 export const DEFAULT_JUDGE_PROTOCOL =
   '只调用一次 submit_verdict：targetText / conclusionText / citedEvidenceIds / unmappedQuotes / verdict / loseReasonType / reason / missingEvidenceIds。'
 
+/**
+ * L3 玩家主张行：只输出实际有内容的字段。
+ * rawText 是玩家原话，由 fencePlayerText 统一转义；targetText/conclusionText 是裁判提取结果，可为空。
+ */
+function renderClaimLines(view: JudgeView): string {
+  const lines: string[] = []
+  const raw = text(view.claim.rawText).trim()
+  if (raw) lines.push('玩家原话：' + raw)
+  if (text(view.claim.targetText).trim()) lines.push('指认对象：' + view.claim.targetText)
+  if (text(view.claim.conclusionText).trim()) lines.push('核心结论：' + view.claim.conclusionText)
+  if ((view.claim.citedEvidenceIds ?? []).length > 0) lines.push('勾选证据：' + joinList(view.claim.citedEvidenceIds))
+  if ((view.claim.unmappedQuotes ?? []).length > 0) lines.push('未匹配原句：' + joinList(view.claim.unmappedQuotes))
+  return lines.length > 0 ? lines.join('\n') : '（空）'
+}
+
 /** 渲染 L3 裁决材料：世界真相 + 裁决标准 + 已发现证据 + 玩家主张（主张转义围栏） */
 export function renderJudgeUser(view: JudgeView, protocol?: string): string {
   const proofPaths = (view.verdictSpec.validProofPaths ?? []).map(
@@ -576,15 +591,7 @@ export function renderJudgeUser(view: JudgeView, protocol?: string): string {
     ),
     '',
     '【玩家主张】',
-    fencePlayerText(
-      PLAYER_CLAIM_TAG,
-      [
-        '指认对象：' + nonEmpty(view.claim.targetText),
-        '核心结论：' + nonEmpty(view.claim.conclusionText),
-        '勾选证据：' + joinList(view.claim.citedEvidenceIds),
-        '未匹配原句：' + joinList(view.claim.unmappedQuotes),
-      ].join('\n'),
-    ),
+    fencePlayerText(PLAYER_CLAIM_TAG, renderClaimLines(view)),
     '',
     '[本回合协议]',
     text(protocol).trim() || DEFAULT_JUDGE_PROTOCOL,

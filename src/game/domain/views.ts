@@ -229,6 +229,8 @@ export interface ReviewerView {
 
 /** 玩家自然语言主张 + 点击挂载的证据 */
 export interface PlayerClaim {
+  /** 玩家提交的原始主张（L3 只用于围栏读取，不直接拼进 system） */
+  rawText?: string
   targetText: string
   conclusionText: string
   citedEvidenceIds: string[]

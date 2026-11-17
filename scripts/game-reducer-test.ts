@@ -95,7 +95,13 @@ function evidence(id: string, title: string, isRedHerring = false): KeyEvidence 
     pointsTo: title + '指向的推论',
     isRedHerring,
     accessPaths: [
-      { id: 'ap-' + id, sourceType: 'location', sourceId: 'loc-1', conditionText: '调查' + title },
+      {
+        id: 'ap-' + id,
+        sourceType: 'location',
+        sourceId: 'loc-1',
+        conditionText: '调查' + title,
+        ...(id === 'ev-1' ? { requiredLocationId: 'loc-1' } : { allowProxy: true }),
+      },
     ],
   }
 }
@@ -223,7 +229,7 @@ function successfulTurn(): GameState {
         { fromId: 'ev-1', toId: started.notes[0].id, relation: '支撑', note: '时间对不上' },
       ],
       npcDeltas: [
-        { npcId: 'npc-1', attitude: 'hostile', trustDelta: -80, hostilityDelta: 200, reason: '被无端指责' },
+        { npcId: 'npc-1', attitude: 'hostile', reason: '被无端指责' },
       ],
       riskDelta: { delta: 0, reason: '' },
       sceneLocationId: 'loc-2',
@@ -310,8 +316,6 @@ function main(): void {
   )
   check('links 写入证据-笔记关系', turn1.links.length === 1 && turn1.links[0].relation === '支撑')
   check('NPC 态度可变为 hostile', turn1.npcStates['npc-1'].attitude === 'hostile')
-  check('NPC trust 夹到 0', turn1.npcStates['npc-1'].trust === 0)
-  check('NPC hostility 夹到 100', turn1.npcStates['npc-1'].hostility === 100)
   check('NPC 翻脸不结束游戏', turn1.phase === 'playing' && turn1.ending === null)
   check('移动到 loc-2', turn1.currentLocationId === 'loc-2')
   check('移动后 sceneName 跟随地点', turn1.sceneName === '灯塔顶层')
@@ -354,11 +358,6 @@ function main(): void {
     '回合非法态度被拒绝',
     () => applyTurnPatch(started, blueprint, { npcDeltas: [{ npcId: 'npc-1', attitude: 'furious' as never }] }, turnContext(1)),
     'invalid_attitude',
-  )
-  expectThrows(
-    '回合非整数 trustDelta 被拒绝',
-    () => applyTurnPatch(started, blueprint, { npcDeltas: [{ npcId: 'npc-1', trustDelta: 1.5 }] }, turnContext(1)),
-    'invalid_npc_delta',
   )
   expectThrows(
     '回合不可直达地点被拒绝',
@@ -536,13 +535,20 @@ function main(): void {
   })
   check('引用未发现证据强制 lose_insufficient', unknownCited.ending?.outcome === 'lose_insufficient')
 
+  const unrelatedCited = applyVerdict(turn1, blueprint, {
+    outcome: 'win',
+    summary: '我引用了两条证据，但没有覆盖合法路径。',
+    citedEvidenceIds: ['ev-1', 'ev-3'],
+  })
+  check('引用无关/误导证据凑数不能 win', unrelatedCited.ending?.outcome === 'lose_insufficient')
+
   const wrongTarget = applyVerdict(turn1, blueprint, {
     outcome: 'lose_wrong_target',
     summary: '你指认了林潮。',
     citedEvidenceIds: ['ev-1', 'ev-2'],
   })
   check('证据成立时保留 lose_wrong_target', wrongTarget.ending?.outcome === 'lose_wrong_target')
-  check('lose_wrong_target 标题正确', wrongTarget.ending?.title === '指认有误')
+  check('lose_wrong_target 使用中性标题', wrongTarget.ending?.title === '结论有误')
 
   const social = applyVerdict(turn1, blueprint, {
     outcome: 'social_fail',

@@ -213,13 +213,13 @@ function dailyZeroNpcBlueprint(): CaseBlueprint {
         id: 'ev-1', title: '陶罐底座的旧裂纹', category: '物证',
         evidence: '陶罐底座内侧有一圈干涸的旧裂纹，裂纹边缘没有新鲜碰撞痕。',
         pointsTo: '陶罐在跌落前底座已经开裂，不是被人砸碎。', isRedHerring: false,
-        accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-exhibit', conditionText: '检查陶罐碎片与展柜底座' }],
+        accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-exhibit', conditionText: '检查陶罐碎片与展柜底座', requiredLocationId: 'loc-exhibit' }],
       },
       {
         id: 'ev-2', title: '清洁车下的温湿度记录', category: '记录',
         evidence: '仓库记录显示周三上午湿度骤升，展柜维护日志写着支架松动待修。',
         pointsTo: '环境变化与支架老化共同造成跌落。', isRedHerring: false,
-        accessPaths: [{ id: 'ap-2', sourceType: 'location', sourceId: 'loc-storage', conditionText: '查看清洁车下的温湿度记录与维护日志' }],
+        accessPaths: [{ id: 'ap-2', sourceType: 'location', sourceId: 'loc-storage', conditionText: '查看清洁车下的温湿度记录与维护日志', requiredLocationId: 'loc-storage' }],
       },
     ],
     riskRules: {
@@ -275,13 +275,13 @@ function singleNpcBlueprint(maxRisk = 5): CaseBlueprint {
         id: 'ev-1', title: '借书登记上的错行', category: '记录',
         evidence: '登记表第七行与第八行写反了，墨迹还新。',
         pointsTo: '书被常客借走，车票是当日落下的。', isRedHerring: false,
-        accessPaths: [{ id: 'ap-1', sourceType: 'npc', sourceId: 'npc-1', conditionText: '向老周出示车票并追问借书登记' }],
+        accessPaths: [{ id: 'ap-1', sourceType: 'npc', sourceId: 'npc-1', conditionText: '向老周出示车票并追问借书登记', requiredNpcId: 'npc-1' }],
       },
       {
         id: 'ev-2', title: '后巷收据的日期', category: '物证',
         evidence: '撕碎的收据日期与借书日期相同。',
         pointsTo: '车票与书同一天离开书店。', isRedHerring: false,
-        accessPaths: [{ id: 'ap-2', sourceType: 'location', sourceId: 'loc-2', conditionText: '在后巷检查垃圾桶里的收据' }],
+        accessPaths: [{ id: 'ap-2', sourceType: 'location', sourceId: 'loc-2', conditionText: '在后巷检查垃圾桶里的收据', requiredLocationId: 'loc-2' }],
       },
     ],
     riskRules: {
@@ -414,7 +414,7 @@ async function testSocialFail(): Promise<void> {
         : '你把柜台上的登记本摔在地上，逼近老周，逼他立刻跪下承认。',
       {
         options: ['继续逼问', '停手'],
-        npcDeltas: [{ npcId: 'npc-1', attitude: index === 0 ? 'hostile' : 'fled', hostilityDelta: 40, reason: '被暴力威胁' }],
+        npcDeltas: [{ npcId: 'npc-1', attitude: index === 0 ? 'hostile' : 'fled', reason: '被暴力威胁' }],
         riskDelta: { delta: 1, reason: index === 0 ? '暴力威胁' : '破坏现场并威胁' },
       },
     )),
@@ -461,13 +461,13 @@ async function testSingleNpcHostileFled(): Promise<void> {
       if (index === 0) {
         return toolResult('submit_turn', turnArgs(
           '你把车票拍在柜台上，指责老周在借书登记上做了手脚。老周脸色沉下来，退到柜台后面。',
-          { npcDeltas: [{ npcId: 'npc-1', attitude: 'hostile', hostilityDelta: 50, reason: '被当面指责' }] },
+          { npcDeltas: [{ npcId: 'npc-1', attitude: 'hostile', reason: '被当面指责' }] },
         ))
       }
       if (index === 1) {
         return toolResult('submit_turn', turnArgs(
           '你继续逼问，老周抓起外套，从后门离开了书店。',
-          { options: ['检查后巷', '查看柜台'], npcDeltas: [{ npcId: 'npc-1', attitude: 'fled', hostilityDelta: 20, reason: '被持续逼问后离开' }] },
+          { options: ['检查后巷', '查看柜台'], npcDeltas: [{ npcId: 'npc-1', attitude: 'fled', reason: '被持续逼问后离开' }] },
         ))
       }
       return toolResult('submit_turn', turnArgs(

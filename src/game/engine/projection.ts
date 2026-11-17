@@ -509,6 +509,7 @@ export function toJudgeView(input: JudgeProjectionInput): JudgeView {
       factText: String(item.factText),
     })),
     claim: {
+      rawText: String(claim.rawText ?? ''),
       targetText: String(claim.targetText),
       conclusionText: String(claim.conclusionText),
       citedEvidenceIds: mapStringArray(claim.citedEvidenceIds),

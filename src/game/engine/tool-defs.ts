@@ -356,8 +356,6 @@ const npcDeltaSchema = objectSchema(
   {
     npcId: stringSchema('蓝图中的 NPC ID', { minLength: 1 }),
     attitude: stringSchema('新态度（可选）', { enum: ['cooperative', 'guarded', 'hostile', 'fled'] }),
-    trustDelta: integerSchema('信任增量', { minimum: -100, maximum: 100 }),
-    hostilityDelta: integerSchema('敌意增量', { minimum: -100, maximum: 100 }),
     locationId: stringSchema('NPC 移动到哪个地点（可选，必须是蓝图地点 ID）'),
     reason: stringSchema('变化原因（可选）'),
   },

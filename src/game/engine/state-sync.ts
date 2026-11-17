@@ -28,6 +28,16 @@ export interface StateSyncAuditIssue {
   matchedText?: string
 }
 
+export interface StateSyncAccessPath {
+  sourceType: string
+  sourceId: string
+  conditionText: string
+  requiredLocationId?: string
+  requiredNpcId?: string
+  requiredEvidenceIds?: string[]
+  allowProxy?: boolean
+}
+
 export interface StateSyncEvidenceCandidate {
   id: string
   title: string
@@ -35,11 +45,16 @@ export interface StateSyncEvidenceCandidate {
   aliases?: string[]
   /** 兼容单数写法。 */
   alias?: string | string[]
+  /** 设计期门禁：用于判断玩家本轮是否真的触发了对应行动。 */
+  accessPaths?: StateSyncAccessPath[]
 }
 
 export interface StateSyncNpcCandidate {
   id: string
   name: string
+  attitude?: string
+  locationId?: string
+  fled?: boolean
 }
 
 export interface StateSyncLocationCandidate {
@@ -58,8 +73,6 @@ export interface StateSyncRiskRule {
 export interface StateSyncNpcDelta {
   npcId: string
   attitude?: 'cooperative' | 'guarded' | 'hostile' | 'fled'
-  trustDelta?: number
-  hostilityDelta?: number
   locationId?: string
   reason?: string
 }
@@ -72,6 +85,10 @@ export interface StateSyncRiskDelta {
 
 export interface StateSyncInput {
   body: string
+  /** 玩家本轮真实输入；用于区分「玩家动手」和「NPC/旁白描述」。 */
+  playerInput?: string
+  /** 保护区动作：这些行为不得补 risk。 */
+  protectedActions?: string[]
   /** 本轮是否真的收到 submit_turn；缺省时按 submitTurn 是否存在推断。 */
   hasSubmitTurn?: boolean
   submitTurn?: { body?: string } | null
@@ -231,9 +248,19 @@ export function buildStateSyncMessages(input: StateSyncInput): StateSyncMessage[
         // 任务契约为 alias；同时保留 aliases 便于未来直接对接候选结构。
         alias: aliases,
         aliases,
+        accessPaths: (item.accessPaths ?? []).map((path) => ({
+          sourceType: path.sourceType,
+          sourceId: path.sourceId,
+          conditionText: path.conditionText,
+          ...(path.requiredLocationId ? { requiredLocationId: path.requiredLocationId } : {}),
+          ...(path.requiredNpcId ? { requiredNpcId: path.requiredNpcId } : {}),
+          ...(path.requiredEvidenceIds?.length ? { requiredEvidenceIds: [...path.requiredEvidenceIds] } : {}),
+          ...(path.allowProxy ? { allowProxy: true } : {}),
+        })),
       }
     })
   const payload = {
+    playerInput: asString(input.playerInput),
     body: asString(input.body),
     currentLocationId: input.currentLocationId ?? null,
     locations: (input.locations ?? []).map((location) => ({
@@ -242,16 +269,25 @@ export function buildStateSyncMessages(input: StateSyncInput): StateSyncMessage[
       connectedIds: [...(location.connectedIds ?? [])],
     })),
     undiscoveredEvidence,
-    npcs: (input.npcs ?? []).map((npc) => ({ id: npc.id, name: npc.name })),
+    npcs: (input.npcs ?? []).map((npc) => ({
+      id: npc.id,
+      name: npc.name,
+      attitude: npc.attitude ?? null,
+      locationId: npc.locationId ?? null,
+      fled: npc.fled === true,
+    })),
+    protectedActions: [...(input.protectedActions ?? [])],
     riskRules: (input.riskRules ?? []).map((rule) => rule.text).filter(Boolean),
     discoveredEvidenceIds: uniqueStrings(input.discoveredEvidenceIds ?? []),
   }
   const system = [
     '你是状态同步补丁提取器。',
-    '只根据玩家本轮正文和给定候选资料，补全结构化字段。',
+    '只根据玩家本轮原文（playerInput）和给定候选资料，补全结构化字段；body 只是 AI 已写出的叙事，不能单独作为解锁证据/加 risk 的依据。',
+    '证据只有在 playerInput 明确做出该 accessPath.conditionText 的行动、且地点/NPC/前置 gate 满足时才可补；仅在 body 里提到标题、相似词或戏剧性描写，不得解锁。',
+    'riskDelta 只有 playerInput 本身明确触发 riskRules，且不属于 protectedActions 时才可补；NPC 自己动手、旁白描写危险、玩家只是被卷入，一律不得给玩家加 risk。',
     '绝不改写、续写或评价正文；绝不发明候选资料之外的证据/NPC/地点。',
     '只输出一个 JSON 对象，不要 Markdown 代码块或解释。',
-    '允许字段：unlockedEvidenceIds（字符串数组）、options（1-4 条纯文本数组）、npcDeltas（{npcId,attitude?,trustDelta?,hostilityDelta?,locationId?,reason?} 数组）、riskDelta（{delta,reason}，delta 只能是 0/1；Risk 不可降）、sceneLocationId（仅当正文明确移动到某个候选地点时填目标地点 ID；不要瞬移）。',
+    '允许字段：unlockedEvidenceIds（字符串数组）、options（1-4 条纯文本数组）、npcDeltas（{npcId,attitude?,locationId?,reason?} 数组）、riskDelta（{delta,reason}，delta 只能是 0/1；Risk 不可降）、sceneLocationId（仅当正文明确移动到某个候选地点时填目标地点 ID；不要瞬移）。',
   ].join('\n')
   return [
     { role: 'system', content: system },
@@ -320,15 +356,11 @@ export function parseStateSyncResult(raw: string, allowed: StateSyncAllowed): St
         const delta: StateSyncNpcDelta = { npcId }
         const attitude = asString(item.attitude).trim()
         if ((NPC_ATTITUDES as readonly string[]).includes(attitude)) delta.attitude = attitude as StateSyncNpcDelta['attitude']
-        const trust = finiteNumber(item.trustDelta)
-        if (trust !== null) delta.trustDelta = clampInt(trust, -100, 100)
-        const hostility = finiteNumber(item.hostilityDelta)
-        if (hostility !== null) delta.hostilityDelta = clampInt(hostility, -100, 100)
         const locationId = asString(item.locationId).trim()
         if (locationId) delta.locationId = locationId
         const reason = asString(item.reason).trim()
         if (reason) delta.reason = reason
-        if (delta.attitude || delta.trustDelta !== undefined || delta.hostilityDelta !== undefined || delta.locationId || delta.reason) {
+        if (delta.attitude || delta.locationId || delta.reason) {
           npcMap.set(npcId, { ...(npcMap.get(npcId) ?? { npcId }), ...delta })
         }
       }

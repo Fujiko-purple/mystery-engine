@@ -50,8 +50,8 @@ function fixtureBlueprint(): CaseBlueprint {
       antagonistSpec: { logic: '保护书店', breakingPoint: '登记错行被当面指出', escapeCondition: '被当众羞辱' },
     }],
     keyEvidence: [
-      { id: 'ev-1', title: '借书登记上的错行', category: '记录', evidence: '登记表第七行与第八行写反了。', pointsTo: '书被常客借走。', isRedHerring: false, accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查柜台下的借书登记' }] },
-      { id: 'ev-2', title: '车票上的日期', category: '物证', evidence: '车票日期与借书日期相同。', pointsTo: '车票是当日借书时落下的。', isRedHerring: false, accessPaths: [{ id: 'ap-2', sourceType: 'npc', sourceId: 'npc-1', conditionText: '向老周出示借书登记并追问' }] },
+      { id: 'ev-1', title: '借书登记上的错行', category: '记录', evidence: '登记表第七行与第八行写反了。', pointsTo: '书被常客借走。', isRedHerring: false, accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查柜台下的借书登记', requiredLocationId: 'loc-1' }] },
+      { id: 'ev-2', title: '车票上的日期', category: '物证', evidence: '车票日期与借书日期相同。', pointsTo: '车票是当日借书时落下的。', isRedHerring: false, accessPaths: [{ id: 'ap-2', sourceType: 'npc', sourceId: 'npc-1', conditionText: '向老周出示借书登记并追问', requiredNpcId: 'npc-1' }] },
     ],
     riskRules: { maxRisk: 3, protectedActions: ['常规探索', '基于已发现证据的质疑'], triggers: ['无据污蔑', '暴力威胁', '破坏现场'] },
     verdictSpec: { target: '借书登记错行', coreConclusion: '常客误拿', validProofPaths: [{ description: '找到登记错行', requiredEvidenceIds: ['ev-1'] }], minEvidenceFloor: 1 },
@@ -76,7 +76,8 @@ __setChatTransportForTest(async (_messages, _tools, opts) => {
     case 'truth_generate':
       return raw('save_case_outline', JSON.parse(JSON.stringify(bp)))
     case 'truth_review':
-      return { content: '审查结论:PASS\n修改意见:', reasoning: null, toolCalls: [] }
+      // 故意用 Markdown 加粗 + 全角冒号，验证解析器归一化。
+      return { content: '**审查结论**：PASS\n**修改意见**：', reasoning: null, toolCalls: [] }
     case 'opening':
       return raw('start_game', {
         body: '你推开门,雨水味和旧纸味一起涌上来。老周站在柜台后,手指压着一张借书登记。',
@@ -88,7 +89,7 @@ __setChatTransportForTest(async (_messages, _tools, opts) => {
       return raw('submit_turn', {
         body: '你俯身检查柜台下的借书登记。第七行与第八行明显写反了,墨迹还新。老周的手停在半空,慢慢收了回去。',
         options: ['把登记推到老周面前', '继续翻找车票', '去后巷看看'],
-        unlockedEvidenceIds: ['ev-1'], notes: [], suspicions: [], npcDeltas: [{ npcId: 'npc-1', attitude: 'guarded', hostilityDelta: 10, reason: '被你看到登记' }],
+        unlockedEvidenceIds: ['ev-1'], notes: [], suspicions: [], npcDeltas: [{ npcId: 'npc-1', attitude: 'guarded', reason: '被你看到登记' }],
         riskDelta: { delta: 0, reason: '' }, sceneLocationId: 'loc-1',
       })
     case 'reasoning':

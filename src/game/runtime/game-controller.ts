@@ -66,6 +66,8 @@ export interface GameSession {
   blueprint: CaseBlueprint | null
   /** 选场景时冻结的案件名；蓝图生成前用于 prompt */
   selectedCaseName: string | null
+  /** 选场景时冻结的题材基调；蓝图生成前用于 prompt */
+  selectedGenreHint: string | null
   transcript: TranscriptEntry[]
   pendingVerdict: PendingVerdict | null
   turnSeq: number
@@ -330,6 +332,7 @@ export function newGameSession(): GameSession {
     state,
     blueprint: null,
     selectedCaseName: null,
+    selectedGenreHint: null,
     transcript: [],
     pendingVerdict: null,
     turnSeq: 0,
@@ -473,6 +476,7 @@ export function chooseScene(session: GameSession, index: number): GameState {
   const option = session.state.sceneOptions[index]
   if (!option) throw new Error('场景下标越界')
   session.selectedCaseName = option.caseName
+  session.selectedGenreHint = option.genreHint || null
   logFlow(session, 'scene_select', 'done', { caseName: option.caseName, sceneName: option.sceneName })
   session.state = {
     ...session.state,
@@ -516,13 +520,15 @@ function buildGenerationMessages(session: GameSession, difficulty: Difficulty, e
     '案件名：' + (session.selectedCaseName ?? session.blueprint?.caseName ?? ''),
     '场景：' + session.state.sceneName,
     '场景描述：' + session.state.sceneDesc,
+    '题材基调：' + (session.selectedGenreHint || '（未标注）'),
     '难度：' + difficulty,
     '',
     '【硬提醒】玩家可见字段零剧透；NPC 数量由剧本需要决定，不得为套模板硬加人，0 NPC 也合法；每条证据必须有可达 accessPath；minEvidenceFloor 不得高于最短合法路径。',
     extraError ? '\n【上次提交的错误】\n' + extraError : '',
   ].join('\n')
   return [
-    { role: 'system', content: protocol },
+    // 让写蓝图和演蓝图遵循同一套现实逻辑/人物尺度，避免 truth_generate 单独漂移。
+    { role: 'system', content: promptText('gm-rules') + '\n\n' + protocol },
     { role: 'user', content: user },
   ]
 }
@@ -553,6 +559,15 @@ async function generateBlueprintOnce(
   return normalized
 }
 
+/** 审查输出归一化：模型即使加粗/用全角冒号，也尽量不误判 PASS/FAIL。 */
+function normalizeReviewOutput(raw: string): string {
+  return String(raw ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\*\*/g, '')
+    .replace(/\uFF1A/g, ':') // ：
+    .replace(/\uFF1B/g, ';') // ；
+}
+
 async function reviewBlueprint(
   session: GameSession,
   blueprint: CaseBlueprint,
@@ -575,9 +590,9 @@ async function reviewBlueprint(
     turnId: session.runId + ':truth_review',
     callbacks,
   })
-  const content = String(result.content ?? '')
-  const pass = /审查结论\s*[:：]\s*PASS/i.test(content)
-  const adviceMatch = content.match(/修改意见\s*[:：]\s*([\s\S]*)/)
+  const content = normalizeReviewOutput(String(result.content ?? ''))
+  const pass = /审查结论\s*:\s*PASS/i.test(content)
+  const adviceMatch = content.match(/修改意见\s*:\s*([\s\S]*)/)
   const advice = String(adviceMatch?.[1] ?? '').trim()
   return { pass, advice: advice || (pass ? '' : '审查未通过，请按七条契约逐项修正。') }
 }
@@ -795,7 +810,7 @@ function evidenceCandidates(session: GameSession) {
   const discovered = new Set(Object.keys(session.state.discoveredEvidence))
   return session.blueprint.keyEvidence
     .filter((item) => !discovered.has(item.id))
-    .map((item) => ({ id: item.id, title: item.title, evidence: item.evidence }))
+    .map((item) => ({ id: item.id, title: item.title, evidence: item.evidence, accessPaths: item.accessPaths }))
 }
 
 function normalizeNpcDeltas(value: unknown): NpcDeltaInput[] {
@@ -814,19 +829,26 @@ function normalizeRiskDelta(value: unknown): RiskDeltaInput | undefined {
   return undefined
 }
 
-function mergeSyncPatch(args: Record<string, unknown>, patch: ReturnType<typeof parseStateSyncResult>): Record<string, unknown> {
+function mergeSyncPatch(
+  args: Record<string, unknown>,
+  patch: ReturnType<typeof parseStateSyncResult>,
+  hasSubmitTurn: boolean,
+): Record<string, unknown> {
   const next = { ...args }
   if (patch) {
-    if (patch.unlockedEvidenceIds.length) {
-      const existing = Array.isArray(next.unlockedEvidenceIds) ? next.unlockedEvidenceIds.map(String) : []
-      next.unlockedEvidenceIds = [...new Set([...existing, ...patch.unlockedEvidenceIds])]
+    const existingEvidence = Array.isArray(next.unlockedEvidenceIds) ? next.unlockedEvidenceIds.map(String) : []
+    // 主模型已提交过字段时只补空字段，不覆盖它已经做出的判断。
+    if (patch.unlockedEvidenceIds.length && (!hasSubmitTurn || existingEvidence.length === 0)) {
+      next.unlockedEvidenceIds = [...new Set([...existingEvidence, ...patch.unlockedEvidenceIds])]
     }
     if (patch.options.length && (!Array.isArray(next.options) || next.options.length === 0)) next.options = patch.options
     if (patch.npcDeltas.length) {
       const existing = normalizeNpcDeltas(next.npcDeltas)
-      const byId = new Map(existing.map((item) => [item.npcId, item]))
-      for (const item of patch.npcDeltas) byId.set(item.npcId, { ...(byId.get(item.npcId) ?? { npcId: item.npcId }), ...item })
-      next.npcDeltas = [...byId.values()]
+      if (!hasSubmitTurn || existing.length === 0) {
+        const byId = new Map(existing.map((item) => [item.npcId, item]))
+        for (const item of patch.npcDeltas) byId.set(item.npcId, { ...(byId.get(item.npcId) ?? { npcId: item.npcId }), ...item })
+        next.npcDeltas = [...byId.values()]
+      }
     }
     if (patch.riskDelta && next.riskDelta === undefined) next.riskDelta = patch.riskDelta
     if (patch.sceneLocationId && !next.sceneLocationId) next.sceneLocationId = patch.sceneLocationId
@@ -838,6 +860,7 @@ async function syncTurnPatch(
   session: GameSession,
   args: Record<string, unknown>,
   body: string,
+  playerInput: string,
   hasSubmitTurn: boolean,
   callbacks: GameCallbacks,
 ): Promise<Record<string, unknown>> {
@@ -848,15 +871,27 @@ async function syncTurnPatch(
     name: location.name,
     connectedIds: [...location.connectedIds],
   }))
+  const npcCandidates = session.blueprint.npcs.map((npc) => {
+    const runtime = session.state.npcStates?.[npc.id]
+    return {
+      id: npc.id,
+      name: npc.name,
+      attitude: runtime?.attitude ?? npc.initialAttitude,
+      locationId: runtime?.locationId ?? npc.initialLocationId,
+      fled: runtime?.attitude === 'fled',
+    }
+  })
   const issues = auditTurnSubmission({
     body,
+    playerInput,
+    protectedActions: session.blueprint.riskRules.protectedActions,
     hasSubmitTurn,
     submitTurn: hasSubmitTurn ? { body } : null,
     unlockedEvidenceIds: Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : [],
     npcDeltas: normalizeNpcDeltas(args.npcDeltas),
     riskDelta: normalizeRiskDelta(args.riskDelta) as never,
     availableEvidence: available,
-    npcs: session.blueprint.npcs.map((npc) => ({ id: npc.id, name: npc.name })),
+    npcs: npcCandidates,
     riskRules: session.blueprint.riskRules.triggers.map((text) => ({ text })),
     discoveredEvidenceIds: Object.keys(session.state.discoveredEvidence),
     currentLocationId: session.state.currentLocationId,
@@ -866,12 +901,14 @@ async function syncTurnPatch(
   callbacks.onStateSync?.({ issues: issues.map((item) => item.code + ':' + item.message), used: true })
   const messages = buildStateSyncMessages({
     body,
+    playerInput,
+    protectedActions: session.blueprint.riskRules.protectedActions,
     hasSubmitTurn,
     unlockedEvidenceIds: Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : [],
     npcDeltas: normalizeNpcDeltas(args.npcDeltas),
     riskDelta: normalizeRiskDelta(args.riskDelta) as never,
     availableEvidence: available,
-    npcs: session.blueprint.npcs.map((npc) => ({ id: npc.id, name: npc.name })),
+    npcs: npcCandidates,
     riskRules: session.blueprint.riskRules.triggers.map((text) => ({ text })),
     discoveredEvidenceIds: Object.keys(session.state.discoveredEvidence),
     currentLocationId: session.state.currentLocationId,
@@ -887,7 +924,7 @@ async function syncTurnPatch(
       npcIds: session.blueprint.npcs.map((item) => item.id),
       locationIds: session.blueprint.locations.map((item) => item.id),
     })
-    if (patch) return mergeSyncPatch(args, patch)
+    if (patch) return mergeSyncPatch(args, patch, hasSubmitTurn)
   } catch {
     // State-Sync 失败不阻塞；但绝不能用「正文出现标题」猜证据解锁。
   }
@@ -931,7 +968,7 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
   if (!body) throw new Error('本回合没有正文，无法提交')
   let args: Record<string, unknown> = rawArgs ? { ...rawArgs } : { body, options: [] }
   args.body = body
-  args = await syncTurnPatch(session, args, body, hasSubmitTurn, callbacks)
+  args = await syncTurnPatch(session, args, body, clean, hasSubmitTurn, callbacks)
   const options = Array.isArray(args.options) ? args.options.map(String).map((item) => item.trim()).filter(Boolean) : []
   if (options.length === 0) options.push('继续观察四周', '与在场人物交谈', '整理已有线索')
   const requestedEvidenceIds = (Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id))
@@ -1048,7 +1085,9 @@ export async function submitHypothesis(
   if (!clean) throw new Error('推理内容不能为空')
   const beforeReasoning = cloneState(session.state)
   const view = toPlayerView({ blueprint: session.blueprint, state: session.state })
-  const protocol = replace(promptText('reasoning-prompt'), { '{{hypothesis}}': clean })
+  // 玩家推理只通过 renderReasoningUser 的 <player_hypothesis> 转义围栏进入 user；
+  // 提示词文件不再二次插值原文，避免重复和未转义。
+  const protocol = promptText('reasoning-prompt')
   const messages = buildReasoningMessages({
     view,
     hypothesis: clean,
@@ -1108,16 +1147,15 @@ export async function prepareVerdict(
     blueprint: session.blueprint,
     state: session.state,
     claim: {
-      targetText: rawText,
-      conclusionText: rawText,
+      // 原文只进 user 的转义围栏；targetText/conclusionText 留给裁判输出，不再预填整段原文。
+      rawText,
+      targetText: '',
+      conclusionText: '',
       citedEvidenceIds: attached,
       unmappedQuotes: [],
     },
   })
-  const protocol = replace(promptText('verdict-judge-prompt'), {
-    '{{playerClaim}}': rawText,
-    '{{selectedEvidenceIds}}': attached.join(', ') || '（无）',
-  })
+  const protocol = promptText('verdict-judge-prompt')
   const messages = buildJudgeMessages({
     view,
     system: DEFAULT_JUDGE_SYSTEM + '\n\n' + protocol,
@@ -1172,7 +1210,42 @@ function outcomeOfVerdict(pending: PendingVerdict): EndingOutcome {
   return 'lose_wrong_target'
 }
 
-async function writeEpilogue(session: GameSession, callbacks: GameCallbacks = {}): Promise<void> {
+function npcAttitudeLabel(attitude: string): string {
+  if (attitude === 'cooperative') return '配合'
+  if (attitude === 'guarded') return '戒备'
+  if (attitude === 'hostile') return '敌对'
+  if (attitude === 'fled') return '已离开'
+  return attitude
+}
+
+function buildEpilogueRuntimeSummary(
+  session: GameSession,
+  ending: { outcome: string; summary: string },
+  verdict: PendingVerdict | null,
+): string {
+  const discovered = Object.values(session.state.discoveredEvidence ?? []).map((item) => item.title)
+  const metNpcs: string[] = []
+  for (const npc of session.blueprint?.npcs ?? []) {
+    const runtime = session.state.npcStates?.[npc.id]
+    if (!runtime?.met) continue
+    metNpcs.push(npc.name + '（' + npcAttitudeLabel(runtime.attitude) + '）')
+  }
+  return [
+    '【本局运行时事实】',
+    '结局：' + ending.outcome,
+    '结局摘要：' + ending.summary,
+    '玩家指认对象：' + (verdict?.targetText || verdict?.conclusionText || '（无）'),
+    '已发现证据标题：' + (discovered.length > 0 ? discovered.join('；') : '（无）'),
+    '已出场 NPC 与最终态度：' + (metNpcs.length > 0 ? metNpcs.join('；') : '（无）'),
+    '只可使用以上已发生事实与静态蓝图；不得新增未出场人物，不得改写真相。',
+  ].join('\n')
+}
+
+async function writeEpilogue(
+  session: GameSession,
+  callbacks: GameCallbacks = {},
+  verdict: PendingVerdict | null = null,
+): Promise<void> {
   if (!session.blueprint || !session.state.ending) return
   const ending = session.state.ending
   if (ending.epilogueText.trim()) return
@@ -1183,9 +1256,11 @@ async function writeEpilogue(session: GameSession, callbacks: GameCallbacks = {}
     '{{outcome}}': ending.outcome,
     '{{endingSummary}}': ending.summary,
   })
+  const runtimeSummary = buildEpilogueRuntimeSummary(session, ending, verdict)
   const messages = [
-    { role: 'system' as const, content: skeleton() + '\n\n' + JSON.stringify(staticView) },
-    { role: 'user' as const, content: prompt },
+    // 后日谈不需要回合规则；用世界观规则 + 人类可读静态蓝图 + 运行时事实收尾。
+    { role: 'system' as const, content: promptText('gm-rules') + '\n\n' + renderNarratorStatic(staticView) },
+    { role: 'user' as const, content: prompt + '\n\n' + runtimeSummary },
   ]
   let text = ''
   try {
@@ -1204,7 +1279,7 @@ async function writeEpilogue(session: GameSession, callbacks: GameCallbacks = {}
       epilogueText: text || ending.summary,
     },
   }
-  const epilogueEntry = appendTranscript(session, 'epilogue', '', ending.epilogueText, epilogueTurnId)
+  const epilogueEntry = appendTranscript(session, 'epilogue', '', session.state.ending?.epilogueText ?? '', epilogueTurnId)
   persistStep(session, epilogueEntry, checkpoint(session, 'accuse', session.state.turnCount, '结局后日谈', epilogueTurnId))
   recordJournalTurn(session, {
     turnId: epilogueTurnId,
@@ -1261,7 +1336,7 @@ export async function confirmVerdict(session: GameSession, callbacks: GameCallba
     citedEvidenceIds: [...pending.citedEvidenceIds],
     missingEvidenceIds: [...pending.missingEvidenceIds],
   }, confirmTurnId)
-  await writeEpilogue(session, callbacks)
+  await writeEpilogue(session, callbacks, pending)
   if (session.caseInstanceId && session.branchId && session.state.ending) {
     session.store.setBranchStatus(session.caseInstanceId, session.branchId, branchStatusOfOutcome(session.state.ending.outcome))
   }

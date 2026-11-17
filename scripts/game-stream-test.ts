@@ -241,12 +241,12 @@ async function main() {
     eq(messages.length, 2, 'C1 sync 请求只有 system+user 两条')
     ok(messages[0].role === 'system' && messages[0].content.includes('不改写'), 'C2 system 明确不改写正文')
     const payload = JSON.parse(messages[1].content) as Record<string, unknown>
-    deepEqual(Object.keys(payload).sort(), ['body', 'currentLocationId', 'discoveredEvidenceIds', 'locations', 'npcs', 'riskRules', 'undiscoveredEvidence'], 'C3 sync 上下文只含允许字段')
+    deepEqual(Object.keys(payload).sort(), ['body', 'currentLocationId', 'discoveredEvidenceIds', 'locations', 'npcs', 'playerInput', 'protectedActions', 'riskRules', 'undiscoveredEvidence'], 'C3 sync 上下文只含允许字段')
     ok(!messages[1].content.includes('worldTruth') && !messages[1].content.includes('verdictSpec'), 'C4 不夹带完整蓝图/判据')
     const ids = (payload.undiscoveredEvidence as Array<{ id: string }>).map((item) => item.id)
     ok(!ids.includes('ev-log'), 'C5 已发现证据不进入未解锁候选')
     ok(ids.includes('ev-extra'), 'C6 未解锁证据进入候选')
-    deepEqual((payload.npcs as Array<{ id: string }>).map((item) => item.id), ['npc-chen', 'npc-cheng'], 'C7 NPC 只传 id/name')
+    deepEqual((payload.npcs as Array<{ id: string }>).map((item) => item.id), ['npc-chen', 'npc-cheng'], 'C7 NPC 只传候选运行态')
   }
   const allowed = { evidenceIds: evidence.map((item) => item.id), npcIds: npcs.map((item) => item.id), locationIds: ['loc-1', 'loc-2'] }
   {
@@ -254,7 +254,7 @@ async function main() {
       unlockedEvidenceIds: ['ev-lens', 'ev-lens', 'ev-unknown'],
       options: ['一', '二', '三', '四', '五', ''],
       npcDeltas: [
-        { npcId: 'npc-chen', attitude: 'guarded', trustDelta: -120, hostilityDelta: 20, reason: '被追问' },
+        { npcId: 'npc-chen', attitude: 'guarded', reason: '被追问' },
         { npcId: 'npc-unknown', attitude: 'hostile' },
       ],
       riskDelta: { delta: 9, reason: '破坏现场' },
@@ -265,8 +265,7 @@ async function main() {
     deepEqual(patch?.unlockedEvidenceIds, ['ev-lens'], 'C9 未知/重复证据 ID 被过滤')
     deepEqual(patch?.options, ['一', '二', '三', '四'], 'C10 options 去重并最多 4 条')
     eq(patch?.npcDeltas.length, 1, 'C11 未知 NPC 丢弃')
-    eq(patch?.npcDeltas[0]?.trustDelta, -100, 'C12 trustDelta 夹到 -100')
-    eq(patch?.npcDeltas[0]?.hostilityDelta, 20, 'C13 hostilityDelta 保留')
+    eq(patch?.npcDeltas[0]?.attitude, 'guarded', 'C12 attitude 保留')
     eq(patch?.riskDelta?.delta, 1, 'C14 riskDelta+9 夹到 +1')
   }
   {
@@ -284,9 +283,9 @@ async function main() {
     eq(patch?.riskDelta?.delta, 0, 'C16 riskDelta-9 夹到 0（不可降）')
   }
   {
-    const patch = parseStateSyncResult(JSON.stringify({ npcDeltas: [{ npcId: 'npc-chen', attitude: 'angry', trustDelta: 10 }] }), allowed)
+    const patch = parseStateSyncResult(JSON.stringify({ npcDeltas: [{ npcId: 'npc-chen', attitude: 'angry' }] }), allowed)
     eq(patch?.npcDeltas[0]?.attitude, undefined, 'C17 非法 attitude 丢弃')
-    eq(patch?.npcDeltas[0]?.trustDelta, 10, 'C18 同一条目的合法数值保留')
+    eq(patch?.npcDeltas.length, 0, 'C18 无有效字段的 NPC 补丁被丢弃')
   }
   {
     const patch = parseStateSyncResult(JSON.stringify({ unlockedEvidenceIds: 'ev-lens', options: 'A' }), allowed)

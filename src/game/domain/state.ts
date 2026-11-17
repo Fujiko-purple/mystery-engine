@@ -51,10 +51,6 @@ export interface NpcRuntimeState {
   npcId: string
   locationId: string
   attitude: NpcAttitude
-  /** 0-100 内部参考分，不直接进入 PlayerView */
-  trust: number
-  /** 0-100 内部参考分，不直接进入 PlayerView */
-  hostility: number
   /** 该 NPC 态度变化或重要表态记录 */
   recentNotes: string[]
   /**
@@ -211,8 +207,6 @@ export function createInitialGameState(blueprint: CaseBlueprint, difficulty: Dif
       npcId: npc.id,
       locationId: npc.initialLocationId,
       attitude: npc.initialAttitude,
-      trust: 50,
-      hostility: 0,
       recentNotes: [],
       met: npc.initialLocationId === blueprint.premise.initialLocationId,
     }

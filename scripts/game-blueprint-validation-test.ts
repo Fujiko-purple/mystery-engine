@@ -19,7 +19,7 @@ function base(): Record<string, unknown> {
     npcs: [],
     keyEvidence: [{
       id: 'ev-1', title: '借书登记上的错行', category: '记录', evidence: '登记表第七行与第八行写反了。', pointsTo: '书被常客借走。', isRedHerring: false,
-      accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查柜台下的借书登记' }],
+      accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查柜台下的借书登记', requiredLocationId: 'loc-1' }],
     }],
     riskRules: { maxRisk: 3, protectedActions: ['常规探索'], triggers: ['破坏登记表'] },
     verdictSpec: { target: '借书登记错误', coreConclusion: '常客误拿', validProofPaths: [{ description: '找到登记错行', requiredEvidenceIds: ['ev-1'] }], minEvidenceFloor: 1 },
@@ -103,6 +103,11 @@ check('中性标题不误报', !containsLikelySpoiler('杯底干涸的茶渍'))
   const b = base(); (b.keyEvidence as Array<Record<string, unknown>>)[0].title = '凶手留下的杯子'
   const r = validateCaseBlueprint(b)
   check('剧透标题只警告不硬失败', r.ok && r.warnings.some((w) => w.includes('剧透')))
+}
+{
+  const b = base(); (b.locations as Array<Record<string, unknown>>)[0].publicDesc = '墙后藏着凶手脚印'
+  const r = validateCaseBlueprint(b)
+  check('地点公开描述剧透也警告', r.ok && r.warnings.some((w) => w.includes('locations[0].publicDesc')))
 }
 
 console.log('\n── 5. 规范化 ──')

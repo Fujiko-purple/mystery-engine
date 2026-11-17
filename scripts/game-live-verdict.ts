@@ -45,7 +45,7 @@ try {
   await waitFor(async () => browser.evaluate<boolean>(`document.body.innerText.includes('系统理解你的主张为')`), 300_000, '等待主张理解卡')
   await browser.shoot(join(outDir, '03-claim-card.png'))
   if (!(await clickText('确认并结算'))) throw new Error('找不到确认结算')
-  await waitFor(async () => browser.evaluate<boolean>(`/真相大白|指认有误|证据不足|社交崩盘/.test(document.body.innerText)`), 300_000, '等待结局')
+  await waitFor(async () => browser.evaluate<boolean>(`/真相大白|结论有误|指认有误|证据不足|社交崩盘/.test(document.body.innerText)`), 300_000, '等待结局')
   await sleep(800)
   await browser.shoot(join(outDir, '04-ending.png'))
   const body = await browser.evaluate<string>('document.body.innerText')
