@@ -49,6 +49,10 @@ try {
   await sleep(800)
   await browser.shoot(join(outDir, '04-ending.png'))
   const body = await browser.evaluate<string>('document.body.innerText')
+  if (process.env.V4_CLAIM_MODE === 'wrong' && !body.includes('结论有误')) {
+    throw new Error('错误主张没有进入「结论有误」ending')
+  }
+  console.log('ENDING_TITLE_OK', body.includes('结论有误'))
   console.log('ENDING_TEXT', body.slice(0, 800).replace(/\s+/g, ' '))
   console.log('SHOTS', outDir)
 } finally {
