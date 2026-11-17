@@ -4,7 +4,7 @@
 
 > 本项目的原始设计来自用户的提示词文档(见「参考文档」),历经多版本迭代后,以「导图 -哈基米优化版本 - 2.md」为游戏规则蓝本,重构为引擎 + AI 分离架构。
 
-## 0. 当前版本：V4（2026-11-16）
+## 0. 当前版本：V4（2026-11-18）
 
 > 这一节是当前真实状态。V2/AP 章节保留为历史设计记录；与本节冲突时以本节、`docs/全链路运行文档.md` 和代码为准。
 
@@ -15,16 +15,19 @@
 - **干净上下文**：system 固定 + 历史只含「玩家原文 -> AI 正文」+ 当前盘面单独注入；不夹带旧工具 JSON/options/状态快照。
 - **State-Sync 兜底**：漏调 submit_turn、漏填证据 ID、漏填 NPC/risk 增量时自动补丁，不丢好正文。
 - **案件/分支仓库**：`mystery-v4-cases-v1`，长文只存一份、state 去重、任意 checkpoint fork、导出/导入。
+- **Journal 持久化**：`mystery-v4-journals-v2`（IndexedDB，最近 8 个 Run；IndexedDB 不可用时回退 localStorage）。
+- **内容文件化**：提示词按 `content/prompts/<promptId>/<version>.md` + `active.txt` 管理；约束包按 `content/constraint-packs/<包名>.json` 管理，设置页可直接新建、导入、重命名、删除、导出。
 - **测试**：`npm test` **1073 通过 / 0 失败**（仅 V4 测试链）；`typecheck` / `typecheck:all` / `build` 通过。
 - **真实模型**：wb2api `cn:deepseek-v4.1-flash` 控制器链路（真相 131s -> 审查 28s -> 开局 11s）与真实 UI 冒烟（大厅 -> 三卷宗 -> 难度 -> 开局 -> 第一回合）已通过；截图见 `screenshots/v4-live-2026-11-16T12-34-52-698Z/`。
 - **真实模型终局**：fixture 蓝图 + 真实 LLM 回合/裁决/后日谈，win 与 lose 路径均通过（截图见 `screenshots/v4-live-verdict-2026-11-16T13-11-14-836Z/` 与 `...13-13-04-316Z/`）。
 - **真实模型完整生成**：场景 → 真相（8 证据/3 NPC）→ 审查/修正 → 开局 → 5 个真实行动发现完整证明路径 → 真实裁决 win → 后日谈；64 项断言通过，报告 `logs/e2e-final/v4-full.json`。另一局生成 `被撕掉的三页`（9 证据）只做 1 个行动，被真实裁决为 `lose_insufficient`，报告 `logs/e2e-final/v4-full-lose.json`。真实 0 NPC 日常 `迟到的那把伞` win、社交崩盘 `不肯交出的登记簿` social_fail 也已通过。
-- **尚未签收**：真实模型单 NPC 激怒后转物证 / 25 回合长局 / Turn 3 分支；V4 journal 已持久化到 localStorage（最近 8 个 Run）。V4 提示词治理页已接入。详见 `docs/全链路运行文档.md` 第 10 节。
+- **真实模型覆盖**：单 NPC 激怒后转物证 win、0 NPC 日常 win、社交崩盘 social_fail、25 回合长局 + Turn 3 分支隔离均已跑通；报告在 `logs/e2e-final/`。
+- **尚未签收**：真实模型下的 State-Sync 故障注入（漏调 submit_turn / 漏填 evidence ID）、500/断网/超时回滚、刷新恢复与导出/导入的浏览器全链路。详见 `docs/全链路运行文档.md` 第 10 节。
 
 ### 已知边界（不是阻塞项）
 
-- 旧 AP 工具与旧 UI 死代码尚未物理删除。
-- 旧治理中心「提示词 / Schema / 运行记录」仍指向 V2 注册表；V4 提示词读取已走 `src/game/prompts`。
+- 生产主包约 550 KB，Vite 有 >500 KB chunk 警告；后续可按设置页/治理页拆包。
+- `content` 文件 API 依赖 Vite 本地服务；静态部署需要自带同等的读写后端，否则只能读内置默认。
 - 真实模型生成一局需要数分钟（真相生成/审查/修正都是推理调用）；界面会显示当前阶段，不设任意输出上限。
 
 ---

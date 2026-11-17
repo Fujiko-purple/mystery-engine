@@ -1,15 +1,16 @@
 # V4 真实模型 E2E 验收矩阵
 
-> 版本：2026-11-16  
-> 状态：验收设计稿（V4 实现前先落此矩阵；本文不修改任何 src/scripts）  
-> 依据：`docs/关于讨论的内容.md`（V4 蓝图）、`docs/V4重构实施纲要.md`（《纲要》）、`docs/qa-e2e-final-signoff.md`，以及现有 `scripts/e2e-final-engine.ts`、`scripts/playtest.ts`、`scripts/stress-*.ts`  
-> 目标：V4 切换后，用同一套可执行、可核对、不可造假的标准回答「V4 能不能上线」。
+> 版本：2026-11-16（设计稿；2026-11-18 状态注记）  
+> 状态：验收设计稿。V4 controller / UI / 内容文件化已实现；当前真实模型已通过 win/lose、0 NPC、单 NPC、social_fail、25 回合与分支隔离，详见 `docs/全链路运行文档.md` 第 10 节。  
+> 依据：`docs/关于讨论的内容.md`（V4 蓝图）、`docs/重构实施纲要.md`（《纲要》）、`docs/qa-e2e-final-signoff.md`，以及 `scripts/game-live-*.ts`。  
+> 目标：V4 切换后，用同一套可执行、可核对、不可造假的标准回答「V4 能不能上线」。  
+> 剩余重点：State-Sync 故障注入、500/断网/超时回滚、刷新恢复、导出/导入浏览器全链路。
 
 ---
 
 ## 0. 结论速览
 
-1. **当前仓库正在迁移到 V4**：`src/game/domain|engine` 已有基础实现，但 V4 controller/UI/正式 E2E 尚未完成；现有 `scripts/e2e-final-engine.ts` 等仍是旧 AP 架构（`ap/maxAp/clues/accuseWithClaim/final-call`）。本矩阵是 V4 验收入口，不能拿旧脚本结果冒充 V4。
+1. **V4 主线已实现**：`src/game/domain|engine|runtime|ui` 已接管入口，旧 AP 引擎/脚本已删除。本矩阵保留为验收设计；当前通过项与剩余项见上方状态注记，不能拿未经本矩阵断言的运行结果冒充签收。
 2. **V4 终局字段是 `ending.outcome`**：`win | lose_wrong_target | lose_insufficient | social_fail`。旧脚本的 `ending.result` 必须全部替换。
 3. **真实模型全链路 = fixture 蓝图 + 真实 LLM 叙事/裁决**：固定 `CaseBlueprint` 保证 win/lose/风险边界可重复；场景生成、真相生成/审查由独立 live smoke 覆盖。否则模型每次生成不同 NPC/证据 ID，无法稳定断言。
 4. **本矩阵共 22 个场景**：10 个核心全链路（含 25 回合、Turn 3 分支）、7 个稳定性/对抗（其中 500/断网合并为一个场景的双变体）、4 个可观测性/UI，另有 1 个 live smoke。
