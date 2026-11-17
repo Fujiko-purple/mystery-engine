@@ -5,6 +5,18 @@ import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { ElapsedTime } from './ElapsedTime'
+import { GenerationProgress, type GenerationStep } from './GenerationProgress'
+
+const SCENE_STEPS: GenerationStep[] = [
+  { stage: 'scene_generate', label: '生成场景候选', hint: '按本轮约束包采样三份互不重复的卷宗。' },
+]
+
+const CASE_STEPS: GenerationStep[] = [
+  { stage: 'truth_generate', label: '生成案件真相', hint: '模型提交完整蓝图，程序先做结构校验。' },
+  { stage: 'truth_review', label: '审查真相', hint: '独立审查七条契约；不通过就带着意见重写。' },
+  { stage: 'truth_revise', label: '修正真相', optional: true, hint: '只有审查未通过时才出现。' },
+  { stage: 'opening', label: '写开场', hint: '蓝图锁定后生成第一幕。' },
+]
 
 export function Lobby() {
   const busy = useV4Store((s) => s.busy)
@@ -80,12 +92,25 @@ export function Lobby() {
   )
 }
 
-export function SceneSelect() {
+export function SceneSelect({ onProcess }: { onProcess?: () => void }) {
   const state = useV4Store((s) => s.session.state)
   const busy = useV4Store((s) => s.busy)
   const chooseScene = useV4Store((s) => s.chooseScene)
   const rerollScenes = useV4Store((s) => s.rerollScenes)
   const init = useV4Store((s) => s.init)
+  if (busy) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center px-4">
+        <GenerationProgress
+          title="正在重新抽取三份卷宗"
+          subtitle="上一批候选已收起；新候选会整体替换，不保留半成品。"
+          steps={SCENE_STEPS}
+          onProcess={onProcess}
+          footer="约束包与历史案件标签仍在同一条请求里；生成失败会保留失败记录，重试不会覆盖。"
+        />
+      </div>
+    )
+  }
   return (
     <div className="mx-auto max-w-6xl">
       <div className="mb-6 flex items-start justify-between gap-4">
@@ -117,10 +142,9 @@ export function SceneSelect() {
   )
 }
 
-export function DifficultySelect() {
+export function DifficultySelect({ onProcess }: { onProcess?: () => void }) {
   const session = useV4Store((s) => s.session)
   const busy = useV4Store((s) => s.busy)
-  const stageLabel = useV4Store((s) => s.stageLabel)
   const chooseDifficulty = useV4Store((s) => s.chooseDifficulty)
   const [picked, setPicked] = useState<string | null>(null)
   const difficulty = [
@@ -128,6 +152,19 @@ export function DifficultySelect() {
     { id: '标准', desc: '误导有深度，风险带 ' + riskBandText('标准') + '；需要认真核对证词与物证。' },
     { id: '困难', desc: '误导更难识破，风险带 ' + riskBandText('困难') + '；具体上限由案件长度决定。' },
   ]
+  if (busy) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center px-4">
+        <GenerationProgress
+          title={'正在构建《' + (session.selectedCaseName ?? '未命名案件') + '》'}
+          subtitle="真相生成、独立审查、必要时修正，最后才写开场。"
+          steps={CASE_STEPS}
+          onProcess={onProcess}
+          footer="阶段按实际调用顺序实时出现；审查未通过会先记录失败/意见，再进入修正，不会直接跳到写开场。"
+        />
+      </div>
+    )
+  }
   return (
     <div className="mx-auto max-w-3xl">
       <p className="text-[11px] tracking-[0.3em] text-amber-300/70">DIFFICULTY</p>
@@ -149,7 +186,7 @@ export function DifficultySelect() {
       </div>
       <button type="button" disabled={busy || !picked} onClick={() => picked && void chooseDifficulty(picked)}
         className="mt-6 w-full rounded-xl bg-violet-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-40">
-        {busy ? (stageLabel || '正在生成案件真相…') : '进入案件'}
+        进入案件
       </button>
     </div>
   )

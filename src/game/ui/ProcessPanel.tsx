@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useV4Store, type ProcessEntry } from '../store'
 import { formatOutputForDisplay, formatReasoningForDisplay, formatRequestForDisplay, formatToolCallsForDisplay } from '../governance/journal'
 import { TOOL_DEFS } from '../engine/tool-defs'
@@ -133,12 +133,29 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
   const session = useV4Store((s) => s.session)
   const streamText = useV4Store((s) => s.streamText)
   const thinkingStream = useV4Store((s) => s.thinkingStream)
+  const toolStream = useV4Store((s) => s.toolStream)
+  const streamStage = useV4Store((s) => s.streamStage)
   const busy = useV4Store((s) => s.busy)
   const scrollRef = useRef<HTMLDivElement>(null)
   const entries = useMemo(() => process.slice().sort((a, b) => a.startedAt - b.startedAt), [process])
   const turnStats = useMemo(() => latestTurnStats(entries), [entries])
   const running = entries.find((entry) => entry.status === 'running')
   const ended = !!session.state.ending
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const lastRunningId = useRef<string | null>(null)
+
+  // 新阶段自动展开，旧阶段自动收起；用户手动点开的条目不会被后续阶段覆盖。
+  useEffect(() => {
+    if (!running?.id || running.id === lastRunningId.current) return
+    const previous = lastRunningId.current
+    lastRunningId.current = running.id
+    setExpanded((current) => {
+      const next = { ...current }
+      if (previous) next[previous] = false
+      next[running.id] = true
+      return next
+    })
+  }, [running?.id])
 
   useEffect(() => {
     if (!open) return
@@ -147,13 +164,18 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
   }, [open, entries.length, running?.id])
 
   if (!open) return null
+
+  function toggle(id: string, openNow: boolean) {
+    setExpanded((current) => ({ ...current, [id]: !openNow }))
+  }
+
   return (
     <div className="fixed inset-0 z-[58] flex justify-end bg-black/35 backdrop-blur-[2px]" onClick={onClose}>
       <aside className="flex h-full w-full max-w-[480px] flex-col border-l border-slate-700/80 bg-slate-950/95 shadow-2xl" onClick={(event) => event.stopPropagation()}>
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
           <div>
             <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100"><Icon name="scroll" size={16} className="text-violet-300" />推理过程</h2>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">按发生顺序展示阶段；发送给模型的输入、工具 Schema、模型思考、工具调用、模型回复分别是独立条目，默认折叠，展开可能剧透。</p>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">按发生顺序展示阶段；点击左侧节点或标题可收起整轮。失败调用会保留为独立条目，重试不会覆盖。发送给模型的输入、工具 Schema、模型思考、工具调用、模型回复分别是独立条目，默认折叠，展开可能剧透。</p>
             {turnStats && (
               <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-[10px] leading-5 text-slate-400">
                 本轮请求+输出 <span className="font-semibold text-slate-200">{turnStats.stats.total} 字符</span>
@@ -176,21 +198,34 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
               const outputText = call ? formatOutputForDisplay(call) : ''
               const toolCallsText = call ? formatToolCallsForDisplay(call) : ''
               const metadata = call ? callMetaLabel(call) : ''
+              const isOpen = expanded[entry.id] ?? isRunning
               return (
                 <li key={entry.id} className="relative pl-9">
-                  <span className={cx('absolute left-1.5 top-2 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950', isRunning ? 'border-violet-400/60 text-violet-200' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}>
+                  <button
+                    type="button"
+                    onClick={() => toggle(entry.id, isOpen)}
+                    aria-expanded={isOpen}
+                    title={isOpen ? '收起本轮' : '展开本轮'}
+                    className={cx('absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', isRunning ? 'border-violet-400/60 text-violet-200' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}
+                  >
                     <Icon name={STAGE_ICON[entry.stage] ?? 'sparkles'} size={13} />
-                  </span>
+                  </button>
                   <div className={cx('rounded-xl border bg-slate-900/50', isRunning ? 'border-violet-500/30' : 'border-slate-800/80')}>
-                    <div className="flex flex-wrap items-center gap-2 px-3 pt-2.5">
-                      <span className="text-[12px] font-medium text-slate-200">{labelOf(entry)}</span>
-                      <span className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', meta.className)}>{meta.text}</span>
-                      {isRunning && <ElapsedTime startedAt={entry.startedAt} className="text-[9px] text-violet-300/80" />}
-                      {entry.durationMs != null && <span className="text-[9px] tabular-nums text-slate-600">{durationLabel(entry)}</span>}
-                      {entry.call && <span className="text-[9px] tabular-nums text-slate-600">{callCharsLabel(entry.call)}</span>}
-                      {entry.tools?.length ? <span className="text-[9px] text-slate-500">工具：{entry.tools.join(' / ')}</span> : null}
+                    <div className="flex items-start gap-2 px-3 pt-2.5">
+                      <button type="button" onClick={() => toggle(entry.id, isOpen)} className="min-w-0 flex-1 text-left">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[12px] font-medium text-slate-200">{labelOf(entry)}</span>
+                          <span className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', meta.className)}>{meta.text}</span>
+                          {isRunning && <ElapsedTime startedAt={entry.startedAt} className="text-[9px] text-violet-300/80" />}
+                          {entry.durationMs != null && <span className="text-[9px] tabular-nums text-slate-600">{durationLabel(entry)}</span>}
+                          {entry.call && <span className="text-[9px] tabular-nums text-slate-600">{callCharsLabel(entry.call)}</span>}
+                          {entry.tools?.length ? <span className="text-[9px] text-slate-500">工具：{entry.tools.join(' / ')}</span> : null}
+                        </div>
+                        {entry.note ? <div className="mt-1 text-[9px] text-amber-300/80">{entry.note}</div> : null}
+                      </button>
+                      <span className="shrink-0 pt-0.5 text-[9px] text-slate-600">{isOpen ? '▴ 收起' : '▾ 展开'}</span>
                     </div>
-                    <div className="px-3 pb-3 pt-2">
+                    {isOpen && <div className="px-3 pb-3 pt-2">
                       {entry.status === 'failed' && (
                         <div className="mb-2 rounded-lg border border-red-500/25 bg-red-500/5 px-2.5 py-2 text-[10px] leading-5 text-red-200">
                           <div className="font-semibold text-red-300">调用失败</div>
@@ -212,11 +247,16 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                             <TraceItem title="工具 Schema" meta={entry.tools.join(' / ') + ' · ' + (stats?.tools ?? 0) + ' 字符'} text={toolSchemaText(entry.tools)} />
                           ) : null}
                           {isRunning ? (
-                            <>
-                              {thinkingStream ? <TraceItem title="模型思考（生成中）" meta={thinkingStream.length + ' 字符'} text={thinkingStream} /> : null}
-                              {streamText ? <TraceItem title="模型回复（生成中）" meta={streamText.length + ' 字符'} text={streamText} /> : null}
+                            entry.stage === streamStage ? (
+                              <>
+                                {thinkingStream ? <TraceItem title="模型思考（生成中）" meta={thinkingStream.length + ' 字符'} text={thinkingStream} /> : null}
+                                {toolStream ? <TraceItem title="工具参数（生成中）" meta={toolStream.length + ' 字符'} text={toolStream} /> : null}
+                                {streamText ? <TraceItem title="模型回复（生成中）" meta={streamText.length + ' 字符'} text={streamText} defaultOpen /> : null}
+                                <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 px-2.5 py-2 text-[10px] text-violet-300">等待模型返回；输入内容已经可以展开查看。</div>
+                              </>
+                            ) : (
                               <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 px-2.5 py-2 text-[10px] text-violet-300">等待模型返回；输入内容已经可以展开查看。</div>
-                            </>
+                            )
                           ) : (
                             <>
                               {reasoningText.trim() ? <TraceItem title="模型思考" meta={reasoningText.length + ' 字符'} text={reasoningText} /> : null}
@@ -231,7 +271,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                       {!call && isRunning && <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 px-2.5 py-2 text-[10px] text-violet-300">请求正在构造，稍后可以展开查看。</div>}
                       {!isRunning && call && !canReveal(entry, ended) && <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 text-[10px] leading-5 text-amber-200/80">裁决已返回，等待你在确认卡确认；判定内容在结算前不会展示。</p>}
                       {!isRunning && !call && <p className="text-[10px] text-slate-600">未保留该阶段的调用明细。</p>}
-                    </div>
+                    </div>}
                   </div>
                 </li>
               )

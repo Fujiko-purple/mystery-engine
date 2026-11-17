@@ -85,11 +85,28 @@ export interface GameSession {
   journal: GameJournal
 }
 
+export interface StageResult {
+  status?: 'done' | 'failed'
+  /** 程序侧备注（例如审查未通过、使用正文兜底），不是模型调用错误。 */
+  note?: string
+  error?: string
+}
+
 export interface GameCallbacks extends CallHooks {
   /** 当前阶段变化（用于 UI 在长生成时显示进度） */
   onStage?: (stage: string) => void
+  /** 阶段在模型调用之后被程序判定为完成/失败；用于实时修正过程面板状态。 */
+  onStageResult?: (stage: string, result: StageResult) => void
   /** State-Sync 补全时的额外调用可见性 */
   onStateSync?: (info: { issues: string[]; used: boolean }) => void
+}
+
+function reportStage(callbacks: GameCallbacks, stage: string, result: StageResult): void {
+  try {
+    callbacks.onStageResult?.(stage, result)
+  } catch (error) {
+    console.warn('[v4] onStageResult 回调失败：', error instanceof Error ? error.message : error)
+  }
 }
 
 
@@ -462,7 +479,12 @@ export async function requestSceneOptions(
       genreHint: String(raw.genreHint ?? '').trim(),
     }
   }).filter((item) => item.caseName && item.sceneName && item.sceneDesc)
-  if (scenes.length !== 3) throw new Error('场景生成必须恰好返回 3 个有效候选')
+  if (scenes.length !== 3) {
+    const message = '场景生成必须恰好返回 3 个有效候选'
+    reportStage(callbacks, 'scene_generate', { status: 'failed', error: message })
+    throw new Error(message)
+  }
+  reportStage(callbacks, 'scene_generate', { status: 'done', note: '候选 ' + scenes.length + ' 份' })
   logFlow(session, 'scene_generate', 'done', { count: scenes.length })
   session.state = {
     ...session.state,
@@ -644,9 +666,11 @@ export async function generateBlueprint(
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       blueprint = await generateBlueprintOnce(session, difficulty, callbacks, errors)
+      reportStage(callbacks, 'truth_generate', { status: 'done', note: '第 ' + (attempt + 1) + ' 次提交通过结构校验' })
       break
     } catch (error) {
       errors = error instanceof Error ? error.message : String(error)
+      reportStage(callbacks, 'truth_generate', { status: 'failed', error: errors })
     }
   }
   if (!blueprint) throw new Error('真相生成连续失败：' + errors)
@@ -654,9 +678,20 @@ export async function generateBlueprint(
   // 会把本来可救的案件直接判死。这里改为 review + revise 最多两轮（共 3 次审查）。
   for (let revise = 0; revise < 3; revise++) {
     const review = await reviewBlueprint(session, blueprint, difficulty, callbacks)
+    reportStage(callbacks, 'truth_review', {
+      status: 'done',
+      note: review.pass ? '审查通过' : '审查未通过，进入修正',
+    })
     if (review.pass) break
     if (revise === 2) throw new Error('真相审查连续未通过：' + review.advice.slice(0, 500))
-    blueprint = await reviseBlueprint(session, blueprint, review.advice, difficulty, callbacks)
+    try {
+      blueprint = await reviseBlueprint(session, blueprint, review.advice, difficulty, callbacks)
+      reportStage(callbacks, 'truth_revise', { status: 'done', note: '第 ' + (revise + 1) + ' 次修正完成' })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      reportStage(callbacks, 'truth_revise', { status: 'failed', error: message })
+      throw error
+    }
   }
   session.blueprint = blueprint
   const caseInstanceId = id('case')
@@ -736,7 +771,10 @@ export async function startGame(
     }
   }
   const body = String(args.body ?? '').trim()
-  if (!body) throw new Error('start_game.body 不能为空')
+  if (!body) {
+    reportStage(callbacks, 'opening', { status: 'failed', error: 'start_game.body 不能为空' })
+    throw new Error('start_game.body 不能为空')
+  }
   const options = Array.isArray(args.options) ? args.options.map((item) => String(item ?? '').trim()).filter(Boolean) : []
   if (options.length === 0) options.push('观察四周', '询问在场的人', '检查最近异常的地方')
   const beforeOpening = cloneState(session.state)
@@ -786,6 +824,7 @@ export async function startGame(
     stateBefore: beforeOpening,
     stateAfter: session.state,
   })
+  reportStage(callbacks, 'opening', { status: 'done' })
   return session.state
 }
 

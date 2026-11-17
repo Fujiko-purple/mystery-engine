@@ -4,7 +4,6 @@ import { useShellStore } from './shell-store'
 import { ModelSwitcher } from './ModelSwitcher'
 import { Icon } from '../../ui/Icon'
 import type { SettingsTab } from './SettingsModal'
-import { ElapsedTime } from './ElapsedTime'
 
 const SettingsModal = lazy(() => import('./SettingsModal').then((module) => ({ default: module.SettingsModal })))
 
@@ -77,29 +76,6 @@ export function ErrorBanner() {
       <div className="flex shrink-0 items-center gap-2">
         {retry && <button type="button" onClick={() => { void retry() }} className="rounded border border-red-400/40 px-2 py-1 text-xs text-red-200 hover:bg-red-500/15">重试</button>}
         <button type="button" onClick={clear} className="text-xs text-red-400 underline">关闭</button>
-      </div>
-    </div>
-  )
-}
-
-export function Thinking() {
-  const busy = useV4Store((s) => s.busy)
-  const stageLabel = useV4Store((s) => s.stageLabel)
-  const thinking = useV4Store((s) => s.thinkingStream)
-  const process = useV4Store((s) => s.process)
-  const [open, setOpen] = useState(false)
-  if (!busy) return null
-  const running = [...process].reverse().find((entry) => entry.status === 'running') ?? null
-  return (
-    <div data-v4-busy="1" className="mb-4 rounded-xl bg-gradient-to-r from-violet-500/40 via-slate-700/20 to-amber-500/20 p-px">
-      <div className="rounded-[11px] bg-slate-950/95 p-3">
-        <button type="button" onClick={() => setOpen((value) => !value)} className="flex w-full items-center gap-2 text-left text-xs text-violet-300 transition hover:text-violet-200">
-          <span className="relative flex h-2 w-2 shrink-0"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-violet-400 opacity-60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-violet-400" /></span>
-          <Icon name="brain" size={14} className="shrink-0 text-violet-400" />{stageLabel || '正在推演…'}
-          <ElapsedTime startedAt={running?.startedAt} className="rounded bg-violet-500/10 px-1 text-[10px] text-violet-300/80" />
-          <span className="ml-auto shrink-0 text-violet-400/60">{open ? '▴ 收起' : '▾ 查看推理'}</span>
-        </button>
-        {open && <div className="paper-texture mt-2 max-h-44 overflow-y-auto whitespace-pre-wrap rounded-lg border border-violet-500/20 bg-slate-900/60 p-3 text-xs leading-relaxed text-slate-400">{thinking}</div>}
       </div>
     </div>
   )

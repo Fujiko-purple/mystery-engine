@@ -36,8 +36,10 @@ const upstream = createServer((req, res) => {
     res.write('data: [DONE]\n\n')
     res.end()
   }
-  // 第一次故意慢一点，给「生成过程中打开过程面板」留窗口。
+  // 第一次故意慢一点，给「生成过程中打开过程面板」留窗口；
+  // 换一批也慢一点，验证它同样在内容区显示进度卡而不是顶部横幅。
   if (calls === 1) setTimeout(write, 5000)
+  else if (calls === 3) setTimeout(write, 1500)
   else write()
 })
 await new Promise<void>((resolve) => upstream.listen(7998, '127.0.0.1', resolve))
@@ -84,15 +86,33 @@ try {
   await browser.shoot(join(outDir, '02-after-retry.png'))
   const ok = await browser.evaluate<boolean>('document.body.innerText.includes("选择一份卷宗")')
 
+  // 换一批：同样在内容区显示进度卡，不再出现顶部横条。
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "换一批"); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("正在重新抽取三份卷宗")'), 10_000, '等待换一批进度卡')
+  const rerollText = await browser.evaluate<string>('document.body.innerText')
+  const rerollCard = rerollText.includes('正在重新抽取三份卷宗') && !rerollText.includes('查看推理')
+  await browser.shoot(join(outDir, '02b-reroll-progress.png'))
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("选择一份卷宗")'), 20_000, '等待换一批完成')
+
   // 完成后重新打开过程面板，确认输入/工具 Schema/思考/工具调用/回复是独立条目。
   await browser.click('button[title*="推理过程"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("生成场景候选")'), 10_000, '等待完成后的过程面板')
+  // 完成阶段默认折叠：先展开，才能看到内部的独立条目。
+  const collapsed = await browser.evaluate<boolean>('(() => { const cards = [...document.querySelectorAll("aside li")].filter((li) => (li.textContent || "").includes("生成场景候选")); if (cards.length === 0) return false; for (const card of cards) { const button = card.querySelector("button[aria-expanded=false]"); if (button) button.click(); } return true })()')
+  await sleep(300)
   const detailText = await browser.evaluate<string>('document.body.innerText')
   const separateItems = ['发送给模型', '工具 Schema', '模型思考', '工具调用', '模型回复'].every((label) => detailText.includes(label))
+  // 再点左侧节点收起整轮，确认节点本身就是折叠开关。
+  const collapsedAgain = await browser.evaluate<boolean>('(() => { const cards = [...document.querySelectorAll("aside li")].filter((li) => (li.textContent || "").includes("生成场景候选")); let clicked = 0; for (const card of cards) { const buttons = [...card.querySelectorAll("button[aria-expanded=true]")]; for (const button of buttons) { button.click(); clicked++ } } return clicked > 0 })()')
+  await sleep(200)
+  const collapsedText = await browser.evaluate<string>('document.body.innerText')
+  const nodeCollapses = collapsedAgain && !collapsedText.includes('调用信息（不发给模型）')
+  await browser.evaluate<boolean>('(() => { const cards = [...document.querySelectorAll("aside li")].filter((li) => (li.textContent || "").includes("生成场景候选")); for (const card of cards) { const button = card.querySelector("button[aria-expanded=false]"); if (button) button.click(); } return true })()')
+  await sleep(200)
   await browser.shoot(join(outDir, '03-separated-items.png'))
 
-  console.log(JSON.stringify({ ok, calls, hasRetry, runningRequestVisible, lobbySpinner, separateItems, shots: outDir }, null, 2))
-  if (!ok || !runningRequestVisible || !lobbySpinner || !separateItems) process.exit(1)
+  console.log(JSON.stringify({ ok, calls, hasRetry, runningRequestVisible, lobbySpinner, rerollCard, separateItems, collapsed, nodeCollapses, shots: outDir }, null, 2))
+  if (!ok || !runningRequestVisible || !lobbySpinner || !rerollCard || !separateItems || !collapsed || !nodeCollapses) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

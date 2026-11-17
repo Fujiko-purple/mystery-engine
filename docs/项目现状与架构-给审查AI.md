@@ -553,7 +553,7 @@ content/constraint-packs/
 - 每个 LLM 调用记录 JournalCall：turnId、stage、promptId、model、startedAt、durationMs、ok、tools、tokenUsage、request/response、attempt。
 - 每个可复盘步骤记录 JournalTurn：turnId、turnNumber、stepType、action、body、options、stateDiff、ending。
 - 非 LLM 事件记录 JournalEvent：scene_select、difficulty_select、confirm_claim、branch、archive。
-- 过程面板按 turnId 归并，展示阶段、耗时、失败/重试、调用明细；没有 Journal 时回退 transcript 时间线。
+- 过程面板按发生顺序展示阶段；阶段在调用开始时实时落条目，完成/失败保留，点节点图标或标题可收起整轮；展开后按「发送给模型 / 工具 Schema / 模型思考 / 工具参数 / 工具调用 / 模型回复」拆分，运行中正文从工具参数 body 流式解码。没有 Journal 时回退 transcript 时间线。
 
 ---
 
@@ -594,7 +594,7 @@ content/constraint-packs/
 
 - npm run typecheck:all：通过。
 - npm test：15 个 V4 测试脚本全部通过 / 0 失败。
-- npm run build：通过；设置页拆包后主包约 476 KB，设置 chunk 约 80 KB，构建时已无 >500 KB 警告。
+- npm run build：通过；主包约 488 KB，设置 chunk 约 80 KB，构建时已无 >500 KB 警告。
 
 ### 11.2 真实模型 E2E
 
@@ -604,7 +604,8 @@ content/constraint-packs/
 - 浏览器终局 UI：错误主张走通「结论有误」ending 卡与后日谈（`screenshots/v4-live-verdict-2026-11-17T19-31-12-757Z/`）。
 - 浏览器故障注入（`scripts/game-live-fault.ts`）：断网端点与模拟上游 500 均能显示错误、状态回滚、刷新后恢复 opening fixture，`ok=true`。
 - 浏览器面板 smoke（`scripts/game-live-panels.ts`）：过程面板、档案面板、时间线分支均可打开，`ok=true`（`screenshots/v4-live-panels-*`）；过程面板展开可见 system/历史/本轮消息、工具 Schema 与字符数。
-- 场景生成错误重试（`scripts/game-live-retry.ts`）：伪造模型只返回 2 个候选 → 错误横幅「重试」→ 第二次 3 个候选 → 场景选择，`ok=true`；生成中大厅卡片转圈/计时；过程面板将发送给模型、工具 Schema、模型思考、工具调用、模型回复拆成独立条目，调用元信息单独标注；scene_generate 只发 scene-protocol。
+- 场景生成错误重试（`scripts/game-live-retry.ts`）：伪造模型只返回 2 个候选 → 错误横幅「重试」→ 第二次 3 个候选 → 场景选择，`ok=true`；生成中大厅卡片转圈/计时；换一批也在内容区显示进度卡；失败记录保留、重试新增条目；过程面板阶段节点可展开/收起，独立条目与调用元信息标注正确；scene_generate 只发 scene-protocol。
+- 生成进度/流式回归（`scripts/game-live-stream.ts`）：真相生成 → 审查 FAIL → 修正真相 → 审查 PASS → 写开场逐阶段实时推进；审查阶段过程面板已记录生成真相；写开场与行动回合正文流式上屏；`truthRecordedWhileReviewing=true`、`reviseRecorded=true`、`streamingBodyVisible=true`、`actionStreamingVisible=true`。
 - 25 回合长局 + Turn 3 分支：两次尝试均在蓝图阶段超过 9 分钟未返回，已停止，**不计为通过**；这是端点/长生成问题，不是已签收结果。
 - 报告：logs/e2e-final/v4-regression-2026-11-18.json。
 - 历史通过：多 NPC 凶案 win/lose、0 NPC 日常 win、单 NPC 激怒后转物证 win、社交崩盘 social_fail、25 回合长局 + Turn 3 分支隔离。

@@ -14,6 +14,7 @@
 
 import { getLlmConfig, getLlmStageParams, type LlmConfig, type LlmProfile } from '../../config'
 import { logChat, traceAppend } from '../../log'
+import { createBodyStreamExtractor, type BodyStreamExtractor } from './stream-extract'
 
 /** OpenAI 兼容的 function 工具格式（V4 自有，不依赖旧 engine/tool-def 或 tools 注册表） */
 export interface LlmTool {
@@ -94,6 +95,14 @@ interface ChatOptions {
 export interface StreamCallbacks {
   onReasoning?: (delta: string) => void
   onText?: (delta: string) => void
+  /**
+   * 工具调用参数流中根字段 body 的正文增量。
+   * 叙事阶段通常把正文放在 submit_turn/start_game 的 body 参数里，
+   * 不接这个回调的话，工具参数只有在整次调用结束后才可见。
+   */
+  onToolText?: (delta: string) => void
+  /** 工具调用参数累计原文（过程面板“工具参数（生成中）”用，不进入模型上下文） */
+  onToolArgs?: (argsText: string, toolName?: string) => void
   /** 本轮工具调用(用于游玩记录,排查 AI 是否漏调工具) */
   onTools?: (tools: Array<{ name: string; args: Record<string, unknown> }>) => void
 }
@@ -296,6 +305,8 @@ async function chatStreamOpenAi(
   let finishReason: string | undefined
   // 流式工具调用:按 index 增量拼接
   const toolCalls: NonNullable<LlmMessage['tool_calls']> = []
+  // 每个 tool call 独立提取 body 正文字段，边生成边推给 UI。
+  const bodyExtractors = new Map<number, BodyStreamExtractor>()
 
   // 处理一条 SSE data 负载(循环内与循环后冲刷共用)
   const handlePayload = (payload: string) => {
@@ -325,7 +336,21 @@ async function chatStreamOpenAi(
         if (!toolCalls[idx]) toolCalls[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } }
         if (tc.id) toolCalls[idx].id = tc.id
         if (tc.function?.name) toolCalls[idx].function.name = tc.function.name
-        if (tc.function?.arguments) toolCalls[idx].function.arguments += tc.function.arguments
+        if (tc.function?.arguments) {
+          toolCalls[idx].function.arguments += tc.function.arguments
+          // 叙事正文藏在工具参数 body 里；这里边拼接边解码，让主故事流和过程面板
+          // 在模型还没写完整个 JSON 时就能看到正文。
+          let extractor = bodyExtractors.get(idx)
+          if (!extractor) {
+            extractor = createBodyStreamExtractor()
+            bodyExtractors.set(idx, extractor)
+          }
+          const bodyDelta = extractor.push(tc.function.arguments)
+          if (bodyDelta) callbacks.onToolText?.(bodyDelta)
+          callbacks.onToolArgs?.(toolCalls[idx].function.arguments, toolCalls[idx].function.name || undefined)
+        } else if (tc.function?.name) {
+          callbacks.onToolArgs?.(toolCalls[idx].function.arguments, toolCalls[idx].function.name)
+        }
       }
     }
   }
@@ -353,6 +378,10 @@ async function chatStreamOpenAi(
   // SSE 丢失(truncated 检测失效,半截正文被误判为完整)
   buffer += decoder.decode()
   flush()
+  for (const extractor of bodyExtractors.values()) {
+    const tail = extractor.finish()
+    if (tail) callbacks.onToolText?.(tail)
+  }
 
   const completed = toolCalls.filter((tc) => tc.id && tc.function.name)
   return {

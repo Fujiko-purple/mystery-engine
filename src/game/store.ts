@@ -33,6 +33,7 @@ import type { TurnCheckpoint } from './domain/checkpoint'
 import type { GameCallbacks } from './runtime/game-controller'
 import type { JournalCall } from './governance/journal'
 import { getJournalStorageError, saveGameJournal } from './runtime/journal-store'
+import { extractStringField } from './runtime/stream-extract'
 import { createAiOperation, type AiOperation } from './runtime/ai-operation'
 
 export interface ProcessEntry {
@@ -45,6 +46,8 @@ export interface ProcessEntry {
   durationMs?: number
   tools?: string[]
   call?: JournalCall
+  /** 程序侧阶段结果备注（例如「审查未通过，进入修正」），不是模型错误。 */
+  note?: string
   /** 失败原因；当前进程内失败条目可重试。 */
   error?: string
   /** 重新执行产生该失败的操作；持久化恢复的旧记录没有这个函数。 */
@@ -69,7 +72,13 @@ interface StoreState {
   error: string | null
   thinkingStream: string
   streamText: string
+  /** 流式工具参数原文（过程面板展示用，不是模型正文） */
+  toolStream: string
+  /** 当前正在流式输出的阶段；阶段切换时清空上一段流式文本 */
+  streamStage: string | null
   stageLabel: string
+  /** 本轮 AI 操作开始时间；生成进度 UI 用它圈定本轮阶段条目 */
+  busyStartedAt: number | null
   pendingUnderstanding: PendingUnderstanding | null
   truthView: TruthRevealView | null
   checkpoints: TurnCheckpoint[]
@@ -206,12 +215,16 @@ export const useV4Store = create<StoreState>((set, get) => {
     operation?: AiOperation,
   ): Promise<void> {
     if (get().busy) return
+    const startedAt = Date.now()
     set((state) => ({
       busy: true,
+      busyStartedAt: startedAt,
       error: null,
       lastOperation: operation ?? state.lastOperation,
       thinkingStream: '',
       streamText: '',
+      toolStream: '',
+      streamStage: null,
       stageLabel: '准备中…',
       process: state.process.map((entry) => entry.status === 'running' ? { ...entry, status: 'failed' as const, endedAt: Date.now() } : entry),
     }))
@@ -219,16 +232,52 @@ export const useV4Store = create<StoreState>((set, get) => {
     const callbacks: GameCallbacks = {
       onText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
       onReasoning: (delta) => set((state) => ({ thinkingStream: state.thinkingStream + delta })),
-      onStage: (stage) => set((state) => ({
-        stageLabel: stageLabelOf(stage),
-        process: [...state.process, {
-          id: stage + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-          stage,
-          label: stageLabelOf(stage),
-          status: 'running' as const,
-          startedAt: Date.now(),
-        }],
-      })),
+      onToolText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
+      // onToolText 是增量回调；这里再从累计参数提取一次作为兜底，
+      // 避免不同 provider 的 tool_call SSE 分片方式导致正文流不出来。
+      onToolArgs: (argsText) => set(() => {
+        const body = extractStringField(argsText, 'body')
+        return {
+          toolStream: argsText,
+          ...(body !== null ? { streamText: body } : {}),
+        }
+      }),
+      onStage: (stage) => set((state) => {
+        // state_sync 是行动后的补丁调用，不应把刚流出来的正文清掉；
+        // 其余阶段切换时清空上一阶段的流式文本，避免过程面板把上一阶段的
+        // 工具参数/正文错挂到当前阶段。
+        const auxiliary = stage === 'state_sync'
+        const hasRunningSameStage = state.process.some((entry) => entry.status === 'running' && entry.stage === stage)
+        // 同阶段重试（上一轮已失败）也要清空，避免新条目录到上一轮的参数。
+        const reset = !auxiliary && (state.streamStage !== stage || !hasRunningSameStage)
+        return {
+          stageLabel: stageLabelOf(stage),
+          ...(auxiliary ? {} : { streamStage: stage }),
+          ...(reset ? { streamText: '', thinkingStream: '', toolStream: '' } : {}),
+          process: [...state.process, {
+            id: stage + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            stage,
+            label: stageLabelOf(stage),
+            status: 'running' as const,
+            startedAt: Date.now(),
+          }],
+        }
+      }),
+      onStageResult: (stage, result) => set((state) => {
+        const entries = [...state.process]
+        for (let i = entries.length - 1; i >= 0; i--) {
+          if (entries[i].stage !== stage) continue
+          entries[i] = {
+            ...entries[i],
+            ...(result.status ? { status: result.status } : {}),
+            ...(result.error !== undefined ? { error: result.error } : {}),
+            ...(result.note !== undefined ? { note: result.note } : {}),
+            ...(result.status === 'failed' ? { endedAt: entries[i].endedAt ?? Date.now() } : {}),
+          }
+          break
+        }
+        return { process: entries }
+      }),
       onStateSync: () => set({}),
       onCallStart: (call) => set((state) => {
         const entries = [...state.process]
@@ -285,23 +334,26 @@ export const useV4Store = create<StoreState>((set, get) => {
       await fn(session, callbacks)
       const journalError = persistJournal(session)
       const storageError = session.store.lastStorageError ?? journalError
-      set({ ...safeSnapshot(session), busy: false, error: storageError, thinkingStream: '', streamText: '', stageLabel: '' })
+      set({ ...safeSnapshot(session), busy: false, error: storageError, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' })
     } catch (error) {
       const journalError = persistJournal(session)
       const storageError = session.store.lastStorageError ?? journalError
       const message = error instanceof Error ? error.message : String(error)
       set((state) => {
         const process = [...state.process]
+        // 失败可能发生在「模型调用已成功、程序校验才发现不合法」的阶段。
+        // 这时最后一条是 done，也必须标成失败，否则过程面板会把一次失败伪装成完成。
+        let index = -1
         for (let i = process.length - 1; i >= 0; i--) {
-          if (process[i].status === 'failed' || process[i].status === 'running') {
-            process[i] = {
-              ...process[i],
-              status: 'failed',
-              endedAt: process[i].endedAt ?? Date.now(),
-              error: message,
-              retry: operation?.retry,
-            }
-            break
+          if (process[i].startedAt >= startedAt) { index = i; break }
+        }
+        if (index >= 0) {
+          process[index] = {
+            ...process[index],
+            status: 'failed',
+            endedAt: process[index].endedAt ?? Date.now(),
+            error: message,
+            retry: operation?.retry,
           }
         }
         return {
@@ -311,6 +363,8 @@ export const useV4Store = create<StoreState>((set, get) => {
           error: storageError ? message + '；' + storageError : message,
           thinkingStream: '',
           streamText: '',
+          toolStream: '',
+          streamStage: null,
           stageLabel: '',
         }
       })
@@ -325,7 +379,10 @@ export const useV4Store = create<StoreState>((set, get) => {
     error: null,
     thinkingStream: '',
     streamText: '',
+    toolStream: '',
+    streamStage: null,
     stageLabel: '',
+    busyStartedAt: null,
     process: [],
     lastOperation: null,
     pendingUnderstanding: null,
@@ -335,7 +392,7 @@ export const useV4Store = create<StoreState>((set, get) => {
 
     init() {
       const session = newGameSession()
-      set({ ...snapshot(session), process: [], lastOperation: null, busy: false, error: null, thinkingStream: '', streamText: '', stageLabel: '' })
+      set({ ...snapshot(session), process: [], lastOperation: null, busy: false, error: null, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '', busyStartedAt: null })
     },
 
     restoreLatest() {

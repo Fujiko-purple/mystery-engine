@@ -6,7 +6,7 @@ import { initializeJournalStore } from '../runtime/journal-store'
 import { loadPromptContentFiles } from '../runtime/prompt-content'
 import { Lobby, SceneSelect, DifficultySelect } from './Screens'
 import { Game } from './Game'
-import { Hud, ErrorBanner, Thinking } from './Hud'
+import { Hud, ErrorBanner } from './Hud'
 import { VerdictModal, ReasoningModal, TimelineModal, ArchiveModal, EndingModal, RunLogModal } from './Modals'
 import { ProcessPanel } from './ProcessPanel'
 
@@ -50,10 +50,9 @@ export function App() {
     <Background wide={inGame}>
       <Hud onArchive={() => setArchiveOpen(true)} onProcess={() => setProcessOpen(true)} />
       <ErrorBanner />
-      {phase !== 'lobby' && <Thinking />}
       {phase === 'lobby' && <Lobby />}
-      {phase === 'scene-select' && <SceneSelect />}
-      {phase === 'difficulty-select' && <DifficultySelect />}
+      {phase === 'scene-select' && <SceneSelect onProcess={() => setProcessOpen(true)} />}
+      {phase === 'difficulty-select' && <DifficultySelect onProcess={() => setProcessOpen(true)} />}
       {inGame && <Game onReasoning={() => setReasoningOpen(true)} onVerdict={() => setVerdictOpen(true)} onTimeline={() => setTimelineOpen(true)} onArchive={() => setArchiveOpen(true)} onEnding={() => setEndingOpen(true)} onLog={() => setLogOpen(true)} />}
       <ReasoningModal open={reasoningOpen} onClose={() => setReasoningOpen(false)} />
       <VerdictModal open={verdictOpen} onClose={() => setVerdictOpen(false)} />
