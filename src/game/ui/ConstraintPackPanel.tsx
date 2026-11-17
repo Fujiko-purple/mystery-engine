@@ -41,6 +41,7 @@ export function ConstraintPackPanel() {
   const [activePackId, setActivePackId] = useState(() => loadActiveConstraintPackId())
   const [packFiles, setPackFiles] = useState<PackFile[]>([])
   const [newPackName, setNewPackName] = useState('')
+  const [pendingPackDelete, setPendingPackDelete] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   async function readPackFile(id: string): Promise<SceneConstraintPack | null> {
@@ -119,6 +120,16 @@ export function ConstraintPackPanel() {
     setSavedPack(content)
     setExclusionsDraft(content.exclusions.join('\n'))
     setMessage('✓ 已切换到「' + content.name + '」')
+  }
+
+  async function deletePack(): Promise<void> {
+    if (!activePackId) return
+    const ok = await deleteContentFile('constraint-packs', activePackId)
+    setPendingPackDelete(false)
+    if (!ok) { setMessage('✗ 删除约束包失败'); return }
+    saveActiveConstraintPackId('')
+    await refreshFiles()
+    setMessage('✓ 已删除约束包')
   }
 
   async function createPack(): Promise<void> {
@@ -211,6 +222,7 @@ export function ConstraintPackPanel() {
               }}
             />
           </label>
+          <button type="button" disabled={!activePackId} onClick={() => setPendingPackDelete(true)} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40">删除当前包</button>
         </div>
         {activePackId ? <div className="mt-2 text-[10px] text-slate-600">文件：content/constraint-packs/{activePackId}.json</div> : <div className="mt-2 text-[10px] text-slate-600">还没有约束包，请新建或导入。</div>}
       </section>
@@ -287,6 +299,18 @@ export function ConstraintPackPanel() {
           </section>
         </>
       ) : null}
+      {pendingPackDelete && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => setPendingPackDelete(false)}>
+          <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <h3 className="text-sm font-semibold text-slate-100">删除约束包</h3>
+            <p className="mt-2 text-xs leading-6 text-slate-400">确认删除「{pack.name || activePackId}」？对应的 JSON 文件会被移除。</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setPendingPackDelete(false)} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-400">取消</button>
+              <button type="button" onClick={() => { void deletePack() }} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500">删除</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

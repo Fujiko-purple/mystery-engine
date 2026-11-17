@@ -691,7 +691,7 @@ export function SettingsPrompts() {
               className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
             >
               <option value="default">default（内置）</option>
-              {versions.map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
+              {versions.filter((version) => version.id !== 'default').map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
             </select>
             <button type="button" disabled={activeVersion === 'default'} onClick={() => { setRenaming(true); setRenameDraft(activeVersion) }} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-slate-200 disabled:cursor-not-allowed disabled:opacity-40">重命名</button>
             <button type="button" disabled={activeVersion === 'default'} onClick={() => setPendingDelete(activeVersion)} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40">删除当前版本</button>
@@ -751,7 +751,6 @@ export function SettingsPrompts() {
         <div className="mt-1 flex items-center gap-2">
           <span className={'text-xs ' + (msg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{msg}</span>
         </div>
-        <p className="mt-1 text-[10px] text-slate-600">目录：content/prompts/{def.id}/；active.txt 指向当前版本；保存版本直接写 .md 文件。</p>
       </div>
     </div>
   )
@@ -1192,7 +1191,7 @@ export function SettingsFlow() {
                     className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none"
                   >
                     <option value="default">default（内置）</option>
-                    {promptVersions.map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
+                    {promptVersions.filter((version) => version.id !== 'default').map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
                   </select>
                 </div>
                 {promptVersions.length === 0 && (
