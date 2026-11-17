@@ -5,6 +5,7 @@ import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { buildRunJournal, formatCallForDisplay, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
+import { ConfirmDialog } from './ConfirmDialog'
 
 const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '调查中断', abandoned: '已放弃' }
 
@@ -109,6 +110,7 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   const branch = useV4Store((s) => s.branch)
   const switchBranch = useV4Store((s) => s.switchBranch)
   const [selected, setSelected] = useState<string | null>(null)
+  const [pendingBranch, setPendingBranch] = useState<{ turnId: string; title: string } | null>(null)
   const caseId = session.caseInstanceId
   const instance = caseId ? session.store.getCase(caseId) : null
   const branches = caseId ? session.store.listBranches(caseId) : []
@@ -136,7 +138,7 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
                       <span className="mt-0.5 block truncate text-[10px] text-slate-500">{item.actionSummary || '无摘要'}</span>
                       <span className="mt-0.5 block text-[9px] tabular-nums text-slate-600">turnId {item.turnId} · 证据 {Object.keys(item.gameState.discoveredEvidence).length}</span>
                     </button>
-                    <button type="button" onClick={() => { if (window.confirm('从这里新建分支？原分支会保留。')) { branch(item.turnId, '从 ' + (item.actionSummary.slice(0, 14) || '历史节点') + ' 分支'); onClose() } }} className="shrink-0 self-center rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 hover:bg-violet-500/10">从这里分支</button>
+                    <button type="button" onClick={() => setPendingBranch({ turnId: item.turnId, title: '从 ' + (item.actionSummary.slice(0, 14) || '历史节点') + ' 分支' })} className="shrink-0 self-center rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 hover:bg-violet-500/10">从这里分支</button>
                   </div>
                 ))}
               </div>
@@ -145,6 +147,15 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={Boolean(pendingBranch)}
+        title="新建分支"
+        message={pendingBranch ? '从「' + (pendingBranch.title.replace(/^从 /, '').replace(/ 分支$/, '') || '该节点') + '」新建分支？原分支会完整保留。' : ''}
+        confirmLabel="新建分支"
+        tone="primary"
+        onConfirm={() => { if (!pendingBranch) return; branch(pendingBranch.turnId, pendingBranch.title); setPendingBranch(null); onClose() }}
+        onCancel={() => setPendingBranch(null)}
+      />
     </ModalFrame>
   )
 }

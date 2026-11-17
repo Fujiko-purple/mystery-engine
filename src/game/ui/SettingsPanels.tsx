@@ -116,6 +116,7 @@ export function SettingsAppearance() {
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [pendingWallpaper, setPendingWallpaper] = useState<string | null>(null)
 
   useEffect(() => {
     void loadWallpapers()
@@ -146,8 +147,10 @@ export function SettingsAppearance() {
     }
   }
 
-  async function remove(id: string) {
-    if (!window.confirm('确定删除这张壁纸吗？')) return
+  async function remove(): Promise<void> {
+    const id = pendingWallpaper
+    if (!id) return
+    setPendingWallpaper(null)
     try {
       await deleteWallpaper(id)
       setMessage('✓ 已删除')
@@ -200,7 +203,7 @@ export function SettingsAppearance() {
                 <button
                   type="button"
                   title="删除壁纸"
-                  onClick={() => void remove(item.id)}
+                  onClick={() => setPendingWallpaper(item.id)}
                   className="absolute right-1.5 top-1.5 hidden h-6 w-6 items-center justify-center rounded bg-black/60 text-red-300 backdrop-blur group-hover:flex"
                 >
                   <Icon name="x" size={12} />
@@ -274,6 +277,13 @@ export function SettingsAppearance() {
           {theme === 'dark' ? '切换到日间' : '切换到夜间'}
         </button>
       </section>
+      <ConfirmDialog
+        open={Boolean(pendingWallpaper)}
+        title="删除壁纸"
+        message="确认删除这张壁纸？当前壁纸不会被自动替换，但会从壁纸库移除。"
+        onConfirm={() => { void remove() }}
+        onCancel={() => setPendingWallpaper(null)}
+      />
     </div>
   )
 }
@@ -443,6 +453,7 @@ export function SettingsVersions() {
   const branches = caseId ? session.store.listBranches(caseId) : []
   const currentBranch = instance && session.branchId ? instance.branches[session.branchId] : null
   const checkpoints = currentBranch?.checkpoints ?? session.checkpoints
+  const [pendingBranch, setPendingBranch] = useState<{ turnId: string; title: string } | null>(null)
   return (
     <div>
       <PanelHeader title="案件版本" desc="当前案件的分支与快照；任意快照都能开新分支，原分支保留。" icon="network" />
@@ -484,7 +495,7 @@ export function SettingsVersions() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => { if (window.confirm('从这里新建分支？原分支会保留。')) branch(item.turnId, '从 ' + (item.actionSummary.slice(0, 14) || '历史节点') + ' 分支') }}
+                      onClick={() => setPendingBranch({ turnId: item.turnId, title: '从 ' + (item.actionSummary.slice(0, 14) || '历史节点') + ' 分支' })}
                       className="shrink-0 self-center rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 transition hover:bg-violet-500/10"
                     >
                       从这里分支
@@ -496,6 +507,15 @@ export function SettingsVersions() {
           </section>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(pendingBranch)}
+        title="新建分支"
+        message={pendingBranch ? '从「' + (pendingBranch.title.replace(/^从 /, '').replace(/ 分支$/, '') || '该节点') + '」新建分支？原分支会完整保留。' : ''}
+        confirmLabel="新建分支"
+        tone="primary"
+        onConfirm={() => { if (!pendingBranch) return; branch(pendingBranch.turnId, pendingBranch.title); setPendingBranch(null) }}
+        onCancel={() => setPendingBranch(null)}
+      />
     </div>
   )
 }
