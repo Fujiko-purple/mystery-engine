@@ -1,0 +1,756 @@
+# mystery-engine 项目现状与架构说明（给外部审查 AI）
+
+> 日期：2026-11-18  
+> 代码基线：fecbe74（工作区另有用户内容文件变更，不影响下面的架构描述）  
+> 文档目的：把项目初衷、产品意图、核心思想、当前架构、真实边界、已验证事实、已知缺口一次讲清楚，交给另一个 AI 做架构审查、挑刺和优化建议。  
+> 阅读方式：先看第 0～2 节建立判断标准，再看第 3～8 节理解实现，最后按第 11～12 节逐项挑战。
+
+---
+
+## 0. 给审查 AI 的任务
+
+请重点检查：
+
+1. 当前实现是否真的符合「固定事实，不固定反应；固定边界，不固定路径；给 AI 原则，不写死细节」。
+2. 程序与 AI 的职责边界是否清楚：哪些必须由程序硬约束，哪些应该交给提示词/语义判断，哪些目前被错误地写死。
+3. 四个视图是否真的物理隔离；玩家视图是否可能提前泄露真相、未解锁证据或胜负判据。
+4. 六个工具与阶段白名单是否一致；模型是否能绕过、误解或用旧概念污染上下文。
+5. 提示词是否清晰、无冲突、无重复、无遗漏；是否存在「提示词写得很好但程序没有兜底」或「程序限制了 AI 合理自由」的地方。
+6. 约束包是否真的解决了「场景生成容易雷同 / 玩家想控制创作边界」的问题，还是引入了新的硬编码或不可控随机。
+7. State-Sync、事务回滚、分支、刷新恢复、导入导出是否在失败时仍然保持事实一致。
+8. 长局上下文、Prompt Cache、token 预算、流式正文与工具调用是否可持续。
+9. 当前文档、代码、测试、真实 E2E 之间是否有不一致。
+10. 如果要在不破坏初衷的前提下继续演进，最值得做的 3 件事是什么。
+
+输出请按 P0 / P1 / P2 分级，尽量指出文件、函数、字段、触发条件，并给出最小修复建议。不要建议重新引入 AP、倒计时、自动摘要、关键词硬猜语义或把语义判断全部程序化。
+
+---
+
+## 1. 项目初衷：我们到底想做什么
+
+### 1.1 一句话
+
+做一个 **LLM 驱动、程序掌握事实主权、玩家拥有探索自由** 的文字推理游戏引擎，而不是一个让 AI 同时负责写故事、记状态、算数值、判胜负的聊天壳。
+
+### 1.2 最早的问题
+
+前期版本和常见 LLM 文字游戏有几个共同硬伤：
+
+- 用 AP / 行动点 / 倒计时制造压力，玩家不敢自由探索，变成资源管理。
+- 让 AI 在正文里顺带维护状态，数值、线索、选项经常漂移。
+- 工具碎片化，模型一轮调很多工具，漏一个就报错或重抽。
+- 上下文里塞满旧工具 JSON、旧选项、旧状态快照，长局越来越脏，Prompt Cache 失效。
+- 为了塞进上下文做有损摘要，玩家的历史被压缩掉，复盘失真。
+- 真相、玩家视图、裁判视图没有物理隔离，容易剧透或让叙事 AI 看到胜负判据。
+- 线索发现靠关键词/正则硬猜玩家意思，或者靠 AI 文本相似度自动解锁，既不稳定也不尊重语义。
+- 失败就封死，玩家只能重开，不能从关键回合分支重探。
+
+### 1.3 我们想要的核心体验
+
+1. **无探索焦虑**：没有 AP、没有倒计时、没有步数压力。追问、闲聊、反复查证、走弯路都正常。
+2. **行为有代价，但代价不是资源**：只有无据污蔑、暴力威胁、破坏现场、被拒绝后死缠等明确踩线行为才提高全局 Risk；常规探索、移动、基于已发现证据的质疑不扣 Risk。
+3. **随时试探、随时定案**：玩家可以拿证据质问/诈唬 NPC，失败只吃瘪、关系恶化，不结束游戏；也可以随时发起终局裁决。
+4. **绝不剧透**：玩家界面不显示「还差几条关键证据」「你死锁了」；未触发对应 accessPath 前，不得通过 NPC、旁白、巧合或物品描述泄露真相。
+5. **失败不封死**：可以从任意历史快照分支重探，也可以选择揭晓完整真相复盘。
+6. **多形态**：本格凶案、悬疑谜案、日常轻推理；0 NPC、单 NPC、多 NPC、多地点都成立；日常案不能出现「凶手」「命案」等出戏词。
+7. **可复盘**：每次 LLM 调用、每回合、每个状态变化、每个分支都有唯一 turnId；人话运行记录优先，原始 JSON 退居次级。
+
+### 1.4 不是什么
+
+- 不是无约束自由聊天机器人。
+- 不是资源管理/数值养成游戏。
+- 不是靠关键词或正则硬猜玩家语义的文本解析器。
+- 不是单线视觉小说。
+- 不是多人实时对战。
+- 不是让 AI 直接改状态、改胜负、改证据的「AI 说了算」系统。
+
+---
+
+## 2. 核心思想
+
+### 2.1 三句话
+
+- **固定事实，不固定反应。**
+- **固定边界，不固定路径。**
+- **给 AI 原则，不写死细节。**
+
+### 2.2 职责三分
+
+| 角色 | 拥有的权力 | 不拥有的权力 |
+|---|---|---|
+| 程序 | 状态、事实、阶段、证据 ID、Risk 上下限、结局门槛、存档/分支、视图白名单 | 不替玩家做语义判断，不写剧情，不硬猜「这句话算不算雷同」 |
+| AI | 叙事、NPC 扮演、语言理解、语义裁决、场景/真相创作 | 不能直接改状态、不能绕过工具、不能看不该看的视图 |
+| 玩家 | 去哪、问谁、信谁、怎么试、什么时候定案 | 不能改世界事实，不能绕过程序硬边界 |
+
+一句话：**程序是事实与边界的主权者，AI 是叙事与语义的判断者，玩家是路径与态度的决定者。**
+
+### 2.3 什么必须硬，什么必须软
+
+必须由程序硬约束：
+
+- phase / 当前地点 / 已发现证据 / 笔记 / 疑点 / 结局。
+- Risk 只能不降、只能 0 或 +1、到 maxRisk 触发 social_fail。
+- 证据 ID 必须存在；解锁必须满足 accessPath 的地点/NPC/前置条件。
+- 选项数量、地点连通性、NPC ID、态度枚举、终局 minEvidenceFloor。
+- 视图字段白名单：PlayerView 绝不带 worldTruth / secret / verdictSpec / 未解锁证据。
+
+应该交给 AI / 提示词 / 玩家判断：
+
+- 这段正文是否精彩、是否像同一个人写的。
+- 两个案件是否「雷同」、套路是否重复（程序只提供 tropeFingerprint 做参考，不做语义相似度硬判）。
+- NPC 的最低态度、语气、潜台词、是否被说服。
+- 玩家主张的自然语言理解、语义裁决。
+- Risk 行为是否「明确踩线」的语义判断（程序只做数值边界和规则提示）。
+
+这是我们和「全程序化」路线的最大区别：**不要把语义问题伪装成字符串匹配问题。**
+
+---
+
+## 3. 当前架构总览
+
+### 3.1 分层
+
+~~~text
+React UI（src/game/ui）
+   │  只读 PlayerView / 只调用 store 动作
+   ▼
+Zustand store（src/game/store.ts）
+   │  唯一 UI ↔ controller 桥
+   ▼
+GameController（src/game/runtime/game-controller.ts）
+   │  场景 → 蓝图 → 审查/修正 → 开局 → 回合 → 推理 → 裁决 → 后日谈
+   ├── engine/      投影、状态归约、六工具 Schema、Prompt Builder、State-Sync、蓝图校验
+   ├── domain/      纯类型、纯函数、CaseBlueprint / GameState / views / transcript / checkpoint
+   ├── runtime/     LLM 网关、事务、checkpoint、Journal、内容文件 API 客户端
+   └── prompts/     11 份默认提示词 + Markdown/代码镜像
+   ▼
+LLM / 内容文件 / 本地存储
+~~~
+
+### 3.2 依赖铁律
+
+- **domain**：零 React、零网络、零 I/O，只放类型和纯函数。
+- **engine**：投影、归约、Schema、Prompt Builder、State-Sync；不依赖 React。
+- **runtime**：唯一允许做网络、localStorage、IndexedDB、文件 API 的层。
+- **store**：UI 的唯一桥；UI 不直接改 GameState。
+- **ui**：只读 PlayerView；设置页通过 content-client 读写文件，不直接碰引擎内部状态。
+
+### 3.3 代码地图
+
+~~~text
+src/game/
+  domain/
+    blueprint.ts        CaseBlueprint / CharacterKernel / AccessPath / RiskRules / VerdictSpec
+    state.ts            GameState / NPC 四态 / 证据 / 笔记 / 疑点 / links / ending
+    views.ts            PlayerView / NarratorStaticView / NarratorTurnView / ReviewerView / JudgeView
+    transcript.ts       玩家原文 + AI 正文的纯净流水
+    checkpoint.ts       CaseInstance / Branch / TurnCheckpoint / RunManifest
+    constraint-pack.ts  约束包类型、归一化、采样、渲染
+    risk.ts             Risk 夹取
+    migrate.ts          旧档迁移工具（当前不是产品主路径）
+  engine/
+    projection.ts       L0/L1/L2/L3 白名单投影
+    state-reducer.ts    applyStartGame / applyTurnPatch / applyMindPalace / applyVerdict
+    tool-defs.ts        6 工具 JSON Schema + 阶段白名单
+    blueprint-validation.ts 结构、引用、可达性、零剧透校验
+    prompt-builder.ts   稳定 system + 干净历史 + 当前盘面 + 围栏 + 自审
+    state-sync.ts       漏调/漏填审计、补丁请求、补丁解析
+    truth-reveal.ts     失败后主动授权才可看的完整真相
+  runtime/
+    game-controller.ts  全链路编排
+    llm-http.ts         OpenAI/Anthropic 兼容 HTTP、流式、错误分类
+    llm-client.ts       V4 stage 调用、工具调用提取
+    checkpoints.ts      localStorage 案件 / 分支 / checkpoint 仓库
+    transaction.ts      回合事务快照 / 回滚
+    journal-store.ts    IndexedDB Journal + localStorage 回退
+    content-client.ts   /api/content 客户端
+    prompt-content.ts   启动时加载 active.txt 指向的提示词
+    constraint-pack-store.ts 约束包文件读写
+    history.ts          档案历史 / 套路摘要
+    ai-operation.ts     统一重试 / 重新生成元数据
+    stream-extract.ts   流式正文抽取
+  governance/
+    journal.ts          人话 RunJournal / stateDiff / 时间线
+  prompts/
+    11 份默认 Markdown + prompts.generated.ts 镜像 + ids/overrides
+  store.ts              Zustand 唯一桥
+  ui/
+    App.tsx / Hud.tsx / Game.tsx / Screens.tsx / Modals.tsx
+    ProcessPanel.tsx / SettingsModal.tsx / SettingsPanels.tsx
+    ConstraintPackPanel.tsx / ConfirmDialog.tsx / shell-store.ts
+~~~
+
+### 3.4 当前阶段
+
+- 主玩法闭环已完成。
+- 内容文件化、提示词版本、约束包管理已完成。
+- 真实模型完整链路已跑通。
+- 当前重点不是继续加机制，而是验收、提示词质量、失败恢复和文档对齐。
+
+---
+
+## 4. 领域模型与事实主权
+
+### 4.1 CaseBlueprint（不可变案件蓝图）
+
+蓝图在开局前生成并冻结，全部分支共享同一份。核心字段：
+
+- caseId / caseType / caseName / scale。
+- uiTerminology：actionLabel、targetLabel、conclusionLabel，按题材自适应。
+- premise：sceneName、sceneDesc、openingHook、initialLocationId。
+- worldTruth：summary、coreMechanism、motiveOrRootCause、timeline。
+- locations：id、name、publicDesc、hiddenDetails、connectedIds。
+- npcs：CharacterKernel（personality、secret、knowledgeScope、initialAttitude、pressureRule、relationships）+ 可选 antagonistSpec；允许空数组。
+- keyEvidence：id、title、category、evidence、pointsTo、isRedHerring、debunkedByIds、accessPaths。
+- accessPaths：sourceType（location/npc/confront/document）、sourceId、conditionText、可选 requiredLocationId / requiredNpcId / requiredEvidenceIds / allowProxy。
+- riskRules：maxRisk、protectedActions、triggers。
+- verdictSpec：target、coreConclusion、validProofPaths、minEvidenceFloor。
+- tropeFingerprint：settingTag、mechanismTag、twistTag，用于跨局避重。
+
+### 4.2 GameState（程序唯一权威状态）
+
+当前 GameState 没有 AP / maxAp / final-call。主要字段：
+
+- phase：lobby / scene-select / difficulty-select / playing / ended。
+- difficulty、sceneOptions、caseBlueprint。
+- currentLocationId、sceneName、sceneDesc、visitedLocationIds。
+- risk、maxRisk、lastRiskReason。
+- npcStates：npcId、locationId、attitude（cooperative/guarded/hostile/fled）、trust、hostility、recentNotes、met。
+- discoveredEvidence：按 evidenceId 去重；title/category/factText/discoveredAtTurnId/sources/isNew。
+- notes、suspicions、links。
+- options（纯文本，无 cost）。
+- mindPalace：mode/feedback/history。
+- turnCount、lastText、lastAction、ending。
+
+关键不变量：
+
+- Risk 只能 0 或 +1；不能下降；到 maxRisk 由 reducer 写 social_fail，单个 NPC hostile/fled 不结束游戏。
+- 证据只按 evidenceId 落库，重复发现合并 sources，不生成重复卡片。
+- 笔记和核心证据分层：notes 不参与终局判定。
+- 玩家视图和终局判据由 projection 白名单构造。
+
+### 4.3 四层视图
+
+| 层 | 给谁 | 包含 | 绝不包含 |
+|---|---|---|---|
+| L0 PlayerView | 玩家 UI | premise、uiTerminology、已去地点、公开 NPC、态度、已发现证据、notes、suspicions、links、risk/maxRisk、options、mindPalace、ending | worldTruth、未解锁证据、secret、pressureRule、hiddenDetails、verdictSpec、isRedHerring、trust/hostility |
+| L1 NarratorStaticView | 叙事 AI | worldTruth、locations（含 hiddenDetails）、NPC 完整 CharacterKernel、全部证据与 accessPaths、riskRules | verdictSpec、tropeFingerprint、Reviewer 意见、历史 options、tool JSON |
+| L1 NarratorTurnView | 叙事 AI 当前盘面 | 当前地点、risk、NPC 实时态度、已发现证据 ID+标题、未解疑点 | options、secret、未解锁证据、判据 |
+| L2 ReviewerView | 独立审查官 | 完整蓝图（含 verdictSpec）、设计契约、历史套路 | 玩家闲聊正文 |
+| L3 JudgeView | 终局裁决 | worldTruth、verdictSpec、全部已发现证据、玩家主张 | transcript 多轮闲聊、未发现证据 |
+
+投影是逐字段显式构造，不 spread 源对象。
+
+### 4.4 Transcript / checkpoint
+
+- TranscriptEntry 只保存 stepType、playerInput、narratorBody、turnId、timestamp。
+- 叙事 history 只由 transcript 生成「玩家原文 → AI 正文」成对消息；推理复盘步骤不进入叙事 history。
+- CaseInstance 用 caseInstanceId 聚合；branch 共享 blueprint；checkpoint 保存 journalSeq/stateSeq 指针，长文只存一份。
+- 任意 checkpoint 可以 fork 新分支；父分支不受影响。
+
+---
+
+## 5. 运行链路
+
+### 5.1 总览
+
+~~~text
+lobby
+ → scene_generate（set_scene_options）
+ → scene-select
+ → difficulty-select
+ → truth_generate（save_case_outline）
+ → truth_review
+      FAIL → truth_revise（save_case_outline）→ truth_review，最多 3 次审查
+      PASS → opening
+ → opening（start_game）
+ → playing
+      ├─ turn（submit_turn）
+      ├─ reasoning（feedback_mind_palace）
+      ├─ accuse（submit_verdict → 理解卡 → confirm → applyVerdict）
+      └─ risk 触顶 → social_fail → epilogue
+ → ended
+      ├─ 失败后可「揭晓完整真相」
+      └─ 任意快照可「从这里分支」
+~~~
+
+### 5.2 场景生成
+
+- 先读取档案历史 / 套路摘要，并加载当前约束包。
+- 程序采样 A/B/C 三组场景约束，渲染到 user message。
+- system = engine-skeleton + gm-rules + scene-protocol。
+- 模型只能调用 set_scene_options，返回恰好 3 个候选：caseName / sceneName / sceneDesc / genreHint。
+- 程序校验恰好 3 个有效候选，否则报错。
+- 换一批：清空上一次约束采样、把旧候选加入排除列表（只用于避重，不写档案）。
+
+### 5.3 真相生成 / 审查 / 修正
+
+- system = truth-protocol，变量填 difficulty / riskBand / tropeHistory。
+- user 里再次强调玩家选择的 caseName / sceneName / sceneDesc / 难度，并提醒零剧透、0 NPC 合法、accessPath 可达、minEvidenceFloor 上限。
+- 只允许 save_case_outline，提交完整 CaseBlueprint。
+- 程序校验：
+  - 结构、引用、地点连通、accessPath 可达、validProofPaths、minEvidenceFloor。
+  - 零剧透词警告。
+  - maxRisk 必须在难度风险带内。
+- 审查：system = truth-review，user 固定「请按七条契约审查」，不开放工具，只允许两行 PASS/FAIL + 修改意见。
+- 修正：system = truth-revise，user 固定「请提交完整修正版蓝图」，只允许 save_case_outline；最多 2 次修正（共 3 次审查）。
+- 通过后创建 CaseInstance、冻结 RunManifest，再进入 opening；不会用坏蓝图强行开局。
+
+### 5.4 原子开场
+
+- system = engine-skeleton + gm-rules + renderNarratorStatic(staticView)。
+- user = start-game-prompt，填 caseName / sceneDesc / difficulty。
+- 只允许 start_game：body、options、unlockedEvidenceIds、notes、suspicions、sceneLocationId、sceneImage。
+- 如果模型只写正文没调工具：保留正文，补一次「只调用工具」的回合；仍失败才用确定性兜底选项。
+- 程序硬校验 options 1–4、证据 ID 存在、地点存在、suspicion/note 结构。
+
+### 5.5 行动回合
+
+- system = engine-skeleton + gm-rules + action-protocol + renderNarratorStatic(staticView)。
+- history = transcript 的「玩家原文 → AI 正文」成对消息；不压缩、不截断、不夹带工具 JSON。
+- current user = renderNarratorTurn（固定 11 行盘面）+ player_action 围栏 + 极短协议。
+- 只允许 submit_turn；body 优先。
+- 如果模型只写正文没调工具：保留正文，触发 State-Sync 补结构化字段。
+- 程序硬校验：
+  - phase 必须 playing。
+  - options 最多 4 条。
+  - evidence ID 必须存在，且满足 accessPath 的地点/NPC/前置条件。
+  - 移动必须满足 connectedIds。
+  - links 端点必须可见。
+  - NPC ID/态度/trust/hostility 合法。
+  - riskDelta 只能 0 或 1；Risk 不可降。
+  - risk 到 maxRisk 时写 ending=social_fail、phase=ended，并触发后日谈。
+
+### 5.6 推理复盘
+
+- system = DEFAULT_REASONING_SYSTEM（代码常量）。
+- user = PlayerView 渲染（已发现证据、notes、suspicions、当前地点、risk）+ player_hypothesis 围栏 + reasoning-prompt 文件作为尾部协议。
+- 只允许 feedback_mind_palace；mode 只能是 complete / correct / guide。
+- 不推进 turnCount、不改变状态、不生成选项、不对照真相判对错。
+- 只引用 PlayerView 里已发现的内容；玩家提到未发现线索时按「还没入卷」处理。
+
+### 5.7 终局裁决
+
+- 玩家输入主张 + 可勾选已发现证据。
+- system = DEFAULT_JUDGE_SYSTEM + verdict-judge-prompt 文件。
+- user = renderJudgeUser：worldTruth、verdictSpec、已发现证据、玩家主张（围栏）。
+- 只允许 submit_verdict；不写后日谈、不宣布结局。
+- 程序解析 pending：targetText / conclusionText / citedEvidenceIds / unmappedQuotes / verdict / loseReasonType / reason / missingEvidenceIds。
+- 确认前只展示「系统理解你的主张」，不展示 verdict，不结算。
+- 确认时程序硬校验：
+  - citedEvidenceIds 必须全部是已发现证据。
+  - 已发现核心证据数 >= minEvidenceFloor。
+  - 不满足强制 lose_insufficient。
+  - 应用 ending，写 checkpoint、Journal，再调后日谈。
+
+### 5.8 后日谈
+
+- system = engine-skeleton + gm-rules + JSON.stringify(staticView)。
+- user = epilogue-prompt，填 outcome / endingSummary。
+- 不开放工具，只输出纯正文。
+- 失败局只写结局摘要允许披露的内容，不主动揭晓未发现真相。
+
+### 5.9 失败、重试、重新生成
+
+- 每次 AI 操作都有 lastOperation 元数据。
+- 失败条目在过程面板显示错误，可重试。
+- 行动回合可以「重新生成」：从上一回合前的 checkpoint 分叉，用同一玩家输入重跑，旧分支保留。
+- 场景生成是「换一批」，不是分支；真相生成失败只重试，成功后的真相锁定。
+- 事务层在回合前克隆 state/transcript/checkpoint 指针；网络、JSON、Schema、校验失败回滚。
+
+---
+
+## 6. 六个工具
+
+当前模型只会看到六个原子工具。旧工具的模型暴露已删除。
+
+| 工具 | 阶段 | 作用 | 关键字段 |
+|---|---|---|---|
+| set_scene_options | scene_generate | 生成 3 个场景候选 | intro、options[caseName/sceneName/sceneDesc/genreHint] |
+| save_case_outline | truth_generate / truth_revise | 提交完整 CaseBlueprint | 完整蓝图 |
+| start_game | opening | 原子开场 | body、options、unlockedEvidenceIds、notes、suspicions、sceneLocationId、sceneImage |
+| submit_turn | turn | 原子行动回合 | body、options、unlockedEvidenceIds、notes、suspicions、resolvedSuspicions、links、npcDeltas、riskDelta、sceneLocationId、sceneImage |
+| feedback_mind_palace | reasoning | 推理复盘反馈 | mode、feedback |
+| submit_verdict | accuse | 主张理解 + 语义裁决 | targetText、conclusionText、citedEvidenceIds、unmappedQuotes、verdict、loseReasonType、reason、missingEvidenceIds |
+
+工具设计原则：
+
+- body 永远第一位：先让模型写完整正文，再填结构化字段。
+- additionalProperties=false：Schema 只描述允许提交什么；语义校验在 reducer/executor。
+- 阶段白名单是硬边界：每个阶段只能调用自己的工具。
+- 旧概念（AP、cost、final-call、分散工具）不再进入提示词或工具清单。
+
+---
+
+## 7. 提示词与上下文
+
+### 7.1 11 份静态提示词
+
+当前有 11 份提示词，每份是一个阶段文件夹：
+
+| id | 阶段 | 作用 |
+|---|---|---|
+| engine-skeleton | system | GM 核心法则：状态只读、正文过程、信息不对称、NPC、Risk、注入围栏 |
+| gm-rules | system | 现实逻辑、对话优先、轻小说文风、人物尺度 |
+| scene-protocol | scene_generate | 3 个场景候选 + 约束使用规则 |
+| truth-protocol | truth_generate | 完整 CaseBlueprint 生成契约 |
+| truth-review | truth_review | 七条契约独立审查 |
+| truth-revise | truth_revise | 按审查意见定向修正 |
+| start-game-prompt | opening | 原子开场 |
+| action-protocol | turn | 行动回合原子提交 |
+| reasoning-prompt | reasoning | 思维殿堂 / 推理复盘 |
+| verdict-judge-prompt | accuse | 终局语义裁决 |
+| epilogue-prompt | epilogue | 结局后日谈 |
+
+文件结构：
+
+~~~text
+content/prompts/<promptId>/
+  default.md        内置兜底 / 默认文本
+  active.txt        当前启用版本名（例如 default 或 222）
+  <version>.md      玩家创建/导入的版本
+~~~
+
+运行时启动时读取 active.txt 指向的版本，加载到内存 cache；读取失败回退内置默认。
+
+### 7.2 每个阶段的实际组装
+
+| 阶段 | system | history | user | 工具 |
+|---|---|---|---|---|
+| scene_generate | engine-skeleton + gm-rules + scene-protocol | 无 | 历史案件 + 约束计划 + 已丢弃候选 | set_scene_options |
+| truth_generate | truth-protocol（变量填 difficulty/riskBand/tropeHistory） | 无 | 玩家选择 + 硬提醒 | save_case_outline |
+| truth_review | truth-review（变量填 blueprintJson/tropeHistory/riskBand） | 无 | 固定「请按七条契约审查」 | 无 |
+| truth_revise | truth-revise（变量填 blueprintJson/reviewAdvice/riskBand） | 无 | 固定「请提交完整修正版蓝图」 | save_case_outline |
+| opening | engine-skeleton + gm-rules + renderNarratorStatic | 无 | start-game-prompt（变量填 caseName/sceneDesc/difficulty） | start_game |
+| turn | engine-skeleton + gm-rules + action-protocol + renderNarratorStatic | 玩家原文→AI 正文成对 | renderNarratorTurn + player_action 围栏 + 极短协议 | submit_turn |
+| reasoning | DEFAULT_REASONING_SYSTEM（代码常量） | 无 | PlayerView 渲染 + player_hypothesis 围栏 + reasoning-prompt 文件 | feedback_mind_palace |
+| accuse | DEFAULT_JUDGE_SYSTEM + verdict-judge-prompt 文件 | 无 | renderJudgeUser（含玩家主张） | submit_verdict |
+| epilogue | engine-skeleton + gm-rules + JSON.stringify(staticView) | 无 | epilogue-prompt（变量填 outcome/endingSummary） | 无 |
+| state_sync | 代码常量补丁提取器 | 无 | 小 JSON payload | 无（纯文本 JSON） |
+
+### 7.3 干净上下文
+
+- 叙事 system 整局字节稳定：只由 skeleton + 静态蓝图决定，不含当前回合状态、旧 options、tool JSON。
+- history 只保留玩家原文和 AI 正文；空正文跳过；不压缩、不截断、不改写。
+- 当前盘面单独一份，固定 11 行，不随数据量膨胀。
+- player_action / player_claim / player_hypothesis 用 HTML 实体转义，围栏标签不能被玩家输入伪造。
+- prompt-builder 组装后自审：出现 tool 角色、协议 JSON 字段、空 content，直接抛 PromptContextViolationError，fail-closed。
+- 协议字段只按「整段 JSON 对象」识别，不在玩家自由文本/叙事正文里按子串误报。
+
+### 7.4 State-Sync
+
+- 审计正文与 submit_turn 字段：空 body、漏 submit_turn、正文提到未解锁证据但没填 ID、NPC 态度变化但 npcDeltas 为空、危险行为但 riskDelta 缺失。
+- 有问题时用极小上下文调一次补丁：body + 未解锁证据候选 + NPC id/name + riskRules + 已发现 ID + 地点。
+- 补丁只允许 unlockedEvidenceIds / options / npcDeltas / riskDelta / sceneLocationId；不改写正文。
+- 未知 ID 丢弃；riskDelta 只能 0/1；补丁结果再走同一套 reducer 校验。
+- 补丁失败仍有确定性兜底：正文保留；选项为空时给通用选项；但绝不用「正文标题匹配」猜证据解锁。
+
+---
+
+## 8. 内容系统：提示词版本与约束包
+
+### 8.1 为什么提示词要文件化
+
+早期提示词默认值写死在代码/前端覆盖里，玩家改一段提示词要动代码或 localStorage，版本混乱，代码默认值、浏览器覆盖、文件覆盖三层优先级不透明。
+
+现在的原则：
+
+- 文件是源：content/prompts/<promptId>/<version>.md。
+- active.txt 只记录当前启用版本，不复制正文。
+- default.md 是内置兜底，也是可编辑的默认内容。
+- 设置页直接新建/导入/启用/重命名/删除版本；保存即写文件。
+- 运行时只加载 active 指向的版本；读取失败回退代码内置文本。
+- 这样玩家可以改语气、改阶段协议、做 A/B 版本，不需要改代码。
+
+### 8.2 约束包是为了解决什么问题
+
+约束包不是「案件生成器」，也不是「随机词库」，它解决三个具体问题：
+
+1. **场景候选容易同质化**：只靠一句「生成三个不同场景」，模型经常给出同一题材换皮。约束包把「案件类型 / 场景空间 / 关系结构 / 异常载体 / 基调」拆成独立桶，程序每组各抽一个，强制 A/B/C 在结构上有差异。
+2. **玩家想控制创作边界，但不想写提示词**：玩家可以写「场景=半封闭空间、关系=熟人、异常=记录矛盾、排除雨夜旧公寓/失忆」，而不用改 11 份提示词中的任何一份。
+3. **避免硬编码剧情**：约束只给创作边界，不规定 NPC 数量、证据数量、具体人物、具体真相。AI 仍然拥有创作自由；程序只保证三个候选各自使用对应约束。
+
+文件结构：
+
+~~~text
+content/constraint-packs/
+  default.json
+  <包名>.json
+~~~
+
+包结构：
+
+~~~json
+{
+  "schemaVersion": 1,
+  "name": "默认场景约束包",
+  "enabled": true,
+  "buckets": [
+    { "id": "caseType", "label": "案件类型", "entries": ["daily 日常", "mystery 悬疑", "murder 本格/犯罪"] },
+    { "id": "setting", "label": "场景 / 空间", "entries": ["半封闭空间", "开放城市", "边缘行业", "移动空间"] },
+    { "id": "relationship", "label": "关系结构", "entries": ["熟人", "陌生人", "亲属", "交易关系", "旧同事"] },
+    { "id": "anomaly", "label": "异常载体", "entries": ["记录矛盾", "时间缺口", "物件消失", "身份错位", "证词对不上"] },
+    { "id": "tone", "label": "基调", "entries": ["日常轻推理", "悬疑", "本格", "非典型"] }
+  ],
+  "exclusions": ["雨夜旧公寓", "失忆", "双胞胎", "日记本"]
+}
+~~~
+
+运行时：
+
+- 从每个非空桶随机抽 3 个不同词条，组成 A/B/C 三组；桶不足时循环复用。
+- 渲染成「【本次程序采样的场景约束】A. ... B. ... C. ... 【排除项】...」注入 scene_generate 的 user message。
+- scene-protocol 要求三个候选分别使用 A/B/C，不得合并/交换/换皮。
+- 换一批会重新采样，并把上一批候选加入 session 内的排除列表（只用于避重，不写档案）。
+- 空包合法：没有词条就不注入约束；不会回填默认词条。
+
+边界：
+
+- 约束包不决定 NPC 数量、证据数量、具体剧情或真相。
+- 程序不做「三个候选是否真的不同」的语义判断；只提供结构约束和提示词要求，最终由 AI/玩家判断。
+- 约束包是玩家文件，不是代码默认值；删除/重命名通过设置页写文件。
+
+### 8.3 档案历史与套路避重
+
+- 生成前读取已归档案件，生成 historyTopics 和 tropeFingerprint 列表。
+- truth-protocol 用 tropeHistory 避免设定/机制/反转三项全同。
+- truth-review 把历史套路作为审查输入。
+- 历史避重范围可配置；0 表示全部已归档案件。
+- 程序只比较 tropeFingerprint 的结构字段，不做正文语义相似度硬判。
+
+---
+
+## 9. 持久化、事务、分支、Journal
+
+### 9.1 存储
+
+| 数据 | 存储 | 说明 |
+|---|---|---|
+| 案件 / 分支 / checkpoint / 正文 / 状态 | localStorage mystery-v4-cases-v1 | 长文只存一份；state 去重；损坏案件逐条隔离 |
+| Journal calls/turns/events | IndexedDB mystery-v4-journals-v2 | 最近 8 个 Run；IndexedDB 不可用回退 localStorage v1 |
+| 提示词 / 约束包 | content/ 文件 | 通过 /api/content 读写 |
+| 壁纸 | saves/wallpapers + localStorage 偏好 | 图片本体在文件，localStorage 只存 active id/明暗/透明度 |
+| 日志 | logs/*.jsonl | trace / turns / flow / latest-game / prompts；fail-open |
+| 模型配置 | localStorage | 多提供商/模型路由；不预置 Key |
+
+### 9.2 事务
+
+- 回合前 beginTransaction，克隆 state / transcript / checkpoint 指针。
+- 网络错误、JSON 解析失败、Schema 校验失败、状态归约失败 -> rollback。
+- 回滚校验 stateHash / transcript 长度 / journalSeq / stateSeq 一致。
+- 成功后才 commit 写 checkpoint。
+- CaseStore 单写 + 失败回滚，避免双写孤儿。
+
+### 9.3 分支
+
+- 任意 checkpoint 可 forkBranch，生成新 runId / branchId。
+- 子分支复制到分叉点的 transcript 前缀，父分支完全独立。
+- 切换分支会恢复对应 run 的 state / transcript / journal。
+- 重新生成行动回合 = 从上一回合前 checkpoint 分叉 + 同一玩家输入重跑。
+
+### 9.4 Journal
+
+- 每个 LLM 调用记录 JournalCall：turnId、stage、promptId、model、startedAt、durationMs、ok、tools、tokenUsage、request/response、attempt。
+- 每个可复盘步骤记录 JournalTurn：turnId、turnNumber、stepType、action、body、options、stateDiff、ending。
+- 非 LLM 事件记录 JournalEvent：scene_select、difficulty_select、confirm_claim、branch、archive。
+- 过程面板按 turnId 归并，展示阶段、耗时、失败/重试、调用明细；没有 Journal 时回退 transcript 时间线。
+
+---
+
+## 10. UI 与玩家体验
+
+### 10.1 主流程界面
+
+- 大厅：开始新调查 / 继续上次。
+- 三份卷宗：题材、场景、人物钩子、初始异常。
+- 难度：简单 / 标准 / 困难；显示风险带，但不显示 AP。
+- 游戏三栏：调查卷宗（证据/笔记/疑点/人物）、故事流、现场（位置/警戒/在场人物）。
+- 底部 Dock：1–4 个纯文本选项 + 自由输入；推理、终局、分支、档案。
+- HUD：案件名、场景、难度、回合、过程、案件版本、设置。
+- 终局：输入主张 + 勾选证据 -> 系统理解卡 -> 确认结算；返回修改不记失败。
+- 结局：结果卡、后日谈、揭晓完整真相（失败后主动授权）、从历史分支。
+
+### 10.2 设置 / 治理
+
+- 概览、提示词、流程拓扑、输出 Schema、场景约束包、外观、档案、案件版本、操作手册、提供商与模型、模型路由。
+- 设置页现在是按需加载的独立 chunk，避免首屏主包过大。
+- 提示词页按阶段文件夹管理版本；约束包页按 JSON 文件管理包。
+- 删除确认统一走 Portal ConfirmDialog；支持 Esc/遮罩关闭。
+- 运行记录（复盘）展示 KPI、turnId 时间线、调用明细、状态变化胶囊。
+
+### 10.3 玩家界面不显示什么
+
+- 不显示 AP / 行动点 / 倒计时 / 步数压力。
+- 不显示「还差 X 条关键证据」「你死锁了」。
+- 不显示未发现证据、worldTruth、secret、verdictSpec。
+- 不在普通回合正文中显示选项列表；选项只在 Dock。
+- 不显示上下文占比；该指标只进治理/运行记录。
+
+---
+
+## 11. 当前验证状态
+
+### 11.1 自动化
+
+- npm run typecheck:all：通过。
+- npm test：15 个 V4 测试脚本全部通过 / 0 失败。
+- npm run build：通过；设置页拆包后主包约 472 KB，设置 chunk 约 80 KB，构建时已无 >500 KB 警告。
+
+### 11.2 真实模型 E2E
+
+- 2026-11-18 内容/UI 重构后完整回归：场景「末班车多出的二十七分钟」，10 条证据，真实开局 → 5 个行动 → 真实裁决 win → 后日谈；63 项断言通过 / 0 失败，总耗时 8m17s。
+- 报告：logs/e2e-final/v4-regression-2026-11-18.json。
+- 历史通过：多 NPC 凶案 win/lose、0 NPC 日常 win、单 NPC 激怒后转物证 win、社交崩盘 social_fail、25 回合长局 + Turn 3 分支隔离。
+- 已知失败保留：蓝图阶段审查拒绝的一次尝试保留在 logs/e2e-final/v4-full.blueprint-failed.json，不伪装成通过。
+
+### 11.3 浏览器验收
+
+- 提示词版本新建/启用/重命名/删除。
+- 约束包新建/改包名保存/删除；文件同步改名。
+- 分支时间线从开场节点新建分支，原分支保留。
+- Journal 在 IndexedDB 预置记录后刷新仍能读取，不回退 transcript。
+- 设置页按需加载后可正常打开。
+
+### 11.4 还没有做的验收
+
+- State-Sync 故障注入在真实浏览器链路中的验收（漏调 submit_turn / 漏填 evidence ID）。
+- 500 / 断网 / 超时的浏览器级回滚。
+- 刷新恢复、导出/导入的完整浏览器链路（单元测试覆盖了 store 层，但没有浏览器级签收）。
+- 真实模型在多轮长局下的上下文预算/窗口边界。
+- 提示词的 A/B 质量评估（目前只保证结构与契约，不保证文风最优）。
+
+---
+
+## 12. 已知缺口、风险与开放问题
+
+### 12.1 程序硬边界 vs 语义软边界
+
+当前硬边界：
+
+- phase、risk 数值、maxRisk、NPC 态度枚举、证据 ID、accessPath 地点/NPC/前置、选项数量、地点连通、minEvidenceFloor、ending。
+
+当前软边界（主要靠提示词/State-Sync/AI 判断）：
+
+- 什么行为算「明确踩线」的 Risk 语义。
+- NPC 态度为什么变化、变化多少。
+- 两个案件是否雷同。
+- 玩家主张的语义理解。
+- 证据是否真的被「发现」而不是正文顺口提到（程序只校验 accessPath 和 ID，不判断叙事是否自然）。
+
+开放问题：
+
+1. Risk 的语义判定是否应该更硬？如果更硬，如何避免把玩家自由探索误判为违规？
+2. NPC 最低态度是否应该由程序约束？当前不做硬下限，避免把「人物性格」变成数值规则；但这是否会让 NPC 态度漂移？
+3. 证据发现是否应该要求更明确的 accessPath 证据（例如玩家必须明确说「检查某处」）？当前 State-Sync 和 reducer 已做部分硬校验，但正文语义仍由 AI 判断。
+4. 「雷同」是否应该完全交给 AI/玩家？当前程序只比较 tropeFingerprint 结构字段，不做正文相似度；这是否足够？
+
+### 12.2 提示词风险
+
+1. **重复**：DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM / DEFAULT_REVIEWER_SYSTEM 是代码常量，同时又有 verdict-judge-prompt / reasoning-prompt / truth-review 文件，部分规则重复。需要审查是否有冲突或 token 浪费。
+2. **阶段组装不一致**：truth-review / truth-revise 的 system 只有对应协议文件，不包含 engine-skeleton + gm-rules；而 opening / turn / epilogue 的 system 包含 skeleton。需要确认这是有意的角色分离，还是遗漏。
+3. **epilogue 的静态视图**：epilogue 用 JSON.stringify(staticView)，而其他叙事阶段用 renderNarratorStatic 的人类可读格式。可能造成模型理解成本或风格不一致。
+4. **reasoning 的 system 与文件**：system 是代码常量，reasoning-prompt 文件作为尾部协议；两处规则重复，且文件里的「正文」规则与 system 的「内心独白」规则可能不完全一致。
+5. **judge 的 system 与文件**：DEFAULT_JUDGE_SYSTEM 与 verdict-judge-prompt 文件都描述裁决纪律；需要确认是否重复、是否有一处过时。
+6. **action protocol 双层**：完整 action-protocol 在 system，user 末尾又加 DEFAULT_ACTION_PROTOCOL 极短协议；重复但可能是有意的「近场提醒」。需要评估 token 与冲突。
+7. **truth-protocol 很长**（约 8700 字符），包含完整 JSON 示例和大量规则；需要评估是否可拆分、是否有重复、是否会让模型忽略后半段。
+8. **truth-review 输出解析**：只靠正则匹配「审查结论:PASS|FAIL」，若模型加粗/换行/前后解释可能误判；需要审查解析鲁棒性。
+9. **变量占位符**：{{difficulty}} / {{riskBand}} / {{tropeHistory}} / {{blueprintJson}} / {{reviewAdvice}} / {{caseName}} / {{sceneDesc}} / {{hypothesis}} / {{playerClaim}} / {{selectedEvidenceIds}} / {{outcome}} / {{endingSummary}}；润色时绝不能改名。
+10. **JSON Schema 与提示词重复**：工具字段说明在 action-protocol 与 tool-defs 中各有一份；需要确认 Schema 描述是否与提示词一致。
+
+### 12.3 约束包风险
+
+1. 采样是独立桶随机抽，A/B/C 可能出现相同词条组合；程序没有强制「三组必须不同」，只靠提示词要求候选不同。
+2. 桶条目不足时循环复用，可能让 A/B/C 某几个桶完全相同；这是否可接受？
+3. exclusions 只是负样本，不保证模型一定避开；是否需要程序侧更强约束？
+4. 约束包文件由玩家编辑，可能出现非法 JSON、空桶、重复词条；当前 normalize 会清理，但 UI 是否对所有错误都有可读提示？
+5. 约束包是否应该支持「权重 / 必选 / 禁用某桶」？当前故意保持简单，避免变成复杂配置系统。
+
+### 12.4 运行时与持久化风险
+
+1. 长局 transcript 永久保存、不压缩；25 回合已通过，但更长局可能超出模型窗口。当前没有 token 预算/窗口告警/导出后继续机制。
+2. 真实模型请求默认超时 15 分钟；没有用户主动取消/中止按钮。生成 6 分钟时玩家只能等。
+3. Journal 最近 8 个 Run、调用 160 / 回合 100 / 事件 100 的上限；超出会裁剪，是否符合「完整可复盘」的承诺需要确认。
+4. 导入/导出、刷新恢复目前有 store 单测，但缺少浏览器级完整验收。
+5. 内容 API 依赖 Vite 本地服务；静态部署需要等价后端，否则只能读内置默认。
+6. 旧档迁移代码存在，但当前产品不承诺旧档适配；不要把它当作主路径。
+
+### 12.5 测试风险
+
+- 15 个 npm 测试脚本覆盖领域/归约/Prompt/流式/Journal/checkpoint/controller/集成/约束包。
+- 浏览器 fixture、CDP 截图、真实 E2E 不在 npm test 中，需要显式运行。
+- 真实模型 E2E 依赖本地 wb2api key；仓库不保存 Key。
+- State-Sync 的 mock 覆盖在 engine 集成测试里，但浏览器级故障注入还没签收。
+
+---
+
+## 13. 给审查 AI 的具体问题
+
+请优先回答：
+
+1. 当前「程序硬边界 + AI 语义判断」的划分是否合理？有没有该硬却软、该软却硬的地方？
+2. 四层视图是否真的没有泄露路径？PlayerView / NarratorStatic / NarratorTurn / Reviewer / Judge 的字段是否有交叉污染？
+3. 六工具 Schema 与阶段白名单是否有遗漏、重复或可被模型误解的字段？
+4. Prompt Builder 的 system / history / current user 组装是否真的干净？有没有旧工具 JSON、options、状态快照偷偷进入？
+5. 11 份提示词中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
+6. truth-protocol（约 8700 字符）是否过长？是否应该拆成「生成契约 + 输出示例 + 自检清单」？拆分后如何保持模型遵守？
+7. truth-review 的 PASS/FAIL 解析是否足够鲁棒？如果模型输出解释、加粗、换行，程序会怎么处理？
+8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM / DEFAULT_REVIEWER_SYSTEM 与对应提示词文件是否应该合并？谁应该是唯一真源？
+9. epilogue 用 JSON.stringify(staticView) 是否合适？是否应该改成 renderNarratorStatic？
+10. 约束包是否真的解决「场景同质化」？采样策略、桶设计、排除项、空包语义是否合理？
+11. State-Sync 的审计规则是否会产生误报/漏报？它是否应该更保守，绝不猜测证据解锁？
+12. 长局上下文如何在不做有损摘要的前提下控制窗口？是否应该做导出后新分支/切换模型/显式超窗错误？
+13. 当前测试和 E2E 是否足以证明「程序拥有事实主权」？还缺哪些反例测试？
+14. 如果只能做三件事，最优先是什么？
+
+---
+
+## 14. 运行与验证
+
+~~~bash
+npm run dev
+npm run typecheck:all
+npm test
+npm run build
+~~~
+
+真实模型 E2E：
+
+~~~bash
+# Key 只在本地环境变量/本机 key 文件中，不写入仓库
+npx tsx scripts/game-live-full-e2e.ts
+~~~
+
+输出：
+
+- logs/e2e-final/v4-regression-2026-11-18.json
+- logs/e2e-final/v4-regression-2026-11-18.log
+- screenshots/ 下的 fixture / 内容 UI 截图
+
+不要做的事：
+
+- 不要提交真实 API Key。
+- 不要用旧 AP 脚本结果冒充 V4 结果。
+- 不要把未跑过的 E2E 写成通过。
+- 不要把语义相似度、NPC 最低态度、剧情好坏硬编码成程序规则。
+
+---
+
+## 15. 术语表
+
+| 术语 | 含义 |
+|---|---|
+| CaseBlueprint | 不可变案件蓝图，含真相、地点、NPC、证据、裁决标准 |
+| GameState | 程序唯一权威运行状态，无 AP |
+| Risk | 全局警戒/鲁莽值，只增不减，触顶 social_fail |
+| accessPath | 证据的发现路径：地点/NPC/对峙/文档 + 条件文本 |
+| validProofPath | 终局合法证明路径，组内 AND、路径间 OR |
+| minEvidenceFloor | 终局最低已发现核心证据数 |
+| PlayerView / L0 | 玩家可见视图，零剧透 |
+| NarratorStaticView / L1 | 叙事 AI 的静态世界蓝图 |
+| NarratorTurnView / L1 | 叙事 AI 的当前盘面 |
+| ReviewerView / L2 | 独立审查官视图 |
+| JudgeView / L3 | 终局裁判视图 |
+| State-Sync | 正文已生成但结构化字段漏填时的补丁层 |
+| Constraint Pack | 场景创作边界包，独立词条桶 + 排除项 |
+| TropeFingerprint | 跨局套路指纹：设定/机制/反转 |
+| Journal | 人话运行记录：调用、回合、事件 |
