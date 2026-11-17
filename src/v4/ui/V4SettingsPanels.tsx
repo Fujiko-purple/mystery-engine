@@ -1156,10 +1156,15 @@ export function V4SettingsSchema() {
   const stages = Object.entries(STAGE_TOOL_WHITELIST)
     .filter(([, tools]) => tools.includes(tool.function.name))
     .map(([stage]) => stage)
+  const selectedChars = JSON.stringify(tool.function).length
+  const totalChars = TOOL_DEFS.reduce((sum, item) => sum + JSON.stringify(item.function).length, 0)
   return (
     <div>
       <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="note" size={17} className="text-violet-300" />输出 Schema</h2>
       <p className="mt-1 text-xs leading-relaxed text-slate-500">六个工具的只读契约；字段来自 tool-defs.ts，与 state-reducer / executor 强耦合，不提供自由编辑。</p>
+      <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-[10px] leading-5 text-slate-500">
+        当前工具 <span className="text-slate-200">{selectedChars} 字符</span> · 六工具合计 <span className="text-slate-200">{totalChars} 字符</span>（名称 + 说明 + 参数 Schema）
+      </div>
       <div className="mt-3 flex min-h-[480px] gap-3">
         <div className="w-56 shrink-0 space-y-1">
           {TOOL_DEFS.map((item) => {
@@ -1171,7 +1176,10 @@ export function V4SettingsSchema() {
                 onClick={() => setSelectedName(item.function.name)}
                 className={'w-full rounded-lg border px-2.5 py-2 text-left transition ' + (item.function.name === tool.function.name ? 'border-violet-400/40 bg-violet-500/10' : 'border-transparent hover:bg-slate-800/60')}
               >
-                <div className="font-mono text-[11px] text-violet-200">{item.function.name}</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-mono text-[11px] text-violet-200">{item.function.name}</div>
+                  <span className="shrink-0 text-[9px] tabular-nums text-slate-600">{JSON.stringify(item.function).length} 字</span>
+                </div>
                 <div className="mt-0.5 text-[10px] text-slate-500">{itemStages.join(' / ') || '无阶段'}</div>
               </button>
             )

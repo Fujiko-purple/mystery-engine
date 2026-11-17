@@ -52,15 +52,47 @@ function countTextChars(value: unknown): number {
   return typeof value === 'string' ? value.length : 0
 }
 
-/** 请求消息 + 输出正文/思考/工具参数的字符数；只用于治理展示，不进入上下文。 */
-function callCharsLabel(call: NonNullable<ProcessEntry['call']>): string {
+interface CallCharStats {
+  request: number
+  tools: number
+  response: number
+  total: number
+}
+
+/** 请求消息 + 工具 Schema + 输出正文/思考/工具参数的字符数；只用于治理展示，不进入上下文。 */
+function callCharStats(call: NonNullable<ProcessEntry['call']>): CallCharStats {
   const requestChars = (call.request?.messages ?? []).reduce((sum, message) => sum + countTextChars(message.content), 0)
   const toolChars = (call.tools ?? []).reduce((sum, name) => {
     const def = TOOL_DEFS.find((item) => item.function.name === name)
     return sum + (def ? JSON.stringify(def.function).length : 0)
   }, 0)
   const responseChars = countTextChars(call.response?.content) + countTextChars(call.response?.reasoning) + (call.response?.toolCalls?.length ? JSON.stringify(call.response.toolCalls).length : 0)
-  return '请求 ' + requestChars + ' / 工具 ' + toolChars + ' / 输出 ' + responseChars + ' 字符'
+  return { request: requestChars, tools: toolChars, response: responseChars, total: requestChars + toolChars + responseChars }
+}
+
+function callCharsLabel(call: NonNullable<ProcessEntry['call']>): string {
+  const stats = callCharStats(call)
+  return '请求 ' + stats.request + ' / 工具 ' + stats.tools + ' / 输出 ' + stats.response + ' 字符'
+}
+
+/** 以最新一次调用的 turnId 归组，汇总该轮所有阶段（如 turn + state_sync）。 */
+function latestTurnStats(entries: readonly ProcessEntry[]): { turnId: string; stats: CallCharStats } | null {
+  let latest: NonNullable<ProcessEntry['call']> | null = null
+  for (const entry of entries) {
+    if (!entry.call) continue
+    if (!latest || entry.call.startedAt > latest.startedAt) latest = entry.call
+  }
+  if (!latest) return null
+  const stats: CallCharStats = { request: 0, tools: 0, response: 0, total: 0 }
+  for (const entry of entries) {
+    if (!entry.call || entry.call.turnId !== latest.turnId) continue
+    const item = callCharStats(entry.call)
+    stats.request += item.request
+    stats.tools += item.tools
+    stats.response += item.response
+    stats.total += item.total
+  }
+  return { turnId: latest.turnId, stats }
 }
 
 function canReveal(entry: ProcessEntry, ended: boolean): boolean {
@@ -78,6 +110,7 @@ export function V4ProcessPanel({ open, onClose }: { open: boolean; onClose: () =
   const busy = useV4Store((s) => s.busy)
   const scrollRef = useRef<HTMLDivElement>(null)
   const entries = useMemo(() => process.slice().sort((a, b) => a.startedAt - b.startedAt), [process])
+  const turnStats = useMemo(() => latestTurnStats(entries), [entries])
   const running = entries.find((entry) => entry.status === 'running')
   const ended = !!session.state.ending
 
@@ -95,6 +128,12 @@ export function V4ProcessPanel({ open, onClose }: { open: boolean; onClose: () =
           <div>
             <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100"><Icon name="scroll" size={16} className="text-violet-300" />推理过程</h2>
             <p className="mt-1 text-[11px] leading-5 text-slate-500">按发生顺序展示模型阶段、工具调用与生成内容；内容默认折叠，展开可能剧透。</p>
+            {turnStats && (
+              <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-[10px] leading-5 text-slate-400">
+                本轮上下文 <span className="font-semibold text-slate-200">{turnStats.stats.total} 字符</span>
+                <span className="ml-1 text-slate-600">（请求 {turnStats.stats.request} · 工具 {turnStats.stats.tools} · 输出 {turnStats.stats.response}）</span>
+              </div>
+            )}
           </div>
           <button type="button" onClick={onClose} className="rounded-lg border border-slate-800 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">关闭</button>
         </header>
