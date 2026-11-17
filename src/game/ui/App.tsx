@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react'
-import { V4Background } from './V4Background'
+import { Background } from './Background'
 import { useShellStore } from './shell-store'
 import { useV4Store } from '../store'
 import { initializeJournalStore } from '../runtime/journal-store'
 import { loadPromptContentFiles } from '../runtime/prompt-content'
-import { V4Lobby, V4SceneSelect, V4DifficultySelect } from './V4Screens'
-import { V4Game } from './V4Game'
-import { V4Hud, V4ErrorBanner, V4Thinking } from './V4Hud'
-import { V4VerdictModal, V4ReasoningModal, V4TimelineModal, V4ArchiveModal, V4EndingModal, V4RunLogModal } from './V4Modals'
-import { V4ProcessPanel } from './V4ProcessPanel'
+import { Lobby, SceneSelect, DifficultySelect } from './Screens'
+import { Game } from './Game'
+import { Hud, ErrorBanner, Thinking } from './Hud'
+import { V4VerdictModal, V4ReasoningModal, V4TimelineModal, V4ArchiveModal, V4EndingModal, V4RunLogModal } from './Modals'
+import { ProcessPanel } from './ProcessPanel'
 
-export function V4App() {
+export function App() {
   const phase = useV4Store((s) => s.session.state.phase)
   const restoreLatest = useV4Store((s) => s.restoreLatest)
   const loadWallpapers = useShellStore((s) => s.loadWallpapers)
@@ -45,23 +45,23 @@ export function V4App() {
   }, [phase])
 
   const inGame = phase === 'playing' || phase === 'ended'
-  if (!ready) return <V4Background><div className="flex min-h-[50vh] items-center justify-center text-sm text-slate-500">正在打开档案…</div></V4Background>
+  if (!ready) return <Background><div className="flex min-h-[50vh] items-center justify-center text-sm text-slate-500">正在打开档案…</div></Background>
   return (
-    <V4Background wide={inGame}>
-      <V4Hud onArchive={() => setArchiveOpen(true)} onProcess={() => setProcessOpen(true)} />
-      <V4ErrorBanner />
-      <V4Thinking />
-      {phase === 'lobby' && <V4Lobby />}
-      {phase === 'scene-select' && <V4SceneSelect />}
-      {phase === 'difficulty-select' && <V4DifficultySelect />}
-      {inGame && <V4Game onReasoning={() => setReasoningOpen(true)} onVerdict={() => setVerdictOpen(true)} onTimeline={() => setTimelineOpen(true)} onArchive={() => setArchiveOpen(true)} onEnding={() => setEndingOpen(true)} onLog={() => setLogOpen(true)} />}
+    <Background wide={inGame}>
+      <Hud onArchive={() => setArchiveOpen(true)} onProcess={() => setProcessOpen(true)} />
+      <ErrorBanner />
+      <Thinking />
+      {phase === 'lobby' && <Lobby />}
+      {phase === 'scene-select' && <SceneSelect />}
+      {phase === 'difficulty-select' && <DifficultySelect />}
+      {inGame && <Game onReasoning={() => setReasoningOpen(true)} onVerdict={() => setVerdictOpen(true)} onTimeline={() => setTimelineOpen(true)} onArchive={() => setArchiveOpen(true)} onEnding={() => setEndingOpen(true)} onLog={() => setLogOpen(true)} />}
       <V4ReasoningModal open={reasoningOpen} onClose={() => setReasoningOpen(false)} />
       <V4VerdictModal open={verdictOpen} onClose={() => setVerdictOpen(false)} />
       <V4TimelineModal open={timelineOpen} onClose={() => setTimelineOpen(false)} />
       <V4ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
       <V4RunLogModal open={logOpen} onClose={() => setLogOpen(false)} />
-      <V4ProcessPanel open={processOpen} onClose={() => setProcessOpen(false)} />
+      <ProcessPanel open={processOpen} onClose={() => setProcessOpen(false)} />
       <V4EndingModal open={endingOpen && phase === 'ended'} onClose={() => setEndingOpen(false)} onTimeline={() => setTimelineOpen(true)} />
-    </V4Background>
+    </Background>
   )
 }

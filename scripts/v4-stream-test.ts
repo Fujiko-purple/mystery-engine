@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { createBodyStreamExtractor, createStringFieldStreamExtractor, extractStringField } from '../src/v4/runtime/stream-extract'
+import { createBodyStreamExtractor, createStringFieldStreamExtractor, extractStringField } from '../src/game/runtime/stream-extract'
 import {
   auditTurnSubmission,
   buildStateSyncMessages,
@@ -12,7 +12,7 @@ import {
   type StateSyncEvidenceCandidate,
   type StateSyncInput,
   type StateSyncNpcCandidate,
-} from '../src/v4/engine/state-sync'
+} from '../src/game/engine/state-sync'
 
 let assertions = 0
 function ok(value: unknown, message: string): void {

@@ -10,11 +10,11 @@
  * 4. transcript 仍是纯净的「玩家原文 + AI 正文」，没有旧 options / tool JSON。
  */
 
-import type { ChatTransport, ChatResult } from '../src/v4/runtime/llm-http'
-import { __setChatTransportForTest } from '../src/v4/runtime/llm-http'
-import type { CaseBlueprint } from '../src/v4/domain/blueprint'
-import { defaultUiTerminology } from '../src/v4/domain/blueprint'
-import { createInitialGameState } from '../src/v4/domain/state'
+import type { ChatTransport, ChatResult } from '../src/game/runtime/llm-http'
+import { __setChatTransportForTest } from '../src/game/runtime/llm-http'
+import type { CaseBlueprint } from '../src/game/domain/blueprint'
+import { defaultUiTerminology } from '../src/game/domain/blueprint'
+import { createInitialGameState } from '../src/game/domain/state'
 import {
   act,
   appendJournalCall,
@@ -27,13 +27,13 @@ import {
   submitHypothesis,
   type V4Callbacks,
   type V4Session,
-} from '../src/v4/runtime/game-controller'
+} from '../src/game/runtime/game-controller'
 import {
   buildRunJournal,
   formatCallForDisplay,
   summarizeRun,
   toHumanTimeline,
-} from '../src/v4/governance/journal'
+} from '../src/game/governance/journal'
 
 let pass = 0
 let fail = 0

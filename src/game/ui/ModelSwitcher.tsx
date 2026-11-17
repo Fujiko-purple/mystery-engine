@@ -8,7 +8,7 @@ import { loadLlmProfiles, selectLlmModel, type LlmModel, type LlmProfilesState }
 import { Icon } from '../../ui/Icon'
 import { ModalFrame } from '../../ui/ModalFrame'
 
-export function V4ModelSwitcher({ busy = false }: { busy?: boolean }) {
+export function ModelSwitcher({ busy = false }: { busy?: boolean }) {
   const [open, setOpen] = useState(false)
   const [state, setState] = useState<LlmProfilesState>(() => loadLlmProfiles())
 

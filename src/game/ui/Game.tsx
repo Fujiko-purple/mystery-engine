@@ -241,7 +241,7 @@ function DockButton({ onClick, icon, label, accent }: { onClick: () => void; ico
   )
 }
 
-export function V4Game({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onArchive: () => void; onEnding: () => void; onLog: () => void }) {
+export function Game({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onArchive: () => void; onEnding: () => void; onLog: () => void }) {
   const view = useV4Store((s) => s.view)
   const busy = useV4Store((s) => s.busy)
   const streamText = useV4Store((s) => s.streamText)

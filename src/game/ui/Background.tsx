@@ -6,7 +6,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useShellStore } from './shell-store'
 
-export function V4Background({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+export function Background({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   const wallpaperUrl = useShellStore((state) => state.wallpaper.activeUrl)
   const wallpaperDarkness = useShellStore((state) => state.wallpaper.darkness)
   const cardAlpha = useShellStore((state) => state.wallpaper.cardAlpha)

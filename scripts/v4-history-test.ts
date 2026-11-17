@@ -1,5 +1,5 @@
-import type { CaseInstance } from '../src/v4/domain/checkpoint'
-import { buildArchiveHistory } from '../src/v4/runtime/history'
+import type { CaseInstance } from '../src/game/domain/checkpoint'
+import { buildArchiveHistory } from '../src/game/runtime/history'
 
 let pass = 0
 let fail = 0

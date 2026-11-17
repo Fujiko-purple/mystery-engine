@@ -1,7 +1,7 @@
 /**
  * V4 设置/治理面板（只依赖 V4 store 与新 shell-store，不依赖旧版前端 store）。
  *
- * 拆成独立 panel，便于 V4SettingsModal 做按页签懒加载，也便于单独测试。
+ * 拆成独立 panel，便于 SettingsModal 做按页签懒加载，也便于单独测试。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getLlmConfig, loadLlmProfiles, loadLlmRouting, saveLlmRouting } from '../../config'
@@ -19,7 +19,8 @@ import {
   type V4PromptPreset,
 } from '../prompts/overrides'
 import { useShellStore } from './shell-store'
-import { getContentPromptDefault } from '../runtime/prompt-content'
+import { getContentPromptDefault, setContentPromptDefault } from '../runtime/prompt-content'
+import { deletePromptVersion, listPromptVersions, readPromptVersion, writeContentFile, writePromptVersion } from '../runtime/content-client'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 
@@ -46,7 +47,7 @@ function StatCard({ label, value, hint }: { label: string; value: string; hint?:
 }
 
 /** 概览：当前案件/回合/证据/risk、模型、提示词与档案数量。 */
-export function V4SettingsOverview() {
+export function SettingsOverview() {
   const session = useV4Store((s) => s.session)
   const view = useV4Store((s) => s.view)
   const modelCfg = getLlmConfig('turn')
@@ -106,7 +107,7 @@ async function compressImage(file: File, maxSide: number): Promise<string> {
 }
 
 /** 外观：壁纸库 / 明暗 / 卡片透明度 / 主题，全部走 shell-store。 */
-export function V4SettingsAppearance() {
+export function SettingsAppearance() {
   const wallpaper = useShellStore((s) => s.wallpaper)
   const theme = useShellStore((s) => s.theme)
   const loadWallpapers = useShellStore((s) => s.loadWallpapers)
@@ -286,7 +287,7 @@ export function V4SettingsAppearance() {
 }
 
 /** 档案：案件快照列表 / 继续 / 导出 / 导入。 */
-export function V4SettingsArchive({ onClose }: { onClose?: () => void }) {
+export function SettingsArchive({ onClose }: { onClose?: () => void }) {
   const session = useV4Store((s) => s.session)
   const loadCase = useV4Store((s) => s.loadCase)
   const recordArchive = useV4Store((s) => s.recordArchive)
@@ -441,7 +442,7 @@ function stepLabel(stepType: string): string {
 }
 
 /** 案件版本：当前案件的分支与 checkpoint 列表，可从快照分支。 */
-export function V4SettingsVersions() {
+export function SettingsVersions() {
   const session = useV4Store((s) => s.session)
   const branch = useV4Store((s) => s.branch)
   const switchBranch = useV4Store((s) => s.switchBranch)
@@ -521,7 +522,7 @@ const V4_PROMPT_STAGE_LABELS: Record<string, string> = {
 }
 
 /** 提示词：多个命名版本，选择/启用其中一份；启用版本优先于旧覆盖。 */
-export function V4SettingsPrompts() {
+export function SettingsPrompts() {
   const [presets, setPresets] = useState<V4PromptPreset[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -529,11 +530,29 @@ export function V4SettingsPrompts() {
   const [draft, setDraft] = useState(PROMPT_DEFS[0]?.defaultText ?? '')
   const [msg, setMsg] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [fileVersions, setFileVersions] = useState<Array<{ id: string }>>([])
+  const [fileVersionName, setFileVersionName] = useState('')
+  const [fileMsg, setFileMsg] = useState('')
+  const [pendingFileDelete, setPendingFileDelete] = useState('')
   const [selected, setSelected] = useState(PROMPT_DEFS[0]?.id ?? '')
+  const promptFileRef = useRef<HTMLInputElement>(null)
   const def = PROMPT_DEFS.find((item) => item.id === selected) ?? PROMPT_DEFS[0]
   const effectiveDefaultText = def ? getContentPromptDefault(def.id) ?? def.defaultText : ''
   const activePreset = presets.find((item) => item.id === activeId) ?? null
   const selectedIsActive = selectedId === activeId
+
+  async function refreshFileVersions(): Promise<void> {
+    if (!def) return
+    try { setFileVersions(await listPromptVersions(def.id)) } catch { setFileVersions([]) }
+  }
+
+  useEffect(() => {
+    if (!def) return
+    setFileVersionName('')
+    setFileMsg('')
+    setPendingFileDelete('')
+    void refreshFileVersions()
+  }, [def?.id])
 
   function applyState(state: ReturnType<typeof loadV4PromptPresetState>, selectId?: string | null): void {
     if (!def) return
@@ -581,16 +600,24 @@ export function V4SettingsPrompts() {
     setMsg('')
   }
 
+  function syncContent(text: string): void {
+    if (!def) return
+    setContentPromptDefault(def.id, text)
+    void writeContentFile('prompts', def.id, text)
+  }
+
   function save(): void {
     if (!def) return
     try {
       if (selectedId) {
         const saved = updateV4PromptPreset(def.id, selectedId, { name: name.trim() || '未命名版本', text: draft })
         reload(saved.id)
-        setMsg('✓ 已保存版本「' + saved.name + '」；下一次 LLM 调用生效')
+        syncContent(saved.text)
+        setMsg('✓ 已保存版本「' + saved.name + '」；文件与运行时同时更新')
       } else {
         const saved = createV4PromptPreset(def.id, name.trim() || '自定义版本', draft)
         reload(saved.id)
+        syncContent(saved.text)
         setMsg('✓ 已新建并启用版本「' + saved.name + '」')
       }
     } catch (error) {
@@ -603,6 +630,7 @@ export function V4SettingsPrompts() {
     try {
       const saved = createV4PromptPreset(def.id, '版本 ' + String(presets.length + 1), draft.trim() || effectiveDefaultText)
       reload(saved.id)
+      syncContent(saved.text)
       setMsg('✓ 已新建版本「' + saved.name + '」；改名后点保存')
     } catch (error) {
       setMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
@@ -614,7 +642,9 @@ export function V4SettingsPrompts() {
     try {
       activateV4PromptPreset(def.id, selectedId)
       reload(selectedId)
-      setMsg(selectedId ? '✓ 已启用该版本；下一次 LLM 调用生效' : '✓ 已恢复内置默认')
+      const activeText = selectedId ? presets.find((item) => item.id === selectedId)?.text : effectiveDefaultText
+      if (activeText) syncContent(activeText)
+      setMsg(selectedId ? '✓ 已启用该版本；文件与运行时同时更新' : '✓ 已恢复内置默认')
     } catch (error) {
       setMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
     }
@@ -635,6 +665,57 @@ export function V4SettingsPrompts() {
     } catch (error) {
       setMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
     }
+  }
+
+  async function saveDraftAsFile(): Promise<void> {
+    if (!def) return
+    const versionName = fileVersionName.trim() || '版本 ' + String(fileVersions.length + 1)
+    try {
+      const ok = await writePromptVersion(def.id, versionName, draft)
+      if (!ok) throw new Error('写入失败')
+      await refreshFileVersions()
+      setFileVersionName('')
+      setFileMsg('✓ 已保存文件版本「' + versionName + '」')
+    } catch (error) {
+      setFileMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
+    }
+  }
+
+  async function importPromptFile(file: File): Promise<void> {
+    if (!def) return
+    try {
+      const text = await file.text()
+      const versionName = file.name.replace(/\.md$/i, '') || '导入版本'
+      const ok = await writePromptVersion(def.id, versionName, text)
+      if (!ok) throw new Error('写入失败')
+      await refreshFileVersions()
+      setFileMsg('✓ 已导入文件版本「' + versionName + '」')
+    } catch (error) {
+      setFileMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
+    }
+  }
+
+  async function activateFileVersion(versionName: string): Promise<void> {
+    if (!def) return
+    const text = await readPromptVersion(def.id, versionName)
+    if (!text) { setFileMsg('✗ 文件版本不存在或为空'); return }
+    const ok = await writeContentFile('prompts', def.id, text)
+    if (!ok) { setFileMsg('✗ 写入默认提示词失败'); return }
+    setContentPromptDefault(def.id, text)
+    activateV4PromptPreset(def.id, null)
+    setDraft(text)
+    setSelectedId(null)
+    setFileMsg('✓ 已启用文件版本「' + versionName + '」')
+  }
+
+  async function removeFileVersion(versionName: string): Promise<void> {
+    if (!def) return
+    if (pendingFileDelete !== versionName) { setPendingFileDelete(versionName); return }
+    const ok = await deletePromptVersion(def.id, versionName)
+    setPendingFileDelete('')
+    if (!ok) { setFileMsg('✗ 删除失败'); return }
+    await refreshFileVersions()
+    setFileMsg('✓ 已删除文件版本「' + versionName + '」')
   }
 
   function renderPromptButton(prompt: typeof PROMPT_DEFS[number]) {
@@ -731,6 +812,33 @@ export function V4SettingsPrompts() {
             </div>
           </div>
         )}
+        <div className="mb-2 rounded-lg border border-slate-800 bg-slate-950/40 p-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] font-semibold text-slate-400">文件版本</span>
+            <code className="text-[9px] text-slate-600">content/prompt-versions/{def.id}/</code>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {fileVersions.length === 0 && <span className="text-[10px] text-slate-600">还没有文件版本</span>}
+            {fileVersions.map((version) => (
+              <span key={version.id} className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">
+                <button type="button" onClick={() => { void activateFileVersion(version.id) }} className="hover:text-violet-200" title="启用这个文件版本">{version.id}</button>
+                <button type="button" onClick={() => { void removeFileVersion(version.id) }} onMouseLeave={() => { if (pendingFileDelete === version.id) setPendingFileDelete('') }} className={pendingFileDelete === version.id ? 'text-red-300' : 'text-slate-500 hover:text-red-300'} title="删除文件版本">{pendingFileDelete === version.id ? '确认' : '×'}</button>
+              </span>
+            ))}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            <input
+              value={fileVersionName}
+              onChange={(event) => setFileVersionName(event.target.value)}
+              placeholder="文件名（不含 .md）"
+              className="min-w-[140px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] text-slate-200 outline-none"
+            />
+            <button type="button" onClick={() => { void saveDraftAsFile() }} className="rounded border border-violet-500/30 px-2 py-1 text-[10px] text-violet-200 hover:bg-violet-500/10">保存为文件</button>
+            <button type="button" onClick={() => promptFileRef.current?.click()} className="rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导入 .md</button>
+            <input ref={promptFileRef} type="file" accept=".md,text/markdown" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importPromptFile(file) }} />
+          </div>
+          {fileMsg && <div className={'mt-1 text-[10px] ' + (fileMsg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{fileMsg}</div>}
+        </div>
         <textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
@@ -745,7 +853,7 @@ export function V4SettingsPrompts() {
         <div className="mt-1 flex items-center gap-2">
           <span className={'text-xs ' + (msg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{msg}</span>
         </div>
-        <p className="mt-1 text-[10px] text-slate-600">版本保存在浏览器 localStorage；启用版本后，下一次 LLM 调用使用该版本。默认内置文本只读，可另存为版本后编辑。</p>
+        <p className="mt-1 text-[10px] text-slate-600">文件版本写入 content/prompt-versions；启用文件版本会覆盖 content/prompts 下的当前提示词文件并立即生效。localStorage 版本保留为草稿/缓存。</p>
 
       </div>
     </div>
@@ -765,7 +873,7 @@ const V4_ROUTING_STAGES: Array<{ id: string; label: string }> = [
 ]
 
 /** 按阶段覆盖模型；未设置的阶段仍走 role / 顶部选择。 */
-export function V4SettingsRouting() {
+export function SettingsRouting() {
   const [profiles] = useState(() => loadLlmProfiles().profiles)
   const [routing, setRouting] = useState(() => loadLlmRouting())
   const [msg, setMsg] = useState('')
@@ -908,7 +1016,7 @@ function edgePath(from: FlowNodeDef, to: FlowNodeDef): string {
 }
 
 /** 只读流程拓扑：可平移/缩放；点击节点在节点旁打开详情卡片。 */
-export function V4SettingsFlow() {
+export function SettingsFlow() {
   const phase = useV4Store((s) => s.session.state.phase)
   const [zoom, setZoom] = useState(0.62)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -1215,7 +1323,7 @@ export function V4SettingsFlow() {
 }
 
 /** 只读输出 Schema：主从表格，左侧选工具，右侧看字段与 JSON。 */
-export function V4SettingsSchema() {
+export function SettingsSchema() {
   const [selectedName, setSelectedName] = useState(TOOL_DEFS[0]?.function.name ?? '')
   const tool = TOOL_DEFS.find((item) => item.function.name === selectedName) ?? TOOL_DEFS[0]
   if (!tool) return null

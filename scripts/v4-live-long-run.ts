@@ -17,7 +17,7 @@ import {
   act,
   branchFromCheckpoint,
   type V4Session,
-} from '../src/v4/runtime/game-controller'
+} from '../src/game/runtime/game-controller'
 
 const DEFAULT_KEY_FILE = 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json'
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:7863/v1/chat/completions'

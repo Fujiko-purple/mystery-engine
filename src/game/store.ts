@@ -84,6 +84,8 @@ interface V4StoreState {
   restoreLatest(): boolean
   loadCase(caseInstanceId: string): void
   requestScenes(): Promise<void>
+  /** 换一批：重新采样约束并覆盖旧候选，不建分支。 */
+  rerollScenes(): Promise<void>
   chooseScene(index: number): void
   chooseDifficulty(difficulty: '简单' | '标准' | '复杂' | '困难' | string): Promise<void>
   act(text: string): Promise<void>
@@ -339,6 +341,14 @@ export const useV4Store = create<V4StoreState>((set, get) => {
         label: '生成场景候选',
         stage: 'scene_generate',
         retry: () => get().requestScenes(),
+      }))
+    },
+
+    async rerollScenes() {
+      await run((session, callbacks) => requestSceneOptions(session, callbacks, { reroll: true }), createV4AiOperation({
+        label: '换一批场景候选',
+        stage: 'scene_generate',
+        retry: () => get().rerollScenes(),
       }))
     },
 

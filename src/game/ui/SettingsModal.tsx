@@ -11,18 +11,18 @@ import { Icon, type IconName } from '../../ui/Icon'
 import { ModalFrame } from '../../ui/ModalFrame'
 import { useV4Store } from '../store'
 import {
-  V4SettingsAppearance,
-  V4SettingsArchive,
-  V4SettingsFlow,
-  V4SettingsOverview,
-  V4SettingsPrompts,
-  V4SettingsRouting,
-  V4SettingsSchema,
-  V4SettingsVersions,
-} from './V4SettingsPanels'
-import { V4ConstraintPackPanel } from './V4ConstraintPackPanel'
+  SettingsAppearance,
+  SettingsArchive,
+  SettingsFlow,
+  SettingsOverview,
+  SettingsPrompts,
+  SettingsRouting,
+  SettingsSchema,
+  SettingsVersions,
+} from './SettingsPanels'
+import { ConstraintPackPanel } from './ConstraintPackPanel'
 
-export type V4SettingsTab =
+export type SettingsTab =
   | 'overview'
   | 'prompts'
   | 'appearance'
@@ -35,14 +35,14 @@ export type V4SettingsTab =
   | 'schema'
   | 'constraints'
 
-interface V4SettingsTabDef {
-  id: V4SettingsTab
+interface SettingsTabDef {
+  id: SettingsTab
   label: string
   icon: IconName
   group: string
 }
 
-const TABS: V4SettingsTabDef[] = [
+const TABS: SettingsTabDef[] = [
   { id: 'overview', label: '概览', icon: 'gamepad', group: '游戏' },
   { id: 'prompts', label: '提示词', icon: 'note', group: '治理' },
   { id: 'flow', label: '流程拓扑', icon: 'network', group: '治理' },
@@ -58,17 +58,17 @@ const TABS: V4SettingsTabDef[] = [
 
 const GROUPS = ['游戏', '治理', '接入']
 
-export function V4SettingsModal({
+export function SettingsModal({
   open,
   onClose,
   initialTab = 'overview',
 }: {
   open: boolean
   onClose: () => void
-  initialTab?: V4SettingsTab
+  initialTab?: SettingsTab
 }) {
   const session = useV4Store((s) => s.session)
-  const [tab, setTab] = useState<V4SettingsTab>(initialTab)
+  const [tab, setTab] = useState<SettingsTab>(initialTab)
 
   useEffect(() => {
     if (open) setTab(initialTab)
@@ -126,7 +126,7 @@ export function V4SettingsModal({
             <span className="shrink-0 text-xs text-slate-500">设置</span>
             <select
               value={tab}
-              onChange={(event) => setTab(event.target.value as V4SettingsTab)}
+              onChange={(event) => setTab(event.target.value as SettingsTab)}
               className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
             >
               {GROUPS.map((group) => (
@@ -140,17 +140,17 @@ export function V4SettingsModal({
             <button type="button" onClick={onClose} className="rounded border border-slate-700 px-2 py-1.5 text-xs text-slate-400">关闭</button>
           </div>
 
-          {tab === 'overview' && <V4SettingsOverview />}
-          {tab === 'prompts' && <V4SettingsPrompts />}
-          {tab === 'appearance' && <V4SettingsAppearance />}
-          {tab === 'archive' && <V4SettingsArchive onClose={onClose} />}
-          {tab === 'versions' && <V4SettingsVersions />}
+          {tab === 'overview' && <SettingsOverview />}
+          {tab === 'prompts' && <SettingsPrompts />}
+          {tab === 'appearance' && <SettingsAppearance />}
+          {tab === 'archive' && <SettingsArchive onClose={onClose} />}
+          {tab === 'versions' && <SettingsVersions />}
           {tab === 'guide' && <GuidePanel />}
           {tab === 'providers' && <ApiSettingsPanel />}
-          {tab === 'routing' && <V4SettingsRouting />}
-          {tab === 'flow' && <V4SettingsFlow />}
-          {tab === 'schema' && <V4SettingsSchema />}
-          {tab === 'constraints' && <V4ConstraintPackPanel />}
+          {tab === 'routing' && <SettingsRouting />}
+          {tab === 'flow' && <SettingsFlow />}
+          {tab === 'schema' && <SettingsSchema />}
+          {tab === 'constraints' && <ConstraintPackPanel />}
         </section>
       </div>
     </ModalFrame>

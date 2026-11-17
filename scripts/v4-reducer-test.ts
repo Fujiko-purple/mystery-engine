@@ -14,13 +14,13 @@
  * - 六工具名称/阶段白名单/关键 Schema 字段
  */
 
-import type { CaseBlueprint, KeyEvidence } from '../src/v4/domain/blueprint'
-import type { GameState } from '../src/v4/domain/state'
+import type { CaseBlueprint, KeyEvidence } from '../src/game/domain/blueprint'
+import type { GameState } from '../src/game/domain/state'
 import {
   GAME_PHASES,
   createInitialGameState,
-} from '../src/v4/domain/state'
-import type { TurnContext, VerdictInput, StartGameInput } from '../src/v4/engine/state-reducer'
+} from '../src/game/domain/state'
+import type { TurnContext, VerdictInput, StartGameInput } from '../src/game/engine/state-reducer'
 import {
   StateReducerError,
   applyMindPalace,
@@ -29,8 +29,8 @@ import {
   applyVerdict,
   clearTurnFlags,
   endingCopyFor,
-} from '../src/v4/engine/state-reducer'
-import type { JsonSchema } from '../src/v4/engine/tool-defs'
+} from '../src/game/engine/state-reducer'
+import type { JsonSchema } from '../src/game/engine/tool-defs'
 import {
   STAGE_TOOL_WHITELIST,
   TOOL_DEFS,
@@ -38,7 +38,7 @@ import {
   getStageTools,
   getToolDef,
   isToolAllowed,
-} from '../src/v4/engine/tool-defs'
+} from '../src/game/engine/tool-defs'
 
 let pass = 0
 let fail = 0

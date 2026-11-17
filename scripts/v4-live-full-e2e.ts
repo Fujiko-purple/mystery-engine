@@ -29,9 +29,9 @@ import {
   confirmVerdict,
   type V4Callbacks,
   type V4Session,
-} from '../src/v4/runtime/game-controller'
-import type { AccessPath, CaseBlueprint, Difficulty, KeyEvidence } from '../src/v4/domain/blueprint'
-import type { EndingOutcome } from '../src/v4/domain/state'
+} from '../src/game/runtime/game-controller'
+import type { AccessPath, CaseBlueprint, Difficulty, KeyEvidence } from '../src/game/domain/blueprint'
+import type { EndingOutcome } from '../src/game/domain/state'
 
 const DEFAULT_KEY_FILE = 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json'
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:7863/v1/chat/completions'

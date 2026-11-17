@@ -4,7 +4,7 @@
  *
  * 运行：npx tsx scripts/v4-edge-integration-test.ts
  */
-import { __setChatTransportForTest, type ChatResult, type ChatTransport } from '../src/v4/runtime/llm-http'
+import { __setChatTransportForTest, type ChatResult, type ChatTransport } from '../src/game/runtime/llm-http'
 import {
   newV4Session,
   requestSceneOptions,
@@ -16,10 +16,10 @@ import {
   branchFromCheckpoint,
   playerView,
   type V4Session,
-} from '../src/v4/runtime/game-controller'
-import { createV4CaseStore } from '../src/v4/runtime/checkpoints'
-import { defaultUiTerminology, type CaseBlueprint, type Difficulty } from '../src/v4/domain/blueprint'
-import type { GameState } from '../src/v4/domain/state'
+} from '../src/game/runtime/game-controller'
+import { createV4CaseStore } from '../src/game/runtime/checkpoints'
+import { defaultUiTerminology, type CaseBlueprint, type Difficulty } from '../src/game/domain/blueprint'
+import type { GameState } from '../src/game/domain/state'
 
 let passed = 0
 let failed = 0

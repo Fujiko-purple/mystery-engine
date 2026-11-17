@@ -11,7 +11,7 @@
  * 6. 空 NPC / 0 NPC 案件
  */
 
-import type { CaseBlueprint } from '../src/v4/domain/blueprint'
+import type { CaseBlueprint } from '../src/game/domain/blueprint'
 import {
   RISK_MAX_BY_DIFFICULTY,
   defaultUiTerminology,
@@ -20,25 +20,25 @@ import {
   maxRiskForDifficulty,
   riskBandForDifficulty,
   riskBandText,
-} from '../src/v4/domain/blueprint'
-import type { GameState } from '../src/v4/domain/state'
+} from '../src/game/domain/blueprint'
+import type { GameState } from '../src/game/domain/state'
 import {
   GAME_PHASES,
   createInitialGameState,
   isGamePhase,
   mergeDiscoveredEvidence,
-} from '../src/v4/domain/state'
-import { applyRiskDelta, clampRisk } from '../src/v4/domain/risk'
-import { isTranscriptStepType, TRANSCRIPT_STEP_TYPES } from '../src/v4/domain/transcript'
-import { migrateToV4 } from '../src/v4/domain/migrate'
-import type { PlayerClaim } from '../src/v4/domain/views'
+} from '../src/game/domain/state'
+import { applyRiskDelta, clampRisk } from '../src/game/domain/risk'
+import { isTranscriptStepType, TRANSCRIPT_STEP_TYPES } from '../src/game/domain/transcript'
+import { migrateToV4 } from '../src/game/domain/migrate'
+import type { PlayerClaim } from '../src/game/domain/views'
 import {
   toJudgeView,
   toNarratorStaticView,
   toNarratorTurnView,
   toPlayerView,
   toReviewerView,
-} from '../src/v4/engine/projection'
+} from '../src/game/engine/projection'
 
 let pass = 0
 let fail = 0

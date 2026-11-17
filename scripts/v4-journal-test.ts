@@ -15,7 +15,7 @@ import {
   type JournalEvent,
   type JournalStateDiffEntry,
   type RunManifestV4,
-} from '../src/v4/governance/journal'
+} from '../src/game/governance/journal'
 
 let passed = 0
 let failed = 0

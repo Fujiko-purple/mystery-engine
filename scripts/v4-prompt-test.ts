@@ -5,12 +5,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { PROMPT_DEFS, getPrompt } from '../src/v4/prompts/index'
-import { PROMPT_IDS } from '../src/v4/prompts/ids'
-import { PROMPT_TEXTS } from '../src/v4/prompts/prompts.generated'
+import { PROMPT_DEFS, getPrompt } from '../src/game/prompts/index'
+import { PROMPT_IDS } from '../src/game/prompts/ids'
+import { PROMPT_TEXTS } from '../src/game/prompts/prompts.generated'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const PROMPT_DIR = path.resolve(HERE, '../src/v4/prompts')
+const PROMPT_DIR = path.resolve(HERE, '../src/game/prompts')
 
 let passed = 0
 let failed = 0

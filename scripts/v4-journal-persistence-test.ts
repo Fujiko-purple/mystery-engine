@@ -7,8 +7,8 @@ import {
   V4_JOURNAL_MAX_RUNS,
   type JournalBundle,
   type V4JournalStorage,
-} from '../src/v4/runtime/journal-store'
-import type { JournalCall, JournalEvent, JournalTurn } from '../src/v4/governance/journal'
+} from '../src/game/runtime/journal-store'
+import type { JournalCall, JournalEvent, JournalTurn } from '../src/game/governance/journal'
 
 let pass = 0
 let fail = 0

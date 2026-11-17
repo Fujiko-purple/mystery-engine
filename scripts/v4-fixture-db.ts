@@ -1,9 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { __setChatTransportForTest } from '../src/v4/runtime/llm-http'
-import { createV4CaseStore } from '../src/v4/runtime/checkpoints'
-import { newV4Session, generateBlueprint, startGame, act } from '../src/v4/runtime/game-controller'
-import type { CaseBlueprint } from '../src/v4/domain/blueprint'
+import { __setChatTransportForTest } from '../src/game/runtime/llm-http'
+import { createV4CaseStore } from '../src/game/runtime/checkpoints'
+import { newV4Session, generateBlueprint, startGame, act } from '../src/game/runtime/game-controller'
+import type { CaseBlueprint } from '../src/game/domain/blueprint'
 
 const bp: CaseBlueprint = {
   caseId: 'case-fixture', caseType: 'mystery', caseName: '雨夜旧书店', scale: 'standard',

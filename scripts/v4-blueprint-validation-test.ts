@@ -1,4 +1,4 @@
-import { validateCaseBlueprint, containsLikelySpoiler } from '../src/v4/engine/blueprint-validation'
+import { validateCaseBlueprint, containsLikelySpoiler } from '../src/game/engine/blueprint-validation'
 
 let pass = 0
 let fail = 0

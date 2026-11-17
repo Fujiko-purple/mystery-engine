@@ -5,7 +5,7 @@ import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 
-export function V4Lobby() {
+export function Lobby() {
   const busy = useV4Store((s) => s.busy)
   const session = useV4Store((s) => s.session)
   const requestScenes = useV4Store((s) => s.requestScenes)
@@ -62,10 +62,11 @@ export function V4Lobby() {
   )
 }
 
-export function V4SceneSelect() {
+export function SceneSelect() {
   const state = useV4Store((s) => s.session.state)
   const busy = useV4Store((s) => s.busy)
   const chooseScene = useV4Store((s) => s.chooseScene)
+  const rerollScenes = useV4Store((s) => s.rerollScenes)
   const init = useV4Store((s) => s.init)
   return (
     <div className="mx-auto max-w-6xl">
@@ -75,7 +76,10 @@ export function V4SceneSelect() {
           <h1 className="mt-2 text-2xl font-bold text-slate-100">选择一份卷宗</h1>
           {state.lastText && <div className="mt-2 max-w-2xl text-sm leading-7 text-slate-400">{renderAiText(state.lastText)}</div>}
         </div>
-        <button type="button" onClick={init} className="shrink-0 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200">返回大厅</button>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" disabled={busy} onClick={() => { void rerollScenes() }} className="rounded-lg border border-violet-500/30 px-3 py-1.5 text-xs text-violet-200 hover:bg-violet-500/10 disabled:opacity-40">换一批</button>
+          <button type="button" onClick={init} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200">返回大厅</button>
+        </div>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
         {state.sceneOptions.map((option, index) => (
@@ -95,7 +99,7 @@ export function V4SceneSelect() {
   )
 }
 
-export function V4DifficultySelect() {
+export function DifficultySelect() {
   const session = useV4Store((s) => s.session)
   const busy = useV4Store((s) => s.busy)
   const stageLabel = useV4Store((s) => s.stageLabel)

@@ -5,8 +5,8 @@
  * 覆盖：默认回退、保存/trim、版本递增、版本回退、50 条上限、损坏隔离、
  * reset、storage 注入隔离、不污染默认值、控制器读取覆盖。
  */
-import { getPrompt } from '../src/v4/prompts'
-import { PROMPT_TEXTS } from '../src/v4/prompts/prompts.generated'
+import { getPrompt } from '../src/game/prompts'
+import { PROMPT_TEXTS } from '../src/game/prompts/prompts.generated'
 import {
   MAX_V4_PROMPT_VERSIONS,
   V4_PROMPT_OVERRIDES_KEY,
@@ -23,8 +23,8 @@ import {
   resetV4PromptOverride,
   setV4PromptOverride,
   type V4PromptStorage,
-} from '../src/v4/prompts/overrides'
-import { promptText as controllerPromptText } from '../src/v4/runtime/game-controller'
+} from '../src/game/prompts/overrides'
+import { promptText as controllerPromptText } from '../src/game/runtime/game-controller'
 
 interface MemoryStorage extends V4PromptStorage {
   map: Map<string, string>

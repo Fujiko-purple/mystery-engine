@@ -77,6 +77,8 @@ export interface V4Session {
   historyTopics: string
   /** 本次场景生成固定的程序约束（重试复用；换一批时清空） */
   sceneConstraintText?: string
+  /** 本次会话已丢弃的场景候选（只用于避重，不进档案） */
+  sceneRejects?: string[]
   /** 人话运行记录：callV4Stage 产出的调用 + 控制器写入的回合/事件 */
   journal: V4Journal
 }
@@ -413,8 +415,14 @@ function refreshArchiveHistory(session: V4Session): void {
 export async function requestSceneOptions(
   session: V4Session,
   callbacks: V4Callbacks = {},
+  requestOptions: { reroll?: boolean } = {},
 ): Promise<GameState> {
   refreshArchiveHistory(session)
+  if (requestOptions.reroll) {
+    const previous = session.state.sceneOptions.map((item) => item.caseName + '｜' + item.sceneName + '｜' + (item.genreHint || '未标注'))
+    session.sceneRejects = [...new Set([...(session.sceneRejects ?? []), ...previous])].slice(-12)
+    session.sceneConstraintText = undefined
+  }
   if (session.sceneConstraintText === undefined) {
     const pack = await loadConstraintPackFromContent()
     session.sceneConstraintText = pack.enabled
@@ -425,6 +433,7 @@ export async function requestSceneOptions(
   const userParts: string[] = []
   if (session.historyTopics) userParts.push('历史案件（只用于避重，不要照抄）：\n' + session.historyTopics)
   if (session.sceneConstraintText) userParts.push(session.sceneConstraintText)
+  if ((session.sceneRejects ?? []).length > 0) userParts.push('【本次会话已丢弃的候选（只用于避重，不要复用）】\n' + (session.sceneRejects ?? []).join('\n'))
   if (userParts.length === 0) userParts.push('请生成三份完全不同的卷宗候选。')
   const messages = [
     { role: 'system' as const, content: system },

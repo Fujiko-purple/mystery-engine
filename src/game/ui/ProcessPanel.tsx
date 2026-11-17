@@ -103,7 +103,7 @@ function canReveal(entry: ProcessEntry, ended: boolean): boolean {
   return true
 }
 
-export function V4ProcessPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const process = useV4Store((s) => s.process)
   const session = useV4Store((s) => s.session)
   const streamText = useV4Store((s) => s.streamText)

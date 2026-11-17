@@ -19,6 +19,11 @@ export function getContentPromptDefault(promptId: string): string | null {
   return cache.get(promptId) ?? null
 }
 
+export function setContentPromptDefault(promptId: string, text: string): void {
+  if (text.trim()) cache.set(promptId, text)
+  else cache.delete(promptId)
+}
+
 export function listContentPromptIds(): string[] {
   return [...cache.keys()]
 }

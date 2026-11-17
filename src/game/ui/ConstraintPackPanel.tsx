@@ -16,7 +16,7 @@ function downloadJson(filename: string, content: string): void {
 }
 
 /** 场景约束包：独立词条桶，程序采样三组后注入场景生成。 */
-export function V4ConstraintPackPanel() {
+export function ConstraintPackPanel() {
   const [pack, setPack] = useState<SceneConstraintPack>(() => loadConstraintPack())
   const [exclusionsDraft, setExclusionsDraft] = useState(() => loadConstraintPack().exclusions.join('\n'))
   const [drafts, setDrafts] = useState<Record<string, string>>({})

@@ -2,7 +2,7 @@
  * V4 提示词覆盖层（localStorage）。
  *
  * 设计边界：
- * - 默认提示词永远留在 src/v4/prompts/*.md 与 prompts.generated.ts，覆盖层只读默认值；
+ * - 默认提示词永远留在 src/game/prompts/*.md 与 prompts.generated.ts，覆盖层只读默认值；
  * - 覆盖只写浏览器 localStorage，不修改默认文件，也不依赖旧 V2 提示词接口；
  * - 版本历史按 prompt id 独立保存，最多保留 MAX_V4_PROMPT_VERSIONS 条；
  * - 任何损坏数据都回退默认：整段 JSON 损坏 -> 空覆盖；单条记录损坏 -> 跳过该条；
@@ -365,16 +365,17 @@ export function loadV4PromptOverrides(storage?: V4PromptStorage | null): Record<
 export function getV4PromptText(id: string, storage?: V4PromptStorage | null): string {
   const def = getPrompt(id)
   if (!def) throw new Error('缺少提示词: ' + id)
-  const store = resolveStorage(storage)
   const contentDefault = getContentPromptDefault(id)
-  if (!store) return contentDefault ?? def.defaultText
+  if (contentDefault) return contentDefault
+  const store = resolveStorage(storage)
+  if (!store) return def.defaultText
   const presetState = readPresetMap(store)[id]
   if (presetState?.activePresetId) {
     const preset = presetState.presets.find((item) => item.id === presetState.activePresetId)
     if (preset) return preset.text
   }
   const override = readOverrides(store)[id]
-  return override?.text ?? contentDefault ?? def.defaultText
+  return override?.text ?? def.defaultText
 }
 
 /**

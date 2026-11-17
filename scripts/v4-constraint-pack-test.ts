@@ -1,4 +1,4 @@
-import { createDefaultConstraintPack, normalizeConstraintPack, renderConstraintPlan, sampleSceneConstraints } from '../src/v4/domain/constraint-pack'
+import { createDefaultConstraintPack, normalizeConstraintPack, renderConstraintPlan, sampleSceneConstraints } from '../src/game/domain/constraint-pack'
 
 let pass = 0
 let fail = 0

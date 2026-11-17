@@ -1,4 +1,4 @@
-import { __setChatTransportForTest } from '../src/v4/runtime/llm-http'
+import { __setChatTransportForTest } from '../src/game/runtime/llm-http'
 import {
   newV4Session,
   requestSceneOptions,
@@ -12,8 +12,8 @@ import {
   branchFromCheckpoint,
   playerView,
   truthRevealView,
-} from '../src/v4/runtime/game-controller'
-import type { CaseBlueprint } from '../src/v4/domain/blueprint'
+} from '../src/game/runtime/game-controller'
+import type { CaseBlueprint } from '../src/game/domain/blueprint'
 
 let pass = 0
 let fail = 0

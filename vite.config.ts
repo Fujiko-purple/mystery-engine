@@ -18,6 +18,7 @@ const SAVES_DIR = fileURLToPath(new URL('./saves', import.meta.url))
 const WALLPAPERS_DIR = join(SAVES_DIR, 'wallpapers')
 const CONTENT_DIR = fileURLToPath(new URL('./content', import.meta.url))
 const CONTENT_PROMPTS_DIR = join(CONTENT_DIR, 'prompts')
+const CONTENT_PROMPT_VERSIONS_DIR = join(CONTENT_DIR, 'prompt-versions')
 const CONTENT_PACKS_DIR = join(CONTENT_DIR, 'constraint-packs')
 const DEFAULT_LLM_BASE = 'https://api.deepseek.com'
 
@@ -109,18 +110,26 @@ function handleLog(req: import('node:http').IncomingMessage, res: import('node:h
   })()
 }
 
-function contentDir(type: string): string | null {
+function contentDir(type: string, promptId = ''): string | null {
   if (type === 'prompts') return CONTENT_PROMPTS_DIR
   if (type === 'constraint-packs') return CONTENT_PACKS_DIR
+  if (type === 'prompt-versions') {
+    if (!validContentId(promptId)) return null
+    return join(CONTENT_PROMPT_VERSIONS_DIR, promptId)
+  }
   return null
 }
 
 function contentExtension(type: string): string {
-  return type === 'prompts' ? '.md' : '.json'
+  return type === 'constraint-packs' ? '.json' : '.md'
 }
 
 function validContentId(id: string): boolean {
-  return /^[a-zA-Z0-9_-]{1,80}$/.test(id)
+  return /^[\p{L}\p{N}_\- ]{1,80}$/u.test(id)
+}
+
+function contentPromptId(raw: string): string {
+  return raw.trim()
 }
 
 async function handleContent(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse): Promise<void> {
@@ -128,10 +137,11 @@ async function handleContent(req: import('node:http').IncomingMessage, res: impo
   const q = (key: string): string => new URL(req.url ?? '', 'http://localhost').searchParams.get(key) ?? ''
   if (method === 'POST') {
     try {
-      const body = JSON.parse(await readBody(req)) as { type?: unknown; id?: unknown; content?: unknown }
+      const body = JSON.parse(await readBody(req)) as { type?: unknown; promptId?: unknown; id?: unknown; content?: unknown }
       const type = String(body.type ?? q('type'))
-      const dir = contentDir(type)
-      if (!dir) { text(res, 400, '未知内容类型'); return }
+      const promptId = contentPromptId(String(body.promptId ?? q('promptId') ?? ''))
+      const dir = contentDir(type, promptId)
+      if (!dir) { text(res, 400, '未知内容类型或 promptId'); return }
       mkdirSync(dir, { recursive: true })
       const id = String(body.id ?? '').trim()
       const content = String(body.content ?? '')
@@ -144,9 +154,10 @@ async function handleContent(req: import('node:http').IncomingMessage, res: impo
     return
   }
   const type = q('type')
-  const dir = contentDir(type)
+  const promptId = contentPromptId(q('promptId'))
+  const dir = contentDir(type, promptId)
   if (!dir) {
-    text(res, 400, '未知内容类型')
+    text(res, 400, '未知内容类型或 promptId')
     return
   }
   mkdirSync(dir, { recursive: true })

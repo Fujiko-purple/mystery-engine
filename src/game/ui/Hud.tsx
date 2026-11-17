@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useV4Store } from '../store'
 import { useShellStore } from './shell-store'
-import { V4ModelSwitcher } from './V4ModelSwitcher'
+import { ModelSwitcher } from './ModelSwitcher'
 import { Icon } from '../../ui/Icon'
-import { V4SettingsModal, type V4SettingsTab } from './V4SettingsModal'
+import { SettingsModal, type SettingsTab } from './SettingsModal'
 import { ElapsedTime } from './ElapsedTime'
 
 function DifficultyBadge({ difficulty }: { difficulty: string }) {
@@ -11,7 +11,7 @@ function DifficultyBadge({ difficulty }: { difficulty: string }) {
   return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] ${color}`}><Icon name="cog" size={10} />{difficulty}</span>
 }
 
-export function V4Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess: () => void }) {
+export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess: () => void }) {
   const view = useV4Store((s) => s.view)
   const session = useV4Store((s) => s.session)
   const busy = useV4Store((s) => s.busy)
@@ -19,7 +19,7 @@ export function V4Hud({ onArchive, onProcess }: { onArchive: () => void; onProce
   const theme = useShellStore((s) => s.theme)
   const setTheme = useShellStore((s) => s.setTheme)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsTab, setSettingsTab] = useState<V4SettingsTab>('overview')
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('overview')
   const caseName = view?.caseName || session.selectedCaseName || (session.state.phase === 'lobby' ? '推理游戏引擎' : '')
   const sceneName = view?.premise.sceneName || session.state.sceneName
   const difficulty = session.state.difficulty
@@ -38,7 +38,7 @@ export function V4Hud({ onArchive, onProcess }: { onArchive: () => void; onProce
         <button type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title={theme === 'dark' ? '日间模式' : '夜间模式'}>
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">{theme === 'dark' ? '日间' : '夜间'}</span>
         </button>
-        <V4ModelSwitcher busy={busy} />
+        <ModelSwitcher busy={busy} />
         <button type="button" onClick={onProcess} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="推理过程 / 模型阶段">
           <Icon name="scroll" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">过程</span>
         </button>
@@ -49,12 +49,12 @@ export function V4Hud({ onArchive, onProcess }: { onArchive: () => void; onProce
           <Icon name="cog" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">设置</span>
         </button>
       </div>
-      <V4SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab={settingsTab} />
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab={settingsTab} />
     </div>
   )
 }
 
-export function V4ErrorBanner() {
+export function ErrorBanner() {
   const error = useV4Store((s) => s.error)
   const process = useV4Store((s) => s.process)
   const clear = useV4Store((s) => s.clearError)
@@ -71,7 +71,7 @@ export function V4ErrorBanner() {
   )
 }
 
-export function V4Thinking() {
+export function Thinking() {
   const busy = useV4Store((s) => s.busy)
   const stageLabel = useV4Store((s) => s.stageLabel)
   const thinking = useV4Store((s) => s.thinkingStream)

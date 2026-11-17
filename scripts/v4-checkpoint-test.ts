@@ -14,15 +14,15 @@
  * 9. V4 类型字段：无 AP/final-call、枚举合法、manifest 字段齐全
  */
 
-import type { CaseBlueprint } from '../src/v4/domain/blueprint'
-import { defaultUiTerminology } from '../src/v4/domain/blueprint'
-import type { CheckpointStepType, RunManifest, TurnCheckpoint } from '../src/v4/domain/checkpoint'
-import { BRANCH_STATUSES, CHECKPOINT_STEP_TYPES } from '../src/v4/domain/checkpoint'
-import type { GameState } from '../src/v4/domain/state'
-import { createInitialGameState } from '../src/v4/domain/state'
-import type { TranscriptEntry, TranscriptStepType } from '../src/v4/domain/transcript'
-import { TRANSCRIPT_STEP_TYPES } from '../src/v4/domain/transcript'
-import type { TurnTransactionSession } from '../src/v4/runtime/transaction'
+import type { CaseBlueprint } from '../src/game/domain/blueprint'
+import { defaultUiTerminology } from '../src/game/domain/blueprint'
+import type { CheckpointStepType, RunManifest, TurnCheckpoint } from '../src/game/domain/checkpoint'
+import { BRANCH_STATUSES, CHECKPOINT_STEP_TYPES } from '../src/game/domain/checkpoint'
+import type { GameState } from '../src/game/domain/state'
+import { createInitialGameState } from '../src/game/domain/state'
+import type { TranscriptEntry, TranscriptStepType } from '../src/game/domain/transcript'
+import { TRANSCRIPT_STEP_TYPES } from '../src/game/domain/transcript'
+import type { TurnTransactionSession } from '../src/game/runtime/transaction'
 import {
   TRANSACTION_NON_SERIALIZABLE_FIELDS,
   TRANSACTION_SNAPSHOT_FIELDS,
@@ -31,9 +31,9 @@ import {
   commit,
   rollback,
   runInTransaction,
-} from '../src/v4/runtime/transaction'
-import type { V4StorageLike } from '../src/v4/runtime/checkpoints'
-import { V4CaseStore, V4StoreError, V4_CASE_STORAGE_KEY } from '../src/v4/runtime/checkpoints'
+} from '../src/game/runtime/transaction'
+import type { V4StorageLike } from '../src/game/runtime/checkpoints'
+import { V4CaseStore, V4StoreError, V4_CASE_STORAGE_KEY } from '../src/game/runtime/checkpoints'
 
 let pass = 0
 let fail = 0

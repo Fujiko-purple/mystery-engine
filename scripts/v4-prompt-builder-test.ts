@@ -1,15 +1,15 @@
-import { defaultUiTerminology } from '../src/v4/domain/blueprint'
-import type { CaseBlueprint } from '../src/v4/domain/blueprint'
-import { createInitialGameState } from '../src/v4/domain/state'
-import type { GameState } from '../src/v4/domain/state'
-import type { TranscriptEntry } from '../src/v4/domain/transcript'
+import { defaultUiTerminology } from '../src/game/domain/blueprint'
+import type { CaseBlueprint } from '../src/game/domain/blueprint'
+import { createInitialGameState } from '../src/game/domain/state'
+import type { GameState } from '../src/game/domain/state'
+import type { TranscriptEntry } from '../src/game/domain/transcript'
 import {
   toJudgeView,
   toNarratorStaticView,
   toNarratorTurnView,
   toPlayerView,
   toReviewerView,
-} from '../src/v4/engine/projection'
+} from '../src/game/engine/projection'
 import {
   DEFAULT_ACTION_PROTOCOL,
   DEFAULT_JUDGE_SYSTEM,
@@ -28,8 +28,8 @@ import {
   fencePlayerText,
   renderNarratorStatic,
   renderNarratorTurn,
-} from '../src/v4/engine/prompt-builder'
-import type { PromptMessage } from '../src/v4/engine/prompt-builder'
+} from '../src/game/engine/prompt-builder'
+import type { PromptMessage } from '../src/game/engine/prompt-builder'
 
 let pass = 0
 let fail = 0
