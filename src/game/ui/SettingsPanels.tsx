@@ -612,6 +612,7 @@ export function SettingsPrompts() {
     const ok = await deletePromptVersion(def.id, version)
     setPendingDelete('')
     if (!ok) { setMsg('✗ 删除版本失败'); return }
+    if (version === activeVersion) await writePromptActive(def.id, 'default')
     await loadPrompt(def.id)
     setMsg('✓ 已删除版本「' + version + '」')
   }

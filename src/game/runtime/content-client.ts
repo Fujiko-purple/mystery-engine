@@ -8,7 +8,9 @@ export interface ContentFileInfo {
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
   if (!response.ok) throw new Error('内容接口失败：' + response.status)
-  return await response.json() as T
+  const text = await response.text()
+  if (!text) return undefined as T
+  try { return JSON.parse(text) as T } catch { return text as unknown as T }
 }
 
 export async function listContentFiles(kind: ContentKind): Promise<ContentFileInfo[]> {
