@@ -148,6 +148,7 @@ async function handleContent(req: import('node:http').IncomingMessage, res: impo
       mkdirSync(dir, { recursive: true })
       const id = String(body.id ?? '').trim()
       const content = String(body.content ?? '')
+      if (type === 'prompt-versions' && id === 'active') { text(res, 400, 'active 是保留名'); return }
       const activeWrite = type === 'prompt-active'
       if (!validContentId(activeWrite ? 'active' : id) || !content || content.length > 2_000_000) { text(res, 400, '非法内容'); return }
       writeFileSync(join(dir, (activeWrite ? 'active' : id) + contentExtension(type)), content, 'utf-8')

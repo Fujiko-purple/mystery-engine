@@ -609,7 +609,6 @@ export function SettingsPrompts() {
 
   async function deleteVersion(version: string): Promise<void> {
     if (!def) return
-    if (pendingDelete !== version) { setPendingDelete(version); return }
     const ok = await deletePromptVersion(def.id, version)
     setPendingDelete('')
     if (!ok) { setMsg('✗ 删除版本失败'); return }
@@ -673,9 +672,21 @@ export function SettingsPrompts() {
               <option value="default">default（内置）</option>
               {versions.map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
             </select>
-            <button type="button" disabled={activeVersion === 'default'} onClick={() => { void deleteVersion(activeVersion) }} onMouseLeave={() => { if (pendingDelete === activeVersion) setPendingDelete('') }} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40">{pendingDelete === activeVersion ? '确认删除' : '删除当前版本'}</button>
+            <button type="button" disabled={activeVersion === 'default'} onClick={() => setPendingDelete(activeVersion)} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-40">删除当前版本</button>
           </div>
         </section>
+        {pendingDelete && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => setPendingDelete('')}>
+            <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+              <h3 className="text-sm font-semibold text-slate-100">删除提示词版本</h3>
+              <p className="mt-2 text-xs leading-6 text-slate-400">确认删除「{pendingDelete}」？文件会从 content/prompts 中移除。</p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button type="button" onClick={() => setPendingDelete('')} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-400">取消</button>
+                <button type="button" onClick={() => { void deleteVersion(pendingDelete) }} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500">删除</button>
+              </div>
+            </div>
+          </div>
+        )}
         <section className="mb-2 rounded-lg border border-slate-800 bg-slate-950/40 p-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-semibold text-slate-300">新建 / 导入</span>
@@ -879,7 +890,34 @@ export function SettingsFlow() {
   const [promptMsg, setPromptMsg] = useState('')
   const [modelMsg, setModelMsg] = useState('')
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
   const scale = Math.min(1.5, Math.max(0.45, zoom))
+  const zoomRef = useRef(scale)
+  const panRef = useRef(pan)
+  zoomRef.current = scale
+  panRef.current = pan
+
+  useEffect(() => {
+    const element = viewportRef.current
+    if (!element) return
+    const onWheel = (event: WheelEvent): void => {
+      event.preventDefault()
+      event.stopPropagation()
+      const rect = element.getBoundingClientRect()
+      const mx = event.clientX - rect.left
+      const my = event.clientY - rect.top
+      const currentScale = zoomRef.current
+      const currentPan = panRef.current
+      const next = clampZoom(currentScale + (event.deltaY < 0 ? 0.08 : -0.08))
+      setPan({
+        x: mx - ((mx - currentPan.x) * next) / currentScale,
+        y: my - ((my - currentPan.y) * next) / currentScale,
+      })
+      setZoom(next)
+    }
+    element.addEventListener('wheel', onWheel, { passive: false })
+    return () => element.removeEventListener('wheel', onWheel)
+  }, [])
   const profiles = loadLlmProfiles().profiles
   const selectedNode = selectedId ? nodeById(selectedId) : null
   const selectedPrompt = selectedNode ? PROMPT_DEFS.find((item) => item.stage === selectedNode.id) ?? null : null
@@ -983,7 +1021,8 @@ export function SettingsFlow() {
         当前阶段：<span className="text-amber-200">{phase}</span> · 拖动空白处平移；点击节点打开旁边的详情卡片。
       </div>
       <div
-        className="relative h-[540px] select-none overflow-hidden rounded-xl border border-slate-800 bg-[radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.14)_1px,transparent_0)] [background-size:24px_24px] active:cursor-grabbing"
+        ref={viewportRef}
+        className="relative h-[540px] select-none overflow-hidden overscroll-contain rounded-xl border border-slate-800 bg-[radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.14)_1px,transparent_0)] [background-size:24px_24px] active:cursor-grabbing"
         style={{ touchAction: 'none' }}
         onPointerDown={(event) => {
           if (event.button !== 0) return
@@ -997,18 +1036,6 @@ export function SettingsFlow() {
         }}
         onPointerUp={() => { dragRef.current = null }}
         onPointerLeave={() => { dragRef.current = null }}
-        onWheel={(event) => {
-          event.preventDefault()
-          const rect = event.currentTarget.getBoundingClientRect()
-          const mx = event.clientX - rect.left
-          const my = event.clientY - rect.top
-          const next = clampZoom(scale + (event.deltaY < 0 ? 0.08 : -0.08))
-          setPan((previous) => ({
-            x: mx - ((mx - previous.x) * next) / scale,
-            y: my - ((my - previous.y) * next) / scale,
-          }))
-          setZoom(next)
-        }}
       >
         <div
           style={{
