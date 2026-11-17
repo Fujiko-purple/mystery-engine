@@ -138,7 +138,8 @@ export function ConstraintPackPanel() {
     if (!name) { setMessage('✗ 请先输入约束包名称'); return }
     const id = uniqueId(safePackId(name), packFiles)
     const next = createEmptyConstraintPack(name)
-    await saveConstraintPackToContent(next, id)
+    const saved = await saveConstraintPackToContent(next, id)
+    if (!saved) { setMessage('✗ 新建约束包失败'); return }
     saveActiveConstraintPackId(id)
     setNewPackName('')
     await refreshFiles(id)
@@ -152,18 +153,20 @@ export function ConstraintPackPanel() {
     const exclusions = exclusionsDraft.split('\n').map((line) => line.trim()).filter(Boolean)
     const next = saveConstraintPack({ ...pack, name, exclusions, enabled: true })
     const targetId = uniqueId(safePackId(name), packFiles, activePackId)
+    const saved = await saveConstraintPackToContent(next, targetId)
+    if (!saved) { setMessage('✗ 保存约束包失败，原文件未改动'); return }
+    let cleanupWarning = ''
     if (targetId !== activePackId) {
       const deleted = await deleteContentFile('constraint-packs', activePackId)
-      if (!deleted) { setMessage('✗ 旧包文件重命名失败'); return }
+      if (!deleted) cleanupWarning = '（旧文件 ' + activePackId + '.json 删除失败，可手动清理）'
     }
-    await saveConstraintPackToContent(next, targetId)
     saveActiveConstraintPackId(targetId)
     setActivePackId(targetId)
     setPack(next)
     setSavedPack(next)
     setExclusionsDraft(next.exclusions.join('\n'))
     await refreshFiles(targetId)
-    setMessage('✓ 已保存为 content/constraint-packs/' + targetId + '.json')
+    setMessage('✓ 已保存为 content/constraint-packs/' + targetId + '.json' + cleanupWarning)
   }
 
   function reset(): void {
@@ -183,7 +186,8 @@ export function ConstraintPackPanel() {
       const next = { ...importConstraintPack(raw), enabled: true }
       const baseName = next.name || file.name.replace(/\.json$/i, '') || '导入包'
       const id = uniqueId(safePackId(baseName), packFiles)
-      await saveConstraintPackToContent({ ...next, name: baseName }, id)
+      const saved = await saveConstraintPackToContent({ ...next, name: baseName }, id)
+      if (!saved) throw new Error('写入约束包文件失败')
       saveActiveConstraintPackId(id)
       await refreshFiles(id)
       setSavedPack(next)
