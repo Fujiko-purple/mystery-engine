@@ -12,6 +12,7 @@ import {
   activateV4PromptPreset,
   createV4PromptPreset,
   deleteV4PromptPreset,
+  getV4PromptText,
   loadV4PromptOverrides,
   loadV4PromptPresetState,
   updateV4PromptPreset,
@@ -473,6 +474,8 @@ export function V4SettingsPrompts() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [selected, setSelected] = useState(PROMPT_DEFS[0]?.id ?? '')
   const def = PROMPT_DEFS.find((item) => item.id === selected) ?? PROMPT_DEFS[0]
+  const activePreset = presets.find((item) => item.id === activeId) ?? null
+  const selectedIsActive = selectedId === activeId
 
   function applyState(state: ReturnType<typeof loadV4PromptPresetState>, selectId?: string | null): void {
     if (!def) return
@@ -576,17 +579,6 @@ export function V4SettingsPrompts() {
     }
   }
 
-  function resetDefault(): void {
-    if (!def) return
-    try {
-      activateV4PromptPreset(def.id, null)
-      reload(null)
-      setMsg('✓ 已恢复内置默认')
-    } catch (error) {
-      setMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
-    }
-  }
-
   return (
     <div className="flex h-full min-h-0 gap-4">
       <div className="w-56 shrink-0 space-y-1 overflow-y-auto pr-1">
@@ -624,8 +616,8 @@ export function V4SettingsPrompts() {
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="note" size={14} className="text-violet-300" />{def.title}</div>
             <div className="mt-0.5 text-xs text-slate-500">{def.description}</div>
           </div>
-          <span className={'shrink-0 rounded px-1.5 py-0.5 text-[10px] ' + (activeId ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400')}>
-            {activeId ? '已启用版本' : '内置默认'}
+          <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
+            已启用：{activePreset?.name ?? '内置默认'}
           </span>
         </div>
         {def.variables.length > 0 && (
@@ -640,7 +632,7 @@ export function V4SettingsPrompts() {
             onChange={(event) => choose(event.target.value || null)}
             className="min-w-[160px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
           >
-            <option value="">默认内置</option>
+            <option value="">{activeId ? '默认内置' : '默认内置（启用中）'}</option>
             {presets.map((preset) => (
               <option key={preset.id} value={preset.id}>{preset.name}{preset.id === activeId ? '（启用中）' : ''}</option>
             ))}
@@ -654,14 +646,19 @@ export function V4SettingsPrompts() {
           />
           <button type="button" onClick={createNew} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-violet-200">新建版本</button>
           <button type="button" onClick={save} className="rounded-lg bg-violet-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-500">{selectedId ? '保存版本' : '另存为版本'}</button>
-          <button type="button" onClick={activate} className="rounded-lg border border-emerald-500/30 px-2.5 py-1.5 text-[11px] text-emerald-300 hover:bg-emerald-500/10">{selectedId ? '启用' : '恢复内置'}</button>
+          <button type="button" onClick={activate} disabled={selectedIsActive} className="rounded-lg border border-emerald-500/30 px-2.5 py-1.5 text-[11px] text-emerald-300 hover:bg-emerald-500/10 disabled:cursor-default disabled:opacity-40">{selectedIsActive ? '已启用' : '启用'}</button>
           <button type="button" onClick={requestRemove} disabled={!selectedId} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10 disabled:opacity-40">删除</button>
         </div>
         {confirmDelete && (
-          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/5 px-2 py-1.5 text-[11px] text-red-200">
-            确认删除版本「{presets.find((item) => item.id === selectedId)?.name ?? '当前版本'}」？
-            <button type="button" onClick={remove} className="rounded bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-500">删除</button>
-            <button type="button" onClick={() => setConfirmDelete(false)} className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-400">取消</button>
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => setConfirmDelete(false)}>
+            <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+              <h3 className="text-sm font-semibold text-slate-100">删除提示词版本</h3>
+              <p className="mt-2 text-xs leading-6 text-slate-400">确认删除「{presets.find((item) => item.id === selectedId)?.name ?? '当前版本'}」？此操作不可撤销。</p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button type="button" onClick={() => setConfirmDelete(false)} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200">取消</button>
+                <button type="button" onClick={remove} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500">删除</button>
+              </div>
+            </div>
           </div>
         )}
         <textarea
@@ -675,9 +672,7 @@ export function V4SettingsPrompts() {
           <span className={'text-xs ' + (msg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{msg}</span>
         </div>
         <p className="mt-1 text-[10px] text-slate-600">版本保存在浏览器 localStorage；启用版本后，下一次 LLM 调用使用该版本。默认内置文本只读，可另存为版本后编辑。</p>
-        <div className="mt-1 flex justify-end">
-          <button type="button" onClick={resetDefault} className="text-[10px] text-slate-500 underline hover:text-slate-300">恢复内置默认</button>
-        </div>
+
       </div>
     </div>
   )
@@ -836,21 +831,26 @@ function edgePath(from: FlowNodeDef, to: FlowNodeDef): string {
   return 'M ' + x1 + ' ' + y1 + ' C ' + mid + ' ' + y1 + ', ' + mid + ' ' + y2 + ', ' + x2 + ' ' + y2
 }
 
-/** 只读流程拓扑：可平移/缩放、点击节点查看提示词、模型与工具。 */
+/** 只读流程拓扑：可平移/缩放；点击节点在节点旁打开详情卡片。 */
 export function V4SettingsFlow() {
   const phase = useV4Store((s) => s.session.state.phase)
   const [zoom, setZoom] = useState(0.62)
   const [pan, setPan] = useState({ x: 0, y: 0 })
-  const [selectedId, setSelectedId] = useState('turn')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [promptDraft, setPromptDraft] = useState('')
+  const [profileId, setProfileId] = useState('')
+  const [modelId, setModelId] = useState('')
+  const [cardMsg, setCardMsg] = useState('')
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
   const scale = Math.min(1.5, Math.max(0.45, zoom))
-  const selectedNode = nodeById(selectedId) ?? FLOW_NODES[0]
+  const profiles = loadLlmProfiles().profiles
+  const selectedNode = selectedId ? nodeById(selectedId) : null
   const selectedPrompt = selectedNode ? PROMPT_DEFS.find((item) => item.stage === selectedNode.id) ?? null : null
   const promptState = selectedPrompt ? loadV4PromptPresetState(selectedPrompt.id) : null
   const activePreset = promptState ? promptState.presets.find((item) => item.id === promptState.activePresetId) ?? null : null
-  const modelConfig = selectedNode ? getLlmConfig(selectedNode.id) : null
   const selectedTools = selectedNode ? STAGE_TOOL_WHITELIST[selectedNode.id] ?? [] : []
   const outgoing = selectedNode ? FLOW_EDGES.filter((edge) => edge.from === selectedNode.id) : []
+  const selectedProfile = profiles.find((item) => item.id === profileId) ?? null
 
   function clampZoom(next: number): number {
     return Math.min(1.5, Math.max(0.45, next))
@@ -861,12 +861,56 @@ export function V4SettingsFlow() {
     setPan({ x: 0, y: 0 })
   }
 
+  function selectNode(node: FlowNodeDef): void {
+    setSelectedId(node.id)
+    setCardMsg('')
+    const prompt = PROMPT_DEFS.find((item) => item.stage === node.id) ?? null
+    setPromptDraft(prompt ? getV4PromptText(prompt.id) : '')
+    const route = loadLlmRouting().stages[node.id]
+    setProfileId(route?.profileId ?? '')
+    setModelId(route?.model ?? '')
+  }
+
+  function savePrompt(): void {
+    if (!selectedPrompt) return
+    try {
+      const state = loadV4PromptPresetState(selectedPrompt.id)
+      const active = state.presets.find((item) => item.id === state.activePresetId) ?? null
+      if (active) updateV4PromptPreset(selectedPrompt.id, active.id, { text: promptDraft })
+      else createV4PromptPreset(selectedPrompt.id, '节点编辑版本', promptDraft)
+      setCardMsg('✓ 提示词已同步；下一次 LLM 调用生效')
+    } catch (error) {
+      setCardMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
+    }
+  }
+
+  function saveModel(): void {
+    if (!selectedNode) return
+    try {
+      const routing = loadLlmRouting()
+      const stages = { ...routing.stages }
+      if (profileId && modelId) stages[selectedNode.id] = { profileId, model: modelId }
+      else delete stages[selectedNode.id]
+      saveLlmRouting({ ...routing, stages })
+      setCardMsg(profileId && modelId ? '✓ 模型路由已保存；下一次调用生效' : '✓ 已恢复跟随顶部模型')
+    } catch (error) {
+      setCardMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
+    }
+  }
+
+  const cardLeft = selectedNode
+    ? selectedNode.x > 700
+      ? Math.max(8, selectedNode.x * scale + pan.x - 396)
+      : selectedNode.x * scale + pan.x + selectedNode.w * scale + 12
+    : 0
+  const cardTop = selectedNode ? Math.max(8, selectedNode.y * scale + pan.y) : 0
+
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="network" size={17} className="text-violet-300" />流程拓扑</h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">拖动空白处平移，滚轮/按钮缩放，点击节点查看提示词、模型和工具。只读，不可改拓扑。</p>
+          <p className="mt-1 text-xs leading-relaxed text-slate-500">拖动空白处平移，滚轮缩放，点击节点在节点旁打开详情卡片。只读拓扑；提示词和模型改动会同步到提示词版本 / 模型路由。</p>
         </div>
         <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1">
           <button type="button" onClick={() => setZoom(clampZoom(scale - 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">−</button>
@@ -876,10 +920,11 @@ export function V4SettingsFlow() {
         </div>
       </div>
       <div className="mb-1 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
-        当前阶段：<span className="text-amber-200">{phase}</span> · 拖动画布查看全图；点击节点看该阶段的真实提示词、路由模型与工具。
+        当前阶段：<span className="text-amber-200">{phase}</span> · 拖动空白处平移；点击节点打开旁边的详情卡片。
       </div>
       <div
-        className="relative h-[520px] cursor-grab overflow-hidden rounded-xl border border-slate-800 bg-[radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.14)_1px,transparent_0)] [background-size:24px_24px] active:cursor-grabbing"
+        className="relative h-[540px] select-none overflow-hidden rounded-xl border border-slate-800 bg-[radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.14)_1px,transparent_0)] [background-size:24px_24px] active:cursor-grabbing"
+        style={{ touchAction: 'none' }}
         onPointerDown={(event) => {
           if (event.button !== 0) return
           dragRef.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y }
@@ -894,7 +939,15 @@ export function V4SettingsFlow() {
         onPointerLeave={() => { dragRef.current = null }}
         onWheel={(event) => {
           event.preventDefault()
-          setZoom((value) => clampZoom(value + (event.deltaY > 0 ? -0.06 : 0.06)))
+          const rect = event.currentTarget.getBoundingClientRect()
+          const mx = event.clientX - rect.left
+          const my = event.clientY - rect.top
+          const next = clampZoom(scale + (event.deltaY < 0 ? 0.08 : -0.08))
+          setPan((previous) => ({
+            x: mx - ((mx - previous.x) * next) / scale,
+            y: my - ((my - previous.y) * next) / scale,
+          }))
+          setZoom(next)
         }}
       >
         <div
@@ -929,13 +982,13 @@ export function V4SettingsFlow() {
           {FLOW_NODES.map((node) => {
             const tools = STAGE_TOOL_WHITELIST[node.id] ?? []
             const active = node.phase === phase
-            const selected = node.id === selectedNode.id
+            const selected = node.id === selectedNode?.id
             return (
               <button
                 key={node.id}
                 type="button"
                 onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => setSelectedId(node.id)}
+                onClick={() => selectNode(node)}
                 style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
                 className={'absolute cursor-pointer rounded-xl border px-3 py-2.5 text-left shadow-lg transition ' + (selected ? 'border-violet-400/70 bg-slate-900/95 ring-2 ring-violet-400/30' : active ? 'border-amber-400/60 bg-slate-900/95 ring-1 ring-amber-400/30' : 'border-slate-700/80 bg-slate-950/90 hover:border-slate-500')}
               >
@@ -954,32 +1007,75 @@ export function V4SettingsFlow() {
             )
           })}
         </div>
-      </div>
-      {selectedNode && (
-        <div className="mt-3 grid gap-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3 md:grid-cols-[1.1fr_1fr]">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-slate-200">{selectedNode.label}</span>
-              <code className="rounded bg-slate-800 px-1 py-0.5 text-[10px] text-slate-400">{selectedNode.id}</code>
-              <span className="text-[10px] text-slate-600">阶段 phase：{selectedNode.phase}</span>
+        {selectedNode && (
+          <div
+            className="absolute z-30 w-[380px] select-text overflow-y-auto rounded-xl border border-violet-400/40 bg-slate-950/98 p-3 shadow-2xl"
+            style={{ left: cardLeft, top: cardTop, maxHeight: Math.max(180, 540 - cardTop - 12) }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onWheel={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold text-slate-100">{selectedNode.label}</div>
+                <div className="mt-0.5 flex flex-wrap gap-1 text-[9px] text-slate-500"><code>{selectedNode.id}</code><span>·</span><span>{selectedNode.phase}</span></div>
+              </div>
+              <button type="button" onClick={() => setSelectedId(null)} className="rounded p-1 text-slate-500 hover:text-slate-200"><Icon name="x" size={12} /></button>
             </div>
-            <p className="mt-1 text-[11px] leading-5 text-slate-500">{selectedNode.desc}</p>
+            <p className="mt-1 text-[10px] leading-4 text-slate-500">{selectedNode.desc}</p>
             <div className="mt-2 flex flex-wrap gap-1">
               {selectedTools.length > 0
-                ? selectedTools.map((tool) => <code key={tool} className="rounded bg-violet-500/10 px-1.5 py-0.5 text-[10px] text-violet-200">{tool}</code>)
-                : <span className="text-[10px] text-slate-600">该阶段由玩家操作，不调用工具</span>}
+                ? selectedTools.map((tool) => <code key={tool} className="rounded bg-violet-500/10 px-1 py-0.5 text-[9px] text-violet-200">{tool}</code>)
+                : <span className="text-[10px] text-slate-600">该阶段不调用工具</span>}
             </div>
+            {selectedPrompt ? (
+              <div className="mt-3 border-t border-slate-800 pt-2">
+                <div className="text-[10px] text-slate-500">提示词：<span className="text-slate-200">{selectedPrompt.title}</span> <code className="text-[9px] text-slate-500">{selectedPrompt.id}</code>{activePreset ? <span className="text-emerald-300"> · 启用「{activePreset.name}」</span> : <span className="text-slate-600"> · 默认</span>}</div>
+                <textarea
+                  value={promptDraft}
+                  onChange={(event) => setPromptDraft(event.target.value)}
+                  spellCheck={false}
+                  className="mt-1 h-[150px] w-full resize-y rounded border border-slate-700 bg-slate-900 p-2 font-mono text-[10px] leading-4 text-slate-300 outline-none focus:border-violet-500"
+                />
+                <button type="button" onClick={savePrompt} className="mt-1 rounded bg-violet-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-violet-500">保存提示词</button>
+              </div>
+            ) : (
+              <div className="mt-3 border-t border-slate-800 pt-2 text-[10px] text-slate-600">玩家操作 / 程序阶段，无 LLM 提示词。</div>
+            )}
+            <div className="mt-3 border-t border-slate-800 pt-2">
+              <div className="text-[10px] text-slate-500">模型路由（同步到「模型路由」页）</div>
+              <div className="mt-1 flex gap-1">
+                <select
+                  value={profileId}
+                  onChange={(event) => {
+                    const nextProfile = profiles.find((item) => item.id === event.target.value)
+                    setProfileId(nextProfile?.id ?? '')
+                    setModelId(nextProfile?.models[0]?.id ?? '')
+                  }}
+                  className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none"
+                >
+                  <option value="">跟随顶部</option>
+                  {profiles.map((item) => <option key={item.id} value={item.id}>{item.name || item.baseUrl}</option>)}
+                </select>
+                <select
+                  value={modelId}
+                  disabled={!selectedProfile}
+                  onChange={(event) => setModelId(event.target.value)}
+                  className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none disabled:opacity-40"
+                >
+                  <option value="">跟随顶部</option>
+                  {(selectedProfile?.models ?? []).map((model) => <option key={model.id} value={model.id}>{model.label || model.id}</option>)}
+                </select>
+                <button type="button" onClick={saveModel} className="rounded border border-emerald-500/30 px-2 py-1 text-[10px] text-emerald-300 hover:bg-emerald-500/10">保存</button>
+              </div>
+            </div>
+            <div className="mt-2 text-[9px] leading-4 text-slate-600">出边：{outgoing.length > 0 ? outgoing.map((edge) => (nodeById(edge.to)?.label ?? edge.to) + (edge.label ? '（' + edge.label + '）' : '')).join('；') : '结束节点'}</div>
+            {cardMsg && <div className={'mt-1 text-[10px] ' + (cardMsg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{cardMsg}</div>}
           </div>
-          <div className="space-y-1.5 text-[11px] leading-5">
-            <div><span className="text-slate-500">提示词：</span>{selectedPrompt ? <span className="text-slate-200">{selectedPrompt.title} <code className="text-[9px] text-slate-500">{selectedPrompt.id}</code>{activePreset ? <span className="text-emerald-300"> · 启用「{activePreset.name}」</span> : <span className="text-slate-600"> · 默认</span>}</span> : <span className="text-slate-600">玩家操作，无 LLM 提示词</span>}</div>
-            <div><span className="text-slate-500">模型：</span>{modelConfig && selectedPrompt ? <span className="text-slate-200">{modelConfig.model || '未配置'} <span className="text-slate-600">· {modelConfig.name || '未配置提供商'}</span></span> : <span className="text-slate-600">不调用模型</span>}</div>
-            <div><span className="text-slate-500">出边：</span>{outgoing.length > 0 ? outgoing.map((edge) => (nodeById(edge.to)?.label ?? edge.to) + (edge.label ? '（' + edge.label + '）' : '')).join('；') : '结束节点'}</div>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
       <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3 text-[11px] leading-6 text-slate-500">
         <span className="font-semibold text-slate-300">阶段工具白名单是什么？</span>
-        它不是给玩家看的剧情流程，而是程序的硬边界：每个 stage 只允许调用一个（或零个）工具，防止模型在该阶段乱调别的工具。例如 turn 只能 submit_turn，truth_review 不允许调用工具，epilogue 也不允许。完整表在「输出 Schema」页底部。
+        它不是剧情流程，而是程序硬边界：每个 stage 只允许指定工具，防止模型在错误阶段调用工具。例如 turn 只能 submit_turn，truth_review 不允许调用工具，epilogue 也不允许。完整表在「输出 Schema」页底部。
       </div>
     </div>
   )
