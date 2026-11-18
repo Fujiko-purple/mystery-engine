@@ -44,7 +44,7 @@ export function ModalFrame({
   if (!rendered) return null
   return createPortal(
     <div
-      className={`modal-bg ${closing ? 'modal-bg-out' : ''} fixed inset-0 ${zClass} flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm`}
+      className={`modal-bg ${closing ? 'modal-bg-out' : ''} fixed inset-0 ${zClass} flex items-center justify-center bg-black/40 p-4`}
       onClick={onClose}
       title="点击外部关闭"
     >

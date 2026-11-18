@@ -118,7 +118,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
 
   return (
     <div className="fixed inset-0 z-[58] flex justify-end" onClick={onClose}>
-      <aside className="flex h-full w-full max-w-[480px] flex-col border-l border-slate-700/80 bg-slate-950/95 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+      <aside className="flex h-full w-full max-w-[480px] flex-col border-l border-slate-700/80 bg-slate-950 shadow-2xl" onClick={(event) => event.stopPropagation()}>
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
           <div>
             <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100"><Icon name="scroll" size={16} className="text-violet-300" />推理过程</h2>

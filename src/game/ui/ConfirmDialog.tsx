@@ -31,7 +31,7 @@ export function ConfirmDialog({
   }, [open, onCancel])
   if (!open) return null
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={title} onClick={onCancel}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 p-4" role="dialog" aria-modal="true" aria-label={title} onClick={onCancel}>
       <div className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
         <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
         <p className="mt-2 text-xs leading-6 text-slate-400">{message}</p>

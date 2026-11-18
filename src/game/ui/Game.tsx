@@ -239,7 +239,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
           ))}
         </nav>
       )}
-      {!follow && <button type="button" onClick={() => { stickRef.current = true; setFollow(true); const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight }} className="absolute bottom-3 right-3 z-10 rounded-full border border-amber-400/40 bg-slate-950/90 px-3 py-1.5 text-[11px] text-amber-200 shadow-lg backdrop-blur">↓ 回到最新</button>}
+      {!follow && <button type="button" onClick={() => { stickRef.current = true; setFollow(true); const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight }} className="absolute bottom-3 right-3 z-10 rounded-full border border-amber-400/40 bg-slate-950 px-3 py-1.5 text-[11px] text-amber-200 shadow-lg">↓ 回到最新</button>}
     </div>
   )
 }
@@ -318,7 +318,7 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   return (
     <div className="flex h-[calc(100dvh-10rem)] min-h-[520px] flex-col gap-2.5 lg:h-[calc(100dvh-8.5rem)]">
       <div className="flex items-center gap-2 lg:hidden">
-        <div className="flex flex-1 items-center gap-1 rounded-xl border border-slate-800/80 bg-slate-950/85 p-1 backdrop-blur">
+        <div className="flex flex-1 items-center gap-1 rounded-xl border border-slate-800/80 bg-slate-950 p-1">
           {(['story', 'notebook'] as const).map((id) => (
             <button key={id} type="button" onClick={() => setPane(id)} className={cx('flex flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium transition', pane === id ? 'bg-amber-400/10 text-amber-200' : 'text-slate-500 hover:text-slate-300')}>
               {id === 'story' ? '故事流' : '调查卷宗'}

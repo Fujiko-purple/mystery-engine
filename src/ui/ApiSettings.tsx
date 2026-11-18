@@ -27,7 +27,7 @@ export function ApiSettings() {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
+        className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-400 transition hover:text-slate-200"
         title="AI 接入设置(多套配置,随时切换)"
       >
         <Icon name="cog" size={13} className="mr-1.5 inline-block" />
@@ -626,7 +626,7 @@ export function ApiSettingsModal({ open, onClose }: { open: boolean; onClose: ()
     <ModalFrame
       open={open}
       onClose={onClose}
-      cardClass="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900/60 p-6 backdrop-blur-md"
+      cardClass="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6"
     >
       <ApiSettingsPanel onClose={onClose} />
     </ModalFrame>

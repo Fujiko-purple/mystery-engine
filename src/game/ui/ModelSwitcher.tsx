@@ -38,7 +38,7 @@ export function ModelSwitcher({ busy = false }: { busy?: boolean }) {
         type="button"
         onClick={() => setOpen(true)}
         disabled={busy}
-        className="rounded-lg border border-slate-700 bg-slate-900/60 px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200 disabled:opacity-50 sm:px-3"
+        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200 disabled:opacity-50 sm:px-3"
         title={busy ? 'AI 思考中,本回合结束后可切换' : '选择模型(下一回合生效)'}
       >
         <Icon name="brain" size={14} className="inline-block sm:mr-1.5" />
@@ -49,7 +49,7 @@ export function ModelSwitcher({ busy = false }: { busy?: boolean }) {
         open={open}
         onClose={() => setOpen(false)}
         zClass="z-[60]"
-        cardClass="max-h-[80vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900/60 p-5 backdrop-blur-md"
+        cardClass="max-h-[80vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5"
       >
         <div className="mb-3 flex items-start justify-between">
           <div>

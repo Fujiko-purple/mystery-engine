@@ -32,7 +32,7 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
     setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
   }
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
+    <ModalFrame open={open} onClose={onClose} cardClass="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
       <div className="border-b border-slate-800 px-5 py-3">
         <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-amber-200"><Icon name="scale" size={16} />{view.uiTerminology.actionLabel}</h3>
         <p className="mt-1 text-[11px] text-slate-500">提交后本局即告结束。{view.uiTerminology.targetLabel}与{view.uiTerminology.conclusionLabel}都需要说清楚。</p>
@@ -89,7 +89,7 @@ export function ReasoningModal({ open, onClose }: { open: boolean; onClose: () =
   const [text, setText] = useState('')
   if (!view) return null
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
+    <ModalFrame open={open} onClose={onClose} cardClass="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
       <div className="border-b border-slate-800 px-5 py-3"><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-violet-200"><Icon name="brain" size={16} />思维殿堂</h3><p className="mt-1 text-[11px] text-slate-500">只基于已发现证据做逻辑复盘；不会对照真相判你对错，也不推进回合。</p></div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} placeholder="把你的推理写在这里……" className="w-full resize-y rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2.5 text-sm leading-6 text-slate-200 outline-none placeholder:text-slate-600 focus:border-violet-500" />
@@ -117,7 +117,7 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   const journal = caseId ? session.store.getJournal(caseId) : []
   const checkpoints = caseId && session.branchId ? session.store.getCheckpoints(caseId, session.branchId) : session.checkpoints
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
         <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="network" size={16} />当前案件时间线</h3><p className="mt-1 text-[11px] text-slate-500">案件：{session.blueprint?.caseName || '未命名案件'} · 当前分支的快照与分支点；跨案件管理请用顶部「档案」。</p></div>
         <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
@@ -217,7 +217,7 @@ export function EndingModal({ open, onClose, onTimeline }: { open: boolean; onCl
   const failed = ending.outcome !== 'win'
   const epilogueMissing = !ending.epilogueText.trim()
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl sm:p-8">
         <div className="mb-2 flex justify-end"><button type="button" onClick={onClose} className="rounded px-2 py-1 text-slate-500 hover:text-slate-300"><Icon name="x" size={14} className="mr-1 inline-block" />关闭</button></div>
         <div className={cx('mb-3 text-center', meta.color)}><Icon name={meta.icon} size={50} strokeWidth={1.4} /></div>
@@ -298,7 +298,7 @@ export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => v
     : []
 
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[86vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[86vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
         <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="scroll" size={16} />本局运行记录</h3><p className="mt-1 text-[11px] text-slate-500">按 turnId 归并的因果时间线 · 调用明细可展开（含系统提示词，可能剧透）；无 journal 时回退 transcript。</p></div>
         <div className="flex items-center gap-2">

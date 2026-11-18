@@ -204,7 +204,7 @@ export function SettingsAppearance() {
                   type="button"
                   title="删除壁纸"
                   onClick={() => setPendingWallpaper(item.id)}
-                  className="absolute right-1.5 top-1.5 hidden h-6 w-6 items-center justify-center rounded bg-black/60 text-red-300 backdrop-blur group-hover:flex"
+                  className="absolute right-1.5 top-1.5 hidden h-6 w-6 items-center justify-center rounded bg-black/60 text-red-300 group-hover:flex"
                 >
                   <Icon name="x" size={12} />
                 </button>

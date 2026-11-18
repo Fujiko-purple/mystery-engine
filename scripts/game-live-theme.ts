@@ -35,6 +35,8 @@ try {
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "外观"); if (!b) return false; b.click(); return true })()')
   await sleep(300)
   await browser.shoot(join(outDir, '02-light-settings.png'))
+  const blurCount = await browser.evaluate<number>('[...document.querySelectorAll("*")].filter((el) => { const f = getComputedStyle(el).backdropFilter; return f && f !== "none" }).length')
+  console.log('BACKDROP_BLUR_COUNT', blurCount)
   const hoverProbe = await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "概览"); if (!b) return false; b.id = "hover-probe"; return true })()')
   const hoverBefore = hoverProbe ? await browser.evaluate<string>('getComputedStyle(document.getElementById("hover-probe")).backgroundColor') : ''
   if (hoverProbe) await browser.hover('#hover-probe')
@@ -59,7 +61,7 @@ try {
   const dark = await browser.evaluate<{ theme: string; background: string; body: string }>(`({ theme: document.documentElement.dataset.theme || '', background: getComputedStyle(document.documentElement).backgroundColor, body: getComputedStyle(document.body).backgroundColor })`)
   console.log('DARK', dark)
   console.log('SHOTS', outDir)
-  if (light.theme !== 'light' || dark.theme !== 'dark' || !alphaWorks || !hoverWorks) process.exit(1)
+  if (light.theme !== 'light' || dark.theme !== 'dark' || !alphaWorks || !hoverWorks || blurCount !== 0) process.exit(1)
 } finally {
   await browser.close()
 }

@@ -75,7 +75,7 @@ export function SettingsModal({
       open={open}
       onClose={onClose}
       zClass="z-[55]"
-      cardClass="h-[90vh] w-[min(1240px,96vw)] overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/85 backdrop-blur-md"
+      cardClass="h-[90vh] w-[min(1240px,96vw)] overflow-hidden rounded-2xl border border-slate-700 bg-slate-900"
     >
       <div className="flex h-full min-h-0">
         <aside className="hidden w-48 shrink-0 flex-col border-r border-slate-800 bg-slate-950/40 p-3 lg:flex">

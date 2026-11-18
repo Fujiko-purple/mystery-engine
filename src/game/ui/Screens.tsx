@@ -36,7 +36,7 @@ export function Lobby() {
     <div className="relative flex min-h-[60vh] flex-col items-center justify-center px-4">
       <div className="relative w-full max-w-lg">
         <div
-          className="relative rounded-2xl border border-amber-200/25 bg-slate-900/50 shadow-xl backdrop-blur-md"
+          className="relative rounded-2xl border border-amber-200/25 bg-slate-900/50 shadow-xl"
           style={{ animation: 'lobby-rise 0.6s ease-out both' }}
         >
           <div className="flex items-baseline justify-between border-b border-amber-200/15 px-8 pb-3.5 pt-6">
@@ -124,8 +124,8 @@ export function SceneSelect({ onProcess }: { onProcess?: () => void }) {
           {state.lastText && <div className="mt-2 max-w-2xl text-sm leading-7 text-slate-400">{renderAiText(state.lastText)}</div>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button type="button" disabled={busy} onClick={() => { void rerollScenes() }} className="rounded-lg border border-violet-300/60 bg-violet-500/20 px-3 py-1.5 text-xs font-medium text-violet-100 shadow-lg backdrop-blur-md transition hover:bg-violet-500/30 disabled:cursor-not-allowed disabled:opacity-40">换一批</button>
-          <button type="button" onClick={init} className="rounded-lg border border-slate-400/50 bg-slate-900/85 px-3 py-1.5 text-xs font-medium text-slate-100 shadow-lg backdrop-blur-md transition hover:border-slate-200/70 hover:bg-slate-800">返回大厅</button>
+          <button type="button" disabled={busy} onClick={() => { void rerollScenes() }} className="rounded-lg border border-violet-300/60 bg-violet-500/20 px-3 py-1.5 text-xs font-medium text-violet-100 shadow-lg transition hover:bg-violet-500/30 disabled:cursor-not-allowed disabled:opacity-40">换一批</button>
+          <button type="button" onClick={init} className="rounded-lg border border-slate-400/50 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-100 shadow-lg transition hover:border-slate-200/70 hover:bg-slate-800">返回大厅</button>
         </div>
       </div>
       <div className="grid gap-4 md:grid-cols-3">

@@ -31,7 +31,7 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
   const difficulty = session.state.difficulty
   const turnCount = view?.turnCount ?? session.state.turnCount
   return (
-    <div data-game-busy={busy ? '1' : undefined} className="sticky top-2 z-40 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/60 bg-slate-950/85 px-3 py-2 shadow-lg backdrop-blur sm:mb-6 sm:gap-3 sm:px-4 sm:py-2.5">
+    <div data-game-busy={busy ? '1' : undefined} className="sticky top-2 z-40 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/60 bg-slate-950 px-3 py-2 shadow-lg sm:mb-6 sm:gap-3 sm:px-4 sm:py-2.5">
       <div className="flex min-w-0 items-center gap-2 text-sm text-slate-300 sm:gap-3">
         <Icon name="search" size={18} className="shrink-0 text-amber-400/70" />
         <span className="truncate font-semibold">{caseName || '推理游戏引擎'}</span>
