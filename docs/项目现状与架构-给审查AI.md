@@ -283,6 +283,8 @@ lobby
 - 模型只能调用 set_scene_options，返回恰好 3 个候选：caseName / sceneName / sceneDesc / genreHint。
 - 程序校验恰好 3 个有效候选，否则报错。
 - 换一批：清空上一次约束采样、把旧候选加入排除列表（只用于避重，不写档案）。
+- 案件/分支统一走顶部「档案」：展开案件看分支、继续、切换时间线、重命名、导出、删除；设置里不再重复。
+- 顶部「档案」与行动区「时间线」职责分离：前者管所有案件与分支，后者只展示当前分支的快照。
 
 ### 5.3 真相生成 / 审查 / 修正
 
@@ -446,6 +448,8 @@ content/prompts/<promptId>/
 - 补丁只允许 unlockedEvidenceIds / options / npcDeltas / riskDelta / sceneLocationId；不改写正文。
 - 未知 ID 丢弃；riskDelta 只能 0/1；补丁结果再走同一套 reducer 校验。
 - 补丁失败仍有确定性兜底：正文保留；选项为空时给通用选项；但绝不用「正文标题匹配」猜证据解锁。
+- 补丁提示词是第 12 份文件提示词 state-sync，可在设置里查看/覆盖；模型路由有「状态补全」阶段。
+- 程序审计与补丁解析结果作为独立过程条目；补丁调用本身也完整记录（输入/工具/思考/输出/失败）。
 
 ---
 
@@ -554,7 +558,7 @@ content/constraint-packs/
 
 - 每个 LLM 调用记录 JournalCall：turnId、stage、promptId、model、startedAt、durationMs、ok、tools、tokenUsage、request/response、attempt。
 - 每个可复盘步骤记录 JournalTurn：turnId、turnNumber、stepType、action、body、options、stateDiff、ending。
-- 非 LLM 事件记录 JournalEvent：scene_select、difficulty_select、confirm_claim、branch、archive。
+- 非 LLM 事件记录 JournalEvent：scene_select、difficulty_select、confirm_claim、branch、validation、archive。
 - 过程面板按发生顺序展示阶段；阶段在调用开始时实时落条目，完成/失败保留，点节点图标或标题可收起整轮；展开后按「发送给模型 / 工具 Schema / 模型思考 / 工具参数 / 工具调用 / 模型回复」拆分，运行中正文从工具参数 body 流式解码。程序校验是独立条目（场景候选数量、蓝图结构/风险带、行动字段完整性、补丁解析、开场结构、后日谈正文），通过/失败都记录并持久化到 Journal。生成进度卡的阶段节点、复盘运行记录也能展开同一份详情；过程抽屉/进度卡/复盘三处共用 `ProcessTraceDetails`。没有 Journal 时回退 transcript 时间线。
 
 ---
@@ -605,7 +609,7 @@ content/constraint-packs/
 - 2026-11-18 收口后回归（`v4-social-fail-closeout.json`）：连续鲁莽 2 回合，risk 触顶 social_fail，后日谈正常。
 - 浏览器终局 UI：错误主张走通「结论有误」ending 卡与后日谈（`screenshots/v4-live-verdict-2026-11-17T19-31-12-757Z/`）。
 - 浏览器故障注入（`scripts/game-live-fault.ts`）：断网端点与模拟上游 500 均能显示错误、状态回滚、刷新后恢复 opening fixture，`ok=true`。
-- 浏览器面板 smoke（`scripts/game-live-panels.ts`）：过程面板、档案面板、时间线分支均可打开，`ok=true`（`screenshots/v4-live-panels-*`）；过程面板展开可见 system/历史/本轮消息、工具 Schema 与字符数。
+- 浏览器面板 smoke（`scripts/game-live-panels.ts`）：过程面板、档案面板、当前案件时间线均可打开，`ok=true`（`screenshots/v4-live-panels-*`）；过程面板展开可见 system/历史/本轮消息、工具 Schema 与字符数。
 - 场景生成错误重试（`scripts/game-live-retry.ts`）：伪造模型只返回 2 个候选 → 错误横幅「重试」→ 第二次 3 个候选 → 场景选择，`ok=true`；生成中大厅卡片转圈/计时；换一批也在内容区显示进度卡；失败记录保留、重试新增条目；过程面板阶段节点可展开/收起，独立条目与调用元信息标注正确；scene_generate 只发 scene-protocol。
 - 生成进度/流式回归（`scripts/game-live-stream.ts`）：真相生成 → 审查 FAIL → 修正真相 → 审查 PASS → 写开场逐阶段实时推进；审查阶段过程面板已记录生成真相；写开场与行动回合正文流式上屏；`truthRecordedWhileReviewing=true`、`reviseRecorded=true`、`streamingBodyVisible=true`、`actionStreamingVisible=true`；HUD「大厅」确认返回后 `returnedLobby=true`、`hasContinue=true`；重写开场后 `openingRewriteVisible=true`、`openingRewriteProcessAppended=true`、`branchProcessRestored=true`（旧记录 + 新分支标记 + 新开场），档案分支列表 `archiveBranches=true`、`archiveBranchActions=true`（分支行继续/重命名/导出/删除，案件行不再有整案继续/导出；当前叶子分支删除后回退父分支；分支删除自动裁剪未引用 journal/state，档案显示本地占用）。
 - 浏览器超时回滚（`scripts/game-live-timeout.ts`）：注入 700ms 超时，上游不返回 → 错误横幅含「超时」、turn 仍为 0、正文未落盘；恢复默认超时后「重试」正常提交第 1 回合，`ok=true`。
