@@ -906,6 +906,57 @@ export class CaseStore {
     return child
   }
 
+  /**
+   * 从「开场前」开一条新分支：不继承任何 checkpoint/transcript，
+   * 由调用方用同一份蓝图重新生成开场。用于「重写开场」。
+   */
+  forkRootBranch(
+    handle: CaseHandle,
+    newRunId: string,
+    title?: string,
+    options: ForkBranchOptions = {},
+  ): Branch {
+    const record = this.resolve(handle)
+    const instance = record.instance
+    const runId = newRunId?.trim()
+    if (!runId) throw new StoreError('manifest_mismatch', 'forkRootBranch 需要非空 newRunId')
+    if (Object.values(instance.branches).some((branch) => branch.runId === runId)) {
+      throw new StoreError('branch_exists', `runId 已被本案件占用：${runId}`)
+    }
+    if (options.branchId && instance.branches[options.branchId]) {
+      throw new StoreError('branch_exists', `分支已存在：${options.branchId}`)
+    }
+    const source = this.branchOf(record, instance.activeBranchId)
+    if (options.manifest && options.manifest.runId !== runId) {
+      throw new StoreError(
+        'manifest_mismatch',
+        `options.manifest.runId(${options.manifest.runId}) 与 newRunId(${runId}) 不一致`,
+      )
+    }
+    const branchId = options.branchId?.trim() || makeId('branch')
+    const manifest: RunManifest = {
+      ...(options.manifest ?? source.manifest),
+      runId,
+      caseInstanceId: instance.caseInstanceId,
+    }
+    const child: Branch = {
+      branchId,
+      runId,
+      parentBranchId: source.branchId,
+      forkFromTurnId: null,
+      manifest,
+      status: 'active',
+      checkpoints: [],
+      transcript: [],
+    }
+    const ordinal = Object.keys(instance.branches).length
+    instance.branches[branchId] = child
+    record.branchSeqs[branchId] = []
+    record.titles[branchId] = title?.trim() || `分支 ${ordinal + 1}`
+    this.persist()
+    return child
+  }
+
   /** 切换活跃分支（只改指针，不动任何分支内容） */
   switchBranch(handle: CaseHandle, branchId: string): Branch {
     const record = this.resolve(handle)

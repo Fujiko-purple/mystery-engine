@@ -18,6 +18,10 @@ const CASE_STEPS: GenerationStep[] = [
   { stage: 'opening', label: '写开场', hint: '蓝图锁定后生成第一幕。' },
 ]
 
+const OPENING_STEPS: GenerationStep[] = [
+  { stage: 'opening', label: '写开场', hint: '从开场前快照重新生成第一幕；原分支保留。' },
+]
+
 export function Lobby() {
   const busy = useV4Store((s) => s.busy)
   const stageLabel = useV4Store((s) => s.stageLabel)
@@ -146,7 +150,9 @@ export function DifficultySelect({ onProcess }: { onProcess?: () => void }) {
   const session = useV4Store((s) => s.session)
   const busy = useV4Store((s) => s.busy)
   const chooseDifficulty = useV4Store((s) => s.chooseDifficulty)
+  const lastOperation = useV4Store((s) => s.lastOperation)
   const [picked, setPicked] = useState<string | null>(null)
+  const regeneratingOpening = lastOperation?.label === '重写开场'
   const difficulty = [
     { id: '简单', desc: '线索更明显，风险带 ' + riskBandText('简单') + '；长案会取更高容错。' },
     { id: '标准', desc: '误导有深度，风险带 ' + riskBandText('标准') + '；需要认真核对证词与物证。' },
@@ -156,11 +162,11 @@ export function DifficultySelect({ onProcess }: { onProcess?: () => void }) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center px-4">
         <GenerationProgress
-          title={'正在构建《' + (session.selectedCaseName ?? '未命名案件') + '》'}
-          subtitle="真相生成、独立审查、必要时修正，最后才写开场。"
-          steps={CASE_STEPS}
+          title={regeneratingOpening ? '正在重写开场' : '正在构建《' + (session.selectedCaseName ?? '未命名案件') + '》'}
+          subtitle={regeneratingOpening ? '从开场前快照新建分支，原分支完整保留。' : '真相生成、独立审查、必要时修正，最后才写开场。'}
+          steps={regeneratingOpening ? OPENING_STEPS : CASE_STEPS}
           onProcess={onProcess}
-          footer="阶段按实际调用顺序实时出现；审查未通过会先记录失败/意见，再进入修正，不会直接跳到写开场。"
+          footer={regeneratingOpening ? '重写过程会作为新一轮追加在过程面板末尾；失败重试也只重跑开场，不再新建分支。' : '阶段按实际调用顺序实时出现；审查未通过会先记录失败/意见，再进入修正，不会直接跳到写开场。'}
         />
       </div>
     )

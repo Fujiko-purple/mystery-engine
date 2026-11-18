@@ -16,6 +16,7 @@ import {
   requestSceneOptions,
   chooseScene as chooseSceneController,
   chooseDifficulty as chooseDifficultyController,
+  startGame,
   act as actController,
   submitHypothesis as submitHypothesisController,
   prepareVerdict,
@@ -24,6 +25,7 @@ import {
   revealTruth as revealTruthController,
   truthRevealView,
   branchFromCheckpoint,
+  branchFromOpening,
   resumeCase,
   resumeLatestV4Case,
   switchGameBranch,
@@ -91,12 +93,14 @@ interface StoreState {
 
   init(): void
   restoreLatest(): boolean
-  loadCase(caseInstanceId: string): void
+  loadCase(caseInstanceId: string, branchId?: string): void
   requestScenes(): Promise<void>
   /** 换一批：重新采样约束并覆盖旧候选，不建分支。 */
   rerollScenes(): Promise<void>
   chooseScene(index: number): void
   chooseDifficulty(difficulty: '简单' | '标准' | '复杂' | '困难' | string): Promise<void>
+  /** 从开场前开新分支，重新生成开场；原分支完整保留。 */
+  regenerateOpening(): Promise<void>
   act(text: string): Promise<void>
   /** 从上一回合前的检查点分叉，并用同一玩家输入重新生成；旧分支保留。 */
   regenerateLastTurn(): Promise<void>
@@ -371,6 +375,15 @@ export const useV4Store = create<StoreState>((set, get) => {
     }
   }
 
+  /** 当前分支回到「待写开场」后，统一走这条调用；失败重试只重跑开场，不再新建分支。 */
+  async function startOpeningRun(): Promise<void> {
+    await run((session, callbacks) => startGame(session, callbacks), createAiOperation({
+      label: '重写开场',
+      stage: 'opening',
+      retry: () => startOpeningRun(),
+    }))
+  }
+
   return {
     session: initialSession,
     view: playerView(initialSession),
@@ -408,10 +421,11 @@ export const useV4Store = create<StoreState>((set, get) => {
       }
     },
 
-    loadCase(caseInstanceId) {
+    loadCase(caseInstanceId, branchId) {
       const current = get().session
       try {
-        const restored = resumeCase(current, caseInstanceId)
+        if (branchId) current.store.switchBranch(caseInstanceId, branchId)
+        const restored = resumeCase(current, caseInstanceId, branchId)
         set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -446,6 +460,40 @@ export const useV4Store = create<StoreState>((set, get) => {
         stage: 'truth_generate',
         retry: () => get().chooseDifficulty(difficulty),
       }))
+    },
+
+    async regenerateOpening() {
+      const session = get().session
+      if (get().busy) return
+      if (!session.blueprint || !session.caseInstanceId || !session.branchId) {
+        set({ error: '当前没有可重写开场的案件' })
+        return
+      }
+      if (session.state.ending) {
+        set({ error: '本局已经结束，不能重写开场' })
+        return
+      }
+      try {
+        const title = '开场重写 · ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+        const branched = branchFromOpening(session, title)
+        const marker: ProcessEntry = {
+          id: 'branch-' + Date.now(),
+          stage: 'branch',
+          label: '新分支：' + title,
+          status: 'done',
+          startedAt: Date.now(),
+        }
+        set({
+          ...snapshot(branched),
+          process: [...get().process, marker],
+          lastOperation: null,
+          error: null,
+          busy: false,
+        })
+        await startOpeningRun()
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
     },
 
     async act(text) {

@@ -10,6 +10,8 @@ import {
   confirmVerdict,
   revealTruth,
   branchFromCheckpoint,
+  branchFromOpening,
+  startGame,
   playerView,
   truthRevealView,
 } from '../src/game/runtime/game-controller'
@@ -254,6 +256,32 @@ try {
 }
 check('截断输出被拒绝', truncatedError.includes('截断'))
 check('截断不写 transcript', branched.transcript.length === transcriptBeforeTruncated)
+
+const openingBranch = branchFromOpening(session, '开场重写测试')
+check('重写开场创建新分支', openingBranch.branchId !== session.branchId)
+check('重写开场保留同一案件', openingBranch.caseInstanceId === session.caseInstanceId)
+check('重写开场从空 transcript 开始', openingBranch.transcript.length === 0)
+check('重写开场没有旧 checkpoint', openingBranch.checkpoints.length === 0)
+check('重写开场回到难度已选', openingBranch.state.phase === 'difficulty-select')
+check('重写开场保留蓝图', openingBranch.blueprint?.caseName === session.blueprint?.caseName)
+__setChatTransportForTest(async (_messages, _tools, opts) => {
+  if (opts.stage === 'opening') {
+    const args = {
+      body: '你重新推开旧书店的门，雨水味再次涌上来。柜台后的老周抬起头，手指仍压着那本借书登记。',
+      options: ['检查柜台下的借书登记', '问老周车票的事', '去后巷看看'],
+      unlockedEvidenceIds: [], notes: [], suspicions: [], sceneLocationId: 'loc-1',
+    }
+    return {
+      content: null, reasoning: null,
+      toolCalls: [{ id: 'opening-rewrite', name: 'start_game', args, raw: { id: 'opening-rewrite', type: 'function' as const, function: { name: 'start_game', arguments: JSON.stringify(args) } } }],
+    }
+  }
+  return { content: 'ok', reasoning: null, toolCalls: [] }
+})
+await startGame(openingBranch)
+check('新分支重新开场进入 playing', openingBranch.state.phase === 'playing')
+check('新分支只有一段开场', openingBranch.transcript.length === 1 && openingBranch.transcript[0].stepType === 'opening')
+check('新分支重新生成 opening checkpoint', openingBranch.checkpoints.length === 1 && openingBranch.checkpoints[0].stepType === 'opening')
 
 __setChatTransportForTest(null)
 console.log('\n========== 结果 ==========')

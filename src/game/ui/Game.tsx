@@ -3,6 +3,7 @@ import { useV4Store } from '../store'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
+import { ConfirmDialog } from './ConfirmDialog'
 import type { PlayerView } from '../domain/views'
 
 const STEP_LABEL: Record<string, string> = {
@@ -113,7 +114,9 @@ export function AttitudeBadge({ attitude }: { attitude: string }) {
 function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; streamText: string }) {
   const history = useV4Store((s) => s.history)
   const replay = useV4Store((s) => s.replayLastOperation)
+  const regenerateOpening = useV4Store((s) => s.regenerateOpening)
   const canRegenerate = useV4Store((s) => !!s.lastOperation?.regenerate)
+  const [openingConfirmOpen, setOpeningConfirmOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const [follow, setFollow] = useState(true)
@@ -157,6 +160,11 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
                 {entry.playerInput && <><span className="text-slate-600">·</span><span className="truncate text-slate-500">{entry.playerInput}</span></>}
               </div>
               {entry.narratorBody && <div className="cinema-story prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>}
+              {entry.stepType === 'opening' && !busy && !view.ending && (
+                <button type="button" onClick={() => setOpeningConfirmOpen(true)} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-500 transition hover:border-violet-400/40 hover:text-violet-200">
+                  <Icon name="refresh" size={11} />重写开场（新分支）
+                </button>
+              )}
               {entry.turnId === lastActionTurnId && !busy && !view.ending && canRegenerate && (
                 <button type="button" onClick={() => { void replay('regenerate') }} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-500 transition hover:border-violet-400/40 hover:text-violet-200"><Icon name="refresh" size={11} />重新生成（新分支）</button>
               )}
@@ -172,6 +180,15 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
         </div>
       </div>
       {!follow && <button type="button" onClick={() => { stickRef.current = true; setFollow(true); const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight }} className="absolute bottom-3 right-3 z-10 rounded-full border border-amber-400/40 bg-slate-950/90 px-3 py-1.5 text-[11px] text-amber-200 shadow-lg backdrop-blur">↓ 回到最新</button>}
+      <ConfirmDialog
+        open={openingConfirmOpen}
+        title="重写开场？"
+        message="会从开场前新建一条分支重新生成开场，原分支完整保留。重写过程会作为新一轮追加在过程面板末尾。"
+        confirmLabel="重写开场"
+        tone="primary"
+        onConfirm={() => { setOpeningConfirmOpen(false); void regenerateOpening() }}
+        onCancel={() => setOpeningConfirmOpen(false)}
+      />
     </div>
   )
 }

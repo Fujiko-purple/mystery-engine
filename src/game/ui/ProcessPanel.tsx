@@ -101,6 +101,18 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
           {entries.length === 0 && <div className="rounded-xl border border-dashed border-slate-800 px-4 py-8 text-center text-xs leading-6 text-slate-500">还没有过程记录。开始生成案件或行动后，这里会按阶段显示。</div>}
           <ol className="relative space-y-3 before:absolute before:bottom-2 before:left-[15px] before:top-2 before:w-px before:bg-slate-800">
             {entries.map((entry) => {
+              if (entry.stage === 'branch') {
+                return (
+                  <li key={entry.id} className="relative pl-9">
+                    <span className="absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-violet-400/50 bg-slate-950 text-violet-300">
+                      <Icon name="network" size={13} />
+                    </span>
+                    <div className="rounded-xl border border-violet-500/25 bg-violet-500/5 px-3 py-2 text-[10px] leading-5 text-violet-200/90">
+                      {entry.label} · 从这里开始新一轮记录
+                    </div>
+                  </li>
+                )
+              }
               const meta = statusMeta(entry)
               const isRunning = entry.status === 'running'
               const isOpen = expanded[entry.id] ?? isRunning

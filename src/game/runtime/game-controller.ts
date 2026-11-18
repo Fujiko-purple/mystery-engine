@@ -1409,6 +1409,36 @@ export function availableCheckpoints(session: GameSession): TurnCheckpoint[] {
   return [...session.checkpoints]
 }
 
+/** 从「开场前」开新分支：共享蓝图，清空 transcript/checkpoint，回到难度已选、待写开场的状态。 */
+export function branchFromOpening(session: GameSession, title = '开场重写'): GameSession {
+  if (!session.caseInstanceId || !session.branchId || !session.blueprint) {
+    throw new Error('还没有可重写开场的案件')
+  }
+  const runId = id('run')
+  const branch = session.store.forkRootBranch(session.caseInstanceId, runId, title)
+  session.store.switchBranch(session.caseInstanceId, branch.branchId)
+  const difficulty = (session.state.difficulty ?? '标准') as Difficulty
+  const state = createInitialGameState(session.blueprint, difficulty)
+  state.phase = 'difficulty-select'
+  const branched: GameSession = {
+    ...session,
+    runId: branch.runId,
+    branchId: branch.branchId,
+    state,
+    transcript: [],
+    pendingVerdict: null,
+    turnSeq: 0,
+    checkpoints: [],
+    manifest: { ...branch.manifest },
+    journal: { calls: [], turns: [], events: [] },
+  }
+  recordJournalEvent(branched, 'branch', title, {
+    fromOpening: true,
+    parentBranchId: session.branchId,
+  })
+  return branched
+}
+
 export function branchFromCheckpoint(session: GameSession, checkpointId: string, title = '分支'): GameSession {
   const source = session.checkpoints.find((item) => item.turnId === checkpointId)
   if (!source || !session.blueprint) throw new Error('找不到可分支的快照')

@@ -157,6 +157,17 @@ const upstream = createServer((req, res) => {
     }, { delayMs: 400, chunkSize: 36, chunkDelayMs: 70, reasoning: '开场只写玩家可感知的场景与异常，不提前揭示支架老化。' })
     return
   }
+  if (calls === 8) {
+    streamTool(res, 'start_game', {
+      body: '你重新站在社区展厅的玻璃展柜前。午后的光换个角度落在白墙上，陶片已经被扫到一边。\n\n🔍 展台前没有风。那只陶罐的底座裂纹里，卡着一小片不该出现的蓝漆。\n\n管理员在你身后小声说：「上次检修是两年前，记录本还在清洁车下面。」',
+      options: ['检查陶罐碎片与展柜底座', '去仓库找温湿度记录', '问管理员上次检修是什么时候'],
+      unlockedEvidenceIds: [],
+      notes: [{ category: '环境', text: '陶片已经被扫到一边，裂纹里卡着蓝漆。' }],
+      suspicions: ['蓝漆是从哪里来的？'],
+      sceneLocationId: 'loc-exhibit',
+    }, { delayMs: 400, chunkSize: 36, chunkDelayMs: 70, reasoning: '重写开场只改可观察细节，不提前揭示支架老化。' })
+    return
+  }
   streamTool(res, 'submit_turn', {
     body: '你蹲下去检查陶罐碎片与展柜底座。碎片边缘很干净，底座内侧却有一圈干涸的旧裂纹，裂纹里积着薄薄的灰。\n\n🔍 你把碎片翻过来，发现裂纹从底座中心一直延伸到承重点，像是长期受力后慢慢裂开的。管理员在你身后屏住呼吸。',
     options: ['去仓库找温湿度记录', '问管理员展柜多久没检修', '把裂纹指给管理员看'],
@@ -246,9 +257,20 @@ try {
   const stagesRecorded = ['生成案件真相', '审查真相', '修正真相', '写开场'].every((label) => processLabels.includes(label))
   const turnRecorded = processLabels.includes('行动回合')
 
-  // 返回大厅：进度已入档案，可以从大厅重新开一局，也可以继续上次调查。
-  await browser.evaluate<boolean>('(() => { const buttons = [...document.querySelectorAll("button")].filter((x) => (x.textContent || "").trim() === "关闭"); const b = buttons[buttons.length - 1]; if (!b) return false; b.click(); return true })()')
-  await browser.evaluate<boolean>(`(() => { const b = document.querySelector('button[title*="返回大厅"]'); if (!b) return false; b.click(); return true })()`)
+  // 重写开场：新分支，过程面板保留旧记录并在末尾追加新一轮。
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").includes("重写开场（新分支）")); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("重写开场？")'), 10_000, '等待重写开场确认')
+  await browser.evaluate<boolean>(`(() => { const dialog = document.querySelector('[aria-label="重写开场？"]'); const b = dialog && [...dialog.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "重写开场"); if (!b) return false; b.click(); return true })()`)
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")'), 20_000, '等待新开场生成')
+  const openingRewriteVisible = await browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")')
+  const rewriteProcessText = await browser.evaluate<string>('document.querySelector("aside")?.innerText || ""')
+  const openingRewriteProcessAppended = rewriteProcessText.includes('新分支：开场重写') && rewriteProcessText.includes('生成案件真相') && rewriteProcessText.includes('写开场')
+  await browser.shoot(join(outDir, '03b-opening-rewrite.png'))
+
+  // 刷新后应恢复新分支，再从 HUD 返回大厅。
+  await browser.goto('http://127.0.0.1:5199/')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]') && document.body.innerText.includes("蓝漆")`), 20_000, '刷新后恢复新分支')
+  await browser.click('button[title*="返回大厅"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("返回大厅？")'), 10_000, '等待返回大厅确认')
   await browser.evaluate<boolean>(`(() => { const dialog = document.querySelector('[aria-label="返回大厅？"]'); const b = dialog && [...dialog.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "返回大厅"); if (!b) return false; b.click(); return true })()`)
   await waitFor(async () => browser.evaluate<boolean>(`document.body.innerText.replaceAll(" ", "").includes("开始游戏") && document.body.innerText.includes("推理游戏引擎")`), 10_000, '等待回到大厅')
@@ -256,6 +278,14 @@ try {
   const hasContinue = await browser.evaluate<boolean>('document.body.innerText.includes("继续上次调查")')
   await sleep(700)
   await browser.shoot(join(outDir, '04-lobby-return.png'))
+
+  // 档案里能展开分支，看到原始分支与开场重写分支。
+  await browser.click('button[title*="案件版本"]')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("案件档案")'), 10_000, '等待案件档案')
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "查看分支"); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("原始分支") && document.body.innerText.includes("开场重写")'), 10_000, '等待档案分支列表')
+  const archiveBranches = await browser.evaluate<boolean>('document.body.innerText.includes("原始分支") && document.body.innerText.includes("开场重写")')
+  await browser.shoot(join(outDir, '05-archive-branches.png'))
   console.log(JSON.stringify({
     calls,
     noBanner,
@@ -276,11 +306,14 @@ try {
     actionFullVisible,
     stagesRecorded,
     turnRecorded,
+    openingRewriteVisible,
+    openingRewriteProcessAppended,
     returnedLobby,
+    archiveBranches,
     hasContinue,
     shots: outDir,
   }, null, 2))
-  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !returnedLobby || !hasContinue) process.exit(1)
+  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !openingRewriteVisible || !openingRewriteProcessAppended || !returnedLobby || !hasContinue || !archiveBranches) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

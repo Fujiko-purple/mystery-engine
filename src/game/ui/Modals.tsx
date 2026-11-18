@@ -167,6 +167,7 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
   const recordArchive = useV4Store((s) => s.recordArchive)
   const fileRef = useRef<HTMLInputElement>(null)
   const [, setRefresh] = useState(0)
+  const [expandedCase, setExpandedCase] = useState<string | null>(null)
   const cases = session.store.listCases()
   return (
     <ModalFrame open={open} onClose={onClose} cardClass="flex h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
@@ -179,15 +180,46 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {cases.length === 0 ? <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">还没有已保存的案件。</p> : (
-          <ul className="space-y-2">{cases.map((item) => (
-            <li key={item.caseInstanceId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
-              <div><div className="text-sm text-slate-200">{item.caseName}</div><div className="mt-0.5 text-[10px] text-slate-500">{item.caseType} · {new Date(item.createdAt).toLocaleString('zh-CN')}</div></div>
-              <div className="flex items-center gap-1.5">
-                <button type="button" onClick={() => { loadCase(item.caseInstanceId); onClose() }} className="rounded-md bg-violet-600 px-2.5 py-1 text-[10px] text-white hover:bg-violet-500">继续</button>
-                <button type="button" onClick={() => { recordArchive(item.caseName, { caseInstanceId: item.caseInstanceId }); const json = session.store.exportCaseJson(item.caseInstanceId); const blob = new Blob([json], { type: 'application/json;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = item.caseName + '-' + item.caseInstanceId + '.json'; a.click(); URL.revokeObjectURL(a.href) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
-              </div>
-            </li>
-          ))}</ul>
+          <ul className="space-y-2">{cases.map((item) => {
+            const instance = session.store.getCase(item.caseInstanceId)
+            const branches = session.store.listBranches(item.caseInstanceId)
+            const expanded = expandedCase === item.caseInstanceId
+            return (
+              <li key={item.caseInstanceId} className="rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div><div className="text-sm text-slate-200">{item.caseName}</div><div className="mt-0.5 text-[10px] text-slate-500">{item.caseType} · {new Date(item.createdAt).toLocaleString('zh-CN')} · {branches.length} 条分支</div></div>
+                  <div className="flex items-center gap-1.5">
+                    <button type="button" onClick={() => setExpandedCase(expanded ? null : item.caseInstanceId)} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">{expanded ? '收起分支' : '查看分支'}</button>
+                    <button type="button" onClick={() => { loadCase(item.caseInstanceId); onClose() }} className="rounded-md bg-violet-600 px-2.5 py-1 text-[10px] text-white hover:bg-violet-500">继续</button>
+                    <button type="button" onClick={() => { recordArchive(item.caseName, { caseInstanceId: item.caseInstanceId }); const json = session.store.exportCaseJson(item.caseInstanceId); const blob = new Blob([json], { type: 'application/json;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = item.caseName + '-' + item.caseInstanceId + '.json'; a.click(); URL.revokeObjectURL(a.href) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
+                  </div>
+                </div>
+                {expanded && (
+                  <div className="mt-2 space-y-1.5 border-t border-slate-800/70 pt-2">
+                    {branches.map((branch, index) => {
+                      const checkpoints = session.store.getCheckpoints(item.caseInstanceId, branch.branchId).length
+                      const active = branch.branchId === instance?.activeBranchId
+                      return (
+                        <div key={branch.branchId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/70 bg-slate-900/30 px-2.5 py-1.5">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-300">
+                              {active && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
+                              <span className="truncate">{branch.title || (index === 0 ? '原始分支' : '分支 ' + (index + 1))}</span>
+                              {active && <span className="text-[9px] text-emerald-300">当前</span>}
+                            </div>
+                            <div className="mt-0.5 text-[9px] text-slate-600">
+                              {BRANCH_STATUS_LABEL[branch.status] ?? branch.status} · {checkpoints} 个快照 · {branch.forkFromTurnId ? '从历史节点分支' : branch.parentBranchId ? '从开场前分支' : '根分支'}
+                            </div>
+                          </div>
+                          <button type="button" onClick={() => { loadCase(item.caseInstanceId, branch.branchId); onClose() }} className="rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-200 hover:bg-violet-500/10">继续此分支</button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </li>
+            )
+          })}</ul>
         )}
       </div>
     </ModalFrame>
