@@ -594,7 +594,7 @@ content/constraint-packs/
 
 - npm run typecheck:all：通过。
 - npm test：15 个 V4 测试脚本全部通过 / 0 失败。
-- npm run build：通过；主包约 489 KB，设置 chunk 约 80 KB，构建时已无 >500 KB 警告。
+- npm run build：通过；主包约 499 KB，设置 chunk 约 80 KB，构建时已无 >500 KB 警告。
 
 ### 11.2 真实模型 E2E
 
