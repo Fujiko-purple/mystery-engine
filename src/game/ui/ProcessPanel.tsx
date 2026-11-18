@@ -4,6 +4,7 @@ import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { ElapsedTime } from './ElapsedTime'
+import { shortBranchId } from './branch-display'
 
 const PROCESS_LABEL: Record<string, string> = {
   scene_generate: '生成场景候选',
@@ -59,6 +60,11 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
   const entries = useMemo(() => process.slice().sort((a, b) => a.startedAt - b.startedAt), [process])
   const running = entries.find((entry) => entry.status === 'running')
   const ended = !!session.state.ending
+  const currentBranch = session.caseInstanceId
+    ? session.store.listBranches(session.caseInstanceId).find((branch) => branch.branchId === session.branchId)
+    : null
+  const caseName = session.blueprint?.caseName || session.selectedCaseName || '未命名案件'
+  const branchTitle = currentBranch?.title || '—'
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const lastRunningId = useRef<string | null>(null)
 
@@ -93,6 +99,12 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
           <div>
             <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100"><Icon name="scroll" size={16} className="text-violet-300" />推理过程</h2>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-5 text-slate-500">
+              <span className="text-slate-300">案件：{caseName}</span>
+              <span className="text-slate-600">·</span>
+              <span>分支：{branchTitle}</span>
+              <span className="rounded border border-slate-700 px-1 font-mono text-[9px] text-slate-500" title={session.branchId || undefined}>{shortBranchId(session.branchId)}</span>
+            </div>
             <p className="mt-1 text-[11px] leading-5 text-slate-500">按发生顺序展示阶段；点击左侧节点或标题可收起整轮。失败调用会保留为独立条目，重试不会覆盖。发送给模型的输入、工具 Schema、模型思考、工具调用、模型回复分别是独立条目，默认折叠，展开可能剧透。</p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg border border-slate-800 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">关闭</button>

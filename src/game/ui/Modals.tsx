@@ -7,6 +7,7 @@ import { renderAiText } from '../../ui/renderText'
 import { buildRunJournal, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
 import { StageTraceDetails, processEntryFromCall } from './ProcessTraceDetails'
 import { ConfirmDialog } from './ConfirmDialog'
+import { shortBranchId } from './branch-display'
 
 const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '调查中断', abandoned: '已放弃' }
 
@@ -112,6 +113,7 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   const switchBranch = useV4Store((s) => s.switchBranch)
   const [selected, setSelected] = useState<string | null>(null)
   const [pendingBranch, setPendingBranch] = useState<{ turnId: string; title: string } | null>(null)
+  const [detailsOpen, setDetailsOpen] = useState(true)
   const caseId = session.caseInstanceId
   const instance = caseId ? session.store.getCase(caseId) : null
   const branches = caseId ? session.store.listBranches(caseId) : []
@@ -124,13 +126,38 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <ModalFrame open={open} onClose={onClose} cardClass="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
-        <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="network" size={16} />时间线分支</h3><p className="mt-1 text-[11px] text-slate-500">任意历史节点都能开辟新分支；原分支完整保留。</p></div>
+        <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="network" size={16} />时间线分支</h3><p className="mt-1 text-[11px] text-slate-500">案件：{session.blueprint?.caseName || '未命名案件'} · 任意历史节点都能开辟新分支；原分支完整保留。</p></div>
         <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {!instance ? <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">本局还没有建立案件快照。</p> : (
           <div className="space-y-4">
-            <div className="flex flex-wrap gap-2">{branches.map((item, index) => <button key={item.branchId} type="button" onClick={() => switchBranch(item.branchId)} className={cx('rounded-full border px-3 py-1 text-[10px]', item.branchId === session.branchId ? 'border-amber-400/50 bg-amber-400/10 text-amber-200' : 'border-slate-700 text-slate-400 hover:text-slate-200')}>{item.title || (index === 0 ? '原始分支' : '分支 ' + (index + 1))} · {BRANCH_STATUS_LABEL[item.status] ?? item.status}</button>)}</div>
+            <div className="flex flex-wrap gap-2">{branches.map((item, index) => {
+              const active = item.branchId === session.branchId
+              return (
+                <button
+                  key={item.branchId}
+                  type="button"
+                  title={item.branchId}
+                  aria-expanded={active ? detailsOpen : undefined}
+                  onClick={() => {
+                    if (active) {
+                      setDetailsOpen((value) => !value)
+                    } else {
+                      switchBranch(item.branchId)
+                      setSelected(null)
+                      setDetailsOpen(true)
+                    }
+                  }}
+                  className={cx('rounded-full border px-3 py-1 text-[10px]', active ? 'border-amber-400/50 bg-amber-400/10 text-amber-200' : 'border-slate-700 text-slate-400 hover:text-slate-200')}
+                >
+                  {item.title || (index === 0 ? '原始分支' : '分支 ' + (index + 1))} · {BRANCH_STATUS_LABEL[item.status] ?? item.status} · <span className="font-mono text-[9px] opacity-70">{shortBranchId(item.branchId)}</span>
+                </button>
+              )
+            })}</div>
+            {!detailsOpen && <p className="rounded-lg border border-dashed border-slate-800 px-3 py-2 text-[10px] text-slate-500">当前分支详情已收起；再次点击当前分支展开。</p>}
+            {detailsOpen && (
+            <>
             <section className="rounded-xl border border-slate-800 bg-slate-950/40">
               <div className="border-b border-slate-800 px-3 py-2 text-[10px] text-slate-500">当前分支 · {checkpoints.length} 个快照</div>
               <div className="space-y-1.5 p-3">
@@ -148,6 +175,8 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
               </div>
             </section>
             {selectedEntry && <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3"><div className="text-[10px] text-amber-200">唯一记录 · {selectedEntry.turnId}</div><div className="mt-2 whitespace-pre-wrap text-xs leading-6 text-slate-400">{selectedEntry.playerInput}</div><div className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{selectedEntry.narratorBody}</div></div>}
+            </>
+            )}
           </div>
         )}
       </div>

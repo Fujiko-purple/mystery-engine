@@ -275,6 +275,7 @@ try {
   await waitFor(async () => browser.evaluate<boolean>(`[...document.querySelectorAll("aside")].some((item) => (item.innerText || "").includes("分支：") && (item.innerText || "").includes("生成案件真相"))`), 10_000, '刷新后打开过程面板')
   const restoredProcess = await browser.evaluate<string>(`(() => { const panel = [...document.querySelectorAll("aside")].find((item) => (item.innerText || "").includes("推理过程")); return panel ? panel.innerText : "" })()`)
   const branchProcessRestored = restoredProcess.includes('分支：') && restoredProcess.includes('生成案件真相') && restoredProcess.includes('写开场')
+  const indexedCaseStore = await browser.evaluate<boolean>(`(async () => { const dbs = await indexedDB.databases(); return localStorage.getItem('mystery-v4-cases-v1') === null && dbs.some((db) => db.name === 'mystery-v4-cases-idb') })()`)
   await browser.shoot(join(outDir, '04b-restored-branch-process.png'))
   // 再刷新一次关闭面板，回到 HUD 可点击状态。
   await browser.goto('http://127.0.0.1:5199/')
@@ -303,6 +304,21 @@ try {
     return exports >= 2 && deletes >= 2 && renames >= 2 && !caseContinue
   })()`)
   await browser.shoot(join(outDir, '05-archive-branches.png'))
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "收起分支"); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('!document.body.innerText.includes("开场分支")'), 5_000, '等待档案分支收起')
+  const archiveCollapses = await browser.evaluate<boolean>('!document.body.innerText.includes("开场分支")')
+
+  // 从档案继续当前分支，进入游戏后再验证时间线分支收起。
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "查看分支"); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("继续此分支")'), 5_000, '等待重新展开分支')
+  await browser.evaluate<boolean>('(() => { const buttons = [...document.querySelectorAll("button")].filter((x) => (x.textContent || "").trim() === "继续此分支"); const b = buttons[buttons.length - 1]; if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 10_000, '等待进入分支')
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "分支"); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("时间线分支")'), 10_000, '等待时间线分支')
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => x.getAttribute("aria-expanded") === "true" && (x.textContent || "").includes("开场分支")); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("当前分支详情已收起")'), 5_000, '等待时间线分支详情收起')
+  const timelineCollapses = await browser.evaluate<boolean>('document.body.innerText.includes("当前分支详情已收起")')
+  await browser.shoot(join(outDir, '06-timeline-collapsed.png'))
   console.log(JSON.stringify({
     calls,
     noBanner,
@@ -326,13 +342,16 @@ try {
     openingRewriteVisible,
     openingRewriteProcessAppended,
     branchProcessRestored,
+    indexedCaseStore,
     returnedLobby,
     archiveBranches,
     archiveBranchActions,
+    archiveCollapses,
+    timelineCollapses,
     hasContinue,
     shots: outDir,
   }, null, 2))
-  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !returnedLobby || !hasContinue || !archiveBranches || !archiveBranchActions) process.exit(1)
+  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !indexedCaseStore || !returnedLobby || !hasContinue || !archiveBranches || !archiveBranchActions || !archiveCollapses || !timelineCollapses) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

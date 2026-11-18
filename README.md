@@ -21,7 +21,7 @@
 - **四层视野**：PlayerView（零剧透）/ NarratorStatic+NarratorTurn / Reviewer / Judge；投影在 `src/game/engine/projection.ts`。
 - **干净上下文**：system 固定 + 历史只含「玩家原文 -> AI 正文」+ 当前盘面单独注入；不夹带旧工具 JSON/options/状态快照。
 - **State-Sync 兜底**：漏调 submit_turn、漏填证据 ID、漏填 NPC/risk 增量时自动补丁，不丢好正文。
-- **案件/分支仓库**：`mystery-v4-cases-v1`，长文只存一份、state 去重、任意 checkpoint fork、导出/导入。
+- **案件/分支仓库**：IndexedDB `mystery-v4-cases-idb`（旧 `mystery-v4-cases-v1` 自动迁移/回退），长文只存一份、state 去重、任意 checkpoint fork、导出/导入；删除分支自动裁剪未引用槽位。
 - **Journal 持久化**：`mystery-v4-journals-v2`（IndexedDB，最近 8 个 Run；IndexedDB 不可用时回退 localStorage）。
 - **内容文件化**：提示词按 `content/prompts/<promptId>/<version>.md` + `active.txt` 管理；约束包按 `content/constraint-packs/<包名>.json` 管理，设置页可直接新建、导入、重命名、删除、导出。
 - **测试**：`npm test` **1073 通过 / 0 失败**（仅 V4 测试链）；`typecheck` / `typecheck:all` / `build` 通过。

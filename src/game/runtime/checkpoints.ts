@@ -91,7 +91,7 @@ export interface StoredCaseV4 {
 }
 
 /** 整库落盘信封 */
-interface StoredDatabaseV4 {
+export interface StoredDatabaseV4 {
   schemaVersion: number
   savedAt: string
   cases: StoredCaseV4[]
@@ -622,6 +622,7 @@ export class CaseStore {
   private report: LoadReport
   private persistBlocked = false
   private storageError: string | null = null
+  private persistHook: ((database: StoredDatabaseV4) => Promise<void>) | null = null
 
   constructor(options: CaseStoreOptions = {}) {
     this.storage = options.storage === undefined ? defaultStorage() : options.storage
@@ -647,6 +648,49 @@ export class CaseStore {
 
   getLoadReport(): LoadReport {
     return { ...this.report, warnings: [...this.report.warnings] }
+  }
+
+  /** 切换到异步持久化（浏览器 IndexedDB）；之后 persist 不再写 localStorage。 */
+  setPersistHook(hook: ((database: StoredDatabaseV4) => Promise<void>) | null): void {
+    this.persistHook = hook
+  }
+
+  /** 导出完整内存库，用于迁移到 IndexedDB。 */
+  exportDatabase(): StoredDatabaseV4 {
+    return {
+      schemaVersion: CASE_SCHEMA_VERSION,
+      savedAt: new Date().toISOString(),
+      cases: [...this.records.values()].map((record) => serializeRecord(record)),
+    }
+  }
+
+  /** 从 IndexedDB 快照重建内存库；损坏案件逐条跳过。 */
+  hydrateDatabase(database: StoredDatabaseV4): number {
+    const records = new Map<string, CaseRecord>()
+    const warnings: string[] = []
+    for (const [index, raw] of database.cases.entries()) {
+      try {
+        const checked = validateStoredCase(raw)
+        if (!checked.ok) {
+          warnings.push('案件 #' + index + ' 损坏：' + checked.errors.slice(0, 3).join('；'))
+          continue
+        }
+        const record = deserializeRecord(checked.value)
+        if (records.has(record.instance.caseInstanceId)) continue
+        records.set(record.instance.caseInstanceId, record)
+      } catch (error) {
+        warnings.push('案件 #' + index + ' 重建失败：' + messageOf(error))
+      }
+    }
+    this.records = records
+    this.report = {
+      storageKey: this.key,
+      loaded: records.size,
+      skipped: warnings.length,
+      warnings,
+      hasUnreadableStorage: false,
+    }
+    return records.size
   }
 
   /* ---------------- 读 ---------------- */
@@ -1087,13 +1131,14 @@ export class CaseStore {
     return instance
   }
 
-  /** 重命名分支；保留唯一性，避免档案里出现重名。 */
+  /** 重命名分支；保留唯一性，并同步更新后代分支标题前缀（分支 ID 不变）。 */
   renameBranch(handle: CaseHandle, branchId: string, title: string): CaseInstance {
     const record = this.resolve(handle)
     const instance = record.instance
-    this.branchOf(record, branchId)
+    const target = this.branchOf(record, branchId)
     const desired = title.trim()
     if (!desired) throw new StoreError('invalid_payload', '分支名不能为空')
+    const oldTitle = displayBranchTitle(record, target)
     const used = new Set(
       Object.values(instance.branches)
         .filter((item) => item.branchId !== branchId)
@@ -1105,7 +1150,16 @@ export class CaseStore {
       next = desired + ' ' + ordinal
       ordinal++
     }
-    record.titles[branchId] = next
+    for (const branch of Object.values(instance.branches)) {
+      if (branch.branchId === branchId) {
+        record.titles[branchId] = next
+        continue
+      }
+      const raw = record.titles[branch.branchId] ?? ''
+      if (raw.startsWith(oldTitle + ' · ')) {
+        record.titles[branch.branchId] = next + raw.slice(oldTitle.length)
+      }
+    }
     this.persist()
     return instance
   }
@@ -1275,6 +1329,21 @@ export class CaseStore {
   }
 
   private persist(): boolean {
+    if (this.persistHook) {
+      try {
+        const database = this.exportDatabase()
+        this.persistBlocked = false
+        this.storageError = null
+        void this.persistHook(database).catch((error) => {
+          this.storageError = '写入 IndexedDB 失败：' + messageOf(error)
+          console.warn('[v4-cases] 写入 IndexedDB 失败：' + messageOf(error))
+        })
+        return true
+      } catch (error) {
+        this.storageError = '准备 IndexedDB 数据失败：' + messageOf(error)
+        return false
+      }
+    }
     const storage = this.storage
     if (!storage) {
       this.storageError = '当前环境没有可用的本地存储，案件不会自动保存'
@@ -1287,12 +1356,7 @@ export class CaseStore {
       return false
     }
     try {
-      const database: StoredDatabaseV4 = {
-        schemaVersion: CASE_SCHEMA_VERSION,
-        savedAt: new Date().toISOString(),
-        cases: [...this.records.values()].map((record) => serializeRecord(record)),
-      }
-      storage.setItem(this.key, JSON.stringify(database))
+      storage.setItem(this.key, JSON.stringify(this.exportDatabase()))
       this.persistBlocked = false
       this.storageError = null
       return true

@@ -501,7 +501,7 @@ function storeSection(): void {
 
   section('4. 分支')
 
-  const child = store.forkBranch(instance, 'case-turn-1', 'run-child-1', '分支测试')
+  const child = store.forkBranch(instance, 'case-turn-1', 'run-child-1')
   check('fork:复制到分叉点', child.checkpoints.length === 1 && child.checkpoints[0].turnId === 'case-turn-1')
   check('fork:继承 transcript 前缀', child.transcript.length === 1 && child.transcript[0].narratorBody === '开场正文')
   check('fork:父子关系正确', child.parentBranchId === root.branchId && child.forkFromTurnId === 'case-turn-1')
@@ -509,7 +509,7 @@ function storeSection(): void {
     'fork:manifest 换新 Run',
     child.manifest.runId === 'run-child-1' && child.manifest.caseInstanceId === instance.caseInstanceId,
   )
-  check('fork:标题落库', store.listBranches(instance).find((item) => item.branchId === child.branchId)?.title === '分支测试')
+  check('fork:标题继承案件与开场后缀', store.listBranches(instance).find((item) => item.branchId === child.branchId)?.title === '事务与分支测试案 · 开场分支')
 
   const s2 = { ...s0, turnCount: 1, risk: 2, lastText: '' }
   store.appendCheckpoint(
@@ -574,6 +574,8 @@ function storeSection(): void {
     deleteParent = error
   }
   check('有子分支的父分支不能删除', errorCode(deleteParent) === 'store:invalid_payload')
+  store.renameBranch(instance, root.branchId, '新根分支')
+  check('父分支重命名同步后代标题', store.listBranches(instance).find((item) => item.branchId === child.branchId)?.title?.startsWith('新根分支 · ') === true)
 
   const branchExport = JSON.parse(store.exportBranchJson(instance, child.branchId)) as { case: { activeBranchId: string; branches: Array<{ branchId: string; parentBranchId: string | null; forkFromTurnId: string | null }> } }
   check('分支导出只含目标分支', branchExport.case.branches.length === 1 && branchExport.case.branches[0].branchId === child.branchId)

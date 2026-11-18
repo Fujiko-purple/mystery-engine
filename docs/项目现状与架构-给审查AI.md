@@ -160,7 +160,8 @@ src/game/
     game-controller.ts  全链路编排
     llm-http.ts         OpenAI/Anthropic 兼容 HTTP、流式、错误分类
     llm-client.ts       V4 stage 调用、工具调用提取
-    checkpoints.ts      localStorage 案件 / 分支 / checkpoint 仓库
+    checkpoints.ts      案件 / 分支 / checkpoint 仓库（内存模型）
+    case-store-idb.ts   IndexedDB 持久化 + localStorage 旧库迁移/回退
     transaction.ts      回合事务快照 / 回滚
     journal-store.ts    IndexedDB Journal + localStorage 回退
     content-client.ts   /api/content 客户端
@@ -526,7 +527,7 @@ content/constraint-packs/
 
 | 数据 | 存储 | 说明 |
 |---|---|---|
-| 案件 / 分支 / checkpoint / 正文 / 状态 | localStorage mystery-v4-cases-v1 | 长文只存一份；state 去重；损坏案件逐条隔离 |
+| 案件 / 分支 / checkpoint / 正文 / 状态 | IndexedDB mystery-v4-cases-idb（旧 localStorage 自动迁移/回退） | 长文只存一份；state 去重；损坏案件逐条隔离；删除分支后裁剪未引用槽位 |
 | Journal calls/turns/events | IndexedDB mystery-v4-journals-v2 | 最近 8 个 Run；IndexedDB 不可用回退 localStorage v1 |
 | 提示词 / 约束包 | content/ 文件 | 通过 /api/content 读写 |
 | 壁纸 | saves/wallpapers + localStorage 偏好 | 图片本体在文件，localStorage 只存 active id/明暗/透明度 |
@@ -594,7 +595,7 @@ content/constraint-packs/
 
 - npm run typecheck:all：通过。
 - npm test：15 个 V4 测试脚本全部通过 / 0 失败。
-- npm run build：通过；主包约 495 KB，ArchiveModal 独立 chunk 约 8 KB，设置 chunk 约 80 KB，构建时已无 >500 KB 警告。
+- npm run build：通过；主包约 499 KB，ArchiveModal 独立 chunk 约 8 KB，设置 chunk 约 80 KB，构建时已无 >500 KB 警告。
 
 ### 11.2 真实模型 E2E
 

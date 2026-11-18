@@ -3,6 +3,7 @@ import { useV4Store } from '../store'
 import { ModalFrame } from '../../ui/ModalFrame'
 import { Icon } from '../../ui/Icon'
 import { ConfirmDialog } from './ConfirmDialog'
+import { shortBranchId } from './branch-display'
 
 const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '调查中断', abandoned: '已放弃' }
 
@@ -79,7 +80,7 @@ export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => 
                               </div>
                             )}
                             <div className="mt-0.5 text-[9px] text-slate-600">
-                              {BRANCH_STATUS_LABEL[branch.status] ?? branch.status} · {checkpoints} 个快照 · {branch.forkFromTurnId ? '从历史节点分支' : branch.parentBranchId ? '从开场前分支' : '根分支'}
+                              {BRANCH_STATUS_LABEL[branch.status] ?? branch.status} · {checkpoints} 个快照 · {branch.forkFromTurnId ? '从历史节点分支' : branch.parentBranchId ? '从开场前分支' : '根分支'} · <span className="font-mono text-slate-500" title={branch.branchId}>{shortBranchId(branch.branchId)}</span>
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5">

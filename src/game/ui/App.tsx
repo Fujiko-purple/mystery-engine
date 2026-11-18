@@ -3,6 +3,7 @@ import { Background } from './Background'
 import { useShellStore } from './shell-store'
 import { useV4Store } from '../store'
 import { initializeJournalStore } from '../runtime/journal-store'
+import { initializeCaseStore } from '../runtime/case-store-idb'
 import { loadPromptContentFiles } from '../runtime/prompt-content'
 import { Lobby, SceneSelect, DifficultySelect } from './Screens'
 import { Game } from './Game'
@@ -30,6 +31,7 @@ export function App() {
     void (async () => {
       // 先 hydrate IndexedDB journal，再 restoreLatest；controller 的 loadGameJournal 是同步 cache。
       await initializeJournalStore()
+      await initializeCaseStore()
       await loadPromptContentFiles()
       if (cancelled) return
       restoreLatest()
