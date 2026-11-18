@@ -4,7 +4,8 @@ import { ModalFrame } from '../../ui/ModalFrame'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
-import { buildRunJournal, formatCallForDisplay, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
+import { buildRunJournal, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
+import { StageTraceDetails, processEntryFromCall } from './ProcessTraceDetails'
 import { ConfirmDialog } from './ConfirmDialog'
 
 const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '调查中断', abandoned: '已放弃' }
@@ -318,7 +319,9 @@ export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => v
                                 <span className="ml-2 tabular-nums">{formatDuration(call.durationMs)}</span>
                                 {call.tools && call.tools.length > 0 ? <span className="ml-2 text-violet-300">{call.tools.join(', ')}</span> : null}
                               </summary>
-                              <pre className="max-h-72 overflow-auto whitespace-pre-wrap border-t border-slate-800/70 px-2.5 py-2 text-[10px] leading-5 text-slate-400">{formatCallForDisplay(call)}</pre>
+                              <div className="border-t border-slate-800/70 px-2.5 py-2">
+                                <StageTraceDetails entry={processEntryFromCall(call)} busy={false} ended={true} streamText="" thinkingStream="" toolStream="" streamStage={null} />
+                              </div>
                             </details>
                           ))}
                         </div>
@@ -341,7 +344,9 @@ export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => v
                         <span className="ml-2 tabular-nums">{call.turnId}</span>
                         <span className="ml-2 tabular-nums">{formatDuration(call.durationMs)}</span>
                       </summary>
-                      <pre className="max-h-72 overflow-auto whitespace-pre-wrap border-t border-slate-800/70 px-2.5 py-2 text-[10px] leading-5 text-slate-400">{formatCallForDisplay(call)}</pre>
+                      <div className="border-t border-slate-800/70 px-2.5 py-2">
+                        <StageTraceDetails entry={processEntryFromCall(call)} busy={false} ended={true} streamText="" thinkingStream="" toolStream="" streamStage={null} />
+                      </div>
                     </details>
                   ))}
                 </div>

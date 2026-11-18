@@ -1,6 +1,25 @@
 import type { ProcessEntry } from '../store'
+import type { JournalCall } from '../governance/journal'
 import { formatOutputForDisplay, formatReasoningForDisplay, formatRequestForDisplay, formatToolCallsForDisplay } from '../governance/journal'
 import { TOOL_DEFS } from '../engine/tool-defs'
+
+/** 把持久化 JournalCall 转成阶段详情需要的运行时条目；复盘面板也复用这套渲染。 */
+export function processEntryFromCall(call: JournalCall): ProcessEntry {
+  const started = Date.parse(call.startedAt)
+  const startedAt = Number.isFinite(started) ? started : Date.now()
+  return {
+    id: 'journal-' + call.turnId + '-' + call.stage + '-' + call.startedAt,
+    stage: call.stage,
+    label: call.stage,
+    status: call.ok ? 'done' : 'failed',
+    startedAt,
+    endedAt: startedAt + (call.durationMs ?? 0),
+    durationMs: call.durationMs,
+    tools: call.tools,
+    call,
+    error: call.ok ? undefined : call.response?.error,
+  }
+}
 
 /** 一条可折叠的"输入/思考/工具调用/输出"记录；每条独立，不混在一起。 */
 export function TraceItem({ title, meta, text, defaultOpen = false }: { title: string; meta?: string; text: string; defaultOpen?: boolean }) {
@@ -74,7 +93,7 @@ interface StageTraceDetailsProps {
 
 /**
  * 单个阶段的展开内容：失败原因 / 调用元信息 / 发给模型的消息 / 工具 Schema /
- * 思考 / 工具参数 / 工具调用 / 回复。过程抽屉和生成进度卡共用这一份。
+ * 思考 / 工具参数 / 工具调用 / 回复。过程抽屉、生成进度卡、运行记录复盘共用这一份。
  */
 export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStream, toolStream, streamStage }: StageTraceDetailsProps) {
   const call = entry.call

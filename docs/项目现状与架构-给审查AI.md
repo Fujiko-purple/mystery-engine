@@ -553,7 +553,7 @@ content/constraint-packs/
 - 每个 LLM 调用记录 JournalCall：turnId、stage、promptId、model、startedAt、durationMs、ok、tools、tokenUsage、request/response、attempt。
 - 每个可复盘步骤记录 JournalTurn：turnId、turnNumber、stepType、action、body、options、stateDiff、ending。
 - 非 LLM 事件记录 JournalEvent：scene_select、difficulty_select、confirm_claim、branch、archive。
-- 过程面板按发生顺序展示阶段；阶段在调用开始时实时落条目，完成/失败保留，点节点图标或标题可收起整轮；展开后按「发送给模型 / 工具 Schema / 模型思考 / 工具参数 / 工具调用 / 模型回复」拆分，运行中正文从工具参数 body 流式解码。生成进度卡的阶段节点也能展开同一份详情；两处共用 `ProcessTraceDetails`。没有 Journal 时回退 transcript 时间线。
+- 过程面板按发生顺序展示阶段；阶段在调用开始时实时落条目，完成/失败保留，点节点图标或标题可收起整轮；展开后按「发送给模型 / 工具 Schema / 模型思考 / 工具参数 / 工具调用 / 模型回复」拆分，运行中正文从工具参数 body 流式解码。生成进度卡的阶段节点、复盘运行记录也能展开同一份详情；过程抽屉/进度卡/复盘三处共用 `ProcessTraceDetails`。没有 Journal 时回退 transcript 时间线。
 
 ---
 
