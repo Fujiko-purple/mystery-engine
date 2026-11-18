@@ -180,7 +180,7 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
                 ))}
               </div>
             </section>
-            {selectedEntry && <div onClick={() => setSelected(null)} title="点击收起正文" className="cursor-pointer rounded-xl border border-slate-800 bg-slate-950/50 p-3"><div className="flex items-center justify-between text-[10px] text-amber-200"><span>唯一记录 · {selectedEntry.turnId}</span><span className="text-slate-500">▴ 点击收起</span></div><div className="mt-2 whitespace-pre-wrap text-xs leading-6 text-slate-400">{selectedEntry.playerInput}</div><div className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{selectedEntry.narratorBody}</div></div>}
+            {selectedEntry && <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3"><div className="text-[10px] text-amber-200">唯一记录 · {selectedEntry.turnId}</div><div className="mt-2 whitespace-pre-wrap text-xs leading-6 text-slate-400">{selectedEntry.playerInput}</div><div className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{selectedEntry.narratorBody}</div></div>}
             </>
             )}
           </div>
