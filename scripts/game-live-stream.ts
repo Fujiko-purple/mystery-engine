@@ -245,6 +245,17 @@ try {
   const processLabels = await browser.evaluate<string>('document.body.innerText')
   const stagesRecorded = ['生成案件真相', '审查真相', '修正真相', '写开场'].every((label) => processLabels.includes(label))
   const turnRecorded = processLabels.includes('行动回合')
+
+  // 返回大厅：进度已入档案，可以从大厅重新开一局，也可以继续上次调查。
+  await browser.evaluate<boolean>('(() => { const buttons = [...document.querySelectorAll("button")].filter((x) => (x.textContent || "").trim() === "关闭"); const b = buttons[buttons.length - 1]; if (!b) return false; b.click(); return true })()')
+  await browser.evaluate<boolean>(`(() => { const b = document.querySelector('button[title*="返回大厅"]'); if (!b) return false; b.click(); return true })()`)
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("返回大厅？")'), 10_000, '等待返回大厅确认')
+  await browser.evaluate<boolean>(`(() => { const dialog = document.querySelector('[aria-label="返回大厅？"]'); const b = dialog && [...dialog.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "返回大厅"); if (!b) return false; b.click(); return true })()`)
+  await waitFor(async () => browser.evaluate<boolean>(`document.body.innerText.replaceAll(" ", "").includes("开始游戏") && document.body.innerText.includes("推理游戏引擎")`), 10_000, '等待回到大厅')
+  const returnedLobby = await browser.evaluate<boolean>(`document.body.innerText.replaceAll(" ", "").includes("开始游戏") && document.body.innerText.includes("推理游戏引擎")`)
+  const hasContinue = await browser.evaluate<boolean>('document.body.innerText.includes("继续上次调查")')
+  await sleep(700)
+  await browser.shoot(join(outDir, '04-lobby-return.png'))
   console.log(JSON.stringify({
     calls,
     noBanner,
@@ -265,9 +276,11 @@ try {
     actionFullVisible,
     stagesRecorded,
     turnRecorded,
+    returnedLobby,
+    hasContinue,
     shots: outDir,
   }, null, 2))
-  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded) process.exit(1)
+  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !returnedLobby || !hasContinue) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

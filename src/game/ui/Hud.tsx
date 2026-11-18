@@ -3,6 +3,7 @@ import { useV4Store } from '../store'
 import { useShellStore } from './shell-store'
 import { ModelSwitcher } from './ModelSwitcher'
 import { Icon } from '../../ui/Icon'
+import { ConfirmDialog } from './ConfirmDialog'
 import type { SettingsTab } from './SettingsModal'
 
 const SettingsModal = lazy(() => import('./SettingsModal').then((module) => ({ default: module.SettingsModal })))
@@ -19,8 +20,10 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
   const stageLabel = useV4Store((s) => s.stageLabel)
   const theme = useShellStore((s) => s.theme)
   const setTheme = useShellStore((s) => s.setTheme)
+  const init = useV4Store((s) => s.init)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('overview')
+  const [lobbyConfirmOpen, setLobbyConfirmOpen] = useState(false)
   const caseName = view?.caseName || session.selectedCaseName || (session.state.phase === 'lobby' ? '推理游戏引擎' : '')
   const sceneName = view?.premise.sceneName || session.state.sceneName
   const difficulty = session.state.difficulty
@@ -46,6 +49,11 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
         <button type="button" onClick={onArchive} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="案件版本 / 档案">
           <Icon name="archive" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">案件版本</span>
         </button>
+        {view && (
+          <button type="button" disabled={busy} onClick={() => setLobbyConfirmOpen(true)} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200 disabled:cursor-not-allowed disabled:opacity-40" title={busy ? '当前正在生成，完成后可返回大厅' : '返回大厅 / 重新开一局'}>
+            <Icon name="door" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">大厅</span>
+          </button>
+        )}
         <button type="button" onClick={() => { setSettingsTab('overview'); setSettingsOpen(true) }} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="设置 / 治理中心">
           <Icon name="cog" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">设置</span>
         </button>
@@ -55,6 +63,15 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
           <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab={settingsTab} />
         </Suspense>
       )}
+      <ConfirmDialog
+        open={lobbyConfirmOpen}
+        title="返回大厅？"
+        message="当前案件进度已经保存在「案件版本」中，返回大厅后仍可从档案继续。也可以直接开始新一局。"
+        confirmLabel="返回大厅"
+        tone="primary"
+        onConfirm={() => { setLobbyConfirmOpen(false); init() }}
+        onCancel={() => setLobbyConfirmOpen(false)}
+      />
     </div>
   )
 }
