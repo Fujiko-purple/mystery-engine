@@ -168,11 +168,12 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
               <div className="space-y-1.5 p-3">
                 {checkpoints.map((item) => (
                   <div key={item.turnId} className="flex items-stretch gap-2 rounded-lg border border-slate-800/70 bg-slate-900/30">
-                    <button type="button" onClick={() => setSelected(item.turnId)} className="min-w-0 flex-1 px-3 py-2 text-left">
+                    <button type="button" onClick={() => setSelected((current) => current === item.turnId ? null : item.turnId)} className="min-w-0 flex-1 px-3 py-2 text-left">
                       <span className="text-xs text-slate-300">{item.stepType === 'opening' ? '开场' : item.stepType === 'action' ? '第 ' + item.turnNumber + ' 回合' : item.stepType === 'reasoning' ? '推理复盘' : '结局'}</span>
                       <span className="ml-2 text-[10px] text-slate-600">{new Date(item.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
                       <span className="mt-0.5 block truncate text-[10px] text-slate-500">{item.actionSummary || '无摘要'}</span>
                       <span className="mt-0.5 block text-[9px] tabular-nums text-slate-600">turnId {item.turnId} · 证据 {Object.keys(item.gameState.discoveredEvidence).length}</span>
+                      <span className="mt-1 inline-flex items-center gap-1 text-[9px] text-violet-300/80">{selected === item.turnId ? '▴ 收起正文' : '▾ 查看正文'}</span>
                     </button>
                     <button type="button" onClick={() => setPendingBranch({ turnId: item.turnId, title: forkTitleFor(item) })} className="shrink-0 self-center rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 hover:bg-violet-500/10">从这里分支</button>
                   </div>

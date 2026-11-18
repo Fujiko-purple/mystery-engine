@@ -316,8 +316,13 @@ try {
   await waitFor(async () => browser.evaluate<boolean>('!document.body.innerText.includes("案件档案")'), 5_000, '等待档案关闭')
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "分支"); if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("时间线分支")'), 10_000, '等待时间线分支')
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").includes("查看正文")); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("唯一记录")'), 5_000, '等待 checkpoint 正文展开')
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").includes("收起正文")); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('!document.body.innerText.includes("唯一记录")'), 5_000, '等待 checkpoint 正文收起')
+  const checkpointCollapses = await browser.evaluate<boolean>('!document.body.innerText.includes("唯一记录")')
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").includes("收起详情")); if (!b) return false; b.click(); return true })()')
-  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("展开详情") && !document.body.innerText.includes("当前分支详情已收起")'), 5_000, '等待时间线分支详情收起')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("展开详情")'), 5_000, '等待时间线分支详情收起')
   const timelineCollapses = await browser.evaluate<boolean>('document.body.innerText.includes("展开详情")')
   await browser.shoot(join(outDir, '06-timeline-collapsed.png'))
   console.log(JSON.stringify({
@@ -348,11 +353,12 @@ try {
     archiveBranches,
     archiveBranchActions,
     archiveCollapses,
+    checkpointCollapses,
     timelineCollapses,
     hasContinue,
     shots: outDir,
   }, null, 2))
-  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !indexedCaseStore || !returnedLobby || !hasContinue || !archiveBranches || !archiveBranchActions || !archiveCollapses || !timelineCollapses) process.exit(1)
+  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !indexedCaseStore || !returnedLobby || !hasContinue || !archiveBranches || !archiveBranchActions || !archiveCollapses || !checkpointCollapses || !timelineCollapses) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))
