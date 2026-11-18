@@ -18,7 +18,7 @@ export function GuidePanel() {
     <div>
       <div className="mb-4">
         <h2 className="flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="book" size={18} />操作手册</h2>
-        <p className="mt-1 text-xs text-slate-500">V4 引擎：没有 AP 倒计时，只有现场 Risk 与可回溯分支。</p>
+        <p className="mt-1 text-xs text-slate-500">推理引擎：没有 AP 倒计时，只有现场 Risk 与可回溯分支。</p>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">
@@ -30,9 +30,10 @@ export function GuidePanel() {
           <p>5. 终局单卡确认后结算；失败可揭晓真相，或从任意回合分支重探。</p>
         </Section>
 
-        <Section title="V4 设置页地图">
+        <Section title="设置页地图">
           <p>概览：当前案件、回合、证据与 Risk 快照。</p>
-          <p>V4 提示词：8 份 V4 提示词的覆盖、版本与恢复（只写浏览器 localStorage）。</p>
+          <p>提示词：11 份提示词的覆盖、版本与恢复（只写浏览器 localStorage）。</p>
+          <p>输出 Schema：只读查看六个工具的字段契约；硬校验在 state-reducer / executor，不能在这里改。</p>
           <p>外观：壁纸库、明暗度、卡片透明度与日夜主题。</p>
           <p>档案 / 案件版本：本机 CaseInstance、分支与时间线。</p>
           <p>提供商与模型：多套接入档案、模型目录与游玩时的模型选择。</p>
@@ -47,8 +48,8 @@ export function GuidePanel() {
 
         <Section title="模型与提示词">
           <p>游玩时在顶部模型切换器选择「档案 + 模型」，下一回合生效。</p>
-          <p>V4 提示词覆盖保存在浏览器 localStorage，不写旧 config 文件。</p>
-          <p>提示词没生效时，先确认 V4 提示词页是否保存了覆盖，再刷新重试。</p>
+          <p>提示词覆盖保存在浏览器 localStorage，不写旧 config 文件。</p>
+          <p>提示词没生效时，先确认 提示词页是否保存了覆盖，再刷新重试。</p>
         </Section>
 
         <Section title="常见问题">
@@ -59,8 +60,8 @@ export function GuidePanel() {
         </Section>
 
         <Section title="测试与记录">
-          <p>npm test：V4 纯逻辑测试链（domain/reducer/prompt/journal/checkpoint/controller 等）。</p>
-          <p>真实模型脚本在 scripts/v4-live-*.ts，需要 LLM_ENDPOINT / LLM_MODEL / LLM_API_KEY。</p>
+          <p>npm test：纯逻辑测试链（domain/reducer/prompt/journal/checkpoint/controller 等）。</p>
+          <p>真实模型脚本在 scripts/game-live-*.ts，需要 LLM_ENDPOINT / LLM_MODEL / LLM_API_KEY。</p>
           <p>运行记录可在案件版本/运行记录页查看；原始日志在 logs/。</p>
         </Section>
       </div>

@@ -17,7 +17,7 @@ import {
   type JournalTurn,
   type JournalEvent,
   type JournalStateDiffEntry,
-  type RunManifestV4,
+  type RunManifest,
 } from '../src/game/governance/journal'
 
 let passed = 0
@@ -32,7 +32,7 @@ function check(name: string, ok: boolean, detail = '') {
   }
 }
 
-const manifest: RunManifestV4 = {
+const manifest: RunManifest = {
   runId: 'r-1',
   caseInstanceId: 'case-1',
   branchId: 'branch-1',

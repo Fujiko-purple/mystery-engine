@@ -1,20 +1,21 @@
 /**
- * V4 运行记录持久化：按 caseInstanceId + runId 保存 JournalCall/Turn/Event。
+ * 运行记录持久化：按 caseInstanceId + runId 保存 JournalCall/Turn/Event。
  *
  * 存储分层：
  * - 测试/显式 storage：仍走注入的同步 storage（localStorage fake）；
- * - 浏览器默认：内存 cache + IndexedDB（mystery-v4-journals-v2）；
- * - IndexedDB 不可用：回退 localStorage（mystery-v4-journals-v1）。
+ * - 浏览器默认：内存 cache + IndexedDB（mystery-journals-v2）；
+ * - IndexedDB 不可用：回退 localStorage（mystery-journals-v1）。
  *
  * loadGameJournal 保持同步：app 启动时先 await initializeJournalStore()，
  * 把 IndexedDB 中的 run 读进内存 cache；controller 恢复存档时直接读 cache。
  */
 
 import type { JournalCall, JournalEvent, JournalTurn } from '../governance/journal'
+import { LEGACY_JOURNAL_DB_NAME, LEGACY_JOURNAL_STORAGE_KEY, migrateLegacyLocalStorage } from './legacy-storage'
 
-/** 旧 localStorage 键：仅作 fallback / 迁移清理用 */
-export const JOURNAL_STORAGE_KEY = 'mystery-v4-journals-v1'
-export const JOURNAL_DB_NAME = 'mystery-v4-journals-v2'
+/** localStorage 键：仅作 IndexedDB 不可用时的回退。 */
+export const JOURNAL_STORAGE_KEY = 'mystery-journals-v1'
+export const JOURNAL_DB_NAME = 'mystery-journals-v2'
 export const JOURNAL_DB_VERSION = 1
 const JOURNAL_DB_STORE = 'runs'
 
@@ -134,7 +135,8 @@ export function trimJournal(bundle: JournalBundle): JournalBundle {
 function readDb(storage: JournalStorage | null): JournalDatabase {
   if (!storage) return { version: 1, runs: {} }
   try {
-    const raw = storage.getItem(JOURNAL_STORAGE_KEY)
+    // 兼容尚未迁移的旧 localStorage；新键优先。
+    const raw = storage.getItem(JOURNAL_STORAGE_KEY) ?? storage.getItem(LEGACY_JOURNAL_STORAGE_KEY)
     if (!raw) return { version: 1, runs: {} }
     const parsed = JSON.parse(raw) as Partial<JournalDatabase>
     if (!parsed || parsed.version !== 1 || !parsed.runs || typeof parsed.runs !== 'object') {
@@ -197,9 +199,9 @@ function persistLocalDb(storage: JournalStorage, db: JournalDatabase, key: strin
   }
 }
 
-function openDb(factory: IDBFactory): Promise<IDBDatabase> {
+function openDb(factory: IDBFactory, name = JOURNAL_DB_NAME): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = factory.open(JOURNAL_DB_NAME, JOURNAL_DB_VERSION)
+    const request = factory.open(name, JOURNAL_DB_VERSION)
     request.onupgradeneeded = () => {
       const db = request.result
       if (!db.objectStoreNames.contains(JOURNAL_DB_STORE)) {
@@ -211,9 +213,9 @@ function openDb(factory: IDBFactory): Promise<IDBDatabase> {
   })
 }
 
-function idbGetAll(factory: IDBFactory): Promise<StoredRunRecord[]> {
+function idbGetAll(factory: IDBFactory, name = JOURNAL_DB_NAME): Promise<StoredRunRecord[]> {
   return new Promise((resolve, reject) => {
-    void openDb(factory).then((db) => {
+    void openDb(factory, name).then((db) => {
       const tx = db.transaction(JOURNAL_DB_STORE, 'readonly')
       const request = tx.objectStore(JOURNAL_DB_STORE).getAll()
       request.onsuccess = () => {
@@ -266,12 +268,21 @@ export async function initializeJournalStore(options: {
 } = {}): Promise<void> {
   const storage = options.storage === undefined ? defaultStorage() : options.storage
   const factory = options.indexedDB === undefined ? defaultIndexedDb() : options.indexedDB
+  if (options.storage === undefined) migrateLegacyLocalStorage()
   if (!factory) {
     cache = readDb(storage)
     return
   }
   try {
-    const rows = await idbGetAll(factory)
+    let rows = await idbGetAll(factory)
+    if (rows.length === 0) {
+      // 旧 IndexedDB 迁移：只读复制，不删旧库。
+      const legacyRows = await idbGetAll(factory, LEGACY_JOURNAL_DB_NAME)
+      if (legacyRows.length > 0) {
+        await idbApply(factory, legacyRows, [])
+        rows = legacyRows
+      }
+    }
     const db: JournalDatabase = { version: 1, runs: {} }
     for (const row of rows) {
       if (!row || typeof row.key !== 'string') continue
@@ -284,6 +295,7 @@ export async function initializeJournalStore(options: {
     if (options.clearLegacyStorage !== false) {
       try {
         storage?.removeItem(JOURNAL_STORAGE_KEY)
+        storage?.removeItem(LEGACY_JOURNAL_STORAGE_KEY)
       } catch {
         // 清理旧 key 失败不影响新存储
       }
@@ -291,7 +303,7 @@ export async function initializeJournalStore(options: {
   } catch (error) {
     cache = readDb(storage)
     storageError = 'IndexedDB 读取失败，已回退 localStorage：' + messageOf(error)
-    console.warn('[v4-journals] ' + storageError)
+    console.warn('[journals] ' + storageError)
   }
 }
 
@@ -339,7 +351,7 @@ export function saveGameJournal(
     })
     .catch((error) => {
       storageError = 'IndexedDB 写入失败：' + messageOf(error)
-      console.warn('[v4-journals] ' + storageError)
+      console.warn('[journals] ' + storageError)
     })
   return true
 }

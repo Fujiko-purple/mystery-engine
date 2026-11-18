@@ -75,13 +75,13 @@ try {
   const clicked = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').replace(/\s+/g, ' ').trim()).includes('执行')); if (!b) return false; b.click(); return true })()`)
   if (!clicked) throw new Error('找不到执行按钮')
 
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[data-v4-cancel]')`), 10_000, '等待取消按钮出现')
-  const cancelVisible = await browser.evaluate<boolean>('!!document.querySelector(\'[data-v4-cancel]\')')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[data-game-cancel]')`), 10_000, '等待取消按钮出现')
+  const cancelVisible = await browser.evaluate<boolean>('!!document.querySelector(\'[data-game-cancel]\')')
   await sleep(350)
-  await browser.click('[data-v4-cancel]')
+  await browser.click('[data-game-cancel]')
 
   await waitFor(async () => {
-    const state = await browser.evaluate<{ busy: boolean; text: string }>(`({ busy: !!document.querySelector('[data-v4-busy]'), text: document.body.innerText })`)
+    const state = await browser.evaluate<{ busy: boolean; text: string }>(`({ busy: !!document.querySelector('[data-game-busy]'), text: document.body.innerText })`)
     return !state.busy && state.text.includes('已取消')
   }, 15_000, '等待取消后的错误态')
   await sleep(300)
@@ -92,7 +92,7 @@ try {
   const turnStillZero = afterCancel.includes('第 0 回合') && !afterCancel.includes('第 1 回合')
   const hasRetry = afterCancel.includes('重试')
   const bodyNotApplied = !afterCancel.includes('你重新俯身检查柜台下的借书登记')
-  const cancelButtonGone = await browser.evaluate<boolean>('!document.querySelector(\'[data-v4-cancel]\')')
+  const cancelButtonGone = await browser.evaluate<boolean>('!document.querySelector(\'[data-game-cancel]\')')
 
   // 取消之后必须还能重试：第二次请求正常返回一回合。
   const retried = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').trim()) === '重试'); if (!b) return false; b.click(); return true })()`)

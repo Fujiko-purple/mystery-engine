@@ -1,9 +1,9 @@
 /**
- * V4 运行时事务（Turn Transaction）。
+ * 运行时事务（Turn Transaction）。
  *
  * 依赖铁律：只依赖 domain 纯类型；零 React、零网络、零宿主 I/O。
  *
- * 语义（对应《V4 重构实施纲要》2.5 / 工作流 C）：
+ * 语义（对应设计约束2.5 / 工作流 C）：
  * - 每个 AI 回合开始前克隆「可回滚白名单字段」：state / transcript / checkpoint 指针 / turnId / callCount；
  * - 回合内任何失败（网络、JSON、Schema、业务校验）都必须回到操作前，玩家盘面与上下文不允许半更新；
  * - 回滚永远从**事务私有的基线**重新克隆后写回，绝不把基线对象交出去，
@@ -40,7 +40,7 @@ export interface TransactionEvent {
 export type TransactionEventSink = (event: TransactionEvent) => void
 
 /**
- * 事务可操作的会话形状：只要求这几个字段，V4 任何 session 实现都能结构化满足。
+ * 事务可操作的会话形状：只要求这几个字段，任何 session 实现都能结构化满足。
  * 未列出的字段（runId / caseInstanceId / 分支选择等）视为「回合内不可变」，
  * 事务既不快照也不回滚它们，由 pipeline 自己保证。
  */

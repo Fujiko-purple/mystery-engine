@@ -3,7 +3,7 @@
  * 真实场景生成 -> 真实真相生成/审查/修正 -> 真实开局 -> 真实行动 -> 真实终局 -> 真实后日谈。
  *
  * 运行：
- *   npx tsx scripts/v4-live-full-e2e.ts
+ *   npx tsx scripts/game-live-full-e2e.ts
  *
  * 环境变量：
  *   V4_KEY_FILE       wb2api key 文件，默认 D:/ai_ds/workbuddy2api-panel/data/api_keys.json

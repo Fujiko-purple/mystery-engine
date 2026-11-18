@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
-import { useV4Store } from '../store'
+import { useGameStore } from '../store'
 import { useShellStore } from './shell-store'
 import { ModelSwitcher } from './ModelSwitcher'
 import { Icon } from '../../ui/Icon'
@@ -14,15 +14,15 @@ function DifficultyBadge({ difficulty }: { difficulty: string }) {
 }
 
 export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess: () => void }) {
-  const view = useV4Store((s) => s.view)
-  const session = useV4Store((s) => s.session)
-  const busy = useV4Store((s) => s.busy)
-  const stageLabel = useV4Store((s) => s.stageLabel)
-  const streamStage = useV4Store((s) => s.streamStage)
-  const cancelCurrentRequest = useV4Store((s) => s.cancelCurrentRequest)
+  const view = useGameStore((s) => s.view)
+  const session = useGameStore((s) => s.session)
+  const busy = useGameStore((s) => s.busy)
+  const stageLabel = useGameStore((s) => s.stageLabel)
+  const streamStage = useGameStore((s) => s.streamStage)
+  const cancelCurrentRequest = useGameStore((s) => s.cancelCurrentRequest)
   const theme = useShellStore((s) => s.theme)
   const setTheme = useShellStore((s) => s.setTheme)
-  const init = useV4Store((s) => s.init)
+  const init = useGameStore((s) => s.init)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('overview')
   const [lobbyConfirmOpen, setLobbyConfirmOpen] = useState(false)
@@ -31,7 +31,7 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
   const difficulty = session.state.difficulty
   const turnCount = view?.turnCount ?? session.state.turnCount
   return (
-    <div data-v4-busy={busy ? '1' : undefined} className="sticky top-2 z-40 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/60 bg-slate-950/85 px-3 py-2 shadow-lg backdrop-blur sm:mb-6 sm:gap-3 sm:px-4 sm:py-2.5">
+    <div data-game-busy={busy ? '1' : undefined} className="sticky top-2 z-40 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/60 bg-slate-950/85 px-3 py-2 shadow-lg backdrop-blur sm:mb-6 sm:gap-3 sm:px-4 sm:py-2.5">
       <div className="flex min-w-0 items-center gap-2 text-sm text-slate-300 sm:gap-3">
         <Icon name="search" size={18} className="shrink-0 text-amber-400/70" />
         <span className="truncate font-semibold">{caseName || '推理游戏引擎'}</span>
@@ -44,7 +44,7 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
         {busy && (
           <button
             type="button"
-            data-v4-cancel
+            data-game-cancel
             disabled={streamStage === 'epilogue'}
             onClick={cancelCurrentRequest}
             title={streamStage === 'epilogue' ? '终局已经结算，正在写后日谈，不能中止' : '中止本次生成；已完成的回合不会丢失'}
@@ -91,11 +91,11 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
 }
 
 export function ErrorBanner() {
-  const error = useV4Store((s) => s.error)
-  const process = useV4Store((s) => s.process)
-  const lastOperation = useV4Store((s) => s.lastOperation)
-  const replayLastOperation = useV4Store((s) => s.replayLastOperation)
-  const clear = useV4Store((s) => s.clearError)
+  const error = useGameStore((s) => s.error)
+  const process = useGameStore((s) => s.process)
+  const lastOperation = useGameStore((s) => s.lastOperation)
+  const replayLastOperation = useGameStore((s) => s.replayLastOperation)
+  const clear = useGameStore((s) => s.clearError)
   const processRetry = [...process].reverse().find((entry) => entry.status === 'failed' && entry.retry)?.retry
   // 有些失败发生在工具已返回、程序校验阶段（例如场景候选数量不对），
   // 此时 process 里没有带 retry 的 failed entry；回退到 lastOperation.retry。

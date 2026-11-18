@@ -1,5 +1,5 @@
 /**
- * V4 Prompt Builder —— 四路提示词的唯一组装点（纯函数）。
+ * Prompt Builder —— 四路提示词的唯一组装点（纯函数）。
  *
  * 依赖铁律：零 I/O、零网络、零 React、零全局状态、零随机/时间。
  * 同一个输入永远产出字节一致的消息数组（system 命中 Prompt Cache 的前提）。

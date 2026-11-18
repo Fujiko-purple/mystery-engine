@@ -1,6 +1,6 @@
 /**
- * V4 全局背景：壁纸 + 明暗遮罩 + 默认氛围层。
- * 从旧 src/ui/layout.tsx 的 GameBackground 移植，改用 V4 shell-store。
+ * 全局背景：壁纸 + 明暗遮罩 + 默认氛围层。
+ * 从旧 src/ui/layout.tsx 的 GameBackground 移植，改用 shell-store。
  */
 
 import type { CSSProperties, ReactNode } from 'react'

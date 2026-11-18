@@ -6,7 +6,7 @@ import {
 import { listContentFiles, readContentFile, writeContentFile } from './content-client'
 import { loadActiveConstraintPackId } from './constraint-pack-settings'
 
-export const CONSTRAINT_PACK_KEY = 'mystery-v4-scene-constraint-pack-v1'
+export const CONSTRAINT_PACK_KEY = 'mystery-scene-constraint-pack-v1'
 
 function storage(): Storage | null {
   try { return typeof localStorage !== 'undefined' ? localStorage : null } catch { return null }

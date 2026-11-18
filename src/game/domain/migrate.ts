@@ -1,5 +1,5 @@
 /**
- * 旧档迁移：任意 unknown 形状的旧 CaseTruth / GameState -> V4 蓝图 + 状态。
+ * 旧档迁移：任意 unknown 形状的旧 CaseTruth / GameState -> 蓝图 + 状态。
  *
  * 设计原则：
  * - 容错优先：任何字段缺失、类型错误、甚至整段不是对象，都不抛异常；
@@ -117,7 +117,7 @@ function slugCaseId(name: string): string {
 }
 
 /* ------------------------------------------------------------------ */
-/* 旧枚举 -> V4 枚举                                                   */
+/* 旧枚举 -> 当前枚举                                                   */
 /* ------------------------------------------------------------------ */
 
 function mapLegacyCategory(value: string): EvidenceCategory {
@@ -841,7 +841,7 @@ export interface MigrationResult {
   blueprint: CaseBlueprint
   state: GameState
   warnings: string[]
-  source: 'legacy-v3' | 'v4' | 'unknown'
+  source: 'legacy-v3' | 'current' | 'unknown'
 }
 
 function createEmptyBlueprint(): CaseBlueprint {
@@ -876,15 +876,15 @@ function minimalResult(warnings: string[], source: MigrationResult['source']): M
 }
 
 /**
- * 任意旧档 -> V4。永远返回可用结果，不抛整段错误。
+ * 任意旧档 -> 当前结构。永远返回可用结果，不抛整段错误。
  *
  * 支持形状：
  * - { state, caseTruth }
  * - { gameState, caseTruth }
  * - 直接一个旧 GameState（内含 caseTruth）
- * - { blueprint, state }（V4 形状也做一次规范化）
+ * - { blueprint, state }（当前形状也做一次规范化）
  */
-export function migrateToV4(input: unknown): MigrationResult {
+export function migrateCase(input: unknown): MigrationResult {
   const warnings: string[] = []
   try {
     const root = asRecord(input)
@@ -897,7 +897,7 @@ export function migrateToV4(input: unknown): MigrationResult {
       asRecord(root.caseTruth) ?? asRecord(root.truth) ?? asRecord(stateSource.caseTruth) ?? {}
     const rawBlueprint = asRecord(root.blueprint)
     const source: MigrationResult['source'] = rawBlueprint
-      ? 'v4'
+      ? 'current'
       : Object.keys(truthSource).length > 0
         ? 'legacy-v3'
         : 'unknown'

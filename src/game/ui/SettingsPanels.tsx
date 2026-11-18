@@ -1,12 +1,12 @@
 /**
- * V4 设置/治理面板（只依赖 V4 store 与新 shell-store，不依赖旧版前端 store）。
+ * 设置/治理面板（只依赖 store 与新 shell-store，不依赖旧版前端 store）。
  *
  * 拆成独立 panel，便于 SettingsModal 做按页签懒加载，也便于单独测试。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getLlmConfig, loadLlmProfiles, loadLlmRouting, saveLlmRouting } from '../../config'
 import { Icon, type IconName } from '../../ui/Icon'
-import { useV4Store } from '../store'
+import { useGameStore } from '../store'
 import { PROMPT_DEFS } from '../prompts'
 import { loadPromptOverrides } from '../prompts/overrides'
 import { useShellStore } from './shell-store'
@@ -40,8 +40,8 @@ function StatCard({ label, value, hint }: { label: string; value: string; hint?:
 
 /** 概览：当前案件/回合/证据/risk、模型、提示词与档案数量。 */
 export function SettingsOverview() {
-  const session = useV4Store((s) => s.session)
-  const view = useV4Store((s) => s.view)
+  const session = useGameStore((s) => s.session)
+  const view = useGameStore((s) => s.view)
   const modelCfg = getLlmConfig('turn')
   const activeCase = session.caseInstanceId ? session.store.getCase(session.caseInstanceId) : null
   const caseName = view?.caseName || session.selectedCaseName || activeCase?.caseName || '未开局'
@@ -290,9 +290,9 @@ export function SettingsAppearance() {
 
 /** 档案：案件快照列表 / 继续 / 导出 / 导入。 */
 export function SettingsArchive({ onClose }: { onClose?: () => void }) {
-  const session = useV4Store((s) => s.session)
-  const loadCase = useV4Store((s) => s.loadCase)
-  const recordArchive = useV4Store((s) => s.recordArchive)
+  const session = useGameStore((s) => s.session)
+  const loadCase = useGameStore((s) => s.loadCase)
+  const recordArchive = useGameStore((s) => s.recordArchive)
   const fileRef = useRef<HTMLInputElement>(null)
   const [refresh, setRefresh] = useState(0)
   const [message, setMessage] = useState('')
@@ -445,9 +445,9 @@ function stepLabel(stepType: string): string {
 
 /** 案件版本：当前案件的分支与 checkpoint 列表，可从快照分支。 */
 export function SettingsVersions() {
-  const session = useV4Store((s) => s.session)
-  const branch = useV4Store((s) => s.branch)
-  const switchBranch = useV4Store((s) => s.switchBranch)
+  const session = useGameStore((s) => s.session)
+  const branch = useGameStore((s) => s.branch)
+  const switchBranch = useGameStore((s) => s.switchBranch)
   const caseId = session.caseInstanceId
   const instance = caseId ? session.store.getCase(caseId) : null
   const branches = caseId ? session.store.listBranches(caseId) : []
@@ -929,7 +929,7 @@ function edgePath(from: FlowNodeDef, to: FlowNodeDef): string {
 
 /** 只读流程拓扑：可平移/缩放；点击节点在节点旁打开详情卡片。 */
 export function SettingsFlow() {
-  const phase = useV4Store((s) => s.session.state.phase)
+  const phase = useGameStore((s) => s.session.state.phase)
   const [zoom, setZoom] = useState(0.62)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -1101,7 +1101,7 @@ export function SettingsFlow() {
         >
           <svg width={FLOW_WIDTH} height={FLOW_HEIGHT} className="pointer-events-none absolute inset-0">
             <defs>
-              <marker id="v4-flow-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <marker id="flow-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                 <path d="M0,0 L8,4 L0,8 Z" fill="rgba(148,163,184,0.55)" />
               </marker>
             </defs>
@@ -1114,7 +1114,7 @@ export function SettingsFlow() {
               const labelWidth = (edge.label?.length ?? 0) * 11 + 12
               return (
                 <g key={edge.from + '-' + edge.to + '-' + index}>
-                  <path d={edgePath(from, to)} fill="none" stroke="rgba(148,163,184,0.34)" strokeWidth="1.2" strokeDasharray={edge.dashed ? '5 4' : undefined} markerEnd="url(#v4-flow-arrow)" />
+                  <path d={edgePath(from, to)} fill="none" stroke="rgba(148,163,184,0.34)" strokeWidth="1.2" strokeDasharray={edge.dashed ? '5 4' : undefined} markerEnd="url(#flow-arrow)" />
                   {edge.label && (
                     <g>
                       <rect x={lx - labelWidth / 2} y={ly - 11} width={labelWidth} height={16} rx="4" fill="rgba(2,6,23,0.92)" />

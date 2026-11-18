@@ -2,7 +2,7 @@
 
 LLM 驱动的文字推理游戏引擎：AI 只负责写故事与做判断，所有状态（phase、risk、NPC 态度、证据、笔记、结局）由确定性代码管理，双方通过 6 个原子工具协作。
 
-> 当前主线是 **V4**。旧 V2/AP 引擎与旧 UI 已删除；本文只描述当前实现。
+> 当前版本：2026-11-18 重构后的游戏引擎。旧 AP 引擎与旧 UI 已删除；本文只描述当前实现。
 
 ## 快速开始
 
@@ -38,7 +38,7 @@ npm run dev
 | 测试 | tsx 脚本（纯逻辑） + CDP 浏览器回归 |
 | 模型 | 任意 OpenAI 兼容 / Anthropic 端点，不预置 Key |
 
-## 目录结构（V4）
+## 目录结构
 
 ~~~text
 src/
@@ -47,13 +47,13 @@ src/
     domain/                    # 纯类型/纯函数：蓝图、状态、checkpoint、transcript
     engine/                    # 投影、状态归约、6 工具 Schema、prompt builder、State-Sync、蓝图校验
     runtime/                   # LLM 适配、GameController、案件仓库、事务、内容文件
-    ui/                        # V4 界面：大厅/游戏/过程/档案/时间线/设置
+    ui/                        # 界面：大厅/游戏/过程/档案/时间线/设置
     store.ts                   # Zustand 唯一桥；UI 只读 PlayerView
     prompts/                   # 提示词源码镜像 + prompts.generated.ts
 content/
   prompts/<promptId>/<version>.md + active.txt
   constraint-packs/<name>.json
-scripts/                       # V4 测试与浏览器回归脚本
+scripts/                       # 测试与浏览器回归脚本
 docs/                          # 只保留当前需要的文档
 ~~~
 
@@ -103,8 +103,8 @@ npm run build
 
 当前基线（2026-11-18）：
 
-- npm test：15 个 V4 脚本，1166 条断言通过 / 0 失败。
-- npm run build：主包 494.82 KB（低于 500 KB 警告线）；ProcessPanel / ArchiveModal / SettingsModal 独立拆包。
+- npm test：15 个测试脚本，1166 条断言通过 / 0 失败。
+- npm run build：主包 495.90 KB（低于 500 KB 警告线）；ProcessPanel / ArchiveModal / SettingsModal 独立拆包。
 - 真实模型已通过：完整生成 → 5 回合 → win → 后日谈；0 NPC 日常 win；连续鲁莽 social_fail；错误主张「结论有误」；单 NPC 激怒后转物证。
 - 浏览器已通过：过程面板/阶段实时进度/流式正文/失败重试/档案/时间线/分支管理/IndexedDB/开场重写；断网/500/超时回滚；State-Sync 漏调与漏填；分支导出 → 清库 → 导入 → 刷新继续。
 - 尚未重新签收：真实模型 25 回合 + Turn 3 分支在当前 commit 的复验（历史通过，11-18 分支/存储重构后重跑卡在蓝图阶段）。
@@ -131,14 +131,14 @@ npx tsx scripts/game-live-full-e2e.ts
 
 - **入库**：源码、content/prompts、content/constraint-packs、文档、测试脚本。
 - **不入库**：logs/、saves/、screenshots/、tmp/、dist/、.env*、IndexedDB 中的案件/分支/运行记录。
-- 案件与分支存在浏览器 IndexedDB：mystery-v4-cases-idb；Journal 在 mystery-v4-journals-v2。
+- 案件与分支存在浏览器 IndexedDB：mystery-cases-idb；Journal 在 mystery-journals-v2。旧版本的本地键会在启动时自动迁移到新键，旧键保留作回退。
 - 导出分支 JSON 可在另一台机器导入；导入不覆盖同 ID 案件，需要先清理或换库。
 
 ## 文档
 
 只保留当前需要的几份：
 
-- [V4收口执行清单](docs/V4收口执行清单.md)：当前阶段唯一执行顺序、不可动边界与验收 Gate。
+- [收口执行清单](docs/收口执行清单.md)：当前阶段唯一执行顺序、不可动边界与验收 Gate。
 - [项目现状与架构-给审查AI](docs/项目现状与架构-给审查AI.md)：给外部审查 AI 的完整现状、架构、风险与问题清单。
 - [全链路运行文档](docs/全链路运行文档.md)：从点击开始到结局归档的真实运行链路。
 - [提示词全集-当前运行版](docs/提示词全集-当前运行版.md)：当前进入模型的提示词、阶段组装与可优化点。
@@ -151,5 +151,5 @@ npx tsx scripts/game-live-full-e2e.ts
 - 真实模型长局：25 回合历史通过，但更长局没有 token 预算/超窗处理；transcript 永久增长。
 - 生成慢：真相/审查/修正都是推理调用，一局可能数分钟；可以取消当前请求，但不会自动换模型。
 - 内容 API 依赖 Vite 本地服务；静态部署需要等价后端，否则只能读内置默认。
-- 工具 Schema 可视化治理尚未接管；当前 Schema 由代码定义，提示词可编辑。
+- 设置里的「输出 Schema」是只读查看器；尚未做可编辑/版本/回滚的 Schema 治理，因为 Schema 与 reducer/executor 强耦合。
 - 设置页/过程抽屉/档案页已拆包；主包接近 500 KB，新增主包 UI 需要留意体积。

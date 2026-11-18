@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useV4Store, type ProcessEntry } from '../store'
+import { useGameStore, type ProcessEntry } from '../store'
 import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
@@ -49,13 +49,13 @@ function durationLabel(entry: ProcessEntry): string {
 }
 
 export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const process = useV4Store((s) => s.process)
-  const session = useV4Store((s) => s.session)
-  const streamText = useV4Store((s) => s.streamText)
-  const thinkingStream = useV4Store((s) => s.thinkingStream)
-  const toolStream = useV4Store((s) => s.toolStream)
-  const streamStage = useV4Store((s) => s.streamStage)
-  const busy = useV4Store((s) => s.busy)
+  const process = useGameStore((s) => s.process)
+  const session = useGameStore((s) => s.session)
+  const streamText = useGameStore((s) => s.streamText)
+  const thinkingStream = useGameStore((s) => s.thinkingStream)
+  const toolStream = useGameStore((s) => s.toolStream)
+  const streamStage = useGameStore((s) => s.streamStage)
+  const busy = useGameStore((s) => s.busy)
   const scrollRef = useRef<HTMLDivElement>(null)
   const entries = useMemo(() => process.slice().sort((a, b) => a.startedAt - b.startedAt), [process])
   const running = entries.find((entry) => entry.status === 'running')

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useV4Store } from '../store'
+import { useGameStore } from '../store'
 import { riskBandText } from '../domain/blueprint'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
@@ -23,12 +23,12 @@ const OPENING_STEPS: GenerationStep[] = [
 ]
 
 export function Lobby() {
-  const busy = useV4Store((s) => s.busy)
-  const stageLabel = useV4Store((s) => s.stageLabel)
-  const process = useV4Store((s) => s.process)
-  const session = useV4Store((s) => s.session)
-  const requestScenes = useV4Store((s) => s.requestScenes)
-  const restoreLatest = useV4Store((s) => s.restoreLatest)
+  const busy = useGameStore((s) => s.busy)
+  const stageLabel = useGameStore((s) => s.stageLabel)
+  const process = useGameStore((s) => s.process)
+  const session = useGameStore((s) => s.session)
+  const requestScenes = useGameStore((s) => s.requestScenes)
+  const restoreLatest = useGameStore((s) => s.restoreLatest)
   const hasSaved = session.store.listCases().length > 0
   const runningStartedAt = [...process].reverse().find((entry) => entry.status === 'running')?.startedAt
 
@@ -97,11 +97,11 @@ export function Lobby() {
 }
 
 export function SceneSelect({ onProcess }: { onProcess?: () => void }) {
-  const state = useV4Store((s) => s.session.state)
-  const busy = useV4Store((s) => s.busy)
-  const chooseScene = useV4Store((s) => s.chooseScene)
-  const rerollScenes = useV4Store((s) => s.rerollScenes)
-  const init = useV4Store((s) => s.init)
+  const state = useGameStore((s) => s.session.state)
+  const busy = useGameStore((s) => s.busy)
+  const chooseScene = useGameStore((s) => s.chooseScene)
+  const rerollScenes = useGameStore((s) => s.rerollScenes)
+  const init = useGameStore((s) => s.init)
   if (busy) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center px-4">
@@ -147,10 +147,10 @@ export function SceneSelect({ onProcess }: { onProcess?: () => void }) {
 }
 
 export function DifficultySelect({ onProcess }: { onProcess?: () => void }) {
-  const session = useV4Store((s) => s.session)
-  const busy = useV4Store((s) => s.busy)
-  const chooseDifficulty = useV4Store((s) => s.chooseDifficulty)
-  const lastOperation = useV4Store((s) => s.lastOperation)
+  const session = useGameStore((s) => s.session)
+  const busy = useGameStore((s) => s.busy)
+  const chooseDifficulty = useGameStore((s) => s.chooseDifficulty)
+  const lastOperation = useGameStore((s) => s.lastOperation)
   const [picked, setPicked] = useState<string | null>(null)
   const regeneratingOpening = lastOperation?.label === '重写开场'
   const difficulty = [

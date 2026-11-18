@@ -1,8 +1,8 @@
 /**
- * V4 六工具静态契约（JSON Schema + 阶段白名单）。
+ * 六工具静态契约（JSON Schema + 阶段白名单）。
  *
  * 铁律：
- * - 不依赖旧 engine 的 ToolDef / LlmTool，避免 V4 被旧路径污染；
+ * - 不依赖旧 engine 的 ToolDef / LlmTool，避免 被旧路径污染；
  * - 只暴露 6 个原子工具，模型不再看到旧版碎片工具；
  * - 阶段白名单是硬边界：executor 必须按 getStageTools(stage) 校验；
  * - Schema 只描述「允许提交什么」，语义校验与状态落地在 state-reducer / executor。
@@ -280,7 +280,7 @@ const tropeFingerprintSchema = objectSchema(
 )
 
 export const CASE_BLUEPRINT_SCHEMA: JsonSchema = objectSchema(
-  '完整 V4 案件蓝图；不可变，全部分支共享',
+  '完整 案件蓝图；不可变，全部分支共享',
   {
     caseId: stringSchema('案件稳定 ID', { minLength: 1 }),
     caseType: stringSchema('案件形态', { enum: ['murder', 'mystery', 'daily'] }),

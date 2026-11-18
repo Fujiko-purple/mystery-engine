@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useV4Store } from '../store'
+import { useGameStore } from '../store'
 import { ModalFrame } from '../../ui/ModalFrame'
 import { Icon } from '../../ui/Icon'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -8,9 +8,9 @@ import { shortBranchId } from './branch-display'
 const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '调查中断', abandoned: '已放弃' }
 
 export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const session = useV4Store((s) => s.session)
-  const loadCase = useV4Store((s) => s.loadCase)
-  const recordArchive = useV4Store((s) => s.recordArchive)
+  const session = useGameStore((s) => s.session)
+  const loadCase = useGameStore((s) => s.loadCase)
+  const recordArchive = useGameStore((s) => s.recordArchive)
   const fileRef = useRef<HTMLInputElement>(null)
   const [, setRefresh] = useState(0)
   const [expandedCase, setExpandedCase] = useState<string | null>(null)

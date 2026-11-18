@@ -1,8 +1,8 @@
 /**
- * V4 RunJournal — 人话运行记录（纯逻辑）。
+ * RunJournal — 人话运行记录（纯逻辑）。
  *
  * 设计约束：
- * - 本文件不依赖 V4 尚未完成的领域类型，也不依赖 React / 网络；
+ * - 本文件不依赖尚未完成的领域类型，也不依赖 React / 网络；
  * - 归并键只有 turnId：turnNumber 相同不代表同一步（推理与行动会复用回合号）；
  * - 所有“变化胶囊”从 stateDiff 计算，不读取 AI 正文；
  * - 原始 JSON 只在 formatCallForDisplay 的不可解析分支兜底，markdown 不输出 JSON 墙。
@@ -10,7 +10,7 @@
 
 export type JournalStepType = 'opening' | 'turn' | 'reasoning' | 'verdict' | 'epilogue' | 'unknown'
 
-export type RunStatusV4 =
+export type RunStatus =
   | 'win'
   | 'lose_wrong_target'
   | 'lose_insufficient'
@@ -180,8 +180,8 @@ export interface JournalEvent {
   detail?: Record<string, unknown>
 }
 
-/** Run 冻结指纹；全部字符串，避免依赖未完成的 V4 domain 类型。 */
-export interface RunManifestV4 {
+/** Run 冻结指纹；全部字符串，避免依赖未完成的 domain 类型。 */
+export interface RunManifest {
   runId: string
   caseInstanceId: string
   branchId: string
@@ -198,7 +198,7 @@ export interface RunManifestV4 {
 
 export interface BuildRunJournalInput {
   runId: string
-  manifest?: RunManifestV4 | null
+  manifest?: RunManifest | null
   calls?: JournalCall[]
   turns?: JournalTurn[]
   events?: JournalEvent[]
@@ -217,8 +217,8 @@ export interface JournalStep {
 
 export interface RunJournal {
   runId: string
-  manifest: RunManifestV4 | null
-  status: RunStatusV4
+  manifest: RunManifest | null
+  status: RunStatus
   steps: JournalStep[]
   /** 没有对应 JournalTurn 的调用（未知/空 turnId），不丢弃 */
   unattributedCalls: JournalCall[]
@@ -246,7 +246,7 @@ export interface TimelineRow {
 }
 
 export interface RunKpi {
-  status: RunStatusV4
+  status: RunStatus
   badge: { icon: string; label: string; tone: string }
   totalDurationMs: number
   peakStep: { turnId: string; label: string; durationMs: number } | null
@@ -287,7 +287,7 @@ const STEP_ORDER: Record<JournalStepType, number> = {
   unknown: 5,
 }
 
-export const STATUS_BADGES: Record<RunStatusV4, { icon: string; label: string; tone: string }> = {
+export const STATUS_BADGES: Record<RunStatus, { icon: string; label: string; tone: string }> = {
   win: { icon: '✓', label: '破案成功', tone: 'success' },
   lose_wrong_target: { icon: '✗', label: '裁决失败 · 指认错误', tone: 'danger' },
   lose_insufficient: { icon: '✗', label: '裁决失败 · 证据不足', tone: 'danger' },
@@ -296,7 +296,7 @@ export const STATUS_BADGES: Record<RunStatusV4, { icon: string; label: string; t
   abandoned: { icon: '⚪', label: '未入局试跑', tone: 'muted' },
 }
 
-const STATUS_ALIASES: Record<string, RunStatusV4> = {
+const STATUS_ALIASES: Record<string, RunStatus> = {
   win: 'win',
   lose: 'lose_wrong_target',
   lose_wrong_target: 'lose_wrong_target',
@@ -320,12 +320,12 @@ function safeDuration(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0
 }
 
-function normalizeStatus(value: string | null | undefined): RunStatusV4 | null {
+function normalizeStatus(value: string | null | undefined): RunStatus | null {
   const key = asText(value)
   return key ? STATUS_ALIASES[key] ?? null : null
 }
 
-export function getStatusBadge(status: RunStatusV4): { icon: string; label: string; tone: string } {
+export function getStatusBadge(status: RunStatus): { icon: string; label: string; tone: string } {
   return STATUS_BADGES[status] ?? STATUS_BADGES.abandoned
 }
 
@@ -469,7 +469,7 @@ function compareSteps(a: JournalStep, b: JournalStep): number {
   return timeOf(a.startedAt) - timeOf(b.startedAt)
 }
 
-function resolveRunStatus(turns: readonly JournalTurn[]): RunStatusV4 {
+function resolveRunStatus(turns: readonly JournalTurn[]): RunStatus {
   const ordered = [...turns].sort((a, b) => {
     if (a.turnNumber !== b.turnNumber) return a.turnNumber - b.turnNumber
     return timeOf(a.ts) - timeOf(b.ts)

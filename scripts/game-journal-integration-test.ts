@@ -4,7 +4,7 @@
  * 用注入的 ChatTransport 跑通控制器真实链路：
  *   opening -> 3 个行动（其中 1 次失败调用）-> 推理 -> 终局裁决 -> 确认 -> 后日谈
  * 验证：
- * 1. callV4Stage 前后计时并产出 JournalCall（成功/失败都保留）；
+ * 1. callStage 前后计时并产出 JournalCall（成功/失败都保留）；
  * 2. JournalTurn 按 turnId 归并，行动与推理分离，stateDiff 由通用 JSON diff 生成；
  * 3. buildRunJournal / summarizeRun / toHumanTimeline 可直接给 UI 使用且可 JSON 序列化；
  * 4. transcript 仍是纯净的「玩家原文 + AI 正文」，没有旧 options / tool JSON。

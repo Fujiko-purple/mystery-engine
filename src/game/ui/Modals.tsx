@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useV4Store } from '../store'
+import { useGameStore } from '../store'
 import { ModalFrame } from '../../ui/ModalFrame'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
@@ -19,12 +19,12 @@ const OUTCOME_META: Record<string, { title: string; icon: 'trophy' | 'moon' | 'd
 }
 
 export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const view = useV4Store((s) => s.view)
-  const busy = useV4Store((s) => s.busy)
-  const pending = useV4Store((s) => s.pendingUnderstanding)
-  const prepare = useV4Store((s) => s.prepareAccusation)
-  const confirm = useV4Store((s) => s.confirmAccusation)
-  const cancel = useV4Store((s) => s.cancelAccusation)
+  const view = useGameStore((s) => s.view)
+  const busy = useGameStore((s) => s.busy)
+  const pending = useGameStore((s) => s.pendingUnderstanding)
+  const prepare = useGameStore((s) => s.prepareAccusation)
+  const confirm = useGameStore((s) => s.confirmAccusation)
+  const cancel = useGameStore((s) => s.cancelAccusation)
   const [text, setText] = useState('')
   const [selected, setSelected] = useState<string[]>([])
   if (!view) return null
@@ -84,9 +84,9 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
 }
 
 export function ReasoningModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const view = useV4Store((s) => s.view)
-  const busy = useV4Store((s) => s.busy)
-  const submit = useV4Store((s) => s.submitHypothesis)
+  const view = useGameStore((s) => s.view)
+  const busy = useGameStore((s) => s.busy)
+  const submit = useGameStore((s) => s.submitHypothesis)
   const [text, setText] = useState('')
   if (!view) return null
   return (
@@ -108,9 +108,9 @@ export function ReasoningModal({ open, onClose }: { open: boolean; onClose: () =
 }
 
 export function TimelineModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const session = useV4Store((s) => s.session)
-  const branch = useV4Store((s) => s.branch)
-  const switchBranch = useV4Store((s) => s.switchBranch)
+  const session = useGameStore((s) => s.session)
+  const branch = useGameStore((s) => s.branch)
+  const switchBranch = useGameStore((s) => s.switchBranch)
   const [selected, setSelected] = useState<string | null>(null)
   const [pendingBranch, setPendingBranch] = useState<{ turnId: string; title: string } | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(true)
@@ -200,10 +200,10 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 export function EndingModal({ open, onClose, onTimeline }: { open: boolean; onClose: () => void; onTimeline: () => void }) {
-  const view = useV4Store((s) => s.view)
-  const truth = useV4Store((s) => s.truthView)
-  const reveal = useV4Store((s) => s.revealTruth)
-  const init = useV4Store((s) => s.init)
+  const view = useGameStore((s) => s.view)
+  const truth = useGameStore((s) => s.truthView)
+  const reveal = useGameStore((s) => s.revealTruth)
+  const init = useGameStore((s) => s.init)
   if (!view?.ending || !open) return null
   const ending = view.ending
   const meta = OUTCOME_META[ending.outcome] ?? OUTCOME_META.lose_insufficient
@@ -237,8 +237,8 @@ function Stat({ label, value }: { label: string; value: number }) {
 }
 
 export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const session = useV4Store((s) => s.session)
-  const journal = useV4Store((s) => s.journal)
+  const session = useGameStore((s) => s.session)
+  const journal = useGameStore((s) => s.journal)
   if (!session.blueprint) return null
 
   const run = buildRunJournal({

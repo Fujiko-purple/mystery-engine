@@ -45,7 +45,7 @@ try {
 
   // 等待失败态：busy 消失，并出现错误横幅/重试/关闭之类文本。
   await waitFor(async () => {
-    const state = await browser.evaluate<{ busy: boolean; text: string }>(`({ busy: !!document.querySelector('[data-v4-busy]'), text: document.body.innerText })`)
+    const state = await browser.evaluate<{ busy: boolean; text: string }>(`({ busy: !!document.querySelector('[data-game-busy]'), text: document.body.innerText })`)
     return !state.busy && (state.text.includes('失败') || state.text.includes('错误') || state.text.includes('重试') || state.text.includes('关闭'))
   }, 90_000, '等待故障失败态')
   await sleep(800)

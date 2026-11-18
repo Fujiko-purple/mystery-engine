@@ -2,7 +2,7 @@
  * 档案避重范围设置。
  * 0 = 全部已归档案件；正数 = 最近 N 局。
  */
-export const HISTORY_LIMIT_KEY = 'mystery-v4-history-limit-v1'
+export const HISTORY_LIMIT_KEY = 'mystery-history-limit-v1'
 export const DEFAULT_HISTORY_LIMIT = 0
 export const HISTORY_LIMIT_OPTIONS = [
   { value: 5, label: '最近 5 局' },

@@ -2,13 +2,13 @@
 
 ## 项目
 
-mystery-engine：LLM 驱动的文字推理游戏。当前主线是 V4：无 AP，Program 拥有状态主权，AI 只通过 6 个原子工具提交叙事与状态增量。
+mystery-engine：LLM 驱动的文字推理游戏。无 AP，Program 拥有状态主权，AI 只通过 6 个原子工具提交叙事与状态增量。
 
 ## 先读
 
 1. README.md（项目全貌 / 运行 / 接手）
 2. docs/全链路运行文档.md（当前真实架构与运行链路）
-3. docs/V4收口执行清单.md（当前执行顺序、边界、验收 Gate）
+3. docs/收口执行清单.md（当前执行顺序、边界、验收 Gate）
 4. docs/项目现状与架构-给审查AI.md（完整现状、风险、开放问题）
 5. docs/经验与教训.md（踩坑记录，改机制前必读）
 
@@ -18,7 +18,7 @@ mystery-engine：LLM 驱动的文字推理游戏。当前主线是 V4：无 AP�
 npm run dev          # Vite dev server + /api 本地代理
 npm run typecheck
 npm run typecheck:all
-npm test             # V4 测试链（domain/reducer/prompt-builder/prompt/stream/journal/checkpoint/blueprint/controller/集成）
+npm test             # 测试链（domain/reducer/prompt-builder/prompt/stream/journal/checkpoint/blueprint/controller/集成）
 npm run build
 ```
 
@@ -45,7 +45,7 @@ npm run build
 
 ## 验证
 
-- 改 V4 领域/投影：`npx tsx scripts/game-domain-test.ts`
+- 改领域/投影：`npx tsx scripts/game-domain-test.ts`
 - 改状态归约/工具：`npx tsx scripts/game-reducer-test.ts`
 - 改 prompt：`npx tsx scripts/game-prompt-test.ts` + `npx tsx scripts/game-prompt-builder-test.ts`
 - 改持久化/分支：`npx tsx scripts/game-checkpoint-test.ts`
@@ -55,8 +55,8 @@ npm run build
 
 ## 治理中心
 
-- V4 治理/运行记录在 `src/game/governance/`；V4 提示词注册表在 `src/game/prompts/index.ts`。
-- V4 提示词已可在 V4 设置中编辑/版本回退；V4 工具 Schema 的可视化治理尚未接管。
-- Trace：`logs/trace.jsonl` 由 V4 LLM 适配层写入；每次调用带 stage/promptId/turnId。
+- 治理/运行记录在 `src/game/governance/`；提示词注册表在 `src/game/prompts/index.ts`。
+- 提示词已可在设置中编辑/版本回退；工具 Schema 目前只有只读查看器，尚未接管可编辑治理。
+- Trace：`logs/trace.jsonl` 由 LLM 适配层写入；每次调用带 stage/promptId/turnId。
 
-- 2026-11-16：V2/AP 旧引擎、旧 UI、旧测试已删除；仓库只保留 V4 主线（src/game、V4 UI、scripts/game-*.ts）。
+- 2026-11-16：旧 AP 引擎、旧 UI、旧测试已删除；仓库只保留 `src/game` 主线与 `scripts/game-*.ts`。

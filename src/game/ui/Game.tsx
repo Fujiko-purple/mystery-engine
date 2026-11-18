@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useV4Store } from '../store'
+import { useGameStore } from '../store'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
@@ -112,10 +112,10 @@ export function AttitudeBadge({ attitude }: { attitude: string }) {
 }
 
 function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; streamText: string }) {
-  const history = useV4Store((s) => s.history)
-  const replay = useV4Store((s) => s.replayLastOperation)
-  const regenerateOpening = useV4Store((s) => s.regenerateOpening)
-  const canRegenerate = useV4Store((s) => !!s.lastOperation?.regenerate)
+  const history = useGameStore((s) => s.history)
+  const replay = useGameStore((s) => s.replayLastOperation)
+  const regenerateOpening = useGameStore((s) => s.regenerateOpening)
+  const canRegenerate = useGameStore((s) => !!s.lastOperation?.regenerate)
   const [openingConfirmOpen, setOpeningConfirmOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
@@ -194,9 +194,9 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
 }
 
 export function Dock({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onArchive: () => void; onEnding: () => void; onLog: () => void }) {
-  const view = useV4Store((s) => s.view)
-  const busy = useV4Store((s) => s.busy)
-  const act = useV4Store((s) => s.act)
+  const view = useGameStore((s) => s.view)
+  const busy = useGameStore((s) => s.busy)
+  const act = useGameStore((s) => s.act)
   const [selected, setSelected] = useState<string | null>(null)
   const [free, setFree] = useState('')
   if (!view) return null
@@ -259,9 +259,9 @@ function DockButton({ onClick, icon, label, accent }: { onClick: () => void; ico
 }
 
 export function Game({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onArchive: () => void; onEnding: () => void; onLog: () => void }) {
-  const view = useV4Store((s) => s.view)
-  const busy = useV4Store((s) => s.busy)
-  const streamText = useV4Store((s) => s.streamText)
+  const view = useGameStore((s) => s.view)
+  const busy = useGameStore((s) => s.busy)
+  const streamText = useGameStore((s) => s.streamText)
   const [pane, setPane] = useState<'story' | 'notebook'>('story')
   if (!view) return <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-6 text-sm text-red-300">案件状态载入失败：请打开设置查看错误，或返回大厅重开。</div>
   const current = view.locations.find((item) => item.current)

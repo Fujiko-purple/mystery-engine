@@ -5,7 +5,7 @@ if (!secret) throw new Error('no key')
 process.env.LLM_ENDPOINT = process.env.V4_LLM_ENDPOINT ?? 'http://127.0.0.1:7863/v1/chat/completions'
 process.env.LLM_MODEL = process.env.V4_LLM_MODEL ?? 'cn:deepseek-v4.1-flash'
 process.env.LLM_API_KEY = secret
-process.env.V4_DEBUG_CALLS = '1'
+process.env.GAME_DEBUG_CALLS = '1'
 const controller = await import('../src/game/runtime/game-controller')
 const session = controller.newGameSession()
 session.selectedCaseName = '三号柜的空白借条'

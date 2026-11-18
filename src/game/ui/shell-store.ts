@@ -1,8 +1,8 @@
 /**
- * V4 前端外壳状态：壁纸 / 明暗 / 卡片透明度 / 主题。
+ * 前端外壳状态：壁纸 / 明暗 / 卡片透明度 / 主题。
  *
  * 从旧版前端外壳状态与动作移植，但不依赖旧 engine/session。
- * 只负责浏览器外壳（localStorage + /api/wallpapers），不参与 V4 游戏状态。
+ * 只负责浏览器外壳（localStorage + /api/wallpapers），不参与 游戏状态。
  */
 
 import { create } from 'zustand'

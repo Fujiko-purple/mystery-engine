@@ -1,7 +1,7 @@
 /**
- * V4 的 LLM 调用适配层。
+ * LLM 调用适配层。
  *
- * 复用 V4 自己的 llm-http.ts（多提供商/流式/日志实现），V4 不再依赖旧版引擎。
+ * 复用 llm-http.ts（多提供商/流式/日志实现），不再依赖旧版引擎。
  * 对外只暴露干净的 PromptMessage 与 GameToolDef，不把旧工具/旧消息格式带进新引擎。
  *
  * 同时在这里完成「真实调用 -> JournalCall」的计时与归因：
@@ -23,7 +23,7 @@ import type { JournalCall, JournalRequest } from '../governance/journal'
 import type { PromptMessage } from '../engine/prompt-builder'
 import type { GameToolDef } from '../engine/tool-defs'
 
-/** V4 调用回调：在流式回调之外，额外把结构化 JournalCall 交给运行记录。 */
+/** 调用回调：在流式回调之外，额外把结构化 JournalCall 交给运行记录。 */
 export interface CallHooks extends StreamCallbacks {
   /** 调用开始、请求已构造时触发；用于过程面板在生成过程中查看已发送内容。 */
   onCallStart?: (call: JournalCall) => void
@@ -93,7 +93,7 @@ function emitCallStart(options: CallOptions, call: JournalCall): void {
   try {
     options.callbacks?.onCallStart?.(call)
   } catch (error) {
-    console.warn('[v4] journal onCallStart 回调失败：', error instanceof Error ? error.message : error)
+    console.warn('[game] journal onCallStart 回调失败：', error instanceof Error ? error.message : error)
   }
 }
 
@@ -102,22 +102,22 @@ function emitCall(options: CallOptions, call: JournalCall): void {
     options.callbacks?.onCall?.(call)
   } catch (error) {
     // 运行记录失败绝不能影响真实游戏调用
-    console.warn('[v4] journal onCall 回调失败：', error instanceof Error ? error.message : error)
+    console.warn('[game] journal onCall 回调失败：', error instanceof Error ? error.message : error)
   }
 }
 
-/** 调用一次 V4 阶段。callbacks 只用于 UI 流式展示与运行记录，不参与状态。 */
-export async function callV4Stage(
+/** 调用一次 阶段。callbacks 只用于 UI 流式展示与运行记录，不参与状态。 */
+export async function callStage(
   messages: readonly PromptMessage[],
   tools: readonly GameToolDef[],
   options: CallOptions,
 ): Promise<ChatResult> {
   ;(options.callbacks as { onStage?: (stage: string) => void } | undefined)?.onStage?.(options.stage)
-  const debug = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.V4_DEBUG_CALLS
+  const debug = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GAME_DEBUG_CALLS
   const startedAt = nowIso()
   const startMs = Date.now()
   const turnId = String(options.turnId ?? options.runId + ':' + options.stage)
-  const forceToolChoice = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.V4_FORCE_TOOL_CHOICE === '1'
+  const forceToolChoice = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GAME_FORCE_TOOL_CHOICE === '1'
     && tools.length === 1
     ? 'required' as const
     : undefined
@@ -136,7 +136,7 @@ export async function callV4Stage(
     response: { content: null, reasoning: null, toolCalls: [] },
     attempt: 1,
   })
-  if (debug) console.error('[v4 call] -> ' + options.stage + ' ' + options.promptId + ' ' + turnId)
+  if (debug) console.error('[call] -> ' + options.stage + ' ' + options.promptId + ' ' + turnId)
   try {
     const result = await chatCompletion(
       toLlmMessages(messages),
@@ -155,7 +155,7 @@ export async function callV4Stage(
       options.callbacks ?? {},
     )
     const durationMs = Math.max(0, Date.now() - startMs)
-    if (debug) console.error('[v4 call] <- ' + options.stage + ' ' + durationMs + 'ms tools=' + result.toolCalls.map((call) => call.name).join(','))
+    if (debug) console.error('[call] <- ' + options.stage + ' ' + durationMs + 'ms tools=' + result.toolCalls.map((call) => call.name).join(','))
     if (result.truncated) {
       throw new Error('LLM 输出被截断（finish_reason=length），本回合不会落盘，请重试')
     }
@@ -182,7 +182,7 @@ export async function callV4Stage(
   } catch (error) {
     const durationMs = Math.max(0, Date.now() - startMs)
     const message = error instanceof Error ? error.message : String(error)
-    if (debug) console.error('[v4 call] !! ' + options.stage + ' ' + durationMs + 'ms ' + message)
+    if (debug) console.error('[call] !! ' + options.stage + ' ' + durationMs + 'ms ' + message)
     emitCall(options, {
       runId: options.runId,
       turnId,

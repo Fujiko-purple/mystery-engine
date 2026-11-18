@@ -69,7 +69,7 @@ try {
   await browser.goto('http://127.0.0.1:5199/')
   await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector(\'input[placeholder*="自由行动"]\')'), 20_000, '等待 fixture 进入游戏')
   // 只在本页缩短超时，生产默认仍是 15 分钟。
-  await browser.evaluate('window.__V4_REQUEST_TIMEOUT_MS__ = 700; true')
+  await browser.evaluate('window.__GAME_REQUEST_TIMEOUT_MS__ = 700; true')
   await browser.shoot(join(outDir, '01-before.png'))
 
   await browser.fill('input[placeholder*="自由行动"]', '你检查柜台下的借书登记。')
@@ -80,7 +80,7 @@ try {
     const text = await browser.evaluate<string>('document.body.innerText')
     return text.includes('超时')
   }, 15_000, '等待超时错误')
-  await waitFor(async () => browser.evaluate<boolean>('!document.querySelector(\'[data-v4-busy]\')'), 10_000, '等待超时后 busy 结束')
+  await waitFor(async () => browser.evaluate<boolean>('!document.querySelector(\'[data-game-busy]\')'), 10_000, '等待超时后 busy 结束')
   await sleep(300)
   await browser.shoot(join(outDir, '02-after-timeout.png'))
 
@@ -89,10 +89,10 @@ try {
   const turnStillZero = afterTimeout.includes('第 0 回合') && !afterTimeout.includes('第 1 回合')
   const bodyNotApplied = !afterTimeout.includes('你重新俯身检查柜台下的借书登记')
   const hasRetry = afterTimeout.includes('重试')
-  const cancelGone = await browser.evaluate<boolean>('!document.querySelector(\'[data-v4-cancel]\')')
+  const cancelGone = await browser.evaluate<boolean>('!document.querySelector(\'[data-game-cancel]\')')
 
   // 恢复默认超时后重试，必须能正常提交。
-  await browser.evaluate('window.__V4_REQUEST_TIMEOUT_MS__ = 900000; true')
+  await browser.evaluate('window.__GAME_REQUEST_TIMEOUT_MS__ = 900000; true')
   const retried = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').trim()) === '重试'); if (!b) return false; b.click(); return true })()`)
   if (!retried) throw new Error('超时后找不到重试按钮')
   await waitFor(async () => browser.evaluate<boolean>(`document.body.innerText.includes('第 1 回合')`), 20_000, '等待重试完成后进入第 1 回合')

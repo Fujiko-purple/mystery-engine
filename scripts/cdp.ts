@@ -181,7 +181,7 @@ export async function launch(opts: { port?: number; width?: number; height?: num
       if (!ok) throw new Error(`找不到输入框: ${selector}`)
     },
     shoot,
-    async clearStorage(origin, types = 'indexeddb,localstorage') {
+    async clearStorage(origin, types = 'indexeddb,local_storage') {
       await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: types })
     },
     async close() {

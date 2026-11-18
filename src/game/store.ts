@@ -1,5 +1,5 @@
 /**
- * V4 前端状态绑定：唯一连接 UI 与 GameController 的桥。
+ * 前端状态绑定：唯一连接 UI 与 GameController 的桥。
  *
  * UI 只读 PlayerView；pending verdict 只暴露「理解卡」字段，verdict 在确认前不出现。
  */
@@ -27,7 +27,7 @@ import {
   branchFromCheckpoint,
   branchFromOpening,
   resumeCase,
-  resumeLatestV4Case,
+  resumeLatestCase,
   switchGameBranch,
 } from './runtime/game-controller'
 import type { TranscriptEntry } from './domain/transcript'
@@ -224,7 +224,7 @@ function snapshot(session: GameSession) {
 
 const initialSession = newGameSession()
 
-export const useV4Store = create<StoreState>((set, get) => {
+export const useGameStore = create<StoreState>((set, get) => {
   /** 当前进行中的 AI 请求；只存在于内存，不进快照/持久化。 */
   let activeAbort: AbortController | null = null
 
@@ -431,7 +431,7 @@ export const useV4Store = create<StoreState>((set, get) => {
     restoreLatest() {
       const current = get().session
       try {
-        const restored = resumeLatestV4Case(current)
+        const restored = resumeLatestCase(current)
         if (!restored) return false
         set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null })
         return true
@@ -659,6 +659,6 @@ export const useV4Store = create<StoreState>((set, get) => {
 })
 
 /** 便捷选择器：只给 UI 的玩家视图。 */
-export function selectV4View(state: StoreState): PlayerView | null {
+export function selectPlayerView(state: StoreState): PlayerView | null {
   return state.view
 }

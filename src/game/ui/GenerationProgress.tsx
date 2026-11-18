@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useV4Store, type ProcessEntry } from '../store'
+import { useGameStore, type ProcessEntry } from '../store'
 import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
@@ -57,15 +57,15 @@ function durationText(ms: number | undefined): string {
  * 场景重新抽取、难度后的真相/审查/修正/开场都复用这一块。
  */
 export function GenerationProgress({ title, subtitle, steps, onProcess, footer }: GenerationProgressProps) {
-  const process = useV4Store((s) => s.process)
-  const busy = useV4Store((s) => s.busy)
-  const busyStartedAt = useV4Store((s) => s.busyStartedAt)
-  const stageLabel = useV4Store((s) => s.stageLabel)
-  const streamText = useV4Store((s) => s.streamText)
-  const thinkingStream = useV4Store((s) => s.thinkingStream)
-  const toolStream = useV4Store((s) => s.toolStream)
-  const streamStage = useV4Store((s) => s.streamStage)
-  const session = useV4Store((s) => s.session)
+  const process = useGameStore((s) => s.process)
+  const busy = useGameStore((s) => s.busy)
+  const busyStartedAt = useGameStore((s) => s.busyStartedAt)
+  const stageLabel = useGameStore((s) => s.stageLabel)
+  const streamText = useGameStore((s) => s.streamText)
+  const thinkingStream = useGameStore((s) => s.thinkingStream)
+  const toolStream = useGameStore((s) => s.toolStream)
+  const streamStage = useGameStore((s) => s.streamStage)
+  const session = useGameStore((s) => s.session)
   const ended = !!session.state.ending
   const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({})
   const entries = busyStartedAt == null ? process : process.filter((entry) => entry.startedAt >= busyStartedAt)

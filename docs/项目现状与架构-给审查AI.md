@@ -159,7 +159,7 @@ src/game/
   runtime/
     game-controller.ts  全链路编排
     llm-http.ts         OpenAI/Anthropic 兼容 HTTP、流式、错误分类
-    llm-client.ts       V4 stage 调用、工具调用提取
+    llm-client.ts       stage 调用、工具调用提取
     checkpoints.ts      案件 / 分支 / checkpoint 仓库（内存模型）
     case-store-idb.ts   IndexedDB 持久化 + localStorage 旧库迁移/回退
     transaction.ts      回合事务快照 / 回滚
@@ -527,8 +527,8 @@ content/constraint-packs/
 
 | 数据 | 存储 | 说明 |
 |---|---|---|
-| 案件 / 分支 / checkpoint / 正文 / 状态 | IndexedDB mystery-v4-cases-idb（旧 localStorage 自动迁移/回退） | 长文只存一份；state 去重；损坏案件逐条隔离；删除分支后裁剪未引用槽位 |
-| Journal calls/turns/events | IndexedDB mystery-v4-journals-v2 | 最近 8 个 Run；IndexedDB 不可用回退 localStorage v1 |
+| 案件 / 分支 / checkpoint / 正文 / 状态 | IndexedDB mystery-cases-idb（旧 localStorage 自动迁移/回退） | 长文只存一份；state 去重；损坏案件逐条隔离；删除分支后裁剪未引用槽位 |
+| Journal calls/turns/events | IndexedDB mystery-journals-v2 | 最近 8 个 Run；IndexedDB 不可用回退 localStorage v1 |
 | 提示词 / 约束包 | content/ 文件 | 通过 /api/content 读写 |
 | 壁纸 | saves/wallpapers + localStorage 偏好 | 图片本体在文件，localStorage 只存 active id/明暗/透明度 |
 | 日志 | logs/*.jsonl | trace / turns / flow / latest-game / prompts；fail-open |
@@ -594,8 +594,8 @@ content/constraint-packs/
 ### 11.1 自动化
 
 - npm run typecheck:all：通过。
-- npm test：15 个 V4 测试脚本全部通过 / 0 失败，共 1166 条断言。
-- npm run build：通过；主包 494.82 KB，ProcessPanel 独立 chunk 约 7 KB、ArchiveModal 约 8 KB、设置约 80 KB，构建时已无 >500 KB 警告。
+- npm test：15 个测试脚本全部通过 / 0 失败，共 1166 条断言。
+- npm run build：通过；主包 495.90 KB，ProcessPanel 独立 chunk 约 7 KB、ArchiveModal 约 8 KB、设置约 80 KB，构建时已无 >500 KB 警告。
 
 ### 11.2 真实模型 E2E
 
@@ -629,7 +629,7 @@ content/constraint-packs/
 - 真实模型 25 回合 + Turn 3 分支在当前 commit 的复验（历史通过；当前端点长生成卡在蓝图阶段）。
 - 真实模型在多轮长局下的上下文预算/窗口边界；没有 token 预算/超窗策略。
 - 提示词的 A/B 质量评估（目前只保证结构与契约，不保证文风最优）。
-- 工具 Schema 可视化治理 UI（V4 只有 6 个固定工具，Schema 由代码执行；不阻塞玩法）。
+- 工具 Schema 可编辑治理层（现有设置页只有只读查看器；可编辑/版本/回滚尚未做，Schema 由代码执行，不阻塞玩法）。
 
 ---
 
@@ -741,7 +741,7 @@ npx tsx scripts/game-live-full-e2e.ts
 不要做的事：
 
 - 不要提交真实 API Key。
-- 不要用旧 AP 脚本结果冒充 V4 结果。
+- 不要用旧 AP 脚本结果冒充当前结果。
 - 不要把未跑过的 E2E 写成通过。
 - 不要把语义相似度、NPC 最低态度、剧情好坏硬编码成程序规则。
 

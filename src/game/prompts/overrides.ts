@@ -1,26 +1,26 @@
 /**
- * V4 提示词覆盖层（localStorage）。
+ * 提示词覆盖层（localStorage）。
  *
  * 设计边界：
  * - 默认提示词永远留在 src/game/prompts/*.md 与 prompts.generated.ts，覆盖层只读默认值；
  * - 覆盖只写浏览器 localStorage，不修改默认文件，也不依赖旧 V2 提示词接口；
- * - 版本历史按 prompt id 独立保存，最多保留 MAX_V4_PROMPT_VERSIONS 条；
+ * - 版本历史按 prompt id 独立保存，最多保留 MAX_PROMPT_VERSIONS 条；
  * - 任何损坏数据都回退默认：整段 JSON 损坏 -> 空覆盖；单条记录损坏 -> 跳过该条；
  * - 所有函数都支持注入 PromptStorage，便于 Node 测试与不同宿主复用。
  *
  * 存储键：
- * - mystery-v4-prompt-overrides-v1 -> Record<promptId, { id, text, version, updatedAt }>
- * - mystery-v4-prompt-versions-v1  -> Record<promptId, Array<{ id, text, version, updatedAt }>>
+ * - mystery-prompt-overrides-v1 -> Record<promptId, { id, text, version, updatedAt }>
+ * - mystery-prompt-versions-v1  -> Record<promptId, Array<{ id, text, version, updatedAt }>>
  */
 import { getPrompt } from './index'
 import { getContentPromptDefault } from '../runtime/prompt-content'
 
 /** 覆盖正文存储键（主键；结构为 id -> override）。 */
-export const PROMPT_OVERRIDES_KEY = 'mystery-v4-prompt-overrides-v1'
+export const PROMPT_OVERRIDES_KEY = 'mystery-prompt-overrides-v1'
 /** 版本历史存储键；与主键分离，避免覆盖记录里混入历史数组。 */
-export const PROMPT_VERSIONS_KEY = 'mystery-v4-prompt-versions-v1'
+export const PROMPT_VERSIONS_KEY = 'mystery-prompt-versions-v1'
 /** 每个 prompt 最多保留的版本条数。 */
-export const MAX_V4_PROMPT_VERSIONS = 50
+export const MAX_PROMPT_VERSIONS = 50
 
 /** 最小存储接口：浏览器 localStorage 与测试内存实现都满足。 */
 export interface PromptStorage {
@@ -64,7 +64,7 @@ function readRaw(store: PromptStorage, key: string): string | null {
 
 function requireStorage(storage?: PromptStorage | null): PromptStorage {
   const resolved = resolveStorage(storage)
-  if (!resolved) throw new Error('当前环境不支持 localStorage，无法保存 V4 提示词覆盖')
+  if (!resolved) throw new Error('当前环境不支持 localStorage，无法保存 提示词覆盖')
   return resolved
 }
 
@@ -119,7 +119,7 @@ function readVersionMap(store: PromptStorage): VersionMap {
     }
     if (!list.length) continue
     list.sort((a, b) => a.version - b.version)
-    out[key] = list.slice(-MAX_V4_PROMPT_VERSIONS)
+    out[key] = list.slice(-MAX_PROMPT_VERSIONS)
   }
   return out
 }
@@ -159,8 +159,8 @@ function lastVersion(versions: VersionMap, id: string): number {
  *
  * 这样旧数据不会被破坏，新 UI 可以把「文风 / 口径」保存成多个可切换版本。
  */
-export const PROMPT_PRESETS_KEY = 'mystery-v4-prompt-presets-v1'
-export const MAX_V4_PROMPT_PRESETS = 50
+export const PROMPT_PRESETS_KEY = 'mystery-prompt-presets-v1'
+export const MAX_PROMPT_PRESETS = 50
 
 export interface PromptPreset {
   id: string
@@ -204,7 +204,7 @@ function readPresetMap(store: PromptStorage): PresetMap {
     const activeRaw = String(raw.activePresetId ?? '').trim()
     out[promptId] = {
       activePresetId: activeRaw && ids.has(activeRaw) ? activeRaw : null,
-      presets: presets.slice(-MAX_V4_PROMPT_PRESETS),
+      presets: presets.slice(-MAX_PROMPT_PRESETS),
     }
   }
   return out
@@ -265,7 +265,7 @@ function writeState(store: PromptStorage, id: string, state: PromptPresetState):
   const map = readPresetMap(store)
   map[id] = {
     activePresetId: state.activePresetId,
-    presets: state.presets.slice(-MAX_V4_PROMPT_PRESETS),
+    presets: state.presets.slice(-MAX_PROMPT_PRESETS),
   }
   writePresetMap(store, map)
 }
@@ -287,7 +287,7 @@ export function createPromptPreset(
     text: normalizePresetText(text),
     updatedAt: new Date().toISOString(),
   }
-  const presets = [...state.presets, preset].slice(-MAX_V4_PROMPT_PRESETS)
+  const presets = [...state.presets, preset].slice(-MAX_PROMPT_PRESETS)
   writeState(store, id, { activePresetId: preset.id, presets })
   return { ...preset }
 }
@@ -402,7 +402,7 @@ export function setPromptOverride(
     updatedAt: new Date().toISOString(),
   }
   writeOverrides(store, { ...overrides, [id]: record })
-  const history = [...(versions[id] ?? []), record].slice(-MAX_V4_PROMPT_VERSIONS)
+  const history = [...(versions[id] ?? []), record].slice(-MAX_PROMPT_VERSIONS)
   writeVersionMap(store, { ...versions, [id]: history })
   return { ...record }
 }

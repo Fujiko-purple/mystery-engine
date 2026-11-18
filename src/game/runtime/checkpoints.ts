@@ -1,9 +1,9 @@
 /**
- * V4 CaseInstance 持久化（案件 / 分支 / 检查点）。
+ * CaseInstance 持久化（案件 / 分支 / 检查点）。
  *
- * 依赖铁律：只依赖 v4/domain 纯类型与纯函数；零 React、零网络；除注入的 storage 外零宿主 I/O。
+ * 依赖铁律：只依赖 src/game/domain 纯类型与纯函数；零 React、零网络；除注入的 storage 外零宿主 I/O。
  *
- * 设计要点（对应《V4 重构实施纲要》2.2 / 工作流 C）：
+ * 设计要点（对应设计约束2.2 / 工作流 C）：
  * - 聚合键是 caseInstanceId，绝不用案件名聚合；蓝图不可变，全部分支共享同一份引用；
  * - **长文本只存一份**：CaseInstance 一份 append-only transcript（journal）+ 一份 stateJournal，
  *   分支只保存 transcriptSeqs（引用列表），checkpoint 只保存 journalSeq / stateSeq 指针；
@@ -31,9 +31,10 @@ import type { GameState } from '../domain/state'
 import { isGamePhase } from '../domain/state'
 import type { TranscriptEntry } from '../domain/transcript'
 import { isTranscriptStepType } from '../domain/transcript'
+import { migrateLegacyLocalStorage } from './legacy-storage'
 
-/** localStorage 键：V4 独立命名空间，绝不与旧引擎 checkpoint 混存 */
-export const CASE_STORAGE_KEY = 'mystery-v4-cases-v1'
+/** localStorage 键：独立命名空间，绝不与旧引擎 checkpoint 混存 */
+export const CASE_STORAGE_KEY = 'mystery-cases-v1'
 
 /** 持久化格式版本（结构变更必须 +1，导入时严格比对） */
 export const CASE_SCHEMA_VERSION = 1
@@ -49,7 +50,7 @@ export interface StorageLike {
 }
 
 /** 落盘后的 checkpoint：**没有 gameState**，只有 stateSeq 指针 */
-export interface StoredCheckpointV4 {
+export interface StoredCheckpoint {
   turnId: string
   parentTurnId: string | null
   stepType: CheckpointStepType
@@ -64,7 +65,7 @@ export interface StoredCheckpointV4 {
 }
 
 /** 落盘后的分支：只保留 transcript 引用列表，不复制正文 */
-export interface StoredBranchV4 {
+export interface StoredBranch {
   branchId: string
   runId: string
   parentBranchId: string | null
@@ -73,11 +74,11 @@ export interface StoredBranchV4 {
   manifest: RunManifest
   status: BranchStatus
   transcriptSeqs: number[]
-  checkpoints: StoredCheckpointV4[]
+  checkpoints: StoredCheckpoint[]
 }
 
 /** 落盘后的单个案件（导出 JSON 里的 case 就是它） */
-export interface StoredCaseV4 {
+export interface StoredCase {
   schemaVersion: number
   caseInstanceId: string
   caseName: string
@@ -87,21 +88,21 @@ export interface StoredCaseV4 {
   blueprint: CaseBlueprint
   journal: TranscriptEntry[]
   stateJournal: GameState[]
-  branches: StoredBranchV4[]
+  branches: StoredBranch[]
 }
 
 /** 整库落盘信封 */
-export interface StoredDatabaseV4 {
+export interface StoredDatabase {
   schemaVersion: number
   savedAt: string
-  cases: StoredCaseV4[]
+  cases: StoredCase[]
 }
 
 /** 单案导出信封（跨浏览器携带） */
 export interface CaseExport {
   schemaVersion: number
   exportedAt: string
-  case: StoredCaseV4
+  case: StoredCase
 }
 
 /** 内存记录：CaseInstance 是 domain 类型（不含 journal），日志/索引放在这里，domain 类型保持纯 */
@@ -327,7 +328,7 @@ function validateStoredCheckpoint(
  */
 export function validateStoredCase(
   raw: unknown,
-): { ok: true; value: StoredCaseV4 } | { ok: false; errors: string[] } {
+): { ok: true; value: StoredCase } | { ok: false; errors: string[] } {
   const errors: string[] = []
   if (!isRecord(raw)) return { ok: false, errors: ['案件记录不是对象'] }
   if (raw.schemaVersion !== CASE_SCHEMA_VERSION) {
@@ -452,14 +453,14 @@ export function validateStoredCase(
   }
 
   if (errors.length > 0) return { ok: false, errors: errors.slice(0, 20) }
-  return { ok: true, value: raw as unknown as StoredCaseV4 }
+  return { ok: true, value: raw as unknown as StoredCase }
 }
 
 /* ------------------------------------------------------------------ */
 /* 序列化 / 反序列化                                                    */
 /* ------------------------------------------------------------------ */
 
-function serializeRecord(record: CaseRecord): StoredCaseV4 {
+function serializeRecord(record: CaseRecord): StoredCase {
   const instance = record.instance
   return {
     schemaVersion: CASE_SCHEMA_VERSION,
@@ -501,7 +502,7 @@ function serializeRecord(record: CaseRecord): StoredCaseV4 {
   }
 }
 
-function deserializeRecord(stored: StoredCaseV4): CaseRecord {
+function deserializeRecord(stored: StoredCase): CaseRecord {
   const blueprint = stored.blueprint
   const journal: TranscriptEntry[] = stored.journal.map((entry) => ({ ...entry }))
   const stateJournal: GameState[] = stored.stateJournal.map((state) => ({ ...state, caseBlueprint: blueprint }))
@@ -585,7 +586,7 @@ function defaultStorage(): StorageLike | null {
 /* ------------------------------------------------------------------ */
 
 /**
- * 内存 + localStorage 的 V4 案件仓库。
+ * 内存 + localStorage 的案件仓库。
  * 所有写操作后立即落盘（fail-open：写失败只记录，不影响游戏）；
  * 读失败或损坏数据不会静默覆盖（见 overwriteGuard）。
  */
@@ -622,9 +623,11 @@ export class CaseStore {
   private report: LoadReport
   private persistBlocked = false
   private storageError: string | null = null
-  private persistHook: ((database: StoredDatabaseV4) => Promise<void>) | null = null
+  private persistHook: ((database: StoredDatabase) => Promise<void>) | null = null
 
   constructor(options: CaseStoreOptions = {}) {
+    // 在读取任何键之前，把旧命名空间的数据复制到新键。
+    if (options.storage === undefined) migrateLegacyLocalStorage()
     this.storage = options.storage === undefined ? defaultStorage() : options.storage
     this.key = options.key?.trim() || CASE_STORAGE_KEY
     this.overwriteGuard = options.overwriteGuard ?? true
@@ -651,12 +654,12 @@ export class CaseStore {
   }
 
   /** 切换到异步持久化（浏览器 IndexedDB）；之后 persist 不再写 localStorage。 */
-  setPersistHook(hook: ((database: StoredDatabaseV4) => Promise<void>) | null): void {
+  setPersistHook(hook: ((database: StoredDatabase) => Promise<void>) | null): void {
     this.persistHook = hook
   }
 
   /** 导出完整内存库，用于迁移到 IndexedDB。 */
-  exportDatabase(): StoredDatabaseV4 {
+  exportDatabase(): StoredDatabase {
     return {
       schemaVersion: CASE_SCHEMA_VERSION,
       savedAt: new Date().toISOString(),
@@ -665,7 +668,7 @@ export class CaseStore {
   }
 
   /** 从 IndexedDB 快照重建内存库；损坏案件逐条跳过。 */
-  hydrateDatabase(database: StoredDatabaseV4): number {
+  hydrateDatabase(database: StoredDatabase): number {
     const records = new Map<string, CaseRecord>()
     const warnings: string[] = []
     for (const [index, raw] of database.cases.entries()) {
@@ -1302,7 +1305,7 @@ export class CaseStore {
       }
     })
     if (report.skipped > 0) {
-      console.warn(`[v4-cases] 已跳过 ${report.skipped} 条损坏案件（共 ${cases.length} 条）`)
+      console.warn(`[cases] 已跳过 ${report.skipped} 条损坏案件（共 ${cases.length} 条）`)
     }
     this.report = report
     return report
@@ -1336,7 +1339,7 @@ export class CaseStore {
         this.storageError = null
         void this.persistHook(database).catch((error) => {
           this.storageError = '写入 IndexedDB 失败：' + messageOf(error)
-          console.warn('[v4-cases] 写入 IndexedDB 失败：' + messageOf(error))
+          console.warn('[cases] 写入 IndexedDB 失败：' + messageOf(error))
         })
         return true
       } catch (error) {
@@ -1352,7 +1355,7 @@ export class CaseStore {
     if (this.willBlockWrite()) {
       this.persistBlocked = true
       this.storageError = '本地已有无法解析的案件数据，已拒绝覆盖；请先导出或清理后重试'
-      console.error('[v4-cases] 内存案件为空但本地已有数据，拒绝覆盖')
+      console.error('[cases] 内存案件为空但本地已有数据，拒绝覆盖')
       return false
     }
     try {
@@ -1364,7 +1367,7 @@ export class CaseStore {
       // 配额/隐私模式失败：不阻塞游戏，但要让 UI 能看到「未保存」
       this.persistBlocked = false
       this.storageError = '写入本地存储失败：' + messageOf(error)
-      console.warn('[v4-cases] 写入本地存储失败：' + messageOf(error))
+      console.warn('[cases] 写入本地存储失败：' + messageOf(error))
       return false
     }
   }

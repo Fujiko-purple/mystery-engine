@@ -122,7 +122,7 @@ function writeReport(ok: boolean, error: string | null): void {
     error,
     startedAt: startedAt,
     finishedAt: nowIso(),
-    env: { endpointHost: host, model, keySource: keySource, forceToolChoice: process.env.V4_FORCE_TOOL_CHOICE === '1' },
+    env: { endpointHost: host, model, keySource: keySource, forceToolChoice: process.env.GAME_FORCE_TOOL_CHOICE === '1' },
     checks,
     stages,
     turns,

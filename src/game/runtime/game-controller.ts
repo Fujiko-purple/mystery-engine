@@ -1,5 +1,5 @@
 /**
- * V4 游戏控制器：把「蓝图 -> 四层视图 -> 干净 prompt -> 六工具 -> 状态归约」串起来。
+ * 游戏控制器：把「蓝图 -> 四层视图 -> 干净 prompt -> 六工具 -> 状态归约」串起来。
  *
  * 这是 runtime 层，不依赖 React；UI 只通过 PlayerView 与动作 API 使用它。
  * 旧引擎仍保留用于迁移/回放，但新对局只走这里。
@@ -28,7 +28,7 @@ import { auditTurnSubmission, buildStateSyncMessages, parseStateSyncResult } fro
 import { getPromptText } from '../prompts/overrides'
 import { getStageTools, TOOL_DEFS } from '../engine/tool-defs'
 import type { ToolName, GameToolDef } from '../engine/tool-defs'
-import { callV4Stage, findToolCall, type CallHooks } from './llm-client'
+import { callStage, findToolCall, type CallHooks } from './llm-client'
 import type { JournalCall, JournalEvent, JournalEventKind, JournalStepType, JournalTurn } from '../governance/journal'
 import { diffJson } from '../governance/journal'
 import { flowAppend, turnAppend } from '../../log'
@@ -58,7 +58,7 @@ export interface GameJournal {
 
 export interface GameSession {
   runId: string
-  /** V4 案件/分支/断点仓库；测试可注入 createCaseStore({storage:null}) */
+  /** 案件/分支/断点仓库；测试可注入 createCaseStore({storage:null}) */
   store: CaseStore
   caseInstanceId: string | null
   branchId: string | null
@@ -81,7 +81,7 @@ export interface GameSession {
   sceneConstraintText?: string
   /** 本次会话已丢弃的场景候选（只用于避重，不进档案） */
   sceneRejects?: string[]
-  /** 人话运行记录：callV4Stage 产出的调用 + 控制器写入的回合/事件 */
+  /** 人话运行记录：callStage 产出的调用 + 控制器写入的回合/事件 */
   journal: GameJournal
 }
 
@@ -105,7 +105,7 @@ function reportStage(callbacks: GameCallbacks, stage: string, result: StageResul
   try {
     callbacks.onStageResult?.(stage, result)
   } catch (error) {
-    console.warn('[v4] onStageResult 回调失败：', error instanceof Error ? error.message : error)
+    console.warn('[game] onStageResult 回调失败：', error instanceof Error ? error.message : error)
   }
 }
 
@@ -319,11 +319,11 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
-function saveOutlineArgs(result: Awaited<ReturnType<typeof callV4Stage>>): Record<string, unknown> | null {
+function saveOutlineArgs(result: Awaited<ReturnType<typeof callStage>>): Record<string, unknown> | null {
   return findToolCall(result, 'save_case_outline') ?? parseJsonObject(String(result.content ?? ''))
 }
 
-function mustTool<T extends Record<string, unknown>>(result: Awaited<ReturnType<typeof callV4Stage>>, name: ToolName, stage: string): T {
+function mustTool<T extends Record<string, unknown>>(result: Awaited<ReturnType<typeof callStage>>, name: ToolName, stage: string): T {
   const call = findToolCall(result, name)
   if (call) return call as T
   if (result.toolCalls.length > 1) throw new Error(stage + ' 返回了多个工具调用，期望恰好一个 ' + name)
@@ -423,7 +423,7 @@ function persistStep(session: GameSession, entry: TranscriptEntry, cp: TurnCheck
   try {
     session.store.appendCheckpoint(session.caseInstanceId, session.branchId, cp, entry)
   } catch (error) {
-    console.warn('[v4] checkpoint 持久化失败：', error instanceof Error ? error.message : error)
+    console.warn('[game] checkpoint 持久化失败：', error instanceof Error ? error.message : error)
   }
 }
 
@@ -442,7 +442,7 @@ function refreshArchiveHistory(session: GameSession): void {
     session.historyTopics = summary.historyTopics
     session.tropeHistory = summary.tropeHistory
   } catch (error) {
-    console.warn('[v4] 档案历史读取失败：', error instanceof Error ? error.message : String(error))
+    console.warn('[game] 档案历史读取失败：', error instanceof Error ? error.message : String(error))
     session.historyTopics = ''
     session.tropeHistory = []
   }
@@ -477,7 +477,7 @@ export async function requestSceneOptions(
     { role: 'system' as const, content: system },
     { role: 'user' as const, content: userParts.join('\n\n') },
   ]
-  const result = await callV4Stage(messages, stageTools('scene_generate'), {
+  const result = await callStage(messages, stageTools('scene_generate'), {
     stage: 'scene_generate',
     promptId: 'scene-protocol',
     runId: session.runId,
@@ -579,7 +579,7 @@ async function generateBlueprintOnce(
   callbacks: GameCallbacks,
   extraError = '',
 ): Promise<CaseBlueprint> {
-  const result = await callV4Stage(buildGenerationMessages(session, difficulty, extraError), stageTools('truth_generate'), {
+  const result = await callStage(buildGenerationMessages(session, difficulty, extraError), stageTools('truth_generate'), {
     stage: 'truth_generate',
     promptId: 'truth-protocol',
     runId: session.runId,
@@ -623,7 +623,7 @@ async function reviewBlueprint(
     { role: 'system' as const, content: protocol },
     { role: 'user' as const, content: '请按七条契约审查这份蓝图。' },
   ]
-  const result = await callV4Stage(messages, [], {
+  const result = await callStage(messages, [], {
     stage: 'truth_review',
     promptId: 'truth-review',
     runId: session.runId,
@@ -653,7 +653,7 @@ async function reviseBlueprint(
     { role: 'system' as const, content: protocol },
     { role: 'user' as const, content: '请提交完整修正版蓝图。' },
   ]
-  const result = await callV4Stage(messages, stageTools('truth_revise'), {
+  const result = await callStage(messages, stageTools('truth_revise'), {
     stage: 'truth_revise',
     promptId: 'truth-revise',
     runId: session.runId,
@@ -692,7 +692,7 @@ export async function generateBlueprint(
     }
   }
   if (!blueprint) throw new Error('真相生成连续失败：' + errors)
-  // 《V4 蓝图》允许最多 2 次定向修正；旧实现只给了 1 次，真实模型第一次改不干净时
+  // 蓝图允许最多 2 次定向修正；旧实现只给了 1 次，真实模型第一次改不干净时
   // 会把本来可救的案件直接判死。这里改为 review + revise 最多两轮（共 3 次审查）。
   for (let revise = 0; revise < 3; revise++) {
     const review = await reviewBlueprint(session, blueprint, difficulty, callbacks)
@@ -717,13 +717,13 @@ export async function generateBlueprint(
   const manifest: RunManifest = {
     runId: session.runId,
     caseInstanceId,
-    engineVersion: 'v4',
+    engineVersion: 'game',
     provider: 'configured',
     model: 'configured',
     routingSnapshot: {},
     promptHashes: { blueprint: hashText(JSON.stringify(blueprint)) },
     schemaHashes: { tools: hashText(JSON.stringify(TOOL_DEFS)) },
-    topologyHash: hashText('v4-default'),
+    topologyHash: hashText('default'),
     blueprintHash: hashText(JSON.stringify(blueprint)),
     createdAt: nowIso(),
   }
@@ -763,7 +763,7 @@ export async function startGame(
     { role: 'user' as const, content: prompt },
   ]
   const openingTurnId = session.runId + ':opening:1'
-  let result = await callV4Stage(messages, stageTools('opening'), {
+  let result = await callStage(messages, stageTools('opening'), {
     stage: 'opening',
     promptId: 'start-game-prompt',
     runId: session.runId,
@@ -774,7 +774,7 @@ export async function startGame(
   if (!args) {
     // 正文已写但漏调工具：不丢正文，补一次只要求调用工具的回合
     const fallbackBody = String(result.content ?? '').trim()
-    result = await callV4Stage([
+    result = await callStage([
       ...messages,
       { role: 'assistant' as const, content: fallbackBody },
       { role: 'user' as const, content: '你还没有调用 start_game。请立即调用 start_game，把刚才的完整正文放进 body，并补全 options/首批证据/笔记/疑点。' },
@@ -974,7 +974,7 @@ async function syncTurnPatch(
     locations,
   })
   try {
-    const result = await callV4Stage(messages.map((m) => ({ role: m.role, content: m.content })), [], {
+    const result = await callStage(messages.map((m) => ({ role: m.role, content: m.content })), [], {
       stage: 'state_sync', promptId: 'action-protocol', runId: session.runId,
       turnId: session.runId + ':state_sync', callbacks,
     })
@@ -1018,7 +1018,7 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
     transcript: session.transcript,
     playerInput: clean,
   })
-  const result = await callV4Stage(messages, stageTools('turn'), {
+  const result = await callStage(messages, stageTools('turn'), {
     stage: 'turn', promptId: 'action-protocol', runId: session.runId,
     turn: turnNumber, turnId, callbacks,
   })
@@ -1037,7 +1037,7 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
   const gateLocationId = args.sceneLocationId ? String(args.sceneLocationId) : session.state.currentLocationId
   const unlockedEvidenceIds = requestedEvidenceIds.filter((id) => isEvidenceUnlockable(session.state, session.blueprint!, id, gateLocationId))
   if (unlockedEvidenceIds.length !== requestedEvidenceIds.length) {
-    console.warn('[v4] 丢弃 ' + (requestedEvidenceIds.length - unlockedEvidenceIds.length) + ' 个当前 gate 不满足的 evidence ID')
+    console.warn('[game] 丢弃 ' + (requestedEvidenceIds.length - unlockedEvidenceIds.length) + ' 个当前 gate 不满足的 evidence ID')
   }
   // links 是风味补充：模型偶尔会链到 NPC/地点等非证据 ID，直接在 controller 丢弃，
   // 不因此毁掉整回合正文。真正的 schema 校验仍在 reducer。
@@ -1050,7 +1050,7 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
     .filter((link): link is Record<string, unknown> => !!link && typeof link === 'object')
     .filter((link) => visibleLinkIds.has(String(link.fromId)) && visibleLinkIds.has(String(link.toId)))
   if (Array.isArray(args.links) && links.length !== args.links.length) {
-    console.warn('[v4] 丢弃 ' + (args.links.length - links.length) + ' 条指向非证据/非笔记的 links')
+    console.warn('[game] 丢弃 ' + (args.links.length - links.length) + ' 条指向非证据/非笔记的 links')
   }
   const normalizeSuspicionKey = (value: unknown): string => String(value ?? '').replace(/\s+/g, ' ').trim()
   const visibleSuspicionKeys = new Set<string>([
@@ -1061,7 +1061,7 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
     .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
     .filter((item) => visibleSuspicionKeys.has(normalizeSuspicionKey(item.idOrText)))
   if (Array.isArray(args.resolvedSuspicions) && resolvedSuspicions.length !== args.resolvedSuspicions.length) {
-    console.warn('[v4] 丢弃 ' + (args.resolvedSuspicions.length - resolvedSuspicions.length) + ' 条找不到目标的 resolvedSuspicions')
+    console.warn('[game] 丢弃 ' + (args.resolvedSuspicions.length - resolvedSuspicions.length) + ' 条找不到目标的 resolvedSuspicions')
   }
   const patch: TurnPatch = {
     body,
@@ -1157,7 +1157,7 @@ export async function submitHypothesis(
     protocol,
   })
   const reasoningTurnId = session.runId + ':reasoning:' + (session.turnSeq + 1)
-  const result = await callV4Stage(messages, stageTools('reasoning'), {
+  const result = await callStage(messages, stageTools('reasoning'), {
     stage: 'reasoning', promptId: 'reasoning-prompt', runId: session.runId,
     turn: session.state.turnCount, turnId: reasoningTurnId, callbacks,
   })
@@ -1223,7 +1223,7 @@ export async function prepareVerdict(
     system: DEFAULT_JUDGE_SYSTEM + '\n\n' + protocol,
   })
   const accuseTurnId = session.runId + ':accuse:' + (session.turnSeq + 1)
-  const result = await callV4Stage(messages, stageTools('accuse'), {
+  const result = await callStage(messages, stageTools('accuse'), {
     stage: 'accuse', promptId: 'verdict-judge-prompt', runId: session.runId,
     turn: session.state.turnCount, turnId: accuseTurnId, callbacks,
   })
@@ -1326,7 +1326,7 @@ async function writeEpilogue(
   ]
   let text = ''
   try {
-    const result = await callV4Stage(messages, [], {
+    const result = await callStage(messages, [], {
       stage: 'epilogue', promptId: 'epilogue-prompt', runId: session.runId,
       turnId: epilogueTurnId, callbacks,
     })
@@ -1486,7 +1486,7 @@ export function branchFromCheckpoint(session: GameSession, checkpointId: string,
       })
       return branched
     } catch (error) {
-      console.warn('[v4] 仓库分支失败，回退到本地快照：', error instanceof Error ? error.message : error)
+      console.warn('[game] 仓库分支失败，回退到本地快照：', error instanceof Error ? error.message : error)
     }
   }
   const branchId = id('branch')
@@ -1521,7 +1521,7 @@ export function truthRevealView(session: GameSession) {
   return toTruthRevealView(session.blueprint, true)
 }
 
-/** 从 V4 案件仓库恢复一个案件（刷新/档案继续）。优先 activeBranchId。 */
+/** 从 案件仓库恢复一个案件（刷新/档案继续）。优先 activeBranchId。 */
 export function resumeCase(session: GameSession, caseInstanceId: string, branchId?: string): GameSession {
   const instance = session.store.getCase(caseInstanceId)
   if (!instance) throw new Error('案件不存在：' + caseInstanceId)
@@ -1552,7 +1552,7 @@ export function resumeCase(session: GameSession, caseInstanceId: string, branchI
 }
 
 /** 恢复最近一局；没有存档返回 null。 */
-export function resumeLatestV4Case(session: GameSession): GameSession | null {
+export function resumeLatestCase(session: GameSession): GameSession | null {
   const cases = session.store.listCases()
   if (!cases.length) return null
   const latest = [...cases].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0]

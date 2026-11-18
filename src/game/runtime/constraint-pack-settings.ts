@@ -1,4 +1,4 @@
-const ACTIVE_PACK_KEY = 'mystery-v4-active-constraint-pack-v1'
+const ACTIVE_PACK_KEY = 'mystery-active-constraint-pack-v1'
 
 export function loadActiveConstraintPackId(): string {
   try {

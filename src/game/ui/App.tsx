@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Background } from './Background'
 import { useShellStore } from './shell-store'
-import { useV4Store } from '../store'
+import { useGameStore } from '../store'
 import { initializeJournalStore } from '../runtime/journal-store'
 import { initializeCaseStore } from '../runtime/case-store-idb'
 import { loadPromptContentFiles } from '../runtime/prompt-content'
@@ -14,8 +14,8 @@ const ArchiveModal = lazy(() => import('./ArchiveModal').then((module) => ({ def
 const ProcessPanel = lazy(() => import('./ProcessPanel').then((module) => ({ default: module.ProcessPanel })))
 
 export function App() {
-  const phase = useV4Store((s) => s.session.state.phase)
-  const restoreLatest = useV4Store((s) => s.restoreLatest)
+  const phase = useGameStore((s) => s.session.state.phase)
+  const restoreLatest = useGameStore((s) => s.restoreLatest)
   const loadWallpapers = useShellStore((s) => s.loadWallpapers)
   const [reasoningOpen, setReasoningOpen] = useState(false)
   const [verdictOpen, setVerdictOpen] = useState(false)

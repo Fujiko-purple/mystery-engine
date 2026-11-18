@@ -8,7 +8,7 @@
 import { getPrompt } from '../src/game/prompts'
 import { PROMPT_TEXTS } from '../src/game/prompts/prompts.generated'
 import {
-  MAX_V4_PROMPT_VERSIONS,
+  MAX_PROMPT_VERSIONS,
   PROMPT_OVERRIDES_KEY,
   PROMPT_PRESETS_KEY,
   PROMPT_VERSIONS_KEY,
@@ -124,7 +124,7 @@ console.log('\n── 50 条版本上限 ──')
 const capStorage = makeStorage()
 for (let i = 1; i <= 60; i++) setPromptOverride(PROMPT_ID, 'cap-' + i, capStorage)
 const capped = listPromptVersions(PROMPT_ID, capStorage)
-check('版本历史最多 50 条', capped.length === MAX_V4_PROMPT_VERSIONS)
+check('版本历史最多 50 条', capped.length === MAX_PROMPT_VERSIONS)
 check('保留的是最新 50 条（首条 v60）', capped[0]?.version === 60)
 check('最旧一条是 v11', capped[capped.length - 1]?.version === 11)
 check('最新正文正确', capped[0]?.text === 'cap-60')

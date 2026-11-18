@@ -30,7 +30,7 @@ import {
 } from '../src/game/domain/state'
 import { applyRiskDelta, clampRisk } from '../src/game/domain/risk'
 import { isTranscriptStepType, TRANSCRIPT_STEP_TYPES } from '../src/game/domain/transcript'
-import { migrateToV4 } from '../src/game/domain/migrate'
+import { migrateCase } from '../src/game/domain/migrate'
 import type { PlayerClaim } from '../src/game/domain/views'
 import {
   toJudgeView,
@@ -449,7 +449,7 @@ function main(): void {
       targetAliases: ['程砚'],
     },
   }
-  const migrated = migrateToV4(legacy)
+  const migrated = migrateCase(legacy)
   check('迁移识别为旧档', migrated.source === 'legacy-v3')
   check('caseTruth -> blueprint', migrated.blueprint.caseName === '旧灯塔案' && migrated.blueprint.worldTruth.summary.includes('延时机关'))
   check('旧 NPC 映射为 CharacterKernel', migrated.blueprint.npcs.length === 1 && migrated.blueprint.npcs[0].secret === '他伪造了事故')
@@ -469,16 +469,16 @@ function main(): void {
   check('迁移 warnings 是可读数组', Array.isArray(migrated.warnings) && migrated.warnings.length > 0)
 
   console.log('\n── 10. 迁移容错 / 边界 ──')
-  const nullMigration = migrateToV4(null)
+  const nullMigration = migrateCase(null)
   check('null 输入不抛错', nullMigration.state.phase === 'lobby' && nullMigration.blueprint.caseName === '未命名案件')
-  const stringMigration = migrateToV4('not-an-object')
+  const stringMigration = migrateCase('not-an-object')
   check('字符串输入不抛错', stringMigration.source === 'unknown')
-  const emptyMigration = migrateToV4({})
+  const emptyMigration = migrateCase({})
   check('空对象不抛错', emptyMigration.blueprint.locations.length === 1)
-  const brokenState = migrateToV4({ state: { phase: 'playing', clues: 'not-an-array', npcStates: 42, ending: 'bad' }, caseTruth: { caseName: '坏档' } })
+  const brokenState = migrateCase({ state: { phase: 'playing', clues: 'not-an-array', npcStates: 42, ending: 'bad' }, caseTruth: { caseName: '坏档' } })
   check('字段类型错乱不抛错', brokenState.blueprint.caseName === '坏档' && brokenState.state.phase === 'playing')
 
-  const duplicateClues = migrateToV4({
+  const duplicateClues = migrateCase({
     state: {
       phase: 'playing',
       clues: [
@@ -493,13 +493,13 @@ function main(): void {
   check('迁移时重复证据去重', Object.keys(duplicateClues.state.discoveredEvidence).length === 1)
   check('迁移时 sources 合并', duplicateClues.state.discoveredEvidence['ev-lens'].sources.length === 2)
 
-  const socialFail = migrateToV4({
+  const socialFail = migrateCase({
     state: { phase: 'ended', ending: { result: 'social-fail', title: '被逐出灯塔', summary: '你被赶了出去' } },
     caseTruth: { caseName: '社交崩盘案' },
   })
   check('旧 social-fail 映射为 social_fail', socialFail.state.ending?.outcome === 'social_fail')
-  check('旧 lose 映射为 lose_insufficient', migrateToV4({ state: { phase: 'ended', ending: { result: 'lose', title: '失败' } }, caseTruth: { caseName: '失败案' } }).state.ending?.outcome === 'lose_insufficient')
-  check('结局缺失时 phase 修正为 ended', migrateToV4({ state: { phase: 'playing', ending: { result: 'win', title: '赢' } }, caseTruth: { caseName: '结局案' } }).state.phase === 'ended')
+  check('旧 lose 映射为 lose_insufficient', migrateCase({ state: { phase: 'ended', ending: { result: 'lose', title: '失败' } }, caseTruth: { caseName: '失败案' } }).state.ending?.outcome === 'lose_insufficient')
+  check('结局缺失时 phase 修正为 ended', migrateCase({ state: { phase: 'playing', ending: { result: 'win', title: '赢' } }, caseTruth: { caseName: '结局案' } }).state.phase === 'ended')
 
   console.log('\n── 11. 0 NPC 案件 ──')
   const zeroNpcBlueprint: CaseBlueprint = {

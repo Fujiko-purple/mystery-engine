@@ -1,5 +1,5 @@
 /**
- * V4 独立 LLM HTTP 适配层 —— 多提供商 + 流式输出
+ * LLM HTTP 适配层 —— 多提供商 + 流式输出
  *
  * 从旧版引擎复制并去掉旧依赖：
  * - 自带 LlmTool 定义；
@@ -16,7 +16,7 @@ import { getLlmConfig, getLlmStageParams, type LlmConfig, type LlmProfile } from
 import { logChat, traceAppend } from '../../log'
 import { createBodyStreamExtractor, type BodyStreamExtractor } from './stream-extract'
 
-/** OpenAI 兼容的 function 工具格式（V4 自有，不依赖旧 engine/tool-def 或 tools 注册表） */
+/** OpenAI 兼容的 function 工具格式（本引擎自有，不依赖旧 engine/tool-def 或 tools 注册表） */
 export interface LlmTool {
   type: 'function'
   function: {
@@ -119,9 +119,9 @@ const REQUEST_TIMEOUT = 900_000
 
 /** 测试/诊断可注入更短的超时；生产默认仍是 15 分钟。 */
 function requestTimeoutMs(): number {
-  const injected = Number((globalThis as { __V4_REQUEST_TIMEOUT_MS__?: unknown }).__V4_REQUEST_TIMEOUT_MS__)
+  const injected = Number((globalThis as { __GAME_REQUEST_TIMEOUT_MS__?: unknown }).__GAME_REQUEST_TIMEOUT_MS__)
   if (Number.isFinite(injected) && injected > 0) return injected
-  const fromEnv = Number(g.process?.env?.V4_REQUEST_TIMEOUT_MS)
+  const fromEnv = Number(g.process?.env?.GAME_REQUEST_TIMEOUT_MS)
   if (Number.isFinite(fromEnv) && fromEnv > 0) return fromEnv
   return REQUEST_TIMEOUT
 }

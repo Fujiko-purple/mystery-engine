@@ -1,10 +1,10 @@
 /**
- * V4 默认提示词注册表。
+ * 默认提示词注册表。
  *
  * 设计约束：
- * - 提示词正文以 src/game/prompts/*.md 为人读源，由 scripts/v4-prompts-sync.ts
+ * - 提示词正文以 src/game/prompts/*.md 为人读源，由 scripts/game-prompts-sync.ts
  *   同步为 prompts.generated.ts；注册表不手写正文，避免 Markdown 与代码漂移。
- * - 只依赖字符串，不依赖 V4 domain/engine 类型，方便在纯 Node 测试中导入。
+ * - 只依赖字符串，不依赖 domain/engine 类型，方便在纯 Node 测试中导入。
  * - 治理中心后续可基于本注册表做覆盖与版本记录。
  */
 import { PROMPT_TEXTS } from './prompts.generated'
@@ -13,7 +13,7 @@ import { PROMPT_IDS, type PromptId } from './ids'
 export { PROMPT_IDS }
 export type { PromptId }
 
-/** 提示词所在阶段（与 V4 状态机阶段 id 对齐）。 */
+/** 提示词所在阶段（与状态机阶段 id 对齐）。 */
 export type PromptStage =
   | 'system'
   | 'scene_generate'

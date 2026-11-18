@@ -25,8 +25,8 @@ try {
   }
   await browser.fill('input[placeholder*="自由行动"]', '我俯身检查柜台下的借书登记，逐行核对。')
   if (!(await clickText('执行'))) throw new Error('找不到执行')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[data-v4-busy]')`), 10_000, '等待行动开始')
-  await waitFor(async () => browser.evaluate<boolean>(`!document.querySelector('[data-v4-busy]')`), 300_000, '等待行动回合')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[data-game-busy]')`), 10_000, '等待行动开始')
+  await waitFor(async () => browser.evaluate<boolean>(`!document.querySelector('[data-game-busy]')`), 300_000, '等待行动回合')
   await sleep(500)
   await browser.shoot(join(outDir, '02-after-turn.png'))
   const afterTurn = await browser.evaluate<string>('document.body.innerText')
