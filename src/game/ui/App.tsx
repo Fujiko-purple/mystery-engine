@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useState } from 'react'
 import { Background } from './Background'
 import { useShellStore } from './shell-store'
 import { useGameStore } from '../store'
@@ -8,14 +8,19 @@ import { loadPromptContentFiles } from '../runtime/prompt-content'
 import { Lobby, SceneSelect, DifficultySelect } from './Screens'
 import { Game } from './Game'
 import { Hud, ErrorBanner } from './Hud'
+import { loadArchiveModal, loadModals, loadProcessPanel } from './lazy-ui'
 
-const ArchiveModal = lazy(() => import('./ArchiveModal').then((module) => ({ default: module.ArchiveModal })))
-const ProcessPanel = lazy(() => import('./ProcessPanel').then((module) => ({ default: module.ProcessPanel })))
-const VerdictModal = lazy(() => import('./Modals').then((module) => ({ default: module.VerdictModal })))
-const ReasoningModal = lazy(() => import('./Modals').then((module) => ({ default: module.ReasoningModal })))
-const TimelineModal = lazy(() => import('./Modals').then((module) => ({ default: module.TimelineModal })))
-const EndingModal = lazy(() => import('./Modals').then((module) => ({ default: module.EndingModal })))
-const RunLogModal = lazy(() => import('./Modals').then((module) => ({ default: module.RunLogModal })))
+const ArchiveModal = lazy(() => loadArchiveModal().then((module) => ({ default: module.ArchiveModal })))
+const ProcessPanel = lazy(() => loadProcessPanel().then((module) => ({ default: module.ProcessPanel })))
+const VerdictModal = lazy(() => loadModals().then((module) => ({ default: module.VerdictModal })))
+const ReasoningModal = lazy(() => loadModals().then((module) => ({ default: module.ReasoningModal })))
+const TimelineModal = lazy(() => loadModals().then((module) => ({ default: module.TimelineModal })))
+const EndingModal = lazy(() => loadModals().then((module) => ({ default: module.EndingModal })))
+const RunLogModal = lazy(() => loadModals().then((module) => ({ default: module.RunLogModal })))
+
+// 弹层开关只改 App 的局部状态；Memo 掉游戏主体，避免长 transcript 跟着整页重渲染。
+const MemoHud = memo(Hud)
+const MemoGame = memo(Game)
 
 export function App() {
   const phase = useGameStore((s) => s.session.state.phase)
@@ -29,6 +34,21 @@ export function App() {
   const [endingOpen, setEndingOpen] = useState(false)
   const [processOpen, setProcessOpen] = useState(false)
   const [ready, setReady] = useState(false)
+
+  const openProcess = useCallback(() => setProcessOpen(true), [])
+  const closeProcess = useCallback(() => setProcessOpen(false), [])
+  const openArchive = useCallback(() => setArchiveOpen(true), [])
+  const closeArchive = useCallback(() => setArchiveOpen(false), [])
+  const openReasoning = useCallback(() => setReasoningOpen(true), [])
+  const closeReasoning = useCallback(() => setReasoningOpen(false), [])
+  const openVerdict = useCallback(() => setVerdictOpen(true), [])
+  const closeVerdict = useCallback(() => setVerdictOpen(false), [])
+  const openTimeline = useCallback(() => setTimelineOpen(true), [])
+  const closeTimeline = useCallback(() => setTimelineOpen(false), [])
+  const openLog = useCallback(() => setLogOpen(true), [])
+  const closeLog = useCallback(() => setLogOpen(false), [])
+  const openEnding = useCallback(() => setEndingOpen(true), [])
+  const closeEnding = useCallback(() => setEndingOpen(false), [])
 
   useEffect(() => {
     let cancelled = false
@@ -56,47 +76,20 @@ export function App() {
   if (!ready) return <Background><div className="flex min-h-[50vh] items-center justify-center text-sm text-slate-500">正在打开档案…</div></Background>
   return (
     <Background wide={inGame}>
-      <Hud onArchive={() => setArchiveOpen(true)} onProcess={() => setProcessOpen(true)} />
+      <MemoHud onArchive={openArchive} onProcess={openProcess} />
       <ErrorBanner />
       {phase === 'lobby' && <Lobby />}
-      {phase === 'scene-select' && <SceneSelect onProcess={() => setProcessOpen(true)} />}
-      {phase === 'difficulty-select' && <DifficultySelect onProcess={() => setProcessOpen(true)} />}
-      {inGame && <Game onReasoning={() => setReasoningOpen(true)} onVerdict={() => setVerdictOpen(true)} onTimeline={() => setTimelineOpen(true)} onEnding={() => setEndingOpen(true)} onLog={() => setLogOpen(true)} />}
-      {reasoningOpen && (
-        <Suspense fallback={null}>
-          <ReasoningModal open onClose={() => setReasoningOpen(false)} />
-        </Suspense>
-      )}
-      {verdictOpen && (
-        <Suspense fallback={null}>
-          <VerdictModal open onClose={() => setVerdictOpen(false)} />
-        </Suspense>
-      )}
-      {timelineOpen && (
-        <Suspense fallback={null}>
-          <TimelineModal open onClose={() => setTimelineOpen(false)} />
-        </Suspense>
-      )}
-      {archiveOpen && (
-        <Suspense fallback={null}>
-          <ArchiveModal open onClose={() => setArchiveOpen(false)} onTimeline={() => setTimelineOpen(true)} />
-        </Suspense>
-      )}
-      {logOpen && (
-        <Suspense fallback={null}>
-          <RunLogModal open onClose={() => setLogOpen(false)} />
-        </Suspense>
-      )}
-      {processOpen && (
-        <Suspense fallback={null}>
-          <ProcessPanel open onClose={() => setProcessOpen(false)} />
-        </Suspense>
-      )}
-      {endingOpen && phase === 'ended' && (
-        <Suspense fallback={null}>
-          <EndingModal open onClose={() => setEndingOpen(false)} onTimeline={() => setTimelineOpen(true)} />
-        </Suspense>
-      )}
+      {phase === 'scene-select' && <SceneSelect onProcess={openProcess} />}
+      {phase === 'difficulty-select' && <DifficultySelect onProcess={openProcess} />}
+      {inGame && <MemoGame onReasoning={openReasoning} onVerdict={openVerdict} onTimeline={openTimeline} onEnding={openEnding} onLog={openLog} />}
+      {/* 常驻挂载、只在 open=true 时渲染内容；避免第一次点击才走 lazy 挂载造成 300ms 级首帧延迟。 */}
+      <Suspense fallback={null}><ReasoningModal open={reasoningOpen} onClose={closeReasoning} /></Suspense>
+      <Suspense fallback={null}><VerdictModal open={verdictOpen} onClose={closeVerdict} /></Suspense>
+      <Suspense fallback={null}><TimelineModal open={timelineOpen} onClose={closeTimeline} /></Suspense>
+      <Suspense fallback={null}><ArchiveModal open={archiveOpen} onClose={closeArchive} onTimeline={openTimeline} /></Suspense>
+      <Suspense fallback={null}><RunLogModal open={logOpen} onClose={closeLog} /></Suspense>
+      <Suspense fallback={null}><ProcessPanel open={processOpen} onClose={closeProcess} /></Suspense>
+      <Suspense fallback={null}><EndingModal open={endingOpen} onClose={closeEnding} onTimeline={openTimeline} /></Suspense>
     </Background>
   )
 }

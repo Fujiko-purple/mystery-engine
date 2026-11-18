@@ -29,6 +29,7 @@ export function ArchiveModal({ open, onClose, onTimeline }: { open: boolean; onC
   const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branchId: string; title: string } | null>(null)
   const [renaming, setRenaming] = useState<{ caseId: string; branchId: string; value: string } | null>(null)
   const [storageNote, setStorageNote] = useState('')
+  if (!open) return null
   const cases = session.store.listCases()
   const storageKb = Math.round(session.store.getStorageBytes() / 1024)
   function saveRename() {

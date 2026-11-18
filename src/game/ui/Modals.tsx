@@ -111,6 +111,7 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   const switchBranch = useGameStore((s) => s.switchBranch)
   const [selected, setSelected] = useState<string | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(true)
+  if (!open) return null
   const caseId = session.caseInstanceId
   const instance = caseId ? session.store.getCase(caseId) : null
   const branches = caseId ? session.store.listBranches(caseId) : []
@@ -265,7 +266,7 @@ function Stat({ label, value }: { label: string; value: number }) {
 export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const session = useGameStore((s) => s.session)
   const journal = useGameStore((s) => s.journal)
-  if (!session.blueprint) return null
+  if (!open || !session.blueprint) return null
 
   const run = buildRunJournal({
     runId: session.runId,
