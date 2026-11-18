@@ -11,6 +11,7 @@ export const PROMPT_IDS = [
   'truth-revise',
   'start-game-prompt',
   'action-protocol',
+  'state-sync',
   'reasoning-prompt',
   'verdict-judge-prompt',
   'epilogue-prompt',

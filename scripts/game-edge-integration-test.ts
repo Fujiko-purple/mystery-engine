@@ -17,6 +17,7 @@ import {
   branchFromCheckpoint,
   playerView,
   type GameSession,
+  type ValidationReport,
 } from '../src/game/runtime/game-controller'
 import { createCaseStore } from '../src/game/runtime/checkpoints'
 import { defaultUiTerminology, type CaseBlueprint, type Difficulty } from '../src/game/domain/blueprint'
@@ -615,12 +616,17 @@ async function testStateSync(): Promise<void> {
     stateSync: () => { throw new Error('simulated state_sync failure') },
   })
   const fallbackWarnings: string[] = []
-  const fallbackState = await act(fallbackSession, '检查借书登记', { onWarning: (message) => fallbackWarnings.push(message) })
+  const fallbackValidations: ValidationReport[] = []
+  const fallbackState = await act(fallbackSession, '检查借书登记', {
+    onWarning: (message) => fallbackWarnings.push(message),
+    onValidation: (report) => fallbackValidations.push(report),
+  })
   check('State-Sync 失败仍能提交正文', fallbackState.lastText === fallbackBody)
   check('State-Sync 失败不按标题自动解锁证据', !fallbackState.discoveredEvidence['ev-1'])
   check('State-Sync 失败给中性兜底选项', fallbackState.options.length === 3 && fallbackState.options[0] === '继续观察四周')
   checkEqual('State-Sync 失败仍只尝试一次补丁', fallbackMock.counts.state_sync, 1)
   check('State-Sync 失败产生可读降级提示', fallbackWarnings.some((message) => message.includes('状态补全失败')))
+  check('State-Sync 失败产生失败校验记录', fallbackValidations.some((report) => report.stage === 'state_sync' && !report.ok))
 
   console.log('\n=== 5d. State-Sync 补 sceneLocationId ===')
   const moveBody = '你穿过侧门，沿着湿漉漉的墙根走进后巷，雨声一下子变得很近。'
@@ -700,10 +706,14 @@ async function testEpilogueFallback(): Promise<void> {
     },
   })
   const warnings: string[] = []
+  const epilogueValidations: ValidationReport[] = []
   await prepareVerdict(session, '老周把登记写错了。', [])
   let firstError = ''
   try {
-    await confirmVerdict(session, { onWarning: (message) => warnings.push(message) })
+    await confirmVerdict(session, {
+      onWarning: (message) => warnings.push(message),
+      onValidation: (report) => epilogueValidations.push(report),
+    })
   } catch (error) {
     firstError = error instanceof Error ? error.message : String(error)
   }
@@ -712,8 +722,10 @@ async function testEpilogueFallback(): Promise<void> {
   check('后日谈失败保留待确认状态，供玩家选择重试', session.pendingVerdict !== null)
   check('后日谈失败产生可读提示', warnings.some((message) => message.includes('后日谈生成失败')))
   check('后日谈失败错误可读', firstError.includes('simulated epilogue failure') || firstError.includes('后日谈'))
-  await regenerateEpilogue(session)
+  check('后日谈失败产生失败校验记录', epilogueValidations.some((report) => report.stage === 'epilogue' && !report.ok))
+  await regenerateEpilogue(session, { onValidation: (report) => epilogueValidations.push(report) })
   check('重试后日谈后写入正文', (session.state.ending?.epilogueText ?? '').includes('重新生成的后日谈'))
+  check('重试后日谈产生通过校验记录', epilogueValidations.some((report) => report.stage === 'epilogue' && report.ok))
   check('重试成功后清除待确认状态', session.pendingVerdict === null)
   checkEqual('后日谈只调用两次模型', mock.counts.epilogue, 2)
 }

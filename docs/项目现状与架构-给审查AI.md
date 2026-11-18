@@ -122,7 +122,7 @@ GameController（src/game/runtime/game-controller.ts）
    ├── engine/      投影、状态归约、六工具 Schema、Prompt Builder、State-Sync、蓝图校验
    ├── domain/      纯类型、纯函数、CaseBlueprint / GameState / views / transcript / checkpoint
    ├── runtime/     LLM 网关、事务、checkpoint、Journal、内容文件 API 客户端
-   └── prompts/     11 份默认提示词 + Markdown/代码镜像
+   └── prompts/     12 份默认提示词 + Markdown/代码镜像
    ▼
 LLM / 内容文件 / 本地存储
 ~~~
@@ -173,7 +173,7 @@ src/game/
   governance/
     journal.ts          人话 RunJournal / stateDiff / 时间线
   prompts/
-    11 份默认 Markdown + prompts.generated.ts 镜像 + ids/overrides
+    12 份默认 Markdown + prompts.generated.ts 镜像 + ids/overrides
   store.ts              Zustand 唯一桥
   ui/
     App.tsx / Hud.tsx / Game.tsx / Screens.tsx / Modals.tsx
@@ -385,9 +385,9 @@ lobby
 
 ## 7. 提示词与上下文
 
-### 7.1 11 份静态提示词
+### 7.1 12 份静态提示词
 
-当前有 11 份提示词，每份是一个阶段文件夹：
+当前有 12 份提示词，每份是一个阶段文件夹：
 
 | id | 阶段 | 作用 |
 |---|---|---|
@@ -399,6 +399,7 @@ lobby
 | truth-revise | truth_revise | 按审查意见定向修正 |
 | start-game-prompt | opening | 原子开场 |
 | action-protocol | turn | 行动回合原子提交 |
+| state-sync | state_sync | 漏填结构化字段时的 JSON 补丁提取 |
 | reasoning-prompt | reasoning | 思维殿堂 / 推理复盘 |
 | verdict-judge-prompt | accuse | 终局语义裁决 |
 | epilogue-prompt | epilogue | 结局后日谈 |
@@ -427,7 +428,7 @@ content/prompts/<promptId>/
 | reasoning | DEFAULT_REASONING_SYSTEM（代码常量） | 无 | PlayerView 渲染 + player_hypothesis 围栏 + reasoning-prompt 文件 | feedback_mind_palace |
 | accuse | DEFAULT_JUDGE_SYSTEM + verdict-judge-prompt 文件 | 无 | renderJudgeUser（含玩家主张） | submit_verdict |
 | epilogue | engine-skeleton + gm-rules + JSON.stringify(staticView) | 无 | epilogue-prompt（变量填 outcome/endingSummary） | 无 |
-| state_sync | 代码常量补丁提取器 | 无 | 小 JSON payload | 无（纯文本 JSON） |
+| state_sync | state-sync（状态补全补丁） | 无 | 小 JSON payload（正文/玩家原文/候选 ID/地点/NPC/风险规则） | 无（纯文本 JSON） |
 
 ### 7.3 干净上下文
 
@@ -468,7 +469,7 @@ content/prompts/<promptId>/
 约束包不是「案件生成器」，也不是「随机词库」，它解决三个具体问题：
 
 1. **场景候选容易同质化**：只靠一句「生成三个不同场景」，模型经常给出同一题材换皮。约束包把「案件类型 / 场景空间 / 关系结构 / 异常载体 / 基调」拆成独立桶，程序每组各抽一个，强制 A/B/C 在结构上有差异。
-2. **玩家想控制创作边界，但不想写提示词**：玩家可以写「场景=半封闭空间、关系=熟人、异常=记录矛盾、排除雨夜旧公寓/失忆」，而不用改 11 份提示词中的任何一份。
+2. **玩家想控制创作边界，但不想写提示词**：玩家可以写「场景=半封闭空间、关系=熟人、异常=记录矛盾、排除雨夜旧公寓/失忆」，而不用改 12 份提示词中的任何一份。
 3. **避免硬编码剧情**：约束只给创作边界，不规定 NPC 数量、证据数量、具体人物、具体真相。AI 仍然拥有创作自由；程序只保证三个候选各自使用对应约束。
 
 文件结构：
@@ -554,7 +555,7 @@ content/constraint-packs/
 - 每个 LLM 调用记录 JournalCall：turnId、stage、promptId、model、startedAt、durationMs、ok、tools、tokenUsage、request/response、attempt。
 - 每个可复盘步骤记录 JournalTurn：turnId、turnNumber、stepType、action、body、options、stateDiff、ending。
 - 非 LLM 事件记录 JournalEvent：scene_select、difficulty_select、confirm_claim、branch、archive。
-- 过程面板按发生顺序展示阶段；阶段在调用开始时实时落条目，完成/失败保留，点节点图标或标题可收起整轮；展开后按「发送给模型 / 工具 Schema / 模型思考 / 工具参数 / 工具调用 / 模型回复」拆分，运行中正文从工具参数 body 流式解码。生成进度卡的阶段节点、复盘运行记录也能展开同一份详情；过程抽屉/进度卡/复盘三处共用 `ProcessTraceDetails`。没有 Journal 时回退 transcript 时间线。
+- 过程面板按发生顺序展示阶段；阶段在调用开始时实时落条目，完成/失败保留，点节点图标或标题可收起整轮；展开后按「发送给模型 / 工具 Schema / 模型思考 / 工具参数 / 工具调用 / 模型回复」拆分，运行中正文从工具参数 body 流式解码。程序校验是独立条目（场景候选数量、蓝图结构/风险带、行动字段完整性、补丁解析、开场结构、后日谈正文），通过/失败都记录并持久化到 Journal。生成进度卡的阶段节点、复盘运行记录也能展开同一份详情；过程抽屉/进度卡/复盘三处共用 `ProcessTraceDetails`。没有 Journal 时回退 transcript 时间线。
 
 ---
 
@@ -594,8 +595,8 @@ content/constraint-packs/
 ### 11.1 自动化
 
 - npm run typecheck:all：通过。
-- npm test：15 个测试脚本全部通过 / 0 失败，共 1175 条断言。
-- npm run build：通过；主包 498.69 KB，ProcessPanel 独立 chunk 约 7 KB、ArchiveModal 约 8 KB、设置约 80 KB，构建时已无 >500 KB 警告。
+- npm test：15 个测试脚本全部通过 / 0 失败，共 1181 条断言。
+- npm run build：通过；主包 478.41 KB，ProcessPanel 约 7 KB、ArchiveModal 约 8 KB、Modals 约 27 KB、设置约 80 KB，构建时已无 >500 KB 警告。
 
 ### 11.2 真实模型 E2E
 
@@ -703,7 +704,7 @@ content/constraint-packs/
 2. 四层视图是否真的没有泄露路径？PlayerView / NarratorStatic / NarratorTurn / Reviewer / Judge 的字段是否有交叉污染？
 3. 六工具 Schema 与阶段白名单是否有遗漏、重复或可被模型误解的字段？
 4. Prompt Builder 的 system / history / current user 组装是否真的干净？有没有旧工具 JSON、options、状态快照偷偷进入？
-5. 11 份提示词中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
+5. 12 份提示词中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
 6. truth-protocol（约 5600 字符）是否过长？是否应该拆成「生成契约 + 输出示例 + 自检清单」？拆分后如何保持模型遵守？
 7. truth-review 的 PASS/FAIL 解析是否足够鲁棒？如果模型输出解释、加粗、换行，程序会怎么处理？
 8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 与对应提示词文件是否应该合并？谁应该是唯一真源？（DEFAULT_REVIEWER_SYSTEM 已删除）

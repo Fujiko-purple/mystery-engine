@@ -7,10 +7,11 @@
 import { create } from 'zustand'
 import type { PlayerView } from './domain/views'
 import type { TruthRevealView } from './engine/truth-reveal'
-import type { GameSession, PendingVerdict, GameJournal } from './runtime/game-controller'
+import type { GameSession, PendingVerdict, GameJournal, ValidationReport } from './runtime/game-controller'
 import {
   appendJournalCall,
   recordArchiveEvent,
+  recordJournalEvent,
   newGameSession,
   playerView,
   requestSceneOptions,
@@ -56,6 +57,10 @@ export interface ProcessEntry {
   error?: string
   /** 重新执行产生该失败的操作；持久化恢复的旧记录没有这个函数。 */
   retry?: () => Promise<void>
+  /** 条目类型：模型调用 / 程序校验 / 分支标记。 */
+  kind?: 'call' | 'validation' | 'branch'
+  /** 程序校验详情；只有校验条目有。 */
+  validation?: ValidationReport
 }
 
 export interface PendingUnderstanding {
@@ -192,7 +197,30 @@ function processFromJournal(journal: GameJournal): ProcessEntry[] {
       status: 'done',
       startedAt: Date.parse(event.ts) || Date.now() + index,
     }))
-  return [...calls, ...branches].sort((a, b) => a.startedAt - b.startedAt)
+  const validations: ProcessEntry[] = journal.events
+    .filter((event) => event.kind === 'validation')
+    .map((event, index) => {
+      const raw = (event.detail ?? {}) as Record<string, unknown>
+      const stage = String(raw.stage ?? '')
+      const ok = raw.ok !== false
+      const errors = Array.isArray(raw.errors) ? raw.errors.map(String) : []
+      const warnings = Array.isArray(raw.warnings) ? raw.warnings.map(String) : []
+      const detail = String(raw.detail ?? '')
+      const label = event.label || '程序校验'
+      return {
+        id: 'journal-validation-' + event.ts + '-' + index,
+        stage: 'validate:' + stage,
+        label,
+        kind: 'validation' as const,
+        status: ok ? 'done' as const : 'failed' as const,
+        startedAt: Date.parse(event.ts) || Date.now() + index,
+        endedAt: Date.parse(event.ts) || Date.now() + index,
+        note: ok ? (warnings.join('；') || '通过') : undefined,
+        error: ok ? undefined : (errors.join('；') || label + '未通过'),
+        validation: { stage, label: label.replace(/^程序校验 · /, ''), ok, errors, warnings, detail },
+      }
+    })
+  return [...calls, ...branches, ...validations].sort((a, b) => a.startedAt - b.startedAt)
 }
 
 function journalOf(session: GameSession): GameJournal {
@@ -263,6 +291,29 @@ export const useGameStore = create<StoreState>((set, get) => {
     const callbacks: GameCallbacks = {
       signal: abort.signal,
       onWarning: (message) => set({ notice: message }),
+      onValidation: (report) => {
+        recordJournalEvent(session, 'validation', '程序校验 · ' + report.label, {
+          stage: report.stage,
+          ok: report.ok,
+          errors: report.errors ?? [],
+          warnings: report.warnings ?? [],
+          detail: report.detail ?? '',
+        })
+        set((state) => ({
+          process: [...state.process, {
+          id: 'validation-' + report.stage + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          stage: 'validate:' + report.stage,
+          label: '程序校验 · ' + report.label,
+          kind: 'validation' as const,
+          status: report.ok ? 'done' as const : 'failed' as const,
+          startedAt: Date.now(),
+          endedAt: Date.now(),
+          note: report.ok ? (report.warnings?.join('；') || '通过') : undefined,
+          error: report.ok ? undefined : (report.errors?.join('；') || report.label + '未通过'),
+            validation: report,
+          }],
+        }))
+      },
       onText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
       onReasoning: (delta) => set((state) => ({ thinkingStream: state.thinkingStream + delta })),
       onToolText: (delta) => set((state) => ({ streamText: state.streamText + delta })),

@@ -90,8 +90,8 @@ function mdFiles(): string[] {
   return fs.readdirSync(PROMPT_DIR).filter((file) => file.endsWith('.md')).sort()
 }
 
-console.log('\n=== V4 提示词注册表 ===')
-check('提示词总数 = 11', PROMPT_DEFS.length === 11, String(PROMPT_DEFS.length))
+console.log('\n=== 提示词注册表 ===')
+check('提示词总数 = 12', PROMPT_DEFS.length === 12, String(PROMPT_DEFS.length))
 check('ID 顺序与 ids.ts 一致', JSON.stringify(PROMPT_DEFS.map((d) => d.id)) === JSON.stringify([...PROMPT_IDS]))
 check('ID 无重复', new Set(PROMPT_DEFS.map((d) => d.id)).size === PROMPT_DEFS.length)
 check('ID 清单无重复', new Set(PROMPT_IDS).size === PROMPT_IDS.length)
@@ -108,6 +108,7 @@ const EXPECTED_STAGES: Record<string, string> = {
   'truth-revise': 'truth_revise',
   'start-game-prompt': 'opening',
   'action-protocol': 'turn',
+  'state-sync': 'state_sync',
   'reasoning-prompt': 'reasoning',
   'verdict-judge-prompt': 'accuse',
   'epilogue-prompt': 'epilogue',

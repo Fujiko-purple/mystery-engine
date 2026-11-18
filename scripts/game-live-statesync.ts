@@ -107,6 +107,7 @@ try {
   await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('title') || '').includes('推理过程')); if (!b) return false; b.click(); return true })()`)
   await waitFor(async () => browser.evaluate<boolean>(`document.body.innerText.includes('同步状态')`), 10_000, '等待过程面板出现 State-Sync')
   const stateSyncVisible = await browser.evaluate<boolean>(`document.body.innerText.includes('同步状态')`)
+  const validationVisible = await browser.evaluate<boolean>(`document.body.innerText.includes('程序校验')`)
   await browser.shoot(join(outDir, '03-process-statesync.png'))
   await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').trim()) === '关闭'); if (!b) return false; b.click(); return true })()`)
 
@@ -118,12 +119,13 @@ try {
   await browser.shoot(join(outDir, '04-after-refresh.png'))
 
   const report = {
-    ok: turnApplied && evidenceRecovered && optionsRecovered && noError && stateSyncVisible && persisted,
+    ok: turnApplied && evidenceRecovered && optionsRecovered && noError && stateSyncVisible && validationVisible && persisted,
     turnApplied,
     evidenceRecovered,
     optionsRecovered,
     noError,
     stateSyncVisible,
+    validationVisible,
     persisted,
     calls,
     shots: outDir,

@@ -85,6 +85,8 @@ export interface StateSyncRiskDelta {
 
 export interface StateSyncInput {
   body: string
+  /** 状态补全提示词；由 controller 从内容文件读取，缺省时用内置兜底。 */
+  systemPrompt?: string
   /** 玩家本轮真实输入；用于区分「玩家动手」和「NPC/旁白描述」。 */
   playerInput?: string
   /** 保护区动作：这些行为不得补 risk。 */
@@ -280,7 +282,7 @@ export function buildStateSyncMessages(input: StateSyncInput): StateSyncMessage[
     riskRules: (input.riskRules ?? []).map((rule) => rule.text).filter(Boolean),
     discoveredEvidenceIds: uniqueStrings(input.discoveredEvidenceIds ?? []),
   }
-  const system = [
+  const system = input.systemPrompt?.trim() || [
     '你是状态同步补丁提取器。',
     '只根据玩家本轮原文（playerInput）和给定候选资料，补全结构化字段；body 只是 AI 已写出的叙事，不能单独作为解锁证据/加 risk 的依据。',
     '证据只有在 playerInput 明确做出该 accessPath.conditionText 的行动、且地点/NPC/前置 gate 满足时才可补；仅在 body 里提到标题、相似词或戏剧性描写，不得解锁。',

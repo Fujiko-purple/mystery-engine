@@ -92,6 +92,18 @@ export interface StageResult {
   error?: string
 }
 
+/** 程序校验结果：不是模型调用，但需要出现在过程面板里。 */
+export interface ValidationReport {
+  /** 对应生成阶段，例如 scene_generate / truth_generate / turn。 */
+  stage: string
+  /** 人话标题，例如“场景候选数量”。 */
+  label: string
+  ok: boolean
+  errors?: string[]
+  warnings?: string[]
+  detail?: string
+}
+
 export interface GameCallbacks extends CallHooks {
   /** 当前阶段变化（用于 UI 在长生成时显示进度） */
   onStage?: (stage: string) => void
@@ -101,6 +113,8 @@ export interface GameCallbacks extends CallHooks {
   onStateSync?: (info: { issues: string[]; used: boolean }) => void
   /** 非阻塞降级：操作继续，但需要让玩家知道某一步被兜底了。 */
   onWarning?: (message: string) => void
+  /** 程序校验（通过/失败）也进入过程面板，像编译检查一样可见。 */
+  onValidation?: (report: ValidationReport) => void
 }
 
 function reportStage(callbacks: GameCallbacks, stage: string, result: StageResult): void {
@@ -108,6 +122,14 @@ function reportStage(callbacks: GameCallbacks, stage: string, result: StageResul
     callbacks.onStageResult?.(stage, result)
   } catch (error) {
     console.warn('[game] onStageResult 回调失败：', error instanceof Error ? error.message : error)
+  }
+}
+
+function reportValidation(callbacks: GameCallbacks, report: ValidationReport): void {
+  try {
+    callbacks.onValidation?.(report)
+  } catch (error) {
+    console.warn('[game] onValidation 回调失败：', error instanceof Error ? error.message : error)
   }
 }
 
@@ -499,9 +521,11 @@ export async function requestSceneOptions(
   }).filter((item) => item.caseName && item.sceneName && item.sceneDesc)
   if (scenes.length !== 3) {
     const message = '场景生成必须恰好返回 3 个有效候选'
+    reportValidation(callbacks, { stage: 'scene_generate', label: '场景候选数量', ok: false, errors: [message + '（实际 ' + scenes.length + ' 份）'] })
     reportStage(callbacks, 'scene_generate', { status: 'failed', error: message })
     throw new Error(message)
   }
+  reportValidation(callbacks, { stage: 'scene_generate', label: '场景候选数量', ok: true, detail: '3 份' })
   reportStage(callbacks, 'scene_generate', { status: 'done', note: '候选 ' + scenes.length + ' 份' })
   logFlow(session, 'scene_generate', 'done', { count: scenes.length })
   session.state = {
@@ -589,15 +613,24 @@ async function generateBlueprintOnce(
     callbacks,
   })
   const args = saveOutlineArgs(result)
-  if (!args) throw new Error('truth_generate 没有提交 CaseBlueprint（既没有调用 save_case_outline，也没有可解析的 JSON）')
+  if (!args) {
+    const message = 'truth_generate 没有提交 CaseBlueprint（既没有调用 save_case_outline，也没有可解析的 JSON）'
+    reportValidation(callbacks, { stage: 'truth_generate', label: '蓝图工具调用', ok: false, errors: [message] })
+    throw new Error(message)
+  }
   const checked = validateCaseBlueprint(args)
   if (!checked.ok || !checked.blueprint) {
-    throw new Error('案件蓝图结构不合法：' + checked.errors.slice(0, 8).join('；'))
+    const message = '案件蓝图结构不合法：' + checked.errors.slice(0, 8).join('；')
+    reportValidation(callbacks, { stage: 'truth_generate', label: '蓝图结构校验', ok: false, errors: checked.errors })
+    throw new Error(message)
   }
   const normalized = normalizeBlueprintForDifficulty(checked.blueprint, difficulty)
   if (!isRiskInBand(normalized.riskRules.maxRisk, difficulty)) {
-    throw new Error('riskRules.maxRisk=' + normalized.riskRules.maxRisk + ' 不在本局难度风险带 ' + riskBandText(difficulty) + ' 内')
+    const message = 'riskRules.maxRisk=' + normalized.riskRules.maxRisk + ' 不在本局难度风险带 ' + riskBandText(difficulty) + ' 内'
+    reportValidation(callbacks, { stage: 'truth_generate', label: '难度风险带校验', ok: false, errors: [message] })
+    throw new Error(message)
   }
+  reportValidation(callbacks, { stage: 'truth_generate', label: '蓝图结构校验', ok: true, detail: '通过结构 / 难度风险带' })
   return normalized
 }
 
@@ -636,7 +669,15 @@ async function reviewBlueprint(
   const pass = /审查结论\s*:\s*PASS/i.test(content)
   const adviceMatch = content.match(/修改意见\s*:\s*([\s\S]*)/)
   const advice = String(adviceMatch?.[1] ?? '').trim()
-  return { pass, advice: advice || (pass ? '' : '审查未通过，请按七条契约逐项修正。') }
+  const finalAdvice = advice || (pass ? '' : '审查未通过，请按七条契约逐项修正。')
+  reportValidation(callbacks, {
+    stage: 'truth_review',
+    label: '审查输出解析',
+    ok: pass,
+    detail: pass ? 'PASS' : 'FAIL',
+    ...(pass ? {} : { errors: [finalAdvice] }),
+  })
+  return { pass, advice: finalAdvice }
 }
 
 async function reviseBlueprint(
@@ -663,13 +704,24 @@ async function reviseBlueprint(
     callbacks,
   })
   const args = saveOutlineArgs(result)
-  if (!args) throw new Error('truth_revise 没有提交 CaseBlueprint（既没有调用 save_case_outline，也没有可解析的 JSON）')
+  if (!args) {
+    const message = 'truth_revise 没有提交 CaseBlueprint（既没有调用 save_case_outline，也没有可解析的 JSON）'
+    reportValidation(callbacks, { stage: 'truth_revise', label: '修正蓝图工具调用', ok: false, errors: [message] })
+    throw new Error(message)
+  }
   const checked = validateCaseBlueprint(args)
-  if (!checked.ok || !checked.blueprint) throw new Error('修正后的蓝图结构不合法：' + checked.errors.slice(0, 8).join('；'))
+  if (!checked.ok || !checked.blueprint) {
+    const message = '修正后的蓝图结构不合法：' + checked.errors.slice(0, 8).join('；')
+    reportValidation(callbacks, { stage: 'truth_revise', label: '修正蓝图结构校验', ok: false, errors: checked.errors })
+    throw new Error(message)
+  }
   const normalized = normalizeBlueprintForDifficulty(checked.blueprint, difficulty)
   if (!isRiskInBand(normalized.riskRules.maxRisk, difficulty)) {
-    throw new Error('修正后的 riskRules.maxRisk=' + normalized.riskRules.maxRisk + ' 不在本局难度风险带 ' + riskBandText(difficulty) + ' 内')
+    const message = '修正后的 riskRules.maxRisk=' + normalized.riskRules.maxRisk + ' 不在本局难度风险带 ' + riskBandText(difficulty) + ' 内'
+    reportValidation(callbacks, { stage: 'truth_revise', label: '修正蓝图风险带校验', ok: false, errors: [message] })
+    throw new Error(message)
   }
+  reportValidation(callbacks, { stage: 'truth_revise', label: '修正蓝图结构校验', ok: true, detail: '通过结构 / 难度风险带' })
   return normalized
 }
 
@@ -774,6 +826,7 @@ export async function startGame(
   })
   let args = findToolCall(result, 'start_game')
   if (!args) {
+    reportValidation(callbacks, { stage: 'opening', label: '开场工具调用', ok: false, errors: ['第一次开场没有调用 start_game，已请求补调'] })
     // 正文已写但漏调工具：不丢正文，补一次只要求调用工具的回合
     const fallbackBody = String(result.content ?? '').trim()
     result = await callStage([
@@ -786,17 +839,23 @@ export async function startGame(
     })
     args = findToolCall(result, 'start_game')
     if (!args) {
-      if (!fallbackBody) throw new Error('开场没有返回任何正文')
+      if (!fallbackBody) {
+        reportValidation(callbacks, { stage: 'opening', label: '开场正文', ok: false, errors: ['补调后仍没有 start_game，也没有正文'] })
+        throw new Error('开场没有返回任何正文')
+      }
+      reportValidation(callbacks, { stage: 'opening', label: '开场结构化字段', ok: false, warnings: ['补调后仍未调用 start_game，使用正文兜底选项'] })
       args = { body: fallbackBody, options: ['观察四周', '询问在场的人', '检查最近异常的地方'], unlockedEvidenceIds: [], notes: [], suspicions: [] }
     }
   }
   const body = String(args.body ?? '').trim()
   if (!body) {
+    reportValidation(callbacks, { stage: 'opening', label: '开场正文', ok: false, errors: ['start_game.body 为空'] })
     reportStage(callbacks, 'opening', { status: 'failed', error: 'start_game.body 不能为空' })
     throw new Error('start_game.body 不能为空')
   }
   const options = Array.isArray(args.options) ? args.options.map((item) => String(item ?? '').trim()).filter(Boolean) : []
   if (options.length === 0) options.push('观察四周', '询问在场的人', '检查最近异常的地方')
+  reportValidation(callbacks, { stage: 'opening', label: '开场结构校验', ok: true, detail: '正文 / 选项通过' })
   const beforeOpening = cloneState(session.state)
   const openingTurnSeq = session.turnSeq + 1
   const draft = {
@@ -958,10 +1017,21 @@ async function syncTurnPatch(
     currentLocationId: session.state.currentLocationId,
     locations,
   })
-  if (issues.length === 0) return args
+  if (issues.length === 0) {
+    reportValidation(callbacks, { stage: 'turn', label: '行动字段完整性', ok: true, detail: '无需状态补全' })
+    return args
+  }
+  reportValidation(callbacks, {
+    stage: 'turn',
+    label: '行动字段完整性',
+    ok: false,
+    errors: issues.map((item) => item.code + '：' + item.message),
+    detail: '触发状态补全',
+  })
   callbacks.onStateSync?.({ issues: issues.map((item) => item.code + ':' + item.message), used: true })
   const messages = buildStateSyncMessages({
     body,
+    systemPrompt: promptText('state-sync'),
     playerInput,
     protectedActions: session.blueprint.riskRules.protectedActions,
     hasSubmitTurn,
@@ -977,7 +1047,7 @@ async function syncTurnPatch(
   })
   try {
     const result = await callStage(messages.map((m) => ({ role: m.role, content: m.content })), [], {
-      stage: 'state_sync', promptId: 'action-protocol', runId: session.runId,
+      stage: 'state_sync', promptId: 'state-sync', runId: session.runId,
       turnId: session.runId + ':state_sync', callbacks,
     })
     const patch = parseStateSyncResult(String(result.content ?? ''), {
@@ -985,11 +1055,17 @@ async function syncTurnPatch(
       npcIds: session.blueprint.npcs.map((item) => item.id),
       locationIds: session.blueprint.locations.map((item) => item.id),
     })
-    if (patch) return mergeSyncPatch(args, patch, hasSubmitTurn)
+    if (patch) {
+      reportValidation(callbacks, { stage: 'state_sync', label: '补丁解析与字段校验', ok: true, detail: '补丁已合并' })
+      return mergeSyncPatch(args, patch, hasSubmitTurn)
+    }
+    reportValidation(callbacks, { stage: 'state_sync', label: '补丁解析与字段校验', ok: false, errors: ['模型没有返回可解析的有效补丁'] })
   } catch (error) {
     // 用户取消时不得退化成“State-Sync 失败但照样提交”；那会让取消按钮看起来无效。
     if (callbacks.signal?.aborted) throw error
     // State-Sync 失败不阻塞，但必须让玩家知道这一回合的结构化字段用了兜底。
+    const message = error instanceof Error ? error.message : String(error)
+    reportValidation(callbacks, { stage: 'state_sync', label: '补丁调用', ok: false, errors: [message] })
     callbacks.onWarning?.('状态补全失败，本回合已使用中性兜底选项；正文与已发现证据不受影响。')
   }
   // 兜底只补「不带事实判断」的行动建议；证据解锁必须来自模型/补丁 + accessPaths 校验。
@@ -1166,9 +1242,16 @@ export async function submitHypothesis(
   })
   const args = mustTool<{ mode?: unknown; feedback?: unknown }>(result, 'feedback_mind_palace', 'reasoning')
   const mode = String(args.mode ?? '')
-  if (mode !== 'guide' && mode !== 'correct' && mode !== 'complete') throw new Error('feedback_mind_palace.mode 非法：' + mode)
+  if (mode !== 'guide' && mode !== 'correct' && mode !== 'complete') {
+    reportValidation(callbacks, { stage: 'reasoning', label: '复盘字段校验', ok: false, errors: ['feedback_mind_palace.mode 非法：' + mode] })
+    throw new Error('feedback_mind_palace.mode 非法：' + mode)
+  }
   const feedback = String(args.feedback ?? '').trim()
-  if (!feedback) throw new Error('feedback_mind_palace.feedback 不能为空')
+  if (!feedback) {
+    reportValidation(callbacks, { stage: 'reasoning', label: '复盘字段校验', ok: false, errors: ['feedback_mind_palace.feedback 不能为空'] })
+    throw new Error('feedback_mind_palace.feedback 不能为空')
+  }
+  reportValidation(callbacks, { stage: 'reasoning', label: '复盘字段校验', ok: true, detail: mode })
   session.state = applyMindPalace(session.state, { mode, feedback, turnId: reasoningTurnId, hypothesis: clean })
   const reasoningEntry = appendTranscript(session, 'reasoning', clean, feedback, reasoningTurnId)
   persistStep(session, reasoningEntry, checkpoint(session, 'reasoning', session.state.turnCount, '推理复盘', reasoningTurnId))
@@ -1231,6 +1314,7 @@ export async function prepareVerdict(
     turn: session.state.turnCount, turnId: accuseTurnId, callbacks,
   })
   const args = mustTool<Record<string, unknown>>(result, 'submit_verdict', 'accuse')
+  reportValidation(callbacks, { stage: 'accuse', label: '裁决工具调用', ok: true, detail: 'submit_verdict' })
   const cited = normalizeCited([
     ...attached,
     ...(Array.isArray(args.citedEvidenceIds) ? args.citedEvidenceIds : []),
@@ -1335,16 +1419,19 @@ async function writeEpilogue(
     })
     text = String(result.content ?? '').trim()
   } catch (error) {
+    reportValidation(callbacks, { stage: 'epilogue', label: '后日谈生成', ok: false, errors: [error instanceof Error ? error.message : String(error)] })
     reportStage(callbacks, 'epilogue', { status: 'failed', note: '后日谈生成失败，等待玩家选择重试或使用摘要' })
     callbacks.onWarning?.('后日谈生成失败：可以重新生成后日谈，或使用结局摘要结束。')
     throw error
   }
   if (!text) {
     const error = new Error('后日谈生成失败：模型返回空正文')
+    reportValidation(callbacks, { stage: 'epilogue', label: '后日谈正文', ok: false, errors: [error.message] })
     reportStage(callbacks, 'epilogue', { status: 'failed', note: '后日谈生成失败，等待玩家选择重试或使用摘要' })
     callbacks.onWarning?.('后日谈生成失败：可以重新生成后日谈，或使用结局摘要结束。')
     throw error
   }
+  reportValidation(callbacks, { stage: 'epilogue', label: '后日谈正文', ok: true, detail: '非空纯正文' })
   commitEpilogue(session, text, epilogueTurnId, beforeEpilogue)
 }
 

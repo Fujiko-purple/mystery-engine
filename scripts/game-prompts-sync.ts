@@ -54,7 +54,7 @@ if (isMain) {
       console.error('提示词镜像已漂移，请运行 npx tsx scripts/game-prompts-sync.ts')
       process.exit(1)
     }
-    console.log('v4 prompts 镜像一致: ' + PROMPT_IDS.length + ' 份')
+    console.log('prompts 镜像一致: ' + PROMPT_IDS.length + ' 份')
   } else {
     fs.writeFileSync(GENERATED_FILE, source, 'utf8')
     console.log('已生成 ' + path.relative(process.cwd(), GENERATED_FILE) + '（' + PROMPT_IDS.length + ' 份）')

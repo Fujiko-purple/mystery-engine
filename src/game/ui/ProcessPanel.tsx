@@ -33,13 +33,36 @@ const STAGE_ICON: Record<string, 'sparkles' | 'search' | 'shield' | 'pencil' | '
 }
 
 function labelOf(entry: ProcessEntry): string {
-  return PROCESS_LABEL[entry.stage] ?? entry.label ?? entry.stage
+  return entry.validation ? entry.label : (PROCESS_LABEL[entry.stage] ?? entry.label ?? entry.stage)
 }
 
 function statusMeta(entry: ProcessEntry): { text: string; className: string } {
   if (entry.status === 'running') return { text: '进行中', className: 'border-violet-400/40 bg-violet-500/10 text-violet-200' }
   if (entry.status === 'failed') return { text: '失败', className: 'border-red-400/40 bg-red-500/10 text-red-300' }
   return { text: '完成', className: 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300' }
+}
+
+function ValidationDetails({ entry }: { entry: ProcessEntry }) {
+  const report = entry.validation
+  if (!report) return null
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2 text-[11px] leading-5">
+      <div className={report.ok ? 'text-emerald-300' : 'text-red-300'}>
+        {report.ok ? '通过' : '未通过'}
+        {report.detail ? <span className="ml-2 text-slate-500">{report.detail}</span> : null}
+      </div>
+      {report.errors?.length ? (
+        <ul className="mt-1 space-y-1 text-red-300/90">
+          {report.errors.map((error, index) => <li key={index}>· {error}</li>)}
+        </ul>
+      ) : null}
+      {report.warnings?.length ? (
+        <ul className="mt-1 space-y-1 text-amber-300/80">
+          {report.warnings.map((warning, index) => <li key={index}>· {warning}</li>)}
+        </ul>
+      ) : null}
+    </div>
+  )
 }
 
 function durationLabel(entry: ProcessEntry): string {
@@ -137,7 +160,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                     title={isOpen ? '收起本轮' : '展开本轮'}
                     className={cx('absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', isRunning ? 'border-violet-400/60 text-violet-200' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}
                   >
-                    <Icon name={STAGE_ICON[entry.stage] ?? 'sparkles'} size={13} />
+                    <Icon name={entry.validation ? (entry.status === 'failed' ? 'alert' : 'check') : (STAGE_ICON[entry.stage] ?? 'sparkles')} size={13} />
                   </button>
                   <div className={cx('rounded-xl border bg-slate-900/50', isRunning ? 'border-violet-500/30' : 'border-slate-800/80')}>
                     <div className="flex items-start gap-2 px-3 pt-2.5">
@@ -155,15 +178,17 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                       <span className="shrink-0 pt-0.5 text-[9px] text-slate-600">{isOpen ? '▴ 收起' : '▾ 展开'}</span>
                     </div>
                     {isOpen && <div className="px-3 pb-3 pt-2">
-                      <StageTraceDetails
-                        entry={entry}
-                        busy={busy}
-                        ended={ended}
-                        streamText={streamText}
-                        thinkingStream={thinkingStream}
-                        toolStream={toolStream}
-                        streamStage={streamStage}
-                      />
+                      {entry.validation
+                        ? <ValidationDetails entry={entry} />
+                        : <StageTraceDetails
+                          entry={entry}
+                          busy={busy}
+                          ended={ended}
+                          streamText={streamText}
+                          thinkingStream={thinkingStream}
+                          toolStream={toolStream}
+                          streamStage={streamStage}
+                        />}
                     </div>}
                   </div>
                 </li>

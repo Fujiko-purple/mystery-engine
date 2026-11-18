@@ -23,6 +23,7 @@ export type JournalEventKind =
   | 'difficulty_select'
   | 'confirm_claim'
   | 'branch'
+  | 'validation'
   | 'archive'
 
 export interface JournalTokenUsage {

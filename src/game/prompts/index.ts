@@ -22,6 +22,7 @@ export type PromptStage =
   | 'truth_revise'
   | 'opening'
   | 'turn'
+  | 'state_sync'
   | 'reasoning'
   | 'accuse'
   | 'epilogue'
@@ -104,6 +105,13 @@ const PROMPT_META: readonly PromptMeta[] = [
     stage: 'turn',
     title: '行动回合协议',
     description: '一次 submit_turn 原子提交：body 优先、单一剧情节拍、证据 ID 同步、NPC/Risk 增量按需填写。',
+    variables: [],
+  },
+  {
+    id: 'state-sync',
+    stage: 'state_sync',
+    title: '状态补全补丁',
+    description: '主模型漏填 submit_turn 结构化字段时，按玩家原文与候选资料补 JSON 补丁；不改写正文，不发明事实。',
     variables: [],
   },
   {

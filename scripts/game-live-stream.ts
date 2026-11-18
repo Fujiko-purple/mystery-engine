@@ -218,8 +218,8 @@ try {
   await browser.shoot(join(outDir, '00b-generation-stage-expanded.png'))
 
   await browser.click('button[title*="推理过程"]')
-  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("审查真相")'), 10_000, '等待过程面板')
-  const reviewPanelText = await browser.evaluate<string>('document.querySelector("aside")?.innerText || ""')
+  await waitFor(async () => browser.evaluate<boolean>(`[...document.querySelectorAll("aside")].some((item) => (item.innerText || "").includes("推理过程") && (item.innerText || "").includes("审查真相"))`), 10_000, '等待过程面板')
+  const reviewPanelText = await browser.evaluate<string>(`(() => { const panel = [...document.querySelectorAll("aside")].find((item) => (item.innerText || "").includes("推理过程")); return panel ? panel.innerText : "" })()`)
   const truthRecordedWhileReviewing = reviewPanelText.includes('生成案件真相') && reviewPanelText.includes('审查真相')
   await waitFor(async () => (await rowText('修正真相')).includes('进行中'), 20_000, '等待修正真相进行中')
   const reviseRunning = await rowText('修正真相')

@@ -8,10 +8,14 @@ import { loadPromptContentFiles } from '../runtime/prompt-content'
 import { Lobby, SceneSelect, DifficultySelect } from './Screens'
 import { Game } from './Game'
 import { Hud, ErrorBanner } from './Hud'
-import { VerdictModal, ReasoningModal, TimelineModal, EndingModal, RunLogModal } from './Modals'
 
 const ArchiveModal = lazy(() => import('./ArchiveModal').then((module) => ({ default: module.ArchiveModal })))
 const ProcessPanel = lazy(() => import('./ProcessPanel').then((module) => ({ default: module.ProcessPanel })))
+const VerdictModal = lazy(() => import('./Modals').then((module) => ({ default: module.VerdictModal })))
+const ReasoningModal = lazy(() => import('./Modals').then((module) => ({ default: module.ReasoningModal })))
+const TimelineModal = lazy(() => import('./Modals').then((module) => ({ default: module.TimelineModal })))
+const EndingModal = lazy(() => import('./Modals').then((module) => ({ default: module.EndingModal })))
+const RunLogModal = lazy(() => import('./Modals').then((module) => ({ default: module.RunLogModal })))
 
 export function App() {
   const phase = useGameStore((s) => s.session.state.phase)
@@ -58,17 +62,41 @@ export function App() {
       {phase === 'scene-select' && <SceneSelect onProcess={() => setProcessOpen(true)} />}
       {phase === 'difficulty-select' && <DifficultySelect onProcess={() => setProcessOpen(true)} />}
       {inGame && <Game onReasoning={() => setReasoningOpen(true)} onVerdict={() => setVerdictOpen(true)} onTimeline={() => setTimelineOpen(true)} onArchive={() => setArchiveOpen(true)} onEnding={() => setEndingOpen(true)} onLog={() => setLogOpen(true)} />}
-      <ReasoningModal open={reasoningOpen} onClose={() => setReasoningOpen(false)} />
-      <VerdictModal open={verdictOpen} onClose={() => setVerdictOpen(false)} />
-      <TimelineModal open={timelineOpen} onClose={() => setTimelineOpen(false)} />
-      <Suspense fallback={null}>
-        <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
-      </Suspense>
-      <RunLogModal open={logOpen} onClose={() => setLogOpen(false)} />
-      <Suspense fallback={null}>
-        <ProcessPanel open={processOpen} onClose={() => setProcessOpen(false)} />
-      </Suspense>
-      <EndingModal open={endingOpen && phase === 'ended'} onClose={() => setEndingOpen(false)} onTimeline={() => setTimelineOpen(true)} />
+      {reasoningOpen && (
+        <Suspense fallback={null}>
+          <ReasoningModal open onClose={() => setReasoningOpen(false)} />
+        </Suspense>
+      )}
+      {verdictOpen && (
+        <Suspense fallback={null}>
+          <VerdictModal open onClose={() => setVerdictOpen(false)} />
+        </Suspense>
+      )}
+      {timelineOpen && (
+        <Suspense fallback={null}>
+          <TimelineModal open onClose={() => setTimelineOpen(false)} />
+        </Suspense>
+      )}
+      {archiveOpen && (
+        <Suspense fallback={null}>
+          <ArchiveModal open onClose={() => setArchiveOpen(false)} />
+        </Suspense>
+      )}
+      {logOpen && (
+        <Suspense fallback={null}>
+          <RunLogModal open onClose={() => setLogOpen(false)} />
+        </Suspense>
+      )}
+      {processOpen && (
+        <Suspense fallback={null}>
+          <ProcessPanel open onClose={() => setProcessOpen(false)} />
+        </Suspense>
+      )}
+      {endingOpen && phase === 'ended' && (
+        <Suspense fallback={null}>
+          <EndingModal open onClose={() => setEndingOpen(false)} onTimeline={() => setTimelineOpen(true)} />
+        </Suspense>
+      )}
     </Background>
   )
 }

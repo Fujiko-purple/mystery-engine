@@ -32,7 +32,7 @@ export function GuidePanel() {
 
         <Section title="设置页地图">
           <p>概览：当前案件、回合、证据与 Risk 快照。</p>
-          <p>提示词：11 份提示词的覆盖、版本与恢复（只写浏览器 localStorage）。</p>
+          <p>提示词：12 份提示词的覆盖、版本与恢复（只写浏览器 localStorage）。</p>
           <p>输出 Schema：只读查看六个工具的字段契约；硬校验在 state-reducer / executor，不能在这里改。</p>
           <p>外观：壁纸库、明暗度、卡片透明度与日夜主题。</p>
           <p>档案 / 案件版本：本机 CaseInstance、分支与时间线。</p>
