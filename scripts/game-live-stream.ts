@@ -294,6 +294,13 @@ try {
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "查看分支"); if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("开场分支") && document.body.innerText.includes("根分支")'), 10_000, '等待档案分支列表')
   const archiveBranches = await browser.evaluate<boolean>('document.body.innerText.includes("开场分支") && document.body.innerText.includes("根分支")')
+  const archiveBranchActions = await browser.evaluate<boolean>(`(() => {
+    const buttons = [...document.querySelectorAll('button')]
+    const exports = buttons.filter((b) => (b.textContent || '').trim() === '导出').length
+    const deletes = buttons.filter((b) => (b.textContent || '').trim() === '删除').length
+    const caseContinue = buttons.some((b) => (b.textContent || '').trim() === '继续')
+    return exports >= 2 && deletes >= 2 && !caseContinue
+  })()`)
   await browser.shoot(join(outDir, '05-archive-branches.png'))
   console.log(JSON.stringify({
     calls,
@@ -320,10 +327,11 @@ try {
     branchProcessRestored,
     returnedLobby,
     archiveBranches,
+    archiveBranchActions,
     hasContinue,
     shots: outDir,
   }, null, 2))
-  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !returnedLobby || !hasContinue || !archiveBranches) process.exit(1)
+  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !returnedLobby || !hasContinue || !archiveBranches || !archiveBranchActions) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

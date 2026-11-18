@@ -551,6 +551,24 @@ function storeSection(): void {
   const switched = store.switchBranch(instance, child.branchId)
   check('切换活跃分支', instance.activeBranchId === child.branchId && switched.branchId === child.branchId)
 
+  const deleted = store.deleteBranch(instance, early.branchId)
+  check('删除叶子分支', !deleted.branches[early.branchId] && store.listBranches(instance).every((item) => item.branchId !== early.branchId))
+  store.switchBranch(instance, grand.branchId)
+  const deletedActive = store.deleteBranch(instance, grand.branchId)
+  check('删除当前叶子分支后回退父分支', !deletedActive.branches[grand.branchId] && deletedActive.activeBranchId === child.branchId)
+  let deleteParent: unknown
+  try {
+    store.deleteBranch(instance, root.branchId)
+  } catch (error) {
+    deleteParent = error
+  }
+  check('有子分支的父分支不能删除', errorCode(deleteParent) === 'store:invalid_payload')
+
+  const branchExport = JSON.parse(store.exportBranchJson(instance, child.branchId)) as { case: { activeBranchId: string; branches: Array<{ branchId: string; parentBranchId: string | null; forkFromTurnId: string | null }> } }
+  check('分支导出只含目标分支', branchExport.case.branches.length === 1 && branchExport.case.branches[0].branchId === child.branchId)
+  check('分支导出激活目标分支', branchExport.case.activeBranchId === child.branchId)
+  check('分支导出清理父关系', branchExport.case.branches[0].parentBranchId === null && branchExport.case.branches[0].forkFromTurnId === null)
+
   section('5. 导出 / 导入')
 
   const exported = store.exportCase(instance)

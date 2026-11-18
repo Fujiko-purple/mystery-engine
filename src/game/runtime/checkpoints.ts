@@ -593,7 +593,12 @@ function defaultStorage(): StorageLike | null {
 function displayBranchTitle(record: CaseRecord, branch: Branch): string {
   const raw = record.titles[branch.branchId] ?? ''
   if (!branch.parentBranchId && (!raw || raw === '原始分支')) return record.instance.caseName
-  return raw || record.instance.caseName
+  if (!raw) return record.instance.caseName
+  // 兼容旧分支名「从 开场 分支」：显示时按新规则补上父分支继承关系。
+  const legacy = raw.match(/^从 (.+) 分支$/)
+  const parent = branch.parentBranchId ? record.instance.branches[branch.parentBranchId] : null
+  if (legacy && parent) return displayBranchTitle(record, parent) + ' · ' + legacy[1].trim() + '分支'
+  return raw
 }
 
 function forkDescriptor(checkpoint: TurnCheckpoint): string {
@@ -658,10 +663,18 @@ export class CaseStore {
 
   listBranches(handle: CaseHandle): BranchSummary[] {
     const record = this.resolve(handle)
-    return Object.values(record.instance.branches).map((branch) => ({
-      ...toBranchRef(branch),
-      title: displayBranchTitle(record, branch),
-    }))
+    const used = new Set<string>()
+    return Object.values(record.instance.branches).map((branch) => {
+      const base = displayBranchTitle(record, branch)
+      let title = base
+      let ordinal = 2
+      while (used.has(title)) {
+        title = base + ' ' + ordinal
+        ordinal++
+      }
+      used.add(title)
+      return { ...toBranchRef(branch), title }
+    })
   }
 
   getBranch(handle: CaseHandle, branchId: string): Branch {
@@ -975,6 +988,33 @@ export class CaseStore {
     return child
   }
 
+  /**
+   * 删除一条非当前、无子分支的分支。
+   * 当前分支必须先切换；父分支还有子分支时不能删，避免孤儿。
+   */
+  deleteBranch(handle: CaseHandle, branchId: string): CaseInstance {
+    const record = this.resolve(handle)
+    const instance = record.instance
+    const branch = this.branchOf(record, branchId)
+    if (Object.keys(instance.branches).length <= 1) {
+      throw new StoreError('invalid_payload', '最后一个分支不能删除')
+    }
+    if (Object.values(instance.branches).some((item) => item.parentBranchId === branchId)) {
+      throw new StoreError('invalid_payload', '该分支还有子分支，请先删除子分支')
+    }
+    if (instance.activeBranchId === branchId) {
+      const fallback = (branch.parentBranchId ? instance.branches[branch.parentBranchId] : null)
+        ?? Object.values(instance.branches).find((item) => item.branchId !== branchId)
+      if (!fallback) throw new StoreError('invalid_payload', '没有可回退的分支')
+      instance.activeBranchId = fallback.branchId
+    }
+    delete instance.branches[branchId]
+    delete record.branchSeqs[branchId]
+    delete record.titles[branchId]
+    this.persist()
+    return instance
+  }
+
   /** 切换活跃分支（只改指针，不动任何分支内容） */
   switchBranch(handle: CaseHandle, branchId: string): Branch {
     const record = this.resolve(handle)
@@ -997,6 +1037,22 @@ export class CaseStore {
 
   exportCaseJson(handle: CaseHandle): string {
     return JSON.stringify(this.exportCase(handle), null, 2)
+  }
+
+  /** 只导出某一条分支（仍是可导入的 CaseExport 信封）；父分支关系置空，方便单独携带。 */
+  exportBranchJson(handle: CaseHandle, branchId: string): string {
+    const record = this.resolve(handle)
+    this.branchOf(record, branchId)
+    const exported = this.exportCase(handle)
+    const branch = exported.case.branches.find((item) => item.branchId === branchId)
+    if (!branch) throw new StoreError('branch_not_found', `分支不存在：${branchId}`)
+    exported.case.branches = [{
+      ...branch,
+      parentBranchId: null,
+      forkFromTurnId: null,
+    }]
+    exported.case.activeBranchId = branchId
+    return JSON.stringify(exported, null, 2)
   }
 
   /** 导入单案（接受导出信封、落盘 case 对象或 JSON 字符串）；校验失败不落库 */
