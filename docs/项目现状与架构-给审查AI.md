@@ -595,7 +595,7 @@ content/constraint-packs/
 
 - npm run typecheck:all：通过。
 - npm test：15 个测试脚本全部通过 / 0 失败，共 1175 条断言。
-- npm run build：通过；主包 498.53 KB，ProcessPanel 独立 chunk 约 7 KB、ArchiveModal 约 8 KB、设置约 80 KB，构建时已无 >500 KB 警告。
+- npm run build：通过；主包 498.69 KB，ProcessPanel 独立 chunk 约 7 KB、ArchiveModal 约 8 KB、设置约 80 KB，构建时已无 >500 KB 警告。
 
 ### 11.2 真实模型 E2E
 

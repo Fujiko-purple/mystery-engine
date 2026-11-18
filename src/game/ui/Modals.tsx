@@ -219,7 +219,11 @@ export function EndingModal({ open, onClose, onTimeline }: { open: boolean; onCl
         <div className={cx('mb-3 text-center', meta.color)}><Icon name={meta.icon} size={50} strokeWidth={1.4} /></div>
         <h2 className={cx('text-center text-2xl font-bold', meta.color)}>{ending.title}</h2>
         <p className="mt-1 text-center text-sm text-slate-500">{meta.desc}</p>
-        <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-sm leading-7 text-slate-300">{renderAiText(ending.epilogueText || ending.summary)}</div>
+        <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-sm leading-7 text-slate-300">
+          {ending.epilogueText
+            ? renderAiText(ending.epilogueText)
+            : <p className="text-slate-500">后日谈尚未生成。你可以重新生成后日谈，或明确选择使用结局摘要。</p>}
+        </div>
         {epilogueMissing && (
           <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
             <p className="font-medium">后日谈生成失败</p>
