@@ -149,7 +149,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
   }
 
   return (
-    <div className="fixed inset-0 z-[58] flex justify-end bg-black/35 backdrop-blur-[2px]" onClick={onClose}>
+    <div className="fixed inset-0 z-[58] flex justify-end" onClick={onClose}>
       <aside className="flex h-full w-full max-w-[480px] flex-col border-l border-slate-700/80 bg-slate-950/95 shadow-2xl" onClick={(event) => event.stopPropagation()}>
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
           <div>
