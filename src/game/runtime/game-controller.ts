@@ -99,6 +99,8 @@ export interface GameCallbacks extends CallHooks {
   onStageResult?: (stage: string, result: StageResult) => void
   /** State-Sync 补全时的额外调用可见性 */
   onStateSync?: (info: { issues: string[]; used: boolean }) => void
+  /** 非阻塞降级：操作继续，但需要让玩家知道某一步被兜底了。 */
+  onWarning?: (message: string) => void
 }
 
 function reportStage(callbacks: GameCallbacks, stage: string, result: StageResult): void {
@@ -987,7 +989,8 @@ async function syncTurnPatch(
   } catch (error) {
     // 用户取消时不得退化成“State-Sync 失败但照样提交”；那会让取消按钮看起来无效。
     if (callbacks.signal?.aborted) throw error
-    // State-Sync 失败不阻塞；但绝不能用「正文出现标题」猜证据解锁。
+    // State-Sync 失败不阻塞，但必须让玩家知道这一回合的结构化字段用了兜底。
+    callbacks.onWarning?.('状态补全失败，本回合已使用中性兜底选项；正文与已发现证据不受影响。')
   }
   // 兜底只补「不带事实判断」的行动建议；证据解锁必须来自模型/补丁 + accessPaths 校验。
   // 也不复用上一回合 options：正文-only 时玩家可能已经移动/调查过，旧选项会把人钉在原地。
@@ -1333,6 +1336,8 @@ async function writeEpilogue(
     text = String(result.content ?? '').trim()
   } catch {
     text = ''
+    reportStage(callbacks, 'epilogue', { status: 'failed', note: '后日谈生成失败，已使用结局摘要' })
+    callbacks.onWarning?.('后日谈生成失败，已使用结局摘要；本局裁决与结局不受影响。')
   }
   session.state = {
     ...session.state,

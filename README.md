@@ -103,8 +103,8 @@ npm run build
 
 当前基线（2026-11-18）：
 
-- npm test：15 个测试脚本，1166 条断言通过 / 0 失败。
-- npm run build：主包 495.90 KB（低于 500 KB 警告线）；ProcessPanel / ArchiveModal / SettingsModal 独立拆包。
+- npm test：15 个测试脚本，1170 条断言通过 / 0 失败。
+- npm run build：主包 495.85 KB（低于 500 KB 警告线）；ProcessPanel / ArchiveModal / SettingsModal 独立拆包。
 - 真实模型已通过：完整生成 → 5 回合 → win → 后日谈；0 NPC 日常 win；连续鲁莽 social_fail；错误主张「结论有误」；单 NPC 激怒后转物证。
 - 浏览器已通过：过程面板/阶段实时进度/流式正文/失败重试/档案/时间线/分支管理/IndexedDB/开场重写；断网/500/超时回滚；State-Sync 漏调与漏填；分支导出 → 清库 → 导入 → 刷新继续。
 - 尚未重新签收：真实模型 25 回合 + Turn 3 分支在当前 commit 的复验（历史通过，11-18 分支/存储重构后重跑卡在蓝图阶段）。
@@ -117,6 +117,7 @@ npx tsx scripts/game-live-retry.ts        # 场景失败重试 / 进度卡
 npx tsx scripts/game-live-fault.ts        # 断网 / 500 回滚
 npx tsx scripts/game-live-timeout.ts      # 超时回滚 / 重试
 npx tsx scripts/game-live-statesync.ts    # State-Sync 补登 / 刷新持久化
+npx tsx scripts/game-live-notice.ts       # State-Sync 失败降级提示
 npx tsx scripts/game-live-cancel.ts       # 取消按钮 / 取消后重试
 npx tsx scripts/game-live-importexport.ts # 分支导出 / 清库 / 导入 / 刷新
 ~~~
@@ -131,7 +132,7 @@ npx tsx scripts/game-live-full-e2e.ts
 
 - **入库**：源码、content/prompts、content/constraint-packs、文档、测试脚本。
 - **不入库**：logs/、saves/、screenshots/、tmp/、dist/、.env*、IndexedDB 中的案件/分支/运行记录。
-- 案件与分支存在浏览器 IndexedDB：mystery-cases-idb；Journal 在 mystery-journals-v2。旧版本的本地键会在启动时自动迁移到新键，旧键保留作回退。
+- 案件与分支存在浏览器 IndexedDB：mystery-cases-idb；Journal 在 mystery-journals-v2。旧版本数据已完成迁移，当前只读取新键。
 - 导出分支 JSON 可在另一台机器导入；导入不覆盖同 ID 案件，需要先清理或换库。
 
 ## 文档

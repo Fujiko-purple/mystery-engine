@@ -31,7 +31,6 @@ import type { GameState } from '../domain/state'
 import { isGamePhase } from '../domain/state'
 import type { TranscriptEntry } from '../domain/transcript'
 import { isTranscriptStepType } from '../domain/transcript'
-import { migrateLegacyLocalStorage } from './legacy-storage'
 
 /** localStorage 键：独立命名空间，绝不与旧引擎 checkpoint 混存 */
 export const CASE_STORAGE_KEY = 'mystery-cases-v1'
@@ -626,8 +625,6 @@ export class CaseStore {
   private persistHook: ((database: StoredDatabase) => Promise<void>) | null = null
 
   constructor(options: CaseStoreOptions = {}) {
-    // 在读取任何键之前，把旧命名空间的数据复制到新键。
-    if (options.storage === undefined) migrateLegacyLocalStorage()
     this.storage = options.storage === undefined ? defaultStorage() : options.storage
     this.key = options.key?.trim() || CASE_STORAGE_KEY
     this.overwriteGuard = options.overwriteGuard ?? true

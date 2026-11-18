@@ -527,7 +527,7 @@ content/constraint-packs/
 
 | 数据 | 存储 | 说明 |
 |---|---|---|
-| 案件 / 分支 / checkpoint / 正文 / 状态 | IndexedDB mystery-cases-idb（旧 localStorage 自动迁移/回退） | 长文只存一份；state 去重；损坏案件逐条隔离；删除分支后裁剪未引用槽位 |
+| 案件 / 分支 / checkpoint / 正文 / 状态 | IndexedDB mystery-cases-idb（IndexedDB 不可用时回退 localStorage） | 长文只存一份；state 去重；损坏案件逐条隔离；删除分支后裁剪未引用槽位 |
 | Journal calls/turns/events | IndexedDB mystery-journals-v2 | 最近 8 个 Run；IndexedDB 不可用回退 localStorage v1 |
 | 提示词 / 约束包 | content/ 文件 | 通过 /api/content 读写 |
 | 壁纸 | saves/wallpapers + localStorage 偏好 | 图片本体在文件，localStorage 只存 active id/明暗/透明度 |
@@ -594,8 +594,8 @@ content/constraint-packs/
 ### 11.1 自动化
 
 - npm run typecheck:all：通过。
-- npm test：15 个测试脚本全部通过 / 0 失败，共 1166 条断言。
-- npm run build：通过；主包 495.90 KB，ProcessPanel 独立 chunk 约 7 KB、ArchiveModal 约 8 KB、设置约 80 KB，构建时已无 >500 KB 警告。
+- npm test：15 个测试脚本全部通过 / 0 失败，共 1170 条断言。
+- npm run build：通过；主包 495.85 KB，ProcessPanel 独立 chunk 约 7 KB、ArchiveModal 约 8 KB、设置约 80 KB，构建时已无 >500 KB 警告。
 
 ### 11.2 真实模型 E2E
 

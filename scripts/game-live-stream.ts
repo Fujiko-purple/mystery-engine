@@ -275,7 +275,7 @@ try {
   await waitFor(async () => browser.evaluate<boolean>(`[...document.querySelectorAll("aside")].some((item) => (item.innerText || "").includes("分支：") && (item.innerText || "").includes("生成案件真相"))`), 10_000, '刷新后打开过程面板')
   const restoredProcess = await browser.evaluate<string>(`(() => { const panel = [...document.querySelectorAll("aside")].find((item) => (item.innerText || "").includes("推理过程")); return panel ? panel.innerText : "" })()`)
   const branchProcessRestored = restoredProcess.includes('分支：') && restoredProcess.includes('生成案件真相') && restoredProcess.includes('写开场')
-  const indexedCaseStore = await browser.evaluate<boolean>(`(async () => { const dbs = await indexedDB.databases(); return localStorage.getItem('mystery-v4-cases-v1') === null && dbs.some((db) => db.name === 'mystery-cases-idb') })()`)
+  const indexedCaseStore = await browser.evaluate<boolean>(`(async () => { const dbs = await indexedDB.databases(); return localStorage.getItem('mystery-cases-v1') === null && dbs.some((db) => db.name === 'mystery-cases-idb') })()`)
   await browser.shoot(join(outDir, '04b-restored-branch-process.png'))
   // 再刷新一次关闭面板，回到 HUD 可点击状态。
   await browser.goto('http://127.0.0.1:5199/')

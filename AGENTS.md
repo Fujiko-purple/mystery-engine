@@ -50,7 +50,7 @@ npm run build
 - 改 prompt：`npx tsx scripts/game-prompt-test.ts` + `npx tsx scripts/game-prompt-builder-test.ts`
 - 改持久化/分支：`npx tsx scripts/game-checkpoint-test.ts`
 - 改 controller：`npx tsx scripts/game-controller-test.ts`
-- 浏览器错误处理：`npx tsx scripts/game-live-timeout.ts` / `game-live-statesync.ts` / `game-live-cancel.ts` / `game-live-importexport.ts`（需先起 127.0.0.1:5199 dev server）
+- 浏览器错误处理：`npx tsx scripts/game-live-timeout.ts` / `game-live-statesync.ts` / `game-live-notice.ts` / `game-live-cancel.ts` / `game-live-importexport.ts`（需先起 127.0.0.1:5199 dev server）
 - 全量：`npm run typecheck:all && npm test && npm run build`
 
 ## 治理中心

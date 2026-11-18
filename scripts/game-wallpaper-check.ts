@@ -6,7 +6,7 @@ if (!id) throw new Error('no wallpaper')
 const { session: browser } = await launch({ width: 1440, height: 960 })
 try {
   await browser.goto('http://127.0.0.1:5199/')
-  await browser.evaluate("localStorage.setItem('mystery-wallpaper-active', '" + id + "'); localStorage.removeItem('mystery-v4-cases-v1'); true")
+  await browser.evaluate("localStorage.setItem('mystery-wallpaper-active', '" + id + "'); localStorage.removeItem('mystery-cases-v1'); true")
   await browser.goto('http://127.0.0.1:5199/')
   await sleep(1800)
   await browser.shoot(join(process.cwd(), 'screenshots', 'v4-wallpaper-check.png'))

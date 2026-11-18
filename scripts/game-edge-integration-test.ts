@@ -613,11 +613,13 @@ async function testStateSync(): Promise<void> {
     turn: () => textResult(fallbackBody),
     stateSync: () => { throw new Error('simulated state_sync failure') },
   })
-  const fallbackState = await act(fallbackSession, '检查借书登记')
+  const fallbackWarnings: string[] = []
+  const fallbackState = await act(fallbackSession, '检查借书登记', { onWarning: (message) => fallbackWarnings.push(message) })
   check('State-Sync 失败仍能提交正文', fallbackState.lastText === fallbackBody)
   check('State-Sync 失败不按标题自动解锁证据', !fallbackState.discoveredEvidence['ev-1'])
   check('State-Sync 失败给中性兜底选项', fallbackState.options.length === 3 && fallbackState.options[0] === '继续观察四周')
   checkEqual('State-Sync 失败仍只尝试一次补丁', fallbackMock.counts.state_sync, 1)
+  check('State-Sync 失败产生可读降级提示', fallbackWarnings.some((message) => message.includes('状态补全失败')))
 
   console.log('\n=== 5d. State-Sync 补 sceneLocationId ===')
   const moveBody = '你穿过侧门，沿着湿漉漉的墙根走进后巷，雨声一下子变得很近。'
@@ -673,6 +675,35 @@ async function testBlindGuessBlocked(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------
+// 7. 后日谈失败：不阻塞结算，但必须给玩家降级提示
+// ---------------------------------------------------------------------
+
+async function testEpilogueFallback(): Promise<void> {
+  console.log('\n=== 7. 后日谈失败兜底 ===')
+  const blueprint = singleNpcBlueprint(5)
+  const { session } = await boot({
+    blueprint,
+    opening: openingFor(blueprint),
+    accuse: () => toolResult('submit_verdict', {
+      targetText: '老周',
+      conclusionText: '登记写错行导致常客误拿。',
+      citedEvidenceIds: [],
+      unmappedQuotes: [],
+      verdict: 'win',
+      reason: '证据不足，按硬边界降级。',
+      missingEvidenceIds: [],
+    }),
+    epilogue: () => { throw new Error('simulated epilogue failure') },
+  })
+  const warnings: string[] = []
+  await prepareVerdict(session, '老周把登记写错了。', [])
+  await confirmVerdict(session, { onWarning: (message) => warnings.push(message) })
+  checkEqual('后日谈失败仍进入 ended', session.state.phase, 'ended')
+  check('后日谈失败仍写入结局摘要', (session.state.ending?.epilogueText ?? '').length > 0)
+  check('后日谈失败产生可读降级提示', warnings.some((message) => message.includes('后日谈生成失败')))
+}
+
+// ---------------------------------------------------------------------
 // run
 // ---------------------------------------------------------------------
 
@@ -684,6 +715,7 @@ async function main(): Promise<void> {
     await testBranchIsolation()
     await testStateSync()
     await testBlindGuessBlocked()
+    await testEpilogueFallback()
   } finally {
     __setChatTransportForTest(null)
   }

@@ -92,22 +92,34 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
 
 export function ErrorBanner() {
   const error = useGameStore((s) => s.error)
+  const notice = useGameStore((s) => s.notice)
   const process = useGameStore((s) => s.process)
   const lastOperation = useGameStore((s) => s.lastOperation)
   const replayLastOperation = useGameStore((s) => s.replayLastOperation)
   const clear = useGameStore((s) => s.clearError)
+  const clearNotice = useGameStore((s) => s.clearNotice)
   const processRetry = [...process].reverse().find((entry) => entry.status === 'failed' && entry.retry)?.retry
   // 有些失败发生在工具已返回、程序校验阶段（例如场景候选数量不对），
   // 此时 process 里没有带 retry 的 failed entry；回退到 lastOperation.retry。
   const retry = processRetry ?? (lastOperation?.retry ? () => replayLastOperation('retry') : undefined)
-  if (!error) return null
+  if (!error && !notice) return null
   return (
-    <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-      <span className="inline-flex min-w-0 items-start gap-1.5"><Icon name="alert" size={15} className="mt-0.5 shrink-0" /><span className="min-w-0 break-words">{error}</span></span>
-      <div className="flex shrink-0 items-center gap-2">
-        {retry && <button type="button" onClick={() => { void retry() }} className="rounded border border-red-400/40 px-2 py-1 text-xs text-red-200 hover:bg-red-500/15">重试</button>}
-        <button type="button" onClick={clear} className="text-xs text-red-400 underline">关闭</button>
-      </div>
-    </div>
+    <>
+      {notice && (
+        <div data-game-notice className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <span className="inline-flex min-w-0 items-start gap-1.5"><Icon name="alert" size={15} className="mt-0.5 shrink-0" /><span className="min-w-0 break-words">{notice}</span></span>
+          <button type="button" onClick={clearNotice} className="shrink-0 text-xs text-amber-300 underline">关闭</button>
+        </div>
+      )}
+      {error && (
+        <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          <span className="inline-flex min-w-0 items-start gap-1.5"><Icon name="alert" size={15} className="mt-0.5 shrink-0" /><span className="min-w-0 break-words">{error}</span></span>
+          <div className="flex shrink-0 items-center gap-2">
+            {retry && <button type="button" onClick={() => { void retry() }} className="rounded border border-red-400/40 px-2 py-1 text-xs text-red-200 hover:bg-red-500/15">重试</button>}
+            <button type="button" onClick={clear} className="text-xs text-red-400 underline">关闭</button>
+          </div>
+        </div>
+      )}
+    </>
   )
 }

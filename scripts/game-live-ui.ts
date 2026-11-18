@@ -27,7 +27,7 @@ try {
     protocol: 'openai',
     model: process.env.V4_LLM_MODEL ?? 'cn:deepseek-v4.1-flash',
   }
-  await browser.evaluate(`localStorage.removeItem('mystery-v4-cases-v1'); localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); true`)
+  await browser.evaluate(`localStorage.removeItem('mystery-cases-v1'); localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); true`)
   await browser.goto(BASE)
   await sleep(500)
   await browser.shoot(join(outDir, '01-lobby.png'))

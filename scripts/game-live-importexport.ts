@@ -13,7 +13,7 @@ const profile = {
 const { session: browser } = await launch({ width: 1440, height: 960 })
 try {
   await browser.goto('http://127.0.0.1:5199/')
-  await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-v4-cases-v1', ${JSON.stringify(fixture)}); true`)
+  await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-cases-v1', ${JSON.stringify(fixture)}); true`)
   await browser.goto('http://127.0.0.1:5199/')
   await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector(\'input[placeholder*="自由行动"]\')'), 20_000, '等待 fixture 进入游戏')
   await browser.shoot(join(outDir, '01-before-export.png'))

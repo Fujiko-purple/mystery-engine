@@ -72,6 +72,8 @@ interface StoreState {
   history: TranscriptEntry[]
   busy: boolean
   error: string | null
+  /** 非阻塞降级提示：游戏继续，但玩家需要知道某一步被兜底了。 */
+  notice: string | null
   thinkingStream: string
   streamText: string
   /** 流式工具参数原文（过程面板展示用，不是模型正文） */
@@ -118,6 +120,7 @@ interface StoreState {
   /** 中止当前 AI 请求；已提交的状态保持不变，失败会作为可重试记录保留。 */
   cancelCurrentRequest(): void
   clearError(): void
+  clearNotice(): void
 }
 
 
@@ -239,6 +242,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       busy: true,
       busyStartedAt: startedAt,
       error: null,
+      notice: null,
       lastOperation: operation ?? state.lastOperation,
       thinkingStream: '',
       streamText: '',
@@ -252,6 +256,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     activeAbort = abort
     const callbacks: GameCallbacks = {
       signal: abort.signal,
+      onWarning: (message) => set({ notice: message }),
       onText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
       onReasoning: (delta) => set((state) => ({ thinkingStream: state.thinkingStream + delta })),
       onToolText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
@@ -410,6 +415,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     history: [],
     busy: false,
     error: null,
+    notice: null,
     thinkingStream: '',
     streamText: '',
     toolStream: '',
@@ -425,7 +431,7 @@ export const useGameStore = create<StoreState>((set, get) => {
 
     init() {
       const session = newGameSession()
-      set({ ...snapshot(session), process: [], lastOperation: null, busy: false, error: null, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '', busyStartedAt: null })
+      set({ ...snapshot(session), process: [], lastOperation: null, busy: false, error: null, notice: null, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '', busyStartedAt: null })
     },
 
     restoreLatest() {
@@ -433,7 +439,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       try {
         const restored = resumeLatestCase(current)
         if (!restored) return false
-        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null })
+        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null, notice: null })
         return true
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -446,7 +452,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       try {
         if (branchId) current.store.switchBranch(caseInstanceId, branchId)
         const restored = resumeCase(current, caseInstanceId, branchId)
-        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null })
+        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null, notice: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -654,6 +660,10 @@ export const useGameStore = create<StoreState>((set, get) => {
 
     clearError() {
       set({ error: null })
+    },
+
+    clearNotice() {
+      set({ notice: null })
     },
   }
 })

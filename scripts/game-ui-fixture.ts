@@ -7,7 +7,7 @@ mkdirSync(outDir, { recursive: true })
 const { session: browser } = await launch({ width: 1440, height: 960 })
 try {
   await browser.goto('http://127.0.0.1:5199/')
-  await browser.evaluate(`localStorage.removeItem('mystery-llm-profiles'); localStorage.setItem('mystery-v4-cases-v1', ${JSON.stringify(db)}); true`)
+  await browser.evaluate(`localStorage.removeItem('mystery-llm-profiles'); localStorage.setItem('mystery-cases-v1', ${JSON.stringify(db)}); true`)
   await browser.goto('http://127.0.0.1:5199/')
   try {
     await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')

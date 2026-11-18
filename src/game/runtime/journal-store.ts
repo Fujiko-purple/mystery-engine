@@ -11,7 +11,6 @@
  */
 
 import type { JournalCall, JournalEvent, JournalTurn } from '../governance/journal'
-import { LEGACY_JOURNAL_DB_NAME, LEGACY_JOURNAL_STORAGE_KEY, migrateLegacyLocalStorage } from './legacy-storage'
 
 /** localStorage 键：仅作 IndexedDB 不可用时的回退。 */
 export const JOURNAL_STORAGE_KEY = 'mystery-journals-v1'
@@ -135,8 +134,7 @@ export function trimJournal(bundle: JournalBundle): JournalBundle {
 function readDb(storage: JournalStorage | null): JournalDatabase {
   if (!storage) return { version: 1, runs: {} }
   try {
-    // 兼容尚未迁移的旧 localStorage；新键优先。
-    const raw = storage.getItem(JOURNAL_STORAGE_KEY) ?? storage.getItem(LEGACY_JOURNAL_STORAGE_KEY)
+    const raw = storage.getItem(JOURNAL_STORAGE_KEY)
     if (!raw) return { version: 1, runs: {} }
     const parsed = JSON.parse(raw) as Partial<JournalDatabase>
     if (!parsed || parsed.version !== 1 || !parsed.runs || typeof parsed.runs !== 'object') {
@@ -199,9 +197,9 @@ function persistLocalDb(storage: JournalStorage, db: JournalDatabase, key: strin
   }
 }
 
-function openDb(factory: IDBFactory, name = JOURNAL_DB_NAME): Promise<IDBDatabase> {
+function openDb(factory: IDBFactory): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = factory.open(name, JOURNAL_DB_VERSION)
+    const request = factory.open(JOURNAL_DB_NAME, JOURNAL_DB_VERSION)
     request.onupgradeneeded = () => {
       const db = request.result
       if (!db.objectStoreNames.contains(JOURNAL_DB_STORE)) {
@@ -213,9 +211,9 @@ function openDb(factory: IDBFactory, name = JOURNAL_DB_NAME): Promise<IDBDatabas
   })
 }
 
-function idbGetAll(factory: IDBFactory, name = JOURNAL_DB_NAME): Promise<StoredRunRecord[]> {
+function idbGetAll(factory: IDBFactory): Promise<StoredRunRecord[]> {
   return new Promise((resolve, reject) => {
-    void openDb(factory, name).then((db) => {
+    void openDb(factory).then((db) => {
       const tx = db.transaction(JOURNAL_DB_STORE, 'readonly')
       const request = tx.objectStore(JOURNAL_DB_STORE).getAll()
       request.onsuccess = () => {
@@ -268,21 +266,12 @@ export async function initializeJournalStore(options: {
 } = {}): Promise<void> {
   const storage = options.storage === undefined ? defaultStorage() : options.storage
   const factory = options.indexedDB === undefined ? defaultIndexedDb() : options.indexedDB
-  if (options.storage === undefined) migrateLegacyLocalStorage()
   if (!factory) {
     cache = readDb(storage)
     return
   }
   try {
-    let rows = await idbGetAll(factory)
-    if (rows.length === 0) {
-      // 旧 IndexedDB 迁移：只读复制，不删旧库。
-      const legacyRows = await idbGetAll(factory, LEGACY_JOURNAL_DB_NAME)
-      if (legacyRows.length > 0) {
-        await idbApply(factory, legacyRows, [])
-        rows = legacyRows
-      }
-    }
+    const rows = await idbGetAll(factory)
     const db: JournalDatabase = { version: 1, runs: {} }
     for (const row of rows) {
       if (!row || typeof row.key !== 'string') continue
@@ -295,7 +284,6 @@ export async function initializeJournalStore(options: {
     if (options.clearLegacyStorage !== false) {
       try {
         storage?.removeItem(JOURNAL_STORAGE_KEY)
-        storage?.removeItem(LEGACY_JOURNAL_STORAGE_KEY)
       } catch {
         // 清理旧 key 失败不影响新存储
       }
