@@ -52,7 +52,7 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
             <p className="text-[11px] leading-6 text-slate-500">确认前不会显示胜负。返回修改会重新整理主张，不记失败次数。</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => { cancel(); }} className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:text-slate-100">返回修改</button>
-              <button type="button" disabled={busy} onClick={() => void confirm().then(onClose)} className="rounded-lg bg-amber-500 px-5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50">{busy ? '正在裁决…' : '确认并结算'}</button>
+              <button type="button" disabled={busy} onClick={() => void confirm().then(onClose)} className="rounded-lg bg-amber-500 px-5 py-2 text-xs font-semibold on-amber transition hover:bg-amber-400 disabled:opacity-50">{busy ? '正在裁决…' : '确认并结算'}</button>
             </div>
           </div>
         ) : (

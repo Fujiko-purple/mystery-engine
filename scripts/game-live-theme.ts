@@ -21,9 +21,33 @@ try {
   const light = await browser.evaluate<{ theme: string; background: string; body: string }>(`({ theme: document.documentElement.dataset.theme || '', background: getComputedStyle(document.documentElement).backgroundColor, body: getComputedStyle(document.body).backgroundColor })`)
   console.log('LIGHT', light)
 
+  // 卡片透明度必须真实作用于 cinema-panel，不能只改 .surface。
+  const setPanelAlpha = async (value: string): Promise<string> => browser.evaluate<string>(`(() => { const root = document.querySelector('[style*="--card-alpha"]'); if (!root) return 'no-root'; root.style.setProperty('--card-alpha-strong', '${value}'); const panel = document.querySelector('.cinema-panel'); return panel ? getComputedStyle(panel).backgroundImage : 'no-panel'; })()`)
+  const alphaLow = await setPanelAlpha('0.25')
+  const alphaHigh = await setPanelAlpha('1')
+  const alphaWorks = alphaLow !== alphaHigh && alphaLow.includes('0.25')
+  console.log('CARD_ALPHA', { alphaWorks, alphaLow, alphaHigh })
+  await setPanelAlpha('0.9')
+
+  // 设置-外观页整体配色（含滑杆）。
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "设置"); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("外观")'), 5_000, '等待设置面板')
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "外观"); if (!b) return false; b.click(); return true })()')
+  await sleep(300)
+  await browser.shoot(join(outDir, '02-light-settings.png'))
+  const hoverProbe = await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "概览"); if (!b) return false; b.id = "hover-probe"; return true })()')
+  const hoverBefore = hoverProbe ? await browser.evaluate<string>('getComputedStyle(document.getElementById("hover-probe")).backgroundColor') : ''
+  if (hoverProbe) await browser.hover('#hover-probe')
+  await sleep(250)
+  const hoverAfter = hoverProbe ? await browser.evaluate<string>('getComputedStyle(document.getElementById("hover-probe")).backgroundColor') : ''
+  const hoverWorks = hoverProbe && hoverBefore !== hoverAfter
+  console.log('HOVER', { hoverWorks, hoverBefore, hoverAfter })
+  await browser.evaluate<boolean>('(() => { const list = [...document.querySelectorAll("button")].filter((x) => (x.textContent || "").trim() === "关闭"); const b = list[list.length - 1]; if (!b) return false; b.click(); return true })()')
+  await sleep(300)
+
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "时间线"); if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("当前案件时间线")'), 5_000, '等待时间线')
-  await browser.shoot(join(outDir, '02-light-timeline.png'))
+  await browser.shoot(join(outDir, '03-light-timeline.png'))
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "关闭"); if (!b) return false; b.click(); return true })()')
   await sleep(300)
 
@@ -31,11 +55,11 @@ try {
   await browser.goto('http://127.0.0.1:5199/')
   await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待夜间主题')
   await sleep(500)
-  await browser.shoot(join(outDir, '03-dark-game.png'))
+  await browser.shoot(join(outDir, '04-dark-game.png'))
   const dark = await browser.evaluate<{ theme: string; background: string; body: string }>(`({ theme: document.documentElement.dataset.theme || '', background: getComputedStyle(document.documentElement).backgroundColor, body: getComputedStyle(document.body).backgroundColor })`)
   console.log('DARK', dark)
   console.log('SHOTS', outDir)
-  if (light.theme !== 'light' || dark.theme !== 'dark') process.exit(1)
+  if (light.theme !== 'light' || dark.theme !== 'dark' || !alphaWorks || !hoverWorks) process.exit(1)
 } finally {
   await browser.close()
 }

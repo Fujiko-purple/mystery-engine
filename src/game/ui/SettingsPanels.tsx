@@ -198,7 +198,7 @@ export function SettingsAppearance() {
                 <button type="button" onClick={() => void activate(item.id)} className="h-full w-full text-left">
                   <img src={item.thumb} alt={item.name} className="h-full w-full object-cover" />
                   <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/80 to-transparent px-2 py-1 text-[10px] text-slate-200">{item.name}</span>
-                  {wallpaper.active === item.id && <span className="absolute left-1.5 top-1.5 rounded bg-amber-400/90 px-1 py-0.5 text-[9px] font-semibold text-slate-900">当前</span>}
+                  {wallpaper.active === item.id && <span className="absolute left-1.5 top-1.5 rounded bg-amber-400/90 px-1 py-0.5 text-[9px] font-semibold on-amber">当前</span>}
                 </button>
                 <button
                   type="button"

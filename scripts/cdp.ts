@@ -55,6 +55,8 @@ export interface BrowserSession {
   evaluate<T>(expression: string): Promise<T>
   /** 真实鼠标点击:按选择器取元素中心坐标下发 Input 事件 */
   click(selector: string, index?: number): Promise<void>
+  /** 真实鼠标移动到元素中心，用于验证 CSS :hover 反馈 */
+  hover(selector: string, index?: number): Promise<void>
   /** 填 React 受控输入框(原生 setter + input 事件,否则 React 读不到值) */
   fill(selector: string, value: string): Promise<void>
   /** 截图落盘,返回绝对路径 */
@@ -166,6 +168,28 @@ export async function launch(opts: { port?: number; width?: number; height?: num
           clickCount: 1,
         })
       }
+    },
+    async hover(selector, index = 0) {
+      await evaluate(`(() => {
+        const el = document.querySelectorAll(${JSON.stringify(selector)})[${index}]
+        el?.scrollIntoView({ block: 'center', behavior: 'auto' })
+        return true
+      })()`)
+      await sleep(300)
+      const box = await evaluate<{ x: number; y: number } | null>(`(() => {
+        const els = document.querySelectorAll(${JSON.stringify(selector)})
+        const el = els[${index}]
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        if (r.width === 0 || r.height === 0) return null
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      })()`)
+      if (!box) throw new Error(`找不到可悬浮元素: ${selector}[${index}]`)
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+      })
     },
     async fill(selector, value) {
       const ok = await evaluate<boolean>(`(() => {
