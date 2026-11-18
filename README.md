@@ -151,5 +151,5 @@ npx tsx scripts/game-live-full-e2e.ts
 - 真实模型长局：25 回合历史通过，但更长局没有 token 预算/超窗处理；transcript 永久增长。
 - 生成慢：真相/审查/修正都是推理调用，一局可能数分钟；可以取消当前请求，但不会自动换模型。
 - 内容 API 依赖 Vite 本地服务；静态部署需要等价后端，否则只能读内置默认。
-- 设置里的「输出 Schema」是只读查看器；尚未做可编辑/版本/回滚的 Schema 治理，因为 Schema 与 reducer/executor 强耦合。
+- 设置里的「输出 Schema」只是只读查看器；不打算做 Schema 编辑 UI。Schema 是代码契约，需要调整时直接改 `tool-defs.ts` 并跑测试，比让玩家在 UI 里改更安全。
 - 设置页/过程抽屉/档案页已拆包；主包接近 500 KB，新增主包 UI 需要留意体积。

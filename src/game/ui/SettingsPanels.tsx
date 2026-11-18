@@ -1273,7 +1273,7 @@ export function SettingsSchema() {
   return (
     <div>
       <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="note" size={17} className="text-violet-300" />输出 Schema</h2>
-      <p className="mt-1 text-xs leading-relaxed text-slate-500">六个工具的只读契约；字段来自 tool-defs.ts，与 state-reducer / executor 强耦合，不提供自由编辑。</p>
+      <p className="mt-1 text-xs leading-relaxed text-slate-500">六个工具的只读契约；字段来自 tool-defs.ts，与 state-reducer / executor 强耦合。需要调整时直接改代码并跑测试，不在这里编辑。</p>
       <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-[10px] leading-5 text-slate-500">
         当前工具 <span className="text-slate-200">{selectedChars} 字符</span> · 六工具合计 <span className="text-slate-200">{totalChars} 字符</span>（名称 + 说明 + 参数 Schema）
       </div>

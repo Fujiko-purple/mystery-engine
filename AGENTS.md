@@ -56,7 +56,7 @@ npm run build
 ## 治理中心
 
 - 治理/运行记录在 `src/game/governance/`；提示词注册表在 `src/game/prompts/index.ts`。
-- 提示词已可在设置中编辑/版本回退；工具 Schema 目前只有只读查看器，尚未接管可编辑治理。
+- 提示词已可在设置中编辑/版本回退；工具 Schema 只有只读查看器，改动直接改 `src/game/engine/tool-defs.ts` 并跑测试，不走 UI。
 - Trace：`logs/trace.jsonl` 由 LLM 适配层写入；每次调用带 stage/promptId/turnId。
 
 - 2026-11-16：旧 AP 引擎、旧 UI、旧测试已删除；仓库只保留 `src/game` 主线与 `scripts/game-*.ts`。
