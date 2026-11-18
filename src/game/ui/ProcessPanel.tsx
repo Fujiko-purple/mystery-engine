@@ -101,26 +101,6 @@ function toolSchemaText(names: readonly string[] | undefined): string {
   return defs.map((item) => JSON.stringify(item.function, null, 2)).join('\n\n')
 }
 
-/** 以最新一次调用的 turnId 归组，汇总该轮所有阶段（如 turn + state_sync）。 */
-function latestTurnStats(entries: readonly ProcessEntry[]): { turnId: string; stats: CallCharStats } | null {
-  let latest: NonNullable<ProcessEntry['call']> | null = null
-  for (const entry of entries) {
-    if (!entry.call) continue
-    if (!latest || entry.call.startedAt > latest.startedAt) latest = entry.call
-  }
-  if (!latest) return null
-  const stats: CallCharStats = { request: 0, tools: 0, response: 0, total: 0 }
-  for (const entry of entries) {
-    if (!entry.call || entry.call.turnId !== latest.turnId) continue
-    const item = callCharStats(entry.call)
-    stats.request += item.request
-    stats.tools += item.tools
-    stats.response += item.response
-    stats.total += item.total
-  }
-  return { turnId: latest.turnId, stats }
-}
-
 function canReveal(entry: ProcessEntry, ended: boolean): boolean {
   if (!entry.call) return false
   // 终局裁决在玩家确认前绝不能把 verdict / reason / 证据判定展示出来。
@@ -138,7 +118,6 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
   const busy = useV4Store((s) => s.busy)
   const scrollRef = useRef<HTMLDivElement>(null)
   const entries = useMemo(() => process.slice().sort((a, b) => a.startedAt - b.startedAt), [process])
-  const turnStats = useMemo(() => latestTurnStats(entries), [entries])
   const running = entries.find((entry) => entry.status === 'running')
   const ended = !!session.state.ending
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -176,12 +155,6 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
           <div>
             <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100"><Icon name="scroll" size={16} className="text-violet-300" />推理过程</h2>
             <p className="mt-1 text-[11px] leading-5 text-slate-500">按发生顺序展示阶段；点击左侧节点或标题可收起整轮。失败调用会保留为独立条目，重试不会覆盖。发送给模型的输入、工具 Schema、模型思考、工具调用、模型回复分别是独立条目，默认折叠，展开可能剧透。</p>
-            {turnStats && (
-              <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-[10px] leading-5 text-slate-400">
-                本轮请求+输出 <span className="font-semibold text-slate-200">{turnStats.stats.total} 字符</span>
-                <span className="ml-1 text-slate-600">（消息 {turnStats.stats.request} · 工具Schema {turnStats.stats.tools} · 输出 {turnStats.stats.response}）</span>
-              </div>
-            )}
           </div>
           <button type="button" onClick={onClose} className="rounded-lg border border-slate-800 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">关闭</button>
         </header>
