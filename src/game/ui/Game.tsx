@@ -3,7 +3,6 @@ import { useGameStore } from '../store'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
-import { ConfirmDialog } from './ConfirmDialog'
 import type { PlayerView } from '../domain/views'
 
 const STEP_LABEL: Record<string, string> = {
@@ -114,13 +113,28 @@ export function AttitudeBadge({ attitude }: { attitude: string }) {
 function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; streamText: string }) {
   const history = useGameStore((s) => s.history)
   const replay = useGameStore((s) => s.replayLastOperation)
-  const regenerateOpening = useGameStore((s) => s.regenerateOpening)
   const canRegenerate = useGameStore((s) => !!s.lastOperation?.regenerate)
-  const [openingConfirmOpen, setOpeningConfirmOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const entryRefs = useRef(new Map<string, HTMLElement>())
   const stickRef = useRef(true)
   const [follow, setFollow] = useState(true)
+  const [turnNavOpen, setTurnNavOpen] = useState(false)
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
   const lastActionTurnId = [...history].reverse().find((entry) => entry.stepType === 'action')?.turnId ?? null
+  const actionEntries = history.filter((entry) => entry.stepType === 'action' && entry.playerInput)
+
+  function jumpToTurn(turnId: string): void {
+    const container = scrollRef.current
+    const node = entryRefs.current.get(turnId)
+    if (!container || !node) return
+    stickRef.current = false
+    setFollow(false)
+    const top = node.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 16
+    container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
+    setTurnNavOpen(false)
+    setActiveTurnId(turnId)
+    window.setTimeout(() => setActiveTurnId((current) => current === turnId ? null : current), 1600)
+  }
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
@@ -143,6 +157,39 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
           <span className="truncate text-[10px] text-slate-500">{view.premise.sceneName}</span>
         </div>
         <div className="flex shrink-0 items-center gap-2 text-[10px] text-slate-500">
+          {actionEntries.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                data-turn-nav
+                aria-expanded={turnNavOpen}
+                aria-label="我的发言记录"
+                onClick={() => setTurnNavOpen((value) => !value)}
+                className={cx('inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] transition', turnNavOpen ? 'border-amber-400/40 bg-amber-400/10 text-amber-200' : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200')}
+              >
+                <Icon name="scroll" size={11} />我的发言 {actionEntries.length}
+              </button>
+              {turnNavOpen && (
+                <div className="absolute right-0 top-full z-30 mt-1 w-72 overflow-hidden rounded-xl border border-slate-700 bg-slate-950/95 shadow-2xl backdrop-blur">
+                  <div className="border-b border-slate-800 px-3 py-2 text-[10px] text-slate-500">点击跳转到你的发言</div>
+                  <div className="max-h-72 overflow-y-auto p-1.5">
+                    {[...actionEntries].reverse().map((entry) => (
+                      <button
+                        key={entry.turnId}
+                        type="button"
+                        data-turn-nav-item
+                        onClick={() => jumpToTurn(entry.turnId)}
+                        className="block w-full rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/70"
+                      >
+                        <span className="text-[9px] tabular-nums text-amber-300/70">调查 #{entry.turnSeq}</span>
+                        <span className="mt-0.5 block truncate text-[11px] text-slate-300">{entry.playerInput}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <RiskBar risk={view.risk} maxRisk={view.maxRisk} />
           <span className="tabular-nums">第 {view.turnCount} 回合</span>
         </div>
@@ -153,18 +200,29 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
         )}
         <div className="space-y-6">
           {history.map((entry, index) => (
-            <article key={entry.turnId + index} className="relative pl-5">
+            <article
+              key={entry.turnId + index}
+              ref={(node) => {
+                if (node) entryRefs.current.set(entry.turnId, node)
+                else entryRefs.current.delete(entry.turnId)
+              }}
+              className={cx('relative rounded-xl pl-5 transition', activeTurnId === entry.turnId && 'bg-amber-400/5 ring-1 ring-amber-300/20')}
+            >
               <span className={cx('absolute left-0 top-1.5 h-2 w-2 rounded-full ring-2 ring-slate-950', entry.stepType === 'opening' ? 'bg-violet-400/80' : entry.stepType === 'reasoning' ? 'bg-sky-400/70' : 'bg-amber-400/70')} />
               <div className="mb-1.5 flex min-w-0 items-center gap-2 text-[10px] text-slate-500">
-                <span className={cx('shrink-0 font-semibold', entry.stepType === 'opening' ? 'text-violet-300/80' : 'text-amber-300/70')}>{STEP_LABEL[entry.stepType] ?? entry.stepType}{entry.stepType === 'action' ? ' #' + entry.turnSeq : ''}</span>
-                {entry.playerInput && <><span className="text-slate-600">·</span><span className="truncate text-slate-500">{entry.playerInput}</span></>}
+                <span className={cx('shrink-0 font-semibold', entry.stepType === 'opening' ? 'text-violet-300/80' : 'text-amber-300/70')}>{STEP_LABEL[entry.stepType] ?? entry.stepType}{entry.stepType === 'action' ? ' · 第 ' + entry.turnSeq + ' 回合' : ''}</span>
               </div>
-              {entry.narratorBody && <div className="cinema-story prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>}
-              {entry.stepType === 'opening' && !busy && !view.ending && (
-                <button type="button" onClick={() => setOpeningConfirmOpen(true)} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-500 transition hover:border-violet-400/40 hover:text-violet-200">
-                  <Icon name="refresh" size={11} />重写开场（新分支）
-                </button>
+              {entry.playerInput && (
+                <div className="mb-3 flex justify-end" data-story-user={entry.turnId}>
+                  <div className={cx('max-w-[88%] rounded-2xl border px-3.5 py-2.5 shadow-sm', entry.stepType === 'reasoning' ? 'border-sky-400/25 bg-sky-400/10' : 'border-amber-400/20 bg-amber-400/10')}>
+                    <div className={cx('mb-1 flex items-center justify-end gap-2 text-[9px] tracking-[0.12em]', entry.stepType === 'reasoning' ? 'text-sky-200/70' : 'text-amber-200/70')}>
+                      <span>{entry.stepType === 'reasoning' ? '你的推理' : '你'}</span>
+                    </div>
+                    <p className="whitespace-pre-wrap text-[13px] leading-6 text-slate-100/90">{entry.playerInput}</p>
+                  </div>
+                </div>
               )}
+              {entry.narratorBody && <div className="cinema-story prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>}
               {entry.turnId === lastActionTurnId && !busy && !view.ending && canRegenerate && (
                 <button type="button" onClick={() => { void replay('regenerate') }} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2 py-1 text-[10px] text-slate-500 transition hover:border-violet-400/40 hover:text-violet-200"><Icon name="refresh" size={11} />重新生成（新分支）</button>
               )}
@@ -180,15 +238,6 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
         </div>
       </div>
       {!follow && <button type="button" onClick={() => { stickRef.current = true; setFollow(true); const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight }} className="absolute bottom-3 right-3 z-10 rounded-full border border-amber-400/40 bg-slate-950/90 px-3 py-1.5 text-[11px] text-amber-200 shadow-lg backdrop-blur">↓ 回到最新</button>}
-      <ConfirmDialog
-        open={openingConfirmOpen}
-        title="重写开场？"
-        message="会从开场前新建一条分支重新生成开场，原分支完整保留。重写过程会作为新一轮追加在过程面板末尾。"
-        confirmLabel="重写开场"
-        tone="primary"
-        onConfirm={() => { setOpeningConfirmOpen(false); void regenerateOpening() }}
-        onCancel={() => setOpeningConfirmOpen(false)}
-      />
     </div>
   )
 }

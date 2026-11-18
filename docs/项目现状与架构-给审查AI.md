@@ -571,7 +571,7 @@ content/constraint-packs/
 - 大厅：开始新调查 / 继续上次。
 - 三份卷宗：题材、场景、人物钩子、初始异常。
 - 难度：简单 / 标准 / 困难；显示风险带，但不显示 AP。
-- 游戏三栏：调查卷宗（证据/笔记/疑点/人物）、故事流、现场（位置/警戒/在场人物）。
+- 游戏三栏：调查卷宗（证据/笔记/疑点/人物）、故事流、现场（位置/警戒/在场人物）。故事流里玩家输入是独立的右侧气泡，右上「我的发言」列出行动回合并可点击跳转；开场重写放在「当前案件时间线」的开场快照行，不再挂在正文流中间。
 - 底部 Dock：1–4 个纯文本选项 + 自由输入；推理、终局、当前案件时间线、复盘。
 - HUD：案件名、场景、难度、回合、过程、档案、设置。顶部「档案」是唯一案件/分支管理入口。
 - 终局：输入主张 + 勾选证据 -> 系统理解卡 -> 确认结算；返回修改不记失败。
@@ -612,7 +612,7 @@ content/constraint-packs/
 - 浏览器故障注入（`scripts/game-live-fault.ts`）：断网端点与模拟上游 500 均能显示错误、状态回滚、刷新后恢复 opening fixture，`ok=true`。
 - 浏览器面板 smoke（`scripts/game-live-panels.ts`）：过程面板、档案面板、当前案件时间线均可打开，`ok=true`（`screenshots/v4-live-panels-*`）；过程面板展开可见 system/历史/本轮消息、工具 Schema 与字符数。
 - 场景生成错误重试（`scripts/game-live-retry.ts`）：伪造模型只返回 2 个候选 → 错误横幅「重试」→ 第二次 3 个候选 → 场景选择，`ok=true`；生成中大厅卡片转圈/计时；换一批也在内容区显示进度卡；失败记录保留、重试新增条目；过程面板阶段节点可展开/收起，独立条目与调用元信息标注正确；scene_generate 只发 scene-protocol。
-- 生成进度/流式回归（`scripts/game-live-stream.ts`）：真相生成 → 审查 FAIL → 修正真相 → 审查 PASS → 写开场逐阶段实时推进；审查阶段过程面板已记录生成真相；写开场与行动回合正文流式上屏；`truthRecordedWhileReviewing=true`、`reviseRecorded=true`、`streamingBodyVisible=true`、`actionStreamingVisible=true`；HUD「大厅」确认返回后 `returnedLobby=true`、`hasContinue=true`；重写开场后 `openingRewriteVisible=true`、`openingRewriteProcessAppended=true`、`branchProcessRestored=true`（旧记录 + 新分支标记 + 新开场），档案分支列表 `archiveBranches=true`、`archiveBranchActions=true`（分支行继续/重命名/导出/删除，案件行不再有整案继续/导出；当前叶子分支删除后回退父分支；分支删除自动裁剪未引用 journal/state，档案显示本地占用）。
+- 生成进度/流式回归（`scripts/game-live-stream.ts`）：真相生成 → 审查 FAIL → 修正真相 → 审查 PASS → 写开场逐阶段实时推进；审查阶段过程面板已记录生成真相；写开场与行动回合正文流式上屏；`truthRecordedWhileReviewing=true`、`reviseRecorded=true`、`streamingBodyVisible=true`、`actionStreamingVisible=true`；HUD「大厅」确认返回后 `returnedLobby=true`、`hasContinue=true`；`storyUserBubble=true`、`turnNavPresent=true`、`turnNavItemCount=1`、`turnNavJumped=true`；重写开场入口改为时间线开场节点，重写后 `openingRewriteVisible=true`、`openingRewriteProcessAppended=true`、`branchProcessRestored=true`（旧记录 + 新分支标记 + 新开场），档案分支列表 `archiveBranches=true`、`archiveBranchActions=true`（分支行继续/重命名/导出/删除，案件行不再有整案继续/导出；当前叶子分支删除后回退父分支；分支删除自动裁剪未引用 journal/state，档案显示本地占用）。
 - 浏览器超时回滚（`scripts/game-live-timeout.ts`）：注入 700ms 超时，上游不返回 → 错误横幅含「超时」、turn 仍为 0、正文未落盘；恢复默认超时后「重试」正常提交第 1 回合，`ok=true`。
 - 浏览器 State-Sync 故障注入（`scripts/game-live-statesync.ts`）：主模型漏填 unlockedEvidenceIds 且 options 为空 → State-Sync 补登 ev-1 与选项；过程面板可见「同步状态」；刷新后证据/回合仍在，`ok=true`。
 - 浏览器取消（`scripts/game-live-cancel.ts`）：行动流式生成中点「取消」→ 错误含「已取消」、turn 仍为 0、正文未落盘；重试后正常进入第 1 回合，`ok=true`。

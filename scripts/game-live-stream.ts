@@ -256,14 +256,36 @@ try {
   const processLabels = await browser.evaluate<string>('document.body.innerText')
   const stagesRecorded = ['生成案件真相', '审查真相', '修正真相', '写开场'].every((label) => processLabels.includes(label))
   const turnRecorded = processLabels.includes('行动回合')
+  // 过程抽屉带全屏遮罩；用抽屉自己的「关闭」收起，再测故事流入口。
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "关闭"); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('!document.body.innerText.includes("推理过程")'), 5_000, '等待过程抽屉关闭')
+  await sleep(300)
 
-  // 重写开场：新分支，过程面板保留旧记录并在末尾追加新一轮。
+  // 玩家发言必须独立成块，且右侧提供按回合跳转的入口。
+  const storyUserBubble = await browser.evaluate<boolean>('!!document.querySelector("[data-story-user]")')
+  const turnNavPresent = await browser.evaluate<boolean>('!!document.querySelector("[data-turn-nav]")')
+  await browser.shoot(join(outDir, '03a-before-nav.png'))
+  if (turnNavPresent) await browser.click('[data-turn-nav]')
+  await sleep(800)
+  await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector("[data-turn-nav-item]")'), 5_000, '等待发言跳转列表')
+  const turnNavItemCount = await browser.evaluate<number>('document.querySelectorAll("[data-turn-nav-item]").length')
+  await browser.shoot(join(outDir, '03a-story-nav-open.png'))
+  await browser.evaluate<boolean>('(() => { const item = document.querySelector("[data-turn-nav-item]"); if (!item) return false; item.click(); return true })()')
+  await sleep(400)
+  const turnNavJumped = await browser.evaluate<boolean>('!document.querySelector("[data-turn-nav-item]") && document.body.innerText.includes("回到最新")')
+  await browser.shoot(join(outDir, '03a-story-user-and-nav.png'))
+
+  // 重写开场：入口在「时间线」的开场节点，不再挂在正文流中间。
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "时间线"); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("当前案件时间线")'), 5_000, '等待时间线')
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").includes("重写开场（新分支）")); if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("重写开场？")'), 10_000, '等待重写开场确认')
   await browser.evaluate<boolean>(`(() => { const dialog = document.querySelector('[aria-label="重写开场？"]'); const b = dialog && [...dialog.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "重写开场"); if (!b) return false; b.click(); return true })()`)
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")'), 20_000, '等待新开场生成')
   await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]') && document.body.innerText.includes("蓝漆")`), 20_000, '等待新开场提交')
   const openingRewriteVisible = await browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")')
+  await browser.click('button[title*="推理过程"]')
+  await waitFor(async () => browser.evaluate<boolean>(`[...document.querySelectorAll("aside")].some((item) => (item.innerText || "").includes("推理过程") && (item.innerText || "").includes("新分支"))`), 5_000, '等待重写后的过程面板')
   const rewriteProcessText = await browser.evaluate<string>(`(() => { const asides = [...document.querySelectorAll("aside")]; const panel = asides.find((item) => (item.innerText || "").includes("推理过程")); return panel ? panel.innerText : "" })()`)
   const openingRewriteProcessAppended = rewriteProcessText.includes('新分支：') && rewriteProcessText.includes('开场分支') && rewriteProcessText.includes('生成案件真相') && rewriteProcessText.includes('写开场')
   await browser.shoot(join(outDir, '03b-opening-rewrite.png'))
@@ -345,6 +367,10 @@ try {
     actionFullVisible,
     stagesRecorded,
     turnRecorded,
+    storyUserBubble,
+    turnNavPresent,
+    turnNavItemCount,
+    turnNavJumped,
     openingRewriteVisible,
     openingRewriteProcessAppended,
     branchProcessRestored,
@@ -358,7 +384,7 @@ try {
     hasContinue,
     shots: outDir,
   }, null, 2))
-  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !indexedCaseStore || !returnedLobby || !hasContinue || !archiveBranches || !archiveBranchActions || !archiveCollapses || !checkpointCollapses || !timelineCollapses) process.exit(1)
+  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !storyUserBubble || !turnNavPresent || turnNavItemCount < 1 || !turnNavJumped || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !indexedCaseStore || !returnedLobby || !hasContinue || !archiveBranches || !archiveBranchActions || !archiveCollapses || !checkpointCollapses || !timelineCollapses) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

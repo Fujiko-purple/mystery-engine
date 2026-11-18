@@ -111,7 +111,9 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   const session = useGameStore((s) => s.session)
   const branch = useGameStore((s) => s.branch)
   const switchBranch = useGameStore((s) => s.switchBranch)
+  const regenerateOpening = useGameStore((s) => s.regenerateOpening)
   const [selected, setSelected] = useState<string | null>(null)
+  const [openingRewriteOpen, setOpeningRewriteOpen] = useState(false)
   const [pendingBranch, setPendingBranch] = useState<{ turnId: string; title: string } | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(true)
   const caseId = session.caseInstanceId
@@ -175,7 +177,12 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
                       <span className="mt-0.5 block text-[9px] tabular-nums text-slate-600">turnId {item.turnId} · 证据 {Object.keys(item.gameState.discoveredEvidence).length}</span>
                       <span className="mt-1 inline-flex items-center gap-1 text-[9px] text-violet-300/80">{selected === item.turnId ? '▴ 收起正文' : '▾ 查看正文'}</span>
                     </button>
-                    <button type="button" onClick={() => setPendingBranch({ turnId: item.turnId, title: forkTitleFor(item) })} className="shrink-0 self-center rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 hover:bg-violet-500/10">从这里分支</button>
+                    <div className="flex shrink-0 flex-col justify-center gap-1 pr-2">
+                      <button type="button" onClick={() => setPendingBranch({ turnId: item.turnId, title: forkTitleFor(item) })} className="rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 hover:bg-violet-500/10">从这里分支</button>
+                      {item.stepType === 'opening' && (
+                        <button type="button" onClick={() => setOpeningRewriteOpen(true)} className="rounded-md border border-slate-600 px-2 py-1 text-[10px] text-slate-400 hover:border-violet-400/40 hover:text-violet-200">重写开场（新分支）</button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -186,6 +193,15 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={openingRewriteOpen}
+        title="重写开场？"
+        message="会从当前分支的开场前新建一条分支并重新生成开场；当前分支和后续回合完整保留，重写过程会追加到过程面板。"
+        confirmLabel="重写开场"
+        tone="primary"
+        onConfirm={() => { setOpeningRewriteOpen(false); onClose(); void regenerateOpening() }}
+        onCancel={() => setOpeningRewriteOpen(false)}
+      />
       <ConfirmDialog
         open={Boolean(pendingBranch)}
         title="新建分支"

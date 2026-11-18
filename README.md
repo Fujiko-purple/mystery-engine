@@ -106,7 +106,7 @@ npm run build
 - npm test：15 个测试脚本，1181 条断言通过 / 0 失败。
 - npm run build：主包 479.82 KB（低于 500 KB 警告线）；ProcessPanel / ArchiveModal / Modals / SettingsModal 独立拆包。
 - 真实模型已通过：完整生成 → 5 回合 → win → 后日谈；0 NPC 日常 win；连续鲁莽 social_fail；错误主张「结论有误」；单 NPC 激怒后转物证。
-- 浏览器已通过：过程面板（含程序校验节点）/阶段实时进度/流式正文/失败重试/档案/时间线/分支管理/IndexedDB/开场重写；断网/500/超时回滚；State-Sync 漏调与漏填；分支导出 → 清库 → 导入 → 刷新继续。
+- 浏览器已通过：过程面板（含程序校验节点）/阶段实时进度/流式正文/失败重试/档案/时间线/分支管理/IndexedDB/开场重写（时间线开场节点）；故事流玩家发言独立气泡、右上「我的发言」按回合跳转；断网/500/超时回滚；State-Sync 漏调与漏填；分支导出 → 清库 → 导入 → 刷新继续。
 - 长局已签收：真实模型 25 回合 + Turn 3 分支 PASS（25 回合、26 条 transcript、23 个 checkpoint、state 28.9KB，父分支不变）；真实模型推理复盘 PASS（过程面板可见程序校验）。
 
 浏览器回归（需要先启动 npm run dev -- --host 127.0.0.1 --port 5199）：
