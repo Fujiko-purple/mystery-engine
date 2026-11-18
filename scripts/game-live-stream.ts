@@ -313,11 +313,12 @@ try {
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("继续此分支")'), 5_000, '等待重新展开分支')
   await browser.evaluate<boolean>('(() => { const buttons = [...document.querySelectorAll("button")].filter((x) => (x.textContent || "").trim() === "继续此分支"); const b = buttons[buttons.length - 1]; if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 10_000, '等待进入分支')
+  await waitFor(async () => browser.evaluate<boolean>('!document.body.innerText.includes("案件档案")'), 5_000, '等待档案关闭')
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "分支"); if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("时间线分支")'), 10_000, '等待时间线分支')
-  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => x.getAttribute("aria-expanded") === "true" && (x.textContent || "").includes("开场分支")); if (!b) return false; b.click(); return true })()')
-  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("当前分支详情已收起")'), 5_000, '等待时间线分支详情收起')
-  const timelineCollapses = await browser.evaluate<boolean>('document.body.innerText.includes("当前分支详情已收起")')
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").includes("收起详情")); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("展开详情") && !document.body.innerText.includes("当前分支详情已收起")'), 5_000, '等待时间线分支详情收起')
+  const timelineCollapses = await browser.evaluate<boolean>('document.body.innerText.includes("展开详情")')
   await browser.shoot(join(outDir, '06-timeline-collapsed.png'))
   console.log(JSON.stringify({
     calls,
