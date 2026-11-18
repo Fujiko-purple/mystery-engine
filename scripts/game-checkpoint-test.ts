@@ -527,6 +527,8 @@ function storeSection(): void {
 
   const early = store.forkBranch(instance, 'case-turn-1', 'run-early', '早分叉')
   check('任意 checkpoint fork:opening 处只有 1 条', early.checkpoints.length === 1 && early.transcript.length === 1)
+  store.renameBranch(instance, early.branchId, '早分叉改名')
+  check('分支重命名', store.listBranches(instance).find((item) => item.branchId === early.branchId)?.title === '早分叉改名')
 
   const grand = store.forkBranch(instance, 'case-child-turn-2', 'run-grand', '孙分支')
   check('孙分支:父分支链正确', grand.parentBranchId === child.branchId && grand.forkFromTurnId === 'case-child-turn-2')
@@ -553,9 +555,18 @@ function storeSection(): void {
 
   const deleted = store.deleteBranch(instance, early.branchId)
   check('删除叶子分支', !deleted.branches[early.branchId] && store.listBranches(instance).every((item) => item.branchId !== early.branchId))
+  const s3 = { ...s0, turnCount: 2, risk: 0, lastText: '' }
+  store.appendCheckpoint(
+    instance,
+    grand.branchId,
+    checkpointFor('case-grand-turn-3', 'action', 2, s3, 'case-child-turn-2', '孙分支继续'),
+    transcriptEntry('case-grand-turn-3', 'action', '继续追查', '孙分支独有的正文'),
+  )
+  const journalBeforeDelete = store.getJournal(instance.caseInstanceId).length
   store.switchBranch(instance, grand.branchId)
   const deletedActive = store.deleteBranch(instance, grand.branchId)
   check('删除当前叶子分支后回退父分支', !deletedActive.branches[grand.branchId] && deletedActive.activeBranchId === child.branchId)
+  check('删除分支后清理未引用日志', store.getJournal(instance.caseInstanceId).length < journalBeforeDelete)
   let deleteParent: unknown
   try {
     store.deleteBranch(instance, root.branchId)

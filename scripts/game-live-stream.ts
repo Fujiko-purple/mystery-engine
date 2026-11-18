@@ -298,8 +298,9 @@ try {
     const buttons = [...document.querySelectorAll('button')]
     const exports = buttons.filter((b) => (b.textContent || '').trim() === '导出').length
     const deletes = buttons.filter((b) => (b.textContent || '').trim() === '删除').length
+    const renames = buttons.filter((b) => (b.textContent || '').trim() === '重命名').length
     const caseContinue = buttons.some((b) => (b.textContent || '').trim() === '继续')
-    return exports >= 2 && deletes >= 2 && !caseContinue
+    return exports >= 2 && deletes >= 2 && renames >= 2 && !caseContinue
   })()`)
   await browser.shoot(join(outDir, '05-archive-branches.png'))
   console.log(JSON.stringify({

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Background } from './Background'
 import { useShellStore } from './shell-store'
 import { useV4Store } from '../store'
@@ -7,8 +7,10 @@ import { loadPromptContentFiles } from '../runtime/prompt-content'
 import { Lobby, SceneSelect, DifficultySelect } from './Screens'
 import { Game } from './Game'
 import { Hud, ErrorBanner } from './Hud'
-import { VerdictModal, ReasoningModal, TimelineModal, ArchiveModal, EndingModal, RunLogModal } from './Modals'
+import { VerdictModal, ReasoningModal, TimelineModal, EndingModal, RunLogModal } from './Modals'
 import { ProcessPanel } from './ProcessPanel'
+
+const ArchiveModal = lazy(() => import('./ArchiveModal').then((module) => ({ default: module.ArchiveModal })))
 
 export function App() {
   const phase = useV4Store((s) => s.session.state.phase)
@@ -57,7 +59,9 @@ export function App() {
       <ReasoningModal open={reasoningOpen} onClose={() => setReasoningOpen(false)} />
       <VerdictModal open={verdictOpen} onClose={() => setVerdictOpen(false)} />
       <TimelineModal open={timelineOpen} onClose={() => setTimelineOpen(false)} />
-      <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
+      <Suspense fallback={null}>
+        <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
+      </Suspense>
       <RunLogModal open={logOpen} onClose={() => setLogOpen(false)} />
       <ProcessPanel open={processOpen} onClose={() => setProcessOpen(false)} />
       <EndingModal open={endingOpen && phase === 'ended'} onClose={() => setEndingOpen(false)} onTimeline={() => setTimelineOpen(true)} />

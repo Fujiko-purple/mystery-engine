@@ -1,0 +1,131 @@
+import { useRef, useState } from 'react'
+import { useV4Store } from '../store'
+import { ModalFrame } from '../../ui/ModalFrame'
+import { Icon } from '../../ui/Icon'
+import { ConfirmDialog } from './ConfirmDialog'
+
+const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '调查中断', abandoned: '已放弃' }
+
+export function ArchiveModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const session = useV4Store((s) => s.session)
+  const loadCase = useV4Store((s) => s.loadCase)
+  const recordArchive = useV4Store((s) => s.recordArchive)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [, setRefresh] = useState(0)
+  const [expandedCase, setExpandedCase] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branchId: string; title: string } | null>(null)
+  const [renaming, setRenaming] = useState<{ caseId: string; branchId: string; value: string } | null>(null)
+  const [storageNote, setStorageNote] = useState('')
+  const cases = session.store.listCases()
+  const storageKb = Math.round(session.store.getStorageBytes() / 1024)
+  function saveRename() {
+    if (!renaming) return
+    try {
+      session.store.renameBranch(renaming.caseId, renaming.branchId, renaming.value)
+      setRenaming(null)
+      setRefresh((n) => n + 1)
+    } catch (error) {
+      alert('重命名失败：' + (error instanceof Error ? error.message : String(error)))
+    }
+  }
+  return (
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
+      <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
+        <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="archive" size={16} />案件档案</h3><p className="mt-1 text-[11px] text-slate-500">本机保存的案件与分支；可导出 JSON 携带到另一台机器。本地约 {storageKb} KB{storageKb > 3500 ? ' · 接近浏览器上限，建议导出后删除旧分支' : ''}</p>{storageNote && <p className="mt-0.5 text-[10px] text-emerald-300/80">{storageNote}</p>}</div>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => { const result = session.store.compactAll(); setRefresh((n) => n + 1); setStorageNote(result.before > result.after ? '已清理 ' + Math.max(0, Math.round((result.before - result.after) / 1024)) + ' KB 未引用记录' : '没有可清理的未引用记录') }} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-400 hover:text-slate-200" title="清理已删除分支留下的未引用 journal / state 槽位">清理</button>
+          <label className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-400 hover:text-slate-200">导入<input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={async (event) => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; try { const parsed = JSON.parse(await file.text()); session.store.importCase(parsed); setRefresh((n) => n + 1) } catch (error) { alert('导入失败：' + (error instanceof Error ? error.message : String(error))) } }} /></label>
+          <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {cases.length === 0 ? <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">还没有已保存的案件。</p> : (
+          <ul className="space-y-2">{cases.map((item) => {
+            const instance = session.store.getCase(item.caseInstanceId)
+            const branches = session.store.listBranches(item.caseInstanceId)
+            const expanded = expandedCase === item.caseInstanceId
+            return (
+              <li key={item.caseInstanceId} className="rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div><div className="text-sm text-slate-200">{item.caseName}</div><div className="mt-0.5 text-[10px] text-slate-500">{item.caseType} · {new Date(item.createdAt).toLocaleString('zh-CN')} · {branches.length} 条分支</div></div>
+                  <div className="flex items-center gap-1.5">
+                    <button type="button" onClick={() => setExpandedCase(expanded ? null : item.caseInstanceId)} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">{expanded ? '收起分支' : '查看分支'}</button>
+                  </div>
+                </div>
+                {expanded && (
+                  <div className="mt-2 space-y-1.5 border-t border-slate-800/70 pt-2">
+                    {branches.map((branch, index) => {
+                      const checkpoints = session.store.getCheckpoints(item.caseInstanceId, branch.branchId).length
+                      const active = branch.branchId === instance?.activeBranchId
+                      const hasChildren = branches.some((child) => child.parentBranchId === branch.branchId)
+                      const canDelete = branches.length > 1 && !hasChildren
+                      const isRenaming = renaming?.caseId === item.caseInstanceId && renaming.branchId === branch.branchId
+                      return (
+                        <div key={branch.branchId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/70 bg-slate-900/30 px-2.5 py-1.5">
+                          <div className="min-w-0 flex-1">
+                            {isRenaming ? (
+                              <input
+                                autoFocus
+                                value={renaming.value}
+                                onChange={(event) => setRenaming({ ...renaming, value: event.target.value })}
+                                onKeyDown={(event) => { if (event.key === 'Enter') saveRename(); if (event.key === 'Escape') setRenaming(null) }}
+                                className="w-full rounded-md border border-violet-500/40 bg-slate-950 px-2 py-1 text-[11px] text-slate-200 outline-none focus:border-violet-400"
+                              />
+                            ) : (
+                              <div className="flex items-center gap-1.5 text-[11px] text-slate-300">
+                                {active && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
+                                <span className="truncate">{branch.title || (index === 0 ? '原始分支' : '分支 ' + (index + 1))}</span>
+                                {active && <span className="text-[9px] text-emerald-300">当前</span>}
+                              </div>
+                            )}
+                            <div className="mt-0.5 text-[9px] text-slate-600">
+                              {BRANCH_STATUS_LABEL[branch.status] ?? branch.status} · {checkpoints} 个快照 · {branch.forkFromTurnId ? '从历史节点分支' : branch.parentBranchId ? '从开场前分支' : '根分支'}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {isRenaming ? (
+                              <>
+                                <button type="button" onClick={saveRename} className="rounded-md bg-violet-600 px-2 py-1 text-[10px] text-white hover:bg-violet-500">保存</button>
+                                <button type="button" onClick={() => setRenaming(null)} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">取消</button>
+                              </>
+                            ) : (
+                              <>
+                                <button type="button" onClick={() => { loadCase(item.caseInstanceId, branch.branchId); onClose() }} className="rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-200 hover:bg-violet-500/10">继续此分支</button>
+                                <button type="button" onClick={() => setRenaming({ caseId: item.caseInstanceId, branchId: branch.branchId, value: branch.title || item.caseName })} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">重命名</button>
+                                <button type="button" onClick={() => { const json = session.store.exportBranchJson(item.caseInstanceId, branch.branchId); recordArchive(branch.title || item.caseName, { caseInstanceId: item.caseInstanceId, branchId: branch.branchId }); const blob = new Blob([json], { type: 'application/json;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (branch.title || item.caseName).replace(/[\\/:*?"<>|]/g, '_') + '.json'; a.click(); URL.revokeObjectURL(a.href) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
+                                <button type="button" disabled={!canDelete} title={hasChildren ? '先删除子分支' : branches.length <= 1 ? '最后一个分支不能删除' : active ? '删除当前分支并回到父分支' : '删除该分支'} onClick={() => setPendingDelete({ caseId: item.caseInstanceId, caseName: item.caseName, branchId: branch.branchId, title: branch.title || item.caseName })} className="rounded-md border border-red-500/30 px-2 py-1 text-[10px] text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-30">删除</button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </li>
+            )
+          })}</ul>
+        )}
+      </div>
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="删除分支？"
+        message={pendingDelete ? '「' + pendingDelete.title + '」及其快照会从档案中移除；案件和其他分支保留。此操作不可撤销。' : ''}
+        confirmLabel="删除分支"
+        onConfirm={() => {
+          if (!pendingDelete) return
+          try {
+            const deletingActive = pendingDelete.branchId === session.branchId
+            session.store.deleteBranch(pendingDelete.caseId, pendingDelete.branchId)
+            if (deletingActive) loadCase(pendingDelete.caseId)
+            setRefresh((n) => n + 1)
+            setPendingDelete(null)
+          } catch (error) {
+            alert('删除失败：' + (error instanceof Error ? error.message : String(error)))
+          }
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
+    </ModalFrame>
+  )
+}

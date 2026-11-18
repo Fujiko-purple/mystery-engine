@@ -715,6 +715,77 @@ export class CaseStore {
     }
   }
 
+  /** 当前案件库的粗略字符体积；用于档案页提醒本地存储压力。 */
+  getStorageBytes(): number {
+    let total = 0
+    for (const record of this.records.values()) total += JSON.stringify(serializeRecord(record)).length
+    return total
+  }
+
+  /** 清理所有案件里不再被任何分支/checkpoint 引用的 journal / state 槽位。 */
+  compactAll(): { before: number; after: number } {
+    const before = this.getStorageBytes()
+    for (const record of this.records.values()) this.compactRecord(record)
+    this.persist()
+    return { before, after: this.getStorageBytes() }
+  }
+
+  private compactRecord(record: CaseRecord): void {
+    const usedJournal = new Set<number>()
+    for (const seqs of Object.values(record.branchSeqs)) {
+      for (const seq of seqs) usedJournal.add(seq)
+    }
+    const usedState = new Set<number>()
+    for (const branch of Object.values(record.instance.branches)) {
+      for (const checkpoint of branch.checkpoints) {
+        if (checkpoint.journalSeq !== undefined) usedJournal.add(checkpoint.journalSeq)
+        if (checkpoint.stateSeq !== undefined) usedState.add(checkpoint.stateSeq)
+      }
+    }
+    if (usedJournal.size === record.journal.length && usedState.size === record.stateJournal.length) return
+
+    const journalMap = new Map<number, number>()
+    const journal: TranscriptEntry[] = []
+    for (let index = 0; index < record.journal.length; index++) {
+      if (!usedJournal.has(index)) continue
+      journalMap.set(index, journal.length)
+      journal.push(record.journal[index])
+    }
+    const stateMap = new Map<number, number>()
+    const stateJournal: GameState[] = []
+    for (let index = 0; index < record.stateJournal.length; index++) {
+      if (!usedState.has(index)) continue
+      stateMap.set(index, stateJournal.length)
+      stateJournal.push(record.stateJournal[index])
+    }
+
+    for (const branch of Object.values(record.instance.branches)) {
+      const seqs = (record.branchSeqs[branch.branchId] ?? [])
+        .map((seq) => journalMap.get(seq))
+        .filter((seq): seq is number => seq !== undefined)
+      record.branchSeqs[branch.branchId] = seqs
+      branch.transcript = seqs.map((seq) => journal[seq])
+      for (const checkpoint of branch.checkpoints) {
+        if (checkpoint.journalSeq !== undefined) {
+          const mapped = journalMap.get(checkpoint.journalSeq)
+          if (mapped !== undefined) checkpoint.journalSeq = mapped
+        }
+        if (checkpoint.stateSeq !== undefined) {
+          const mapped = stateMap.get(checkpoint.stateSeq)
+          if (mapped !== undefined) checkpoint.stateSeq = mapped
+        }
+      }
+    }
+
+    record.journal = journal
+    record.stateJournal = stateJournal
+    record.stateIndex = new Map()
+    stateJournal.forEach((state, index) => {
+      const key = stateKey(state)
+      if (!record.stateIndex.has(key)) record.stateIndex.set(key, index)
+    })
+  }
+
   /* ---------------- 写 ---------------- */
 
   /** 建案：一案一实例，根分支持有首个 Run */ 
@@ -1011,6 +1082,30 @@ export class CaseStore {
     delete instance.branches[branchId]
     delete record.branchSeqs[branchId]
     delete record.titles[branchId]
+    this.compactRecord(record)
+    this.persist()
+    return instance
+  }
+
+  /** 重命名分支；保留唯一性，避免档案里出现重名。 */
+  renameBranch(handle: CaseHandle, branchId: string, title: string): CaseInstance {
+    const record = this.resolve(handle)
+    const instance = record.instance
+    this.branchOf(record, branchId)
+    const desired = title.trim()
+    if (!desired) throw new StoreError('invalid_payload', '分支名不能为空')
+    const used = new Set(
+      Object.values(instance.branches)
+        .filter((item) => item.branchId !== branchId)
+        .map((item) => record.titles[item.branchId] ?? ''),
+    )
+    let next = desired
+    let ordinal = 2
+    while (used.has(next)) {
+      next = desired + ' ' + ordinal
+      ordinal++
+    }
+    record.titles[branchId] = next
     this.persist()
     return instance
   }
