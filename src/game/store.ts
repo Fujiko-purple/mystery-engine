@@ -113,6 +113,10 @@ interface StoreState {
   act(text: string): Promise<void>
   /** 从上一回合前的检查点分叉，并用同一玩家输入重新生成；旧分支保留。 */
   regenerateLastTurn(): Promise<void>
+  /** 从指定行动回合前的检查点分叉，并用该回合玩家输入重新生成；旧分支保留。 */
+  regenerateTurn(turnId: string): Promise<void>
+  /** 从指定推理复盘前的检查点分叉，并用同一假说重新生成；旧分支保留。 */
+  regenerateReasoning(turnId: string): Promise<void>
   /** 统一入口：按最近一次操作重试或重新生成。 */
   replayLastOperation(mode: 'retry' | 'regenerate'): Promise<void>
   submitHypothesis(text: string): Promise<void>
@@ -593,32 +597,73 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     async regenerateLastTurn() {
+      const last = [...get().session.transcript].reverse().find((entry) => entry.stepType === 'action') ?? null
+      if (!last) {
+        set({ error: '还没有可重新生成的行动回合' })
+        return
+      }
+      await get().regenerateTurn(last.turnId)
+    },
+
+    async regenerateTurn(turnId) {
       const session = get().session
       if (get().busy) return
       if (session.state.ending) {
         set({ error: '本局已经结束，不能重新生成' })
         return
       }
-      const last = [...session.transcript].reverse().find((entry) => entry.stepType === 'action') ?? null
-      if (!last) {
-        set({ error: '还没有可重新生成的行动回合' })
+      const entry = session.transcript.find((item) => item.turnId === turnId && item.stepType === 'action') ?? null
+      if (!entry) {
+        set({ error: '找不到要重新生成的行动回合' })
         return
       }
-      const index = session.checkpoints.findIndex((checkpoint) => checkpoint.turnId === last.turnId)
+      const index = session.checkpoints.findIndex((checkpoint) => checkpoint.turnId === turnId)
       const before = index > 0 ? session.checkpoints[index - 1] : null
       if (!before) {
         set({ error: '缺少可回溯的检查点，无法重新生成' })
         return
       }
       try {
-        const lastCheckpoint = session.checkpoints[index]
+        const branchCheckpoint = session.checkpoints[index]
         const branches = session.store.listBranches(session.caseInstanceId!)
         const parentTitle = branches.find((item) => item.branchId === session.branchId)?.title || session.blueprint?.caseName || '案件'
-        const title = parentTitle + ' · 第' + (lastCheckpoint?.turnNumber ?? last.turnSeq) + '轮正文分支'
+        const title = parentTitle + ' · 第' + (branchCheckpoint?.turnNumber ?? entry.turnSeq) + '轮正文分支'
         const branched = branchFromCheckpoint(session, before.turnId, title)
         persistJournal(branched)
         set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false })
-        await get().act(last.playerInput)
+        await get().act(entry.playerInput)
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
+    },
+
+    async regenerateReasoning(turnId) {
+      const session = get().session
+      if (get().busy) return
+      if (session.state.ending) {
+        set({ error: '本局已经结束，不能重新生成' })
+        return
+      }
+      const entry = session.transcript.find((item) => item.turnId === turnId && item.stepType === 'reasoning') ?? null
+      if (!entry) {
+        set({ error: '找不到要重新生成的推理复盘' })
+        return
+      }
+      const index = session.checkpoints.findIndex((checkpoint) => checkpoint.turnId === turnId)
+      const before = index > 0 ? session.checkpoints[index - 1] : null
+      if (!before) {
+        set({ error: '缺少可回溯的检查点，无法重新生成' })
+        return
+      }
+      try {
+        const branchCheckpoint = session.checkpoints[index]
+        const branches = session.store.listBranches(session.caseInstanceId!)
+        const parentTitle = branches.find((item) => item.branchId === session.branchId)?.title || session.blueprint?.caseName || '案件'
+        const title = parentTitle + ' · 第' + (branchCheckpoint?.turnNumber ?? entry.turnSeq) + '轮推理分支'
+        const branched = branchFromCheckpoint(session, before.turnId, title)
+        persistJournal(branched)
+        set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false })
+        await get().submitHypothesis(entry.playerInput)
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }

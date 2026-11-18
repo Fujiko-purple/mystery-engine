@@ -6,7 +6,6 @@ import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { buildRunJournal, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
 import { StageTraceDetails, processEntryFromCall } from './ProcessTraceDetails'
-import { ConfirmDialog } from './ConfirmDialog'
 import { shortBranchId } from './branch-display'
 
 const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '调查中断', abandoned: '已放弃' }
@@ -109,22 +108,14 @@ export function ReasoningModal({ open, onClose }: { open: boolean; onClose: () =
 
 export function TimelineModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const session = useGameStore((s) => s.session)
-  const branch = useGameStore((s) => s.branch)
   const switchBranch = useGameStore((s) => s.switchBranch)
-  const regenerateOpening = useGameStore((s) => s.regenerateOpening)
   const [selected, setSelected] = useState<string | null>(null)
-  const [openingRewriteOpen, setOpeningRewriteOpen] = useState(false)
-  const [pendingBranch, setPendingBranch] = useState<{ turnId: string; title: string } | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(true)
   const caseId = session.caseInstanceId
   const instance = caseId ? session.store.getCase(caseId) : null
   const branches = caseId ? session.store.listBranches(caseId) : []
   const journal = caseId ? session.store.getJournal(caseId) : []
   const checkpoints = caseId && session.branchId ? session.store.getCheckpoints(caseId, session.branchId) : session.checkpoints
-  const selectedEntry = selected ? journal.find((item) => item.turnId === selected) : null
-  const currentBranchTitle = branches.find((item) => item.branchId === session.branchId)?.title || session.blueprint?.caseName || '案件'
-  const forkTitleFor = (item: { stepType: string; turnNumber: number }): string =>
-    currentBranchTitle + ' · ' + (item.stepType === 'opening' ? '开场分支' : '第' + item.turnNumber + '轮正文分支')
   return (
     <ModalFrame open={open} onClose={onClose} cardClass="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
@@ -140,6 +131,7 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
                 <button
                   key={item.branchId}
                   type="button"
+                  data-branch-chip
                   title={item.branchId}
                   aria-expanded={active ? detailsOpen : undefined}
                   onClick={() => {
@@ -165,52 +157,48 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
               </button>
             </div>
             {detailsOpen && (
-            <>
-            <section className="rounded-xl border border-slate-800 bg-slate-950/40">
-              <div className="space-y-1.5 p-3">
-                {checkpoints.map((item) => (
-                  <div key={item.turnId} className="flex items-stretch gap-2 rounded-lg border border-slate-800/70 bg-slate-900/30">
-                    <button type="button" onClick={() => setSelected((current) => current === item.turnId ? null : item.turnId)} className="min-w-0 flex-1 px-3 py-2 text-left">
-                      <span className="text-xs text-slate-300">{item.stepType === 'opening' ? '开场' : item.stepType === 'action' ? '第 ' + item.turnNumber + ' 回合' : item.stepType === 'reasoning' ? '推理复盘' : '结局'}</span>
-                      <span className="ml-2 text-[10px] text-slate-600">{new Date(item.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
-                      <span className="mt-0.5 block truncate text-[10px] text-slate-500">{item.actionSummary || '无摘要'}</span>
-                      <span className="mt-0.5 block text-[9px] tabular-nums text-slate-600">turnId {item.turnId} · 证据 {Object.keys(item.gameState.discoveredEvidence).length}</span>
-                      <span className="mt-1 inline-flex items-center gap-1 text-[9px] text-violet-300/80">{selected === item.turnId ? '▴ 收起正文' : '▾ 查看正文'}</span>
-                    </button>
-                    <div className="flex shrink-0 flex-col justify-center gap-1 pr-2">
-                      <button type="button" onClick={() => setPendingBranch({ turnId: item.turnId, title: forkTitleFor(item) })} className="rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 hover:bg-violet-500/10">从这里分支</button>
-                      {item.stepType === 'opening' && (
-                        <button type="button" onClick={() => setOpeningRewriteOpen(true)} className="rounded-md border border-slate-600 px-2 py-1 text-[10px] text-slate-400 hover:border-violet-400/40 hover:text-violet-200">重写开场（新分支）</button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-            {selectedEntry && <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3"><div className="text-[10px] text-amber-200">唯一记录 · {selectedEntry.turnId}</div><div className="mt-2 whitespace-pre-wrap text-xs leading-6 text-slate-400">{selectedEntry.playerInput}</div><div className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{selectedEntry.narratorBody}</div></div>}
-            </>
+              <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40">
+                <div className="divide-y divide-slate-800/80">
+                  {checkpoints.map((item) => {
+                    const entry = journal.find((record) => record.turnId === item.turnId) ?? null
+                    const isOpen = selected === item.turnId
+                    return (
+                      <div key={item.turnId} className="bg-slate-900/30">
+                        <button
+                          type="button"
+                          data-timeline-checkpoint
+                          onClick={() => setSelected((current) => current === item.turnId ? null : item.turnId)}
+                          aria-expanded={isOpen}
+                          className="flex w-full items-start gap-3 px-3 py-2.5 text-left transition hover:bg-slate-900/70"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="text-xs text-slate-300">{item.stepType === 'opening' ? '开场' : item.stepType === 'action' ? '第 ' + item.turnNumber + ' 回合' : item.stepType === 'reasoning' ? '推理复盘' : '结局'}</span>
+                            <span className="ml-2 text-[10px] text-slate-600">{new Date(item.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
+                            <span className="mt-0.5 block truncate text-[10px] text-slate-500">{item.actionSummary || '无摘要'}</span>
+                            <span className="mt-0.5 block text-[9px] tabular-nums text-slate-600">turnId {item.turnId} · 证据 {Object.keys(item.gameState.discoveredEvidence).length}</span>
+                          </div>
+                          <span className="shrink-0 pt-0.5 text-[9px] text-slate-600">{isOpen ? '▴ 收起正文' : '▾ 查看正文'}</span>
+                        </button>
+                        {isOpen && (
+                          <div data-timeline-detail className="border-t border-slate-800/80 bg-slate-950/30 px-3 py-3">
+                            {entry ? (
+                              <>
+                                <div className="text-[10px] text-amber-200">唯一记录 · {entry.turnId}</div>
+                                {entry.playerInput && <div className="mt-2 whitespace-pre-wrap text-xs leading-6 text-slate-400"><span className="text-slate-600">玩家：</span>{entry.playerInput}</div>}
+                                <div className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{entry.narratorBody}</div>
+                              </>
+                            ) : <div className="text-[11px] text-slate-500">这条快照没有对应的正文记录。</div>}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
             )}
           </div>
         )}
       </div>
-      <ConfirmDialog
-        open={openingRewriteOpen}
-        title="重写开场？"
-        message="会从当前分支的开场前新建一条分支并重新生成开场；当前分支和后续回合完整保留，重写过程会追加到过程面板。"
-        confirmLabel="重写开场"
-        tone="primary"
-        onConfirm={() => { setOpeningRewriteOpen(false); onClose(); void regenerateOpening() }}
-        onCancel={() => setOpeningRewriteOpen(false)}
-      />
-      <ConfirmDialog
-        open={Boolean(pendingBranch)}
-        title="新建分支"
-        message={pendingBranch ? '从「' + (pendingBranch.title.replace(/^从 /, '').replace(/ 分支$/, '') || '该节点') + '」新建分支？原分支会完整保留。' : ''}
-        confirmLabel="新建分支"
-        tone="primary"
-        onConfirm={() => { if (!pendingBranch) return; branch(pendingBranch.turnId, pendingBranch.title); setPendingBranch(null); onClose() }}
-        onCancel={() => setPendingBranch(null)}
-      />
     </ModalFrame>
   )
 }

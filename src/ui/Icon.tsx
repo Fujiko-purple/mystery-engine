@@ -83,6 +83,14 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M12 8v3m0 0-5 3m5-3 5 3" />
     </>
   ),
+  branch: (
+    <>
+      <line x1="6" x2="6" y1="3" y2="15" />
+      <circle cx="18" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M18 9a9 9 0 0 1-9 9" />
+    </>
+  ),
   pencil: (
     <>
       <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />

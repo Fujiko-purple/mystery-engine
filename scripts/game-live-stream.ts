@@ -188,7 +188,8 @@ const profile = {
 const { session: browser } = await launch({ width: 1440, height: 960 })
 try {
   await browser.goto('http://127.0.0.1:5199/')
-  await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); true`)
+  const theme = process.env.V4_THEME === 'light' ? 'light' : 'dark'
+  await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-theme', ${JSON.stringify(theme)}); true`)
   await browser.goto('http://127.0.0.1:5199/')
   await waitFor(async () => browser.evaluate<boolean>('document.querySelectorAll("button").length > 0'), 20_000, '等待大厅')
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").replace(/\\s+/g, "").includes("开始游戏")); if (!b) return false; b.click(); return true })()')
@@ -261,26 +262,19 @@ try {
   await waitFor(async () => browser.evaluate<boolean>('!document.body.innerText.includes("推理过程")'), 5_000, '等待过程抽屉关闭')
   await sleep(300)
 
-  // 玩家发言必须独立成块，且右侧提供按回合跳转的入口。
+  // 玩家发言独立气泡；回复结尾提供分支/重生成图标；右侧提供无文字跳转轨。
   const storyUserBubble = await browser.evaluate<boolean>('!!document.querySelector("[data-story-user]")')
-  const turnNavPresent = await browser.evaluate<boolean>('!!document.querySelector("[data-turn-nav]")')
+  const messageActionCount = await browser.evaluate<number>('document.querySelectorAll("[data-message-action]").length')
+  const turnRailPresent = await browser.evaluate<boolean>('!!document.querySelector("[data-turn-rail]")')
+  const turnRailItemCount = await browser.evaluate<number>('document.querySelectorAll("[data-turn-rail-item]").length')
   await browser.shoot(join(outDir, '03a-before-nav.png'))
-  if (turnNavPresent) await browser.click('[data-turn-nav]')
-  await sleep(800)
-  await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector("[data-turn-nav-item]")'), 5_000, '等待发言跳转列表')
-  const turnNavItemCount = await browser.evaluate<number>('document.querySelectorAll("[data-turn-nav-item]").length')
-  await browser.shoot(join(outDir, '03a-story-nav-open.png'))
-  await browser.evaluate<boolean>('(() => { const item = document.querySelector("[data-turn-nav-item]"); if (!item) return false; item.click(); return true })()')
+  if (turnRailPresent) await browser.click('[data-turn-rail-item]')
   await sleep(400)
-  const turnNavJumped = await browser.evaluate<boolean>('!document.querySelector("[data-turn-nav-item]") && document.body.innerText.includes("回到最新")')
-  await browser.shoot(join(outDir, '03a-story-user-and-nav.png'))
+  const turnRailJumped = await browser.evaluate<boolean>('document.body.innerText.includes("回到最新")')
+  await browser.shoot(join(outDir, '03a-story-rail.png'))
 
-  // 重写开场：入口在「时间线」的开场节点，不再挂在正文流中间。
-  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "时间线"); if (!b) return false; b.click(); return true })()')
-  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("当前案件时间线")'), 5_000, '等待时间线')
-  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").includes("重写开场（新分支）")); if (!b) return false; b.click(); return true })()')
-  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("重写开场？")'), 10_000, '等待重写开场确认')
-  await browser.evaluate<boolean>(`(() => { const dialog = document.querySelector('[aria-label="重写开场？"]'); const b = dialog && [...dialog.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "重写开场"); if (!b) return false; b.click(); return true })()`)
+  // 用开场回复结尾的「重新生成」图标重写开场（新分支）。
+  await browser.evaluate<boolean>(`(() => { const b = document.querySelector('[data-message-action="regenerate"]'); if (!b) return false; b.click(); return true })()`)
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")'), 20_000, '等待新开场生成')
   await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]') && document.body.innerText.includes("蓝漆")`), 20_000, '等待新开场提交')
   const openingRewriteVisible = await browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")')
@@ -368,9 +362,10 @@ try {
     stagesRecorded,
     turnRecorded,
     storyUserBubble,
-    turnNavPresent,
-    turnNavItemCount,
-    turnNavJumped,
+    messageActionCount,
+    turnRailPresent,
+    turnRailItemCount,
+    turnRailJumped,
     openingRewriteVisible,
     openingRewriteProcessAppended,
     branchProcessRestored,
@@ -384,7 +379,7 @@ try {
     hasContinue,
     shots: outDir,
   }, null, 2))
-  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !storyUserBubble || !turnNavPresent || turnNavItemCount < 1 || !turnNavJumped || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !indexedCaseStore || !returnedLobby || !hasContinue || !archiveBranches || !archiveBranchActions || !archiveCollapses || !checkpointCollapses || !timelineCollapses) process.exit(1)
+  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !storyUserBubble || messageActionCount < 2 || !turnRailPresent || turnRailItemCount < 1 || !turnRailJumped || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !indexedCaseStore || !returnedLobby || !hasContinue || !archiveBranches || !archiveBranchActions || !archiveCollapses || !checkpointCollapses || !timelineCollapses) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))
