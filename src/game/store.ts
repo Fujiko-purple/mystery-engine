@@ -115,6 +115,8 @@ interface StoreState {
   switchBranch(branchId: string): void
   /** 记录归档事件并刷新 snapshot.journal（不改变游戏状态）。 */
   recordArchive(label: string, detail?: Record<string, unknown>): void
+  /** 中止当前 AI 请求；已提交的状态保持不变，失败会作为可重试记录保留。 */
+  cancelCurrentRequest(): void
   clearError(): void
 }
 
@@ -223,6 +225,9 @@ function snapshot(session: GameSession) {
 const initialSession = newGameSession()
 
 export const useV4Store = create<StoreState>((set, get) => {
+  /** 当前进行中的 AI 请求；只存在于内存，不进快照/持久化。 */
+  let activeAbort: AbortController | null = null
+
   /** 统一异步包装：busy/错误/流式状态，失败保留 controller 已回滚的状态。 */
   async function run(
     fn: (session: GameSession, callbacks: GameCallbacks) => Promise<unknown>,
@@ -243,7 +248,10 @@ export const useV4Store = create<StoreState>((set, get) => {
       process: state.process.map((entry) => entry.status === 'running' ? { ...entry, status: 'failed' as const, endedAt: Date.now() } : entry),
     }))
     const session = get().session
+    const abort = new AbortController()
+    activeAbort = abort
     const callbacks: GameCallbacks = {
+      signal: abort.signal,
       onText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
       onReasoning: (delta) => set((state) => ({ thinkingStream: state.thinkingStream + delta })),
       onToolText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
@@ -382,6 +390,8 @@ export const useV4Store = create<StoreState>((set, get) => {
           stageLabel: '',
         }
       })
+    } finally {
+      if (activeAbort === abort) activeAbort = null
     }
   }
 
@@ -634,6 +644,12 @@ export const useV4Store = create<StoreState>((set, get) => {
       recordArchiveEvent(session, label, detail)
       persistJournal(session)
       set({ journal: journalOf(session) })
+    },
+
+    cancelCurrentRequest() {
+      const controller = activeAbort
+      if (!controller || controller.signal.aborted) return
+      controller.abort()
     },
 
     clearError() {

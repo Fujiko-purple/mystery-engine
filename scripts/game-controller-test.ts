@@ -283,6 +283,33 @@ check('新分支重新开场进入 playing', openingBranch.state.phase === 'play
 check('新分支只有一段开场', openingBranch.transcript.length === 1 && openingBranch.transcript[0].stepType === 'opening')
 check('新分支重新生成 opening checkpoint', openingBranch.checkpoints.length === 1 && openingBranch.checkpoints[0].stepType === 'opening')
 
+const stateBeforeCancel = JSON.stringify(branched.state)
+const transcriptBeforeCancel = branched.transcript.length
+let cancelSignalSeen = false
+__setChatTransportForTest(async (_messages, _tools, opts) => {
+  cancelSignalSeen = !!opts.signal
+  if (opts.stage === 'turn') {
+    await new Promise<never>((_resolve, reject) => {
+      if (opts.signal?.aborted) { reject(new Error('已取消本次生成')); return }
+      opts.signal?.addEventListener('abort', () => reject(new Error('已取消本次生成')), { once: true })
+    })
+  }
+  return { content: 'ok', reasoning: null, toolCalls: [] }
+})
+const cancelController = new AbortController()
+const cancelPending = act(branched, '取消测试', { signal: cancelController.signal })
+cancelController.abort()
+let cancelError = ''
+try {
+  await cancelPending
+} catch (error) {
+  cancelError = error instanceof Error ? error.message : String(error)
+}
+check('取消信号传入模型调用', cancelSignalSeen)
+check('取消错误可读', cancelError.includes('已取消'))
+check('取消后 state 不变', JSON.stringify(branched.state) === stateBeforeCancel)
+check('取消后 transcript 不变', branched.transcript.length === transcriptBeforeCancel)
+
 __setChatTransportForTest(null)
 console.log('\n========== 结果 ==========')
 console.log('通过: ' + pass + '，失败: ' + fail)

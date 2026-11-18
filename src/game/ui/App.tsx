@@ -9,9 +9,9 @@ import { Lobby, SceneSelect, DifficultySelect } from './Screens'
 import { Game } from './Game'
 import { Hud, ErrorBanner } from './Hud'
 import { VerdictModal, ReasoningModal, TimelineModal, EndingModal, RunLogModal } from './Modals'
-import { ProcessPanel } from './ProcessPanel'
 
 const ArchiveModal = lazy(() => import('./ArchiveModal').then((module) => ({ default: module.ArchiveModal })))
+const ProcessPanel = lazy(() => import('./ProcessPanel').then((module) => ({ default: module.ProcessPanel })))
 
 export function App() {
   const phase = useV4Store((s) => s.session.state.phase)
@@ -65,7 +65,9 @@ export function App() {
         <ArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
       </Suspense>
       <RunLogModal open={logOpen} onClose={() => setLogOpen(false)} />
-      <ProcessPanel open={processOpen} onClose={() => setProcessOpen(false)} />
+      <Suspense fallback={null}>
+        <ProcessPanel open={processOpen} onClose={() => setProcessOpen(false)} />
+      </Suspense>
       <EndingModal open={endingOpen && phase === 'ended'} onClose={() => setEndingOpen(false)} onTimeline={() => setTimelineOpen(true)} />
     </Background>
   )

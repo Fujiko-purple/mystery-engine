@@ -685,6 +685,8 @@ export async function generateBlueprint(
       reportStage(callbacks, 'truth_generate', { status: 'done', note: '第 ' + (attempt + 1) + ' 次提交通过结构校验' })
       break
     } catch (error) {
+      // 玩家主动取消不能被“重试 3 次”吞掉；否则点了取消还会继续烧三次生成。
+      if (callbacks.signal?.aborted) throw error
       errors = error instanceof Error ? error.message : String(error)
       reportStage(callbacks, 'truth_generate', { status: 'failed', error: errors })
     }
@@ -982,7 +984,9 @@ async function syncTurnPatch(
       locationIds: session.blueprint.locations.map((item) => item.id),
     })
     if (patch) return mergeSyncPatch(args, patch, hasSubmitTurn)
-  } catch {
+  } catch (error) {
+    // 用户取消时不得退化成“State-Sync 失败但照样提交”；那会让取消按钮看起来无效。
+    if (callbacks.signal?.aborted) throw error
     // State-Sync 失败不阻塞；但绝不能用「正文出现标题」猜证据解锁。
   }
   // 兜底只补「不带事实判断」的行动建议；证据解锁必须来自模型/补丁 + accessPaths 校验。

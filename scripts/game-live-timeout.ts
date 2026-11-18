@@ -1,0 +1,119 @@
+import { createServer } from 'node:http'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { launch, sleep, waitFor } from './cdp'
+
+const fixture = readFileSync(join(process.cwd(), 'tmp', 'v4-fixture-opening.json'), 'utf8')
+const outDir = join(process.cwd(), 'screenshots', 'v4-live-timeout-' + new Date().toISOString().replace(/[:.]/g, '-'))
+mkdirSync(outDir, { recursive: true })
+
+let calls = 0
+function sseHead(res: import('node:http').ServerResponse) {
+  res.statusCode = 200
+  res.setHeader('Content-Type', 'text/event-stream')
+  res.setHeader('Cache-Control', 'no-cache')
+}
+function send(res: import('node:http').ServerResponse, payload: unknown) {
+  res.write('data: ' + JSON.stringify(payload) + '\n\n')
+}
+function streamTool(res: import('node:http').ServerResponse, name: string, args: Record<string, unknown>) {
+  sseHead(res)
+  send(res, { choices: [{ delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call-' + name, type: 'function', function: { name, arguments: '' } }] } }] })
+  const raw = JSON.stringify(args)
+  let offset = 0
+  const timer = setInterval(() => {
+    const chunk = raw.slice(offset, offset + 80)
+    offset += 80
+    if (chunk) send(res, { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: chunk } }] } }] })
+    if (offset >= raw.length) {
+      clearInterval(timer)
+      send(res, { choices: [{ delta: {}, finish_reason: 'tool_calls' }] })
+      send(res, '[DONE]')
+      res.end()
+    }
+  }, 20)
+  res.on('close', () => clearInterval(timer))
+}
+
+const upstream = createServer((req, res) => {
+  if (req.method !== 'POST') { res.statusCode = 404; res.end(); return }
+  calls++
+  if (calls === 1) {
+    // 收到请求但永不返回；测试前把页面超时注入为 700ms。
+    sseHead(res)
+    const timer = setTimeout(() => res.end(), 15_000)
+    res.on('close', () => clearTimeout(timer))
+    return
+  }
+  streamTool(res, 'submit_turn', {
+    body: '你重新俯身检查柜台下的借书登记。第七行与第八行确实写反了，墨迹还没有完全干透。老周在你身后轻轻咳了一声。',
+    options: ['把登记推到老周面前', '去后巷看看'],
+    unlockedEvidenceIds: ['ev-1'],
+    notes: [{ category: '记录', text: '登记第七行与第八行写反了。' }],
+    suspicions: [],
+    npcDeltas: [],
+    riskDelta: { delta: 0, reason: '' },
+    sceneLocationId: 'loc-1',
+  })
+})
+await new Promise<void>((resolve) => upstream.listen(7995, '127.0.0.1', resolve))
+
+const profile = {
+  id: 'timeout-profile', name: 'timeout', baseUrl: 'http://127.0.0.1:7995/v1', apiKey: 'fake',
+  models: [{ id: 'timeout-model', label: 'timeout-model' }], protocol: 'openai', model: 'timeout-model',
+}
+const { session: browser } = await launch({ width: 1440, height: 960 })
+try {
+  await browser.goto('http://127.0.0.1:5199/')
+  await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-v4-cases-v1', ${JSON.stringify(fixture)}); true`)
+  await browser.goto('http://127.0.0.1:5199/')
+  await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector(\'input[placeholder*="自由行动"]\')'), 20_000, '等待 fixture 进入游戏')
+  // 只在本页缩短超时，生产默认仍是 15 分钟。
+  await browser.evaluate('window.__V4_REQUEST_TIMEOUT_MS__ = 700; true')
+  await browser.shoot(join(outDir, '01-before.png'))
+
+  await browser.fill('input[placeholder*="自由行动"]', '你检查柜台下的借书登记。')
+  const clicked = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').replace(/\s+/g, ' ').trim()).includes('执行')); if (!b) return false; b.click(); return true })()`)
+  if (!clicked) throw new Error('找不到执行按钮')
+
+  await waitFor(async () => {
+    const text = await browser.evaluate<string>('document.body.innerText')
+    return text.includes('超时')
+  }, 15_000, '等待超时错误')
+  await waitFor(async () => browser.evaluate<boolean>('!document.querySelector(\'[data-v4-busy]\')'), 10_000, '等待超时后 busy 结束')
+  await sleep(300)
+  await browser.shoot(join(outDir, '02-after-timeout.png'))
+
+  const afterTimeout = await browser.evaluate<string>('document.body.innerText')
+  const timedOut = afterTimeout.includes('超时')
+  const turnStillZero = afterTimeout.includes('第 0 回合') && !afterTimeout.includes('第 1 回合')
+  const bodyNotApplied = !afterTimeout.includes('你重新俯身检查柜台下的借书登记')
+  const hasRetry = afterTimeout.includes('重试')
+  const cancelGone = await browser.evaluate<boolean>('!document.querySelector(\'[data-v4-cancel]\')')
+
+  // 恢复默认超时后重试，必须能正常提交。
+  await browser.evaluate('window.__V4_REQUEST_TIMEOUT_MS__ = 900000; true')
+  const retried = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').trim()) === '重试'); if (!b) return false; b.click(); return true })()`)
+  if (!retried) throw new Error('超时后找不到重试按钮')
+  await waitFor(async () => browser.evaluate<boolean>(`document.body.innerText.includes('第 1 回合')`), 20_000, '等待重试完成后进入第 1 回合')
+  const afterRetry = await browser.evaluate<string>('document.body.innerText')
+  const retryWorked = afterRetry.includes('第 1 回合') && afterRetry.includes('你重新俯身检查柜台下的借书登记')
+  await browser.shoot(join(outDir, '03-after-retry.png'))
+
+  const report = {
+    ok: timedOut && turnStillZero && bodyNotApplied && hasRetry && cancelGone && retryWorked,
+    timedOut,
+    turnStillZero,
+    bodyNotApplied,
+    hasRetry,
+    cancelGone,
+    retryWorked,
+    calls,
+    shots: outDir,
+  }
+  console.log(JSON.stringify(report, null, 2))
+  if (!report.ok) process.exit(1)
+} finally {
+  await browser.close()
+  await new Promise<void>((resolve) => upstream.close(() => resolve()))
+}

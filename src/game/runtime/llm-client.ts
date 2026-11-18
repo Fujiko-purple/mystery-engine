@@ -28,6 +28,8 @@ export interface CallHooks extends StreamCallbacks {
   /** 调用开始、请求已构造时触发；用于过程面板在生成过程中查看已发送内容。 */
   onCallStart?: (call: JournalCall) => void
   onCall?: (call: JournalCall) => void
+  /** UI 取消当前生成时由 store 传入；控制器会透传到 fetch。 */
+  signal?: AbortSignal
 }
 
 export interface CallOptions {
@@ -40,6 +42,8 @@ export interface CallOptions {
   maxTokens?: number
   /** 诊断用：强制工具调用；默认不传，走厂商 auto */
   toolChoice?: LlmToolChoice
+  /** 显式取消信号；未传时回退到 callbacks.signal。 */
+  signal?: AbortSignal
   callbacks?: CallHooks
 }
 
@@ -146,6 +150,7 @@ export async function callV4Stage(
         temperature: options.temperature,
         maxTokens: options.maxTokens,
         toolChoice: options.toolChoice ?? forceToolChoice,
+        signal: options.signal ?? options.callbacks?.signal,
       },
       options.callbacks ?? {},
     )

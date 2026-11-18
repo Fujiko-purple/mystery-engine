@@ -312,11 +312,15 @@ function handleLlmProxy(req: import('node:http').IncomingMessage, res: import('n
         headers.Authorization = 'Bearer ' + apiKey
       }
       const started = Date.now()
+      // 浏览器点「取消」/超时后连接会关闭；同时中止上游请求，避免后台继续烧 token。
+      const clientClosed = new AbortController()
+      const onClose = () => { if (!res.writableEnded) clientClosed.abort() }
+      res.on('close', onClose)
       const upstream = await fetch(url, {
         method,
         headers,
         ...(body ? { body } : {}),
-        signal: AbortSignal.timeout(900_000),
+        signal: AbortSignal.any([clientClosed.signal, AbortSignal.timeout(900_000)]),
       })
       let model = '?'
       try {
@@ -339,6 +343,7 @@ function handleLlmProxy(req: import('node:http').IncomingMessage, res: import('n
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       console.error('[llm-proxy] 转发异常: ' + message)
+      if (res.destroyed) return
       if (res.headersSent) {
         res.end()
         return

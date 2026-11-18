@@ -18,6 +18,8 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
   const session = useV4Store((s) => s.session)
   const busy = useV4Store((s) => s.busy)
   const stageLabel = useV4Store((s) => s.stageLabel)
+  const streamStage = useV4Store((s) => s.streamStage)
+  const cancelCurrentRequest = useV4Store((s) => s.cancelCurrentRequest)
   const theme = useShellStore((s) => s.theme)
   const setTheme = useShellStore((s) => s.setTheme)
   const init = useV4Store((s) => s.init)
@@ -39,6 +41,18 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
         {busy && <span className="hidden animate-pulse text-[11px] text-violet-300 sm:inline">{stageLabel || 'AI 思考中…'}</span>}
+        {busy && (
+          <button
+            type="button"
+            data-v4-cancel
+            disabled={streamStage === 'epilogue'}
+            onClick={cancelCurrentRequest}
+            title={streamStage === 'epilogue' ? '终局已经结算，正在写后日谈，不能中止' : '中止本次生成；已完成的回合不会丢失'}
+            className="rounded-lg border border-red-400/40 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-200 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {streamStage === 'epilogue' ? '结算中…' : '取消'}
+          </button>
+        )}
         <button type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title={theme === 'dark' ? '日间模式' : '夜间模式'}>
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">{theme === 'dark' ? '日间' : '夜间'}</span>
         </button>

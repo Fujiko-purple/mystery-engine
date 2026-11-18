@@ -59,6 +59,8 @@ export interface BrowserSession {
   fill(selector: string, value: string): Promise<void>
   /** 截图落盘,返回绝对路径 */
   shoot(file: string, opts?: { fullPage?: boolean }): Promise<string>
+  /** 清空指定 origin 的 IndexedDB / localStorage（测试导入导出、空库重建用）。 */
+  clearStorage(origin: string, types?: string): Promise<void>
   /** 关闭浏览器并清理进程 */
   close(): Promise<void>
 }
@@ -179,6 +181,9 @@ export async function launch(opts: { port?: number; width?: number; height?: num
       if (!ok) throw new Error(`找不到输入框: ${selector}`)
     },
     shoot,
+    async clearStorage(origin, types = 'indexeddb,localstorage') {
+      await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: types })
+    },
     async close() {
       // 直连页面端点无法用 Browser.close,改用 REST 关标签页 + 杀进程兜底
       await fetch(`${base}/json/close/${targetId}`).catch(() => undefined)

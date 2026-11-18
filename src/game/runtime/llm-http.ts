@@ -89,6 +89,8 @@ interface ChatOptions {
   silent?: boolean
   /** 诊断用：强制工具调用（auto / required / 指定函数） */
   toolChoice?: LlmToolChoice
+  /** 调用方取消信号；与 15 分钟无响应超时合并生效。 */
+  signal?: AbortSignal
 }
 
 /** 流式增量回调:前端可实时展示思维链/正文,不用等全部生成完 */
@@ -114,6 +116,40 @@ export interface StreamCallbacks {
  * 与各类厂商默认输出上限匹配,避免长思考被过早切断。
  */
 const REQUEST_TIMEOUT = 900_000
+
+/** 测试/诊断可注入更短的超时；生产默认仍是 15 分钟。 */
+function requestTimeoutMs(): number {
+  const injected = Number((globalThis as { __V4_REQUEST_TIMEOUT_MS__?: unknown }).__V4_REQUEST_TIMEOUT_MS__)
+  if (Number.isFinite(injected) && injected > 0) return injected
+  const fromEnv = Number(g.process?.env?.V4_REQUEST_TIMEOUT_MS)
+  if (Number.isFinite(fromEnv) && fromEnv > 0) return fromEnv
+  return REQUEST_TIMEOUT
+}
+
+/** 合并「用户取消」与「无响应超时」两个信号。 */
+function signalWithTimeout(external?: AbortSignal): { signal: AbortSignal; timeout: AbortSignal } {
+  const timeout = AbortSignal.timeout(requestTimeoutMs())
+  if (!external) return { signal: timeout, timeout }
+  if (typeof AbortSignal.any === 'function') {
+    return { signal: AbortSignal.any([external, timeout]), timeout }
+  }
+  // 旧浏览器兜底：手动把任一信号转成同一个人工 controller。
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  if (external.aborted || timeout.aborted) controller.abort()
+  else {
+    external.addEventListener('abort', abort, { once: true })
+    timeout.addEventListener('abort', abort, { once: true })
+  }
+  return { signal: controller.signal, timeout }
+}
+
+/** 把底层 fetch 的 AbortError 变成玩家能看懂的原因，避免只显示 DOMException。 */
+function normalizeRequestAbort(error: unknown, external: AbortSignal | undefined, timeout: AbortSignal): never {
+  if (external?.aborted) throw new Error('已取消本次生成')
+  if (timeout.aborted) throw new Error('LLM 请求超时：模型在设定时间内没有响应，已停止等待')
+  throw error
+}
 
 /**
  * 不再替模型猜输出上限:未显式配置 maxTokens 时直接省略请求体字段,由厂商默认值决定。
@@ -286,13 +322,15 @@ async function chatStreamOpenAi(
   headers: Record<string, string>,
   bodyObj: Record<string, unknown>,
   callbacks: StreamCallbacks,
+  externalSignal?: AbortSignal,
 ): Promise<ChatResult> {
+  const { signal, timeout } = signalWithTimeout(externalSignal)
   const res = await fetch(url, {
     method: 'POST',
     headers,
     body: JSON.stringify({ ...bodyObj, stream: true }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT),
-  })
+    signal,
+  }).catch((error: unknown) => normalizeRequestAbort(error, externalSignal, timeout))
   await ensureOk(res)
 
   const reader = res.body?.getReader()
@@ -368,7 +406,7 @@ async function chatStreamOpenAi(
   }
 
   for (;;) {
-    const { done, value } = await reader.read()
+    const { done, value } = await reader.read().catch((error: unknown) => normalizeRequestAbort(error, externalSignal, timeout))
     if (done) break
     buffer += decoder.decode(value, { stream: true })
     flush()
@@ -571,6 +609,7 @@ export async function chatCompletion(
     const nodeKey = g.process?.env?.LLM_API_KEY ?? g.process?.env?.DEEPSEEK_API_KEY ?? ''
     return call(async (maxTokens): Promise<ChatResult> => {
       const body = { ...buildOpenAiBody(messages, tools, { ...effectiveOpts, maxTokens }), model }
+      const { signal, timeout } = signalWithTimeout(opts.signal)
       try {
         const res = await fetch(nodeEndpoint, {
           method: 'POST',
@@ -579,7 +618,8 @@ export async function chatCompletion(
             Authorization: `Bearer ${nodeKey}`,
           },
           body: JSON.stringify(body),
-        })
+          signal,
+        }).catch((error: unknown) => normalizeRequestAbort(error, opts.signal, timeout))
         const result = await handleResponse(res, false)
         if (!opts.silent) {
           void recordPrompt(messages, tools, model, result.reasoning)
@@ -600,6 +640,7 @@ export async function chatCompletion(
   if (cfg.protocol === 'anthropic') {
     return call(async (maxTokens): Promise<ChatResult> => {
       const body = { ...toAnthropic(messages, tools, { ...effectiveOpts, maxTokens }), model }
+      const { signal, timeout } = signalWithTimeout(opts.signal)
       try {
         const res = await fetch('/api/anthropic/messages', {
           method: 'POST',
@@ -610,8 +651,8 @@ export async function chatCompletion(
             'X-Api-Base': cfg.baseUrl.replace(/\/v1$/i, ''),
           },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT),
-        })
+          signal,
+        }).catch((error: unknown) => normalizeRequestAbort(error, opts.signal, timeout))
         const result = await handleResponse(res, true)
         if (!opts.silent) {
           void recordPrompt(messages, tools, model, result.reasoning)
@@ -638,6 +679,7 @@ export async function chatCompletion(
         },
         body,
         callbacks,
+        opts.signal,
       )
       if (!opts.silent) {
         void recordPrompt(messages, tools, model, result.reasoning)
