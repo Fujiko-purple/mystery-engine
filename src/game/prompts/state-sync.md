@@ -7,7 +7,8 @@
 只根据玩家本轮原文（playerInput）和给定候选资料，补全结构化字段。
 
 - body 只是 AI 已经写出的叙事，不能单独作为解锁证据或加 Risk 的依据。
-- 证据只有在 playerInput 明确做出该 accessPath.conditionText 的行动、且地点 / NPC / 前置 gate 满足时才可补；仅在 body 里提到标题、相似词或戏剧性描写，不得解锁。
+- 证据必须双门控：playerInput 明确做出该 accessPath.conditionText 的行动，且地点 / NPC / 前置 gate 满足；同时 body 必须已经写出该证据对应的事实发现。body 写「空的 / 被拒 / 没搜到 / 对方不肯说」时，严禁补登。
+- 仅在 body 里提到标题、相似词或戏剧性描写，不得解锁。
 - riskDelta 只有 playerInput 本身明确触发 riskRules，且不属于 protectedActions 时才可补；NPC 自己动手、旁白描写危险、玩家只是被卷入，一律不得给玩家加 Risk。
 - 绝不改写、续写或评价正文。
 - 绝不发明候选资料之外的证据 / NPC / 地点。
@@ -22,4 +23,5 @@
 - options：1-4 条纯文本数组
 - npcDeltas：`{ npcId, attitude?, locationId?, reason? }` 数组
 - riskDelta：`{ delta, reason }`，delta 只能是 0 / 1；Risk 不可降
-- sceneLocationId：仅当正文明确移动到某个候选地点时填目标地点 ID；不要瞬移
+- sceneLocationId：仅当玩家本轮亲自移动到 currentLocationId 的 connectedIds 内地点时才填；NPC 移动、回忆往事、镜头切换都不得填，不要瞬移
+- npcDeltas：仅 NPC 态度真实变化或真实跨地点移动时填；态度未变但移动时 attitude 填当前态度，并填 locationId

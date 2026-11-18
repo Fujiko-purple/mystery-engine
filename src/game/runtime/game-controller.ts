@@ -23,7 +23,7 @@ import { toTruthRevealView } from '../engine/truth-reveal'
 import { applyMindPalace, applyStartGame, applyTurnPatch, applyVerdict, clearTurnFlags, isEvidenceUnlockable, StateReducerError } from '../engine/state-reducer'
 import type { NpcDeltaInput, RiskDeltaInput, TurnPatch } from '../engine/state-reducer'
 import { validateCaseBlueprint } from '../engine/blueprint-validation'
-import { buildJudgeMessages, buildNarratorMessages, buildReasoningMessages, DEFAULT_JUDGE_SYSTEM, DEFAULT_REASONING_SYSTEM, renderNarratorStatic } from '../engine/prompt-builder'
+import { buildJudgeMessages, buildNarratorMessages, buildReasoningMessages, DEFAULT_JUDGE_PROTOCOL, DEFAULT_REASONING_PROTOCOL, renderNarratorStatic } from '../engine/prompt-builder'
 import { auditTurnSubmission, buildStateSyncMessages, parseStateSyncResult } from '../engine/state-sync'
 import { getPromptText } from '../prompts/overrides'
 import { getStageTools, TOOL_DEFS } from '../engine/tool-defs'
@@ -1228,12 +1228,11 @@ export async function submitHypothesis(
   const view = toPlayerView({ blueprint: session.blueprint, state: session.state })
   // 玩家推理只通过 renderReasoningUser 的 <player_hypothesis> 转义围栏进入 user；
   // 提示词文件不再二次插值原文，避免重复和未转义。
-  const protocol = promptText('reasoning-prompt')
   const messages = buildReasoningMessages({
     view,
     hypothesis: clean,
-    system: DEFAULT_REASONING_SYSTEM,
-    protocol,
+    system: promptText('reasoning-prompt'),
+    protocol: DEFAULT_REASONING_PROTOCOL,
   })
   const reasoningTurnId = session.runId + ':reasoning:' + (session.turnSeq + 1)
   const result = await callStage(messages, stageTools('reasoning'), {
@@ -1303,10 +1302,10 @@ export async function prepareVerdict(
       unmappedQuotes: [],
     },
   })
-  const protocol = promptText('verdict-judge-prompt')
   const messages = buildJudgeMessages({
     view,
-    system: DEFAULT_JUDGE_SYSTEM + '\n\n' + protocol,
+    system: promptText('verdict-judge-prompt'),
+    protocol: DEFAULT_JUDGE_PROTOCOL,
   })
   const accuseTurnId = session.runId + ':accuse:' + (session.turnSeq + 1)
   const result = await callStage(messages, stageTools('accuse'), {

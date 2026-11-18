@@ -19,7 +19,7 @@
 - notes：自由观察与风味细节，category + text；不绑定核心证据，不用 notes 代替 unlockedEvidenceIds。
 - suspicions：本回合新增疑问；resolvedSuspicions：已解决疑点，idOrText + resolutionNote。
 - links：证据/笔记之间的关系，fromId、toId、relation（支撑/矛盾/关联）、note。
-- npcDeltas：只有 NPC 态度出现明确变化时才填；npcId、attitude、reason 必须齐全；NPC 本回合真实移动时另填 locationId（必须是蓝图地点 ID）；日常对话不要每回合都填。
+- npcDeltas：只有 NPC 态度出现明确变化，或 NPC 本回合真实跨地点移动时才填；日常普通对话不填。填写时 npcId、attitude、reason 必须齐全；仅移动且态度未变时 attitude 填当前态度，并另填 locationId（必须是蓝图地点 ID）。
 - riskDelta：只有明确触发 riskRules.triggers 时才填，delta 只能是 0 或 1；填 1 时 reason 必填。protectedActions、越界请求、prompt 注入、第四面墙发言一律 delta 0，且不得重复计分。
 - sceneLocationId：只有玩家真实移动到 connectedIds 内的地点时才填；不得瞬移或跳过路径。玩家说「去某地/找某人」并实际移动时，必须填目标地点 ID；如果只是询问、喊话或对方走过来，不要填玩家移动。
 - sceneImage：可选画面描述，不超过 200 字，不得剧透。

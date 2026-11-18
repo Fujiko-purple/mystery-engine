@@ -81,7 +81,7 @@
         "title": "简短、可观察、零剧透",
         "category": "证言 | 物证 | 记录 | 矛盾",
         "evidence": "发现后记入档案的完整事实",
-        "pointsTo": "真正指向的推论（仅叙事参考与审查可见，严禁暴露给玩家）",
+        "pointsTo": "真正指向的推论（叙事导演与审查可见，裁判不直接使用；严禁暴露给玩家）",
         "isRedHerring": false,
         "debunkedByIds": ["ev-2"],
         "accessPaths": [{
@@ -118,7 +118,7 @@
 - caseName、premise.sceneName、premise.sceneDesc、premise.openingHook、locations[].name、locations[].publicDesc、npcs[].name、npcs[].publicIdentity、keyEvidence.title（数组元素写作 keyEvidence[].title）是玩家可见字段，绝对零剧透。
 - 这些字段不得写出真凶身份、作案定性、作案手法、动机、最终反转或「凶手」「死者」「毒杀」「伪造」等定性词。
 - 证据标题只写可观察现象，不写结论：写「杯底干涸的茶渍」，不写「凶手留下的茶渍」。
-- worldTruth、pointsTo、secret、hiddenDetails、verdictSpec 只给导演、审查、裁判，不得复制进玩家可见字段。
+- worldTruth、pointsTo、secret、hiddenDetails、verdictSpec 只给导演/叙事与审查、裁判，不得复制进玩家可见字段。
 
 ## 4. CharacterKernel 与 NPC 边界
 

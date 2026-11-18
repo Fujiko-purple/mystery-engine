@@ -104,7 +104,7 @@ npm run build
 当前基线（2026-11-18）：
 
 - npm test：15 个测试脚本，1181 条断言通过 / 0 失败。
-- npm run build：主包 478.33 KB（低于 500 KB 警告线）；ProcessPanel / ArchiveModal / Modals / SettingsModal 独立拆包。
+- npm run build：主包 479.82 KB（低于 500 KB 警告线）；ProcessPanel / ArchiveModal / Modals / SettingsModal 独立拆包。
 - 真实模型已通过：完整生成 → 5 回合 → win → 后日谈；0 NPC 日常 win；连续鲁莽 social_fail；错误主张「结论有误」；单 NPC 激怒后转物证。
 - 浏览器已通过：过程面板（含程序校验节点）/阶段实时进度/流式正文/失败重试/档案/时间线/分支管理/IndexedDB/开场重写；断网/500/超时回滚；State-Sync 漏调与漏填；分支导出 → 清库 → 导入 → 刷新继续。
 - 尚未重新签收：真实模型 25 回合 + Turn 3 分支在当前 commit 的复验（历史通过，11-18 分支/存储重构后重跑卡在蓝图阶段）。

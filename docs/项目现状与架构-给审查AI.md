@@ -234,7 +234,7 @@ src/game/
 
 | 层 | 给谁 | 包含 | 绝不包含 |
 |---|---|---|---|
-| L0 PlayerView | 玩家 UI | premise、uiTerminology、已去地点、公开 NPC、态度、已发现证据、notes、suspicions、links、risk/maxRisk、options、mindPalace、ending | worldTruth、未解锁证据、secret、pressureRule、hiddenDetails、verdictSpec、isRedHerring、trust/hostility |
+| L0 PlayerView | 玩家 UI | premise、uiTerminology、已去地点、公开 NPC、态度、已发现证据、notes、suspicions、links、risk/maxRisk、options、mindPalace、ending | worldTruth、未解锁证据、secret、pressureRule、hiddenDetails、verdictSpec、isRedHerring |
 | L1 NarratorStaticView | 叙事 AI | worldTruth、locations（含 hiddenDetails）、NPC 完整 CharacterKernel、全部证据与 accessPaths、riskRules | verdictSpec、tropeFingerprint、Reviewer 意见、历史 options、tool JSON |
 | L1 NarratorTurnView | 叙事 AI 当前盘面 | 当前地点、risk、NPC 实时态度、已发现证据 ID+标题、未解疑点 | options、secret、未解锁证据、判据 |
 | L2 审查输入 | 独立审查官 | truth-review 文件 + 原始蓝图 JSON（含 verdictSpec） | 玩家闲聊正文 |
@@ -309,7 +309,7 @@ lobby
 
 ### 5.5 行动回合
 
-- system = engine-skeleton + gm-rules + action-protocol + renderNarratorStatic(staticView)。
+- system = engine-skeleton + gm-rules + renderNarratorStatic(staticView) + action-protocol。
 - history = transcript 的「玩家原文 → AI 正文」成对消息；不压缩、不截断、不夹带工具 JSON。
 - current user = renderNarratorTurn（固定 11 行盘面）+ player_action 围栏 + 极短协议。
 - 只允许 submit_turn；body 优先。
@@ -320,14 +320,14 @@ lobby
   - evidence ID 必须存在，且满足 accessPath 的地点/NPC/前置条件。
   - 移动必须满足 connectedIds。
   - links 端点必须可见。
-  - NPC ID/态度/trust/hostility 合法。
+  - NPC ID/态度合法（trust/hostility 已删除）。
   - riskDelta 只能 0 或 1；Risk 不可降。
   - risk 到 maxRisk 时写 ending=social_fail、phase=ended，并触发后日谈。
 
 ### 5.6 推理复盘
 
-- system = DEFAULT_REASONING_SYSTEM（代码常量）。
-- user = PlayerView 渲染（已发现证据、notes、suspicions、当前地点、risk）+ player_hypothesis 围栏 + reasoning-prompt 文件作为尾部协议。
+- system = reasoning-prompt 文件；代码常量只作为文件读取失败兜底。
+- user = PlayerView 渲染（已发现证据、notes、suspicions、当前地点、risk）+ player_hypothesis 围栏 + 极短 Reasoning 协议。
 - 只允许 feedback_mind_palace；mode 只能是 complete / correct / guide。
 - 不推进 turnCount、不改变状态、不生成选项、不对照真相判对错。
 - 只引用 PlayerView 里已发现的内容；玩家提到未发现线索时按「还没入卷」处理。
@@ -335,21 +335,22 @@ lobby
 ### 5.7 终局裁决
 
 - 玩家输入主张 + 可勾选已发现证据。
-- system = DEFAULT_JUDGE_SYSTEM + verdict-judge-prompt 文件。
-- user = renderJudgeUser：worldTruth、verdictSpec、已发现证据、玩家主张（围栏）。
+- system = verdict-judge-prompt 文件；代码常量只作为文件读取失败兜底。
+- user = renderJudgeUser：worldTruth、verdictSpec、已发现证据、玩家主张（围栏）+ 极短 Judge 协议。
 - 只允许 submit_verdict；不写后日谈、不宣布结局。
 - 程序解析 pending：targetText / conclusionText / citedEvidenceIds / unmappedQuotes / verdict / loseReasonType / reason / missingEvidenceIds。
 - 确认前只展示「系统理解你的主张」，不展示 verdict，不结算。
 - 确认时程序硬校验：
   - citedEvidenceIds 必须全部是已发现证据。
   - 已发现核心证据数 >= minEvidenceFloor。
+  - win 时 citedEvidenceIds 必须覆盖至少一条 validProofPaths 的全部 requiredEvidenceIds。
   - 不满足强制 lose_insufficient。
   - 应用 ending，写 checkpoint、Journal，再调后日谈。
 
 ### 5.8 后日谈
 
-- system = engine-skeleton + gm-rules + JSON.stringify(staticView)。
-- user = epilogue-prompt，填 outcome / endingSummary。
+- system = gm-rules + renderNarratorStatic(staticView)。
+- user = epilogue-prompt，填 outcome / endingSummary + 运行时事实摘要。
 - 不开放工具，只输出纯正文。
 - 失败局只写结局摘要允许披露的内容，不主动揭晓未发现真相。
 
@@ -427,9 +428,9 @@ content/prompts/<promptId>/
 | truth_revise | truth-revise（变量填 blueprintJson/reviewAdvice/riskBand） | 无 | 固定「请提交完整修正版蓝图」 | save_case_outline |
 | opening | engine-skeleton + gm-rules + renderNarratorStatic | 无 | start-game-prompt（变量填 caseName/sceneDesc/difficulty） | start_game |
 | turn | engine-skeleton + gm-rules + action-protocol + renderNarratorStatic | 玩家原文→AI 正文成对 | renderNarratorTurn + player_action 围栏 + 极短协议 | submit_turn |
-| reasoning | DEFAULT_REASONING_SYSTEM（代码常量） | 无 | PlayerView 渲染 + player_hypothesis 围栏 + reasoning-prompt 文件 | feedback_mind_palace |
-| accuse | DEFAULT_JUDGE_SYSTEM + verdict-judge-prompt 文件 | 无 | renderJudgeUser（含玩家主张） | submit_verdict |
-| epilogue | engine-skeleton + gm-rules + JSON.stringify(staticView) | 无 | epilogue-prompt（变量填 outcome/endingSummary） | 无 |
+| reasoning | reasoning-prompt 文件（常量仅兜底） | 无 | PlayerView 渲染 + player_hypothesis 围栏 + 极短协议 | feedback_mind_palace |
+| accuse | verdict-judge-prompt 文件（常量仅兜底） | 无 | renderJudgeUser（含玩家主张）+ 极短协议 | submit_verdict |
+| epilogue | gm-rules + renderNarratorStatic(staticView) | 无 | epilogue-prompt（变量填 outcome/endingSummary）+ 运行时事实摘要 | 无 |
 | state_sync | state-sync（状态补全补丁） | 无 | 小 JSON payload（正文/玩家原文/候选 ID/地点/NPC/风险规则） | 无（纯文本 JSON） |
 
 ### 7.3 干净上下文
@@ -600,7 +601,7 @@ content/constraint-packs/
 
 - npm run typecheck:all：通过。
 - npm test：15 个测试脚本全部通过 / 0 失败，共 1181 条断言。
-- npm run build：通过；主包 478.33 KB，ProcessPanel 约 7 KB、ArchiveModal 约 9 KB、Modals 约 27 KB、设置约 72 KB，构建时已无 >500 KB 警告。
+- npm run build：通过；主包 479.82 KB，ProcessPanel 约 7 KB、ArchiveModal 约 9 KB、Modals 约 27 KB、设置约 72 KB，构建时已无 >500 KB 警告。
 
 ### 11.2 真实模型 E2E
 
@@ -663,14 +664,14 @@ content/constraint-packs/
 
 ### 12.2 提示词风险
 
-1. **重复**：DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 与 verdict-judge-prompt / reasoning-prompt 文件同时使用，规则有重复；DEFAULT_REVIEWER_SYSTEM 已删除，运行时 truth_review 直接用 truth-review 文件。
-2. **阶段组装不一致**：truth-review / truth-revise 的 system 只有对应协议文件，不包含 engine-skeleton + gm-rules；而 opening / turn / epilogue 的 system 包含 skeleton。需要确认这是有意的角色分离，还是遗漏。
-3. **epilogue 的静态视图**：epilogue 用 JSON.stringify(staticView)，而其他叙事阶段用 renderNarratorStatic 的人类可读格式。可能造成模型理解成本或风格不一致。
-4. **reasoning 的 system 与文件**：system 是代码常量，reasoning-prompt 文件作为尾部协议；两处规则重复，且文件里的「正文」规则与 system 的「内心独白」规则可能不完全一致。
-5. **judge 的 system 与文件**：DEFAULT_JUDGE_SYSTEM 与 verdict-judge-prompt 文件都描述裁决纪律；需要确认是否重复、是否有一处过时。
-6. **action protocol 双层**：完整 action-protocol 在 system，user 末尾又加 DEFAULT_ACTION_PROTOCOL 极短协议；重复但可能是有意的「近场提醒」。需要评估 token 与冲突。
-7. **truth-protocol 很长**（约 5600 字符），包含完整 JSON 示例和大量规则；需要评估是否可拆分、是否有重复、是否会让模型忽略后半段。
-8. **truth-review 输出解析**：只靠正则匹配「审查结论:PASS|FAIL」，若模型加粗/换行/前后解释可能误判；需要审查解析鲁棒性。
+1. **truth-protocol 仍然很长**（约 5700 字符），包含完整 JSON 示例和大量规则；中段注意力风险仍在，尚未做瘦身重构。
+2. **truth-review 输出解析**：代码已归一化加粗、全角冒号和换行，提示词也禁止 Markdown；但若模型输出解释性前言，仍可能误判，需要继续观察真实样本。
+3. **action protocol 双层**：完整 action-protocol 在 system，user 末尾又加极短协议；这是有意的近场防漏提醒，成本低，保留。
+4. **State-Sync 双门控是提示词约束**：程序能校验 accessPath/地点/NPC/前置，但不能确定性判断「正文是否真的写出了事实」；最终仍依赖补丁模型遵守提示词。
+5. **scene-protocol 不再吃 gm-rules**：已补「现代中日背景 + 现实解释」边界；若未来改场景协议，需保持这两行，否则会放跑古代/科幻/灵异候选。
+6. **工具 Schema 与提示词双重描述**：字段说明在 action-protocol 与 tool-defs 中各一份，需要人工保持一致。
+7. **epilogue 运行时摘要**：系统提示已加「只允许使用摘要里的已发现证据/已出场人物」，但模型仍可能越界，需要真实样本复核。
+8. **文档与代码同步**：提示词文件、content 版本、prompts.generated、docs 全文四处必须同一轮更新；本次已同步，后续修改容易漂移。
 9. **变量占位符**：{{difficulty}} / {{riskBand}} / {{tropeHistory}} / {{blueprintJson}} / {{reviewAdvice}} / {{caseName}} / {{sceneDesc}} / {{outcome}} / {{endingSummary}}；润色时绝不能改名。
 10. **JSON Schema 与提示词重复**：工具字段说明在 action-protocol 与 tool-defs 中各有一份；需要确认 Schema 描述是否与提示词一致。
 
@@ -711,8 +712,8 @@ content/constraint-packs/
 5. 12 份提示词中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
 6. truth-protocol（约 5600 字符）是否过长？是否应该拆成「生成契约 + 输出示例 + 自检清单」？拆分后如何保持模型遵守？
 7. truth-review 的 PASS/FAIL 解析是否足够鲁棒？如果模型输出解释、加粗、换行，程序会怎么处理？
-8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 与对应提示词文件是否应该合并？谁应该是唯一真源？（DEFAULT_REVIEWER_SYSTEM 已删除）
-9. epilogue 用 JSON.stringify(staticView) 是否合适？是否应该改成 renderNarratorStatic？
+8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 已退回文件读取失败兜底；是否要进一步删除常量、只保留文件真源？
+9. epilogue 的运行时事实摘要（已发现证据/已出场人物/指认对象）是否足够约束模型不越界？
 10. 约束包是否真的解决「场景同质化」？采样策略、桶设计、排除项、空包语义是否合理？
 11. State-Sync 的审计规则是否会产生误报/漏报？它是否应该更保守，绝不猜测证据解锁？
 12. 长局上下文如何在不做有损摘要的前提下控制窗口？是否应该做导出后新分支/切换模型/显式超窗错误？
