@@ -118,6 +118,9 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   const journal = caseId ? session.store.getJournal(caseId) : []
   const checkpoints = caseId && session.branchId ? session.store.getCheckpoints(caseId, session.branchId) : session.checkpoints
   const selectedEntry = selected ? journal.find((item) => item.turnId === selected) : null
+  const currentBranchTitle = branches.find((item) => item.branchId === session.branchId)?.title || session.blueprint?.caseName || '案件'
+  const forkTitleFor = (item: { stepType: string; turnNumber: number }): string =>
+    currentBranchTitle + ' · ' + (item.stepType === 'opening' ? '开场分支' : '第' + item.turnNumber + '轮正文分支')
   return (
     <ModalFrame open={open} onClose={onClose} cardClass="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
@@ -139,7 +142,7 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
                       <span className="mt-0.5 block truncate text-[10px] text-slate-500">{item.actionSummary || '无摘要'}</span>
                       <span className="mt-0.5 block text-[9px] tabular-nums text-slate-600">turnId {item.turnId} · 证据 {Object.keys(item.gameState.discoveredEvidence).length}</span>
                     </button>
-                    <button type="button" onClick={() => setPendingBranch({ turnId: item.turnId, title: '从 ' + (item.actionSummary.slice(0, 14) || '历史节点') + ' 分支' })} className="shrink-0 self-center rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 hover:bg-violet-500/10">从这里分支</button>
+                    <button type="button" onClick={() => setPendingBranch({ turnId: item.turnId, title: forkTitleFor(item) })} className="shrink-0 self-center rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-300 hover:bg-violet-500/10">从这里分支</button>
                   </div>
                 ))}
               </div>

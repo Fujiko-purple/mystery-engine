@@ -262,14 +262,23 @@ try {
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("重写开场？")'), 10_000, '等待重写开场确认')
   await browser.evaluate<boolean>(`(() => { const dialog = document.querySelector('[aria-label="重写开场？"]'); const b = dialog && [...dialog.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "重写开场"); if (!b) return false; b.click(); return true })()`)
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")'), 20_000, '等待新开场生成')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]') && document.body.innerText.includes("蓝漆")`), 20_000, '等待新开场提交')
   const openingRewriteVisible = await browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")')
-  const rewriteProcessText = await browser.evaluate<string>('document.querySelector("aside")?.innerText || ""')
-  const openingRewriteProcessAppended = rewriteProcessText.includes('新分支：开场重写') && rewriteProcessText.includes('生成案件真相') && rewriteProcessText.includes('写开场')
+  const rewriteProcessText = await browser.evaluate<string>(`(() => { const asides = [...document.querySelectorAll("aside")]; const panel = asides.find((item) => (item.innerText || "").includes("推理过程")); return panel ? panel.innerText : "" })()`)
+  const openingRewriteProcessAppended = rewriteProcessText.includes('新分支：') && rewriteProcessText.includes('开场分支') && rewriteProcessText.includes('生成案件真相') && rewriteProcessText.includes('写开场')
   await browser.shoot(join(outDir, '03b-opening-rewrite.png'))
 
   // 刷新后应恢复新分支，再从 HUD 返回大厅。
   await browser.goto('http://127.0.0.1:5199/')
   await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]') && document.body.innerText.includes("蓝漆")`), 20_000, '刷新后恢复新分支')
+  await browser.click('button[title*="推理过程"]')
+  await waitFor(async () => browser.evaluate<boolean>(`[...document.querySelectorAll("aside")].some((item) => (item.innerText || "").includes("分支：") && (item.innerText || "").includes("生成案件真相"))`), 10_000, '刷新后打开过程面板')
+  const restoredProcess = await browser.evaluate<string>(`(() => { const panel = [...document.querySelectorAll("aside")].find((item) => (item.innerText || "").includes("推理过程")); return panel ? panel.innerText : "" })()`)
+  const branchProcessRestored = restoredProcess.includes('分支：') && restoredProcess.includes('生成案件真相') && restoredProcess.includes('写开场')
+  await browser.shoot(join(outDir, '04b-restored-branch-process.png'))
+  // 再刷新一次关闭面板，回到 HUD 可点击状态。
+  await browser.goto('http://127.0.0.1:5199/')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '再次刷新恢复游戏')
   await browser.click('button[title*="返回大厅"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("返回大厅？")'), 10_000, '等待返回大厅确认')
   await browser.evaluate<boolean>(`(() => { const dialog = document.querySelector('[aria-label="返回大厅？"]'); const b = dialog && [...dialog.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "返回大厅"); if (!b) return false; b.click(); return true })()`)
@@ -283,8 +292,8 @@ try {
   await browser.click('button[title*="案件版本"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("案件档案")'), 10_000, '等待案件档案')
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "查看分支"); if (!b) return false; b.click(); return true })()')
-  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("原始分支") && document.body.innerText.includes("开场重写")'), 10_000, '等待档案分支列表')
-  const archiveBranches = await browser.evaluate<boolean>('document.body.innerText.includes("原始分支") && document.body.innerText.includes("开场重写")')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("开场分支") && document.body.innerText.includes("根分支")'), 10_000, '等待档案分支列表')
+  const archiveBranches = await browser.evaluate<boolean>('document.body.innerText.includes("开场分支") && document.body.innerText.includes("根分支")')
   await browser.shoot(join(outDir, '05-archive-branches.png'))
   console.log(JSON.stringify({
     calls,
@@ -308,12 +317,13 @@ try {
     turnRecorded,
     openingRewriteVisible,
     openingRewriteProcessAppended,
+    branchProcessRestored,
     returnedLobby,
     archiveBranches,
     hasContinue,
     shots: outDir,
   }, null, 2))
-  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !openingRewriteVisible || !openingRewriteProcessAppended || !returnedLobby || !hasContinue || !archiveBranches) process.exit(1)
+  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !returnedLobby || !hasContinue || !archiveBranches) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

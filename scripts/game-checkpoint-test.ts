@@ -390,7 +390,7 @@ function storeSection(): void {
     root.manifest.runId === 'run-root' && root.manifest.caseInstanceId === instance.caseInstanceId,
   )
   check('activeBranchId 指向根分支', instance.activeBranchId === root.branchId)
-  check('根分支标题为原始分支', store.listBranches(instance)[0]?.title === '原始分支')
+  check('根分支标题为案件名', store.listBranches(instance)[0]?.title === blueprint.caseName)
   check('listCases/getCase 可读', store.listCases().length === 1 && store.getCase(instance.caseInstanceId) === instance)
   check('落盘键为 ' + CASE_STORAGE_KEY, (storage.getItem(CASE_STORAGE_KEY) ?? '').includes(instance.caseInstanceId))
 

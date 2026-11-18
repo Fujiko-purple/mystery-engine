@@ -156,7 +156,7 @@ function persistJournal(session: GameSession): string | null {
 }
 
 function processFromJournal(journal: GameJournal): ProcessEntry[] {
-  return journal.calls.map((call, index) => {
+  const calls: ProcessEntry[] = journal.calls.map((call, index) => {
     const startedAt = Date.parse(call.startedAt)
     const started = Number.isFinite(startedAt) ? startedAt : Date.now() + index
     return {
@@ -172,6 +172,16 @@ function processFromJournal(journal: GameJournal): ProcessEntry[] {
       error: call.ok ? undefined : call.response?.error,
     }
   })
+  const branches: ProcessEntry[] = journal.events
+    .filter((event) => event.kind === 'branch')
+    .map((event, index) => ({
+      id: 'journal-branch-' + event.ts + '-' + index,
+      stage: 'branch',
+      label: '分支：' + (event.label || '新分支'),
+      status: 'done',
+      startedAt: Date.parse(event.ts) || Date.now() + index,
+    }))
+  return [...calls, ...branches].sort((a, b) => a.startedAt - b.startedAt)
 }
 
 function journalOf(session: GameSession): GameJournal {
@@ -474,8 +484,12 @@ export const useV4Store = create<StoreState>((set, get) => {
         return
       }
       try {
-        const title = '开场重写 · ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+        const branches = session.store.listBranches(session.caseInstanceId)
+        const parentTitle = branches.find((item) => item.branchId === session.branchId)?.title || session.blueprint.caseName
+        const forkCount = branches.filter((item) => item.parentBranchId === session.branchId && !item.forkFromTurnId).length
+        const title = parentTitle + ' · 开场分支' + (forkCount > 0 ? ' ' + (forkCount + 1) : '')
         const branched = branchFromOpening(session, title)
+        persistJournal(branched)
         const marker: ProcessEntry = {
           id: 'branch-' + Date.now(),
           stage: 'branch',
@@ -524,7 +538,12 @@ export const useV4Store = create<StoreState>((set, get) => {
         return
       }
       try {
-        const branched = branchFromCheckpoint(session, before.turnId, '重新生成 · 第 ' + last.turnSeq + ' 回合')
+        const lastCheckpoint = session.checkpoints[index]
+        const branches = session.store.listBranches(session.caseInstanceId!)
+        const parentTitle = branches.find((item) => item.branchId === session.branchId)?.title || session.blueprint?.caseName || '案件'
+        const title = parentTitle + ' · 第' + (lastCheckpoint?.turnNumber ?? last.turnSeq) + '轮正文分支'
+        const branched = branchFromCheckpoint(session, before.turnId, title)
+        persistJournal(branched)
         set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false })
         await get().act(last.playerInput)
       } catch (error) {
@@ -593,6 +612,7 @@ export const useV4Store = create<StoreState>((set, get) => {
       const session = get().session
       try {
         const branched = branchFromCheckpoint(session, checkpointId, title)
+        persistJournal(branched)
         set({ ...snapshot(branched), process: processFromJournal(branched.journal), lastOperation: null, error: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })

@@ -144,6 +144,22 @@ export function recordJournalEvent(
   return event
 }
 
+/** 分支继承：把父分支在分叉点之前的调用/回合/事件复制给新分支，作为过程上下文。 */
+function inheritJournal(journal: GameJournal, cutoffIso: string): GameJournal {
+  const cutoff = Date.parse(cutoffIso)
+  if (!Number.isFinite(cutoff)) return { ...journal, calls: [...journal.calls], turns: [...journal.turns], events: [...journal.events] }
+  const before = (value: string | undefined): boolean => {
+    if (!value) return true
+    const ts = Date.parse(value)
+    return !Number.isFinite(ts) || ts <= cutoff
+  }
+  return {
+    calls: journal.calls.filter((call) => before(call.startedAt)),
+    turns: journal.turns.filter((turn) => before(turn.ts)),
+    events: journal.events.filter((event) => before(event.ts)),
+  }
+}
+
 /** 归档事件：UI 导出档案时调用（不改变游戏状态）。 */
 export function recordArchiveEvent(session: GameSession, label: string, detail: Record<string, unknown> = {}): JournalEvent {
   return recordJournalEvent(session, 'archive', label, detail)
@@ -1430,7 +1446,7 @@ export function branchFromOpening(session: GameSession, title = '开场重写'):
     turnSeq: 0,
     checkpoints: [],
     manifest: { ...branch.manifest },
-    journal: { calls: [], turns: [], events: [] },
+    journal: inheritJournal(session.journal, nowIso()),
   }
   recordJournalEvent(branched, 'branch', title, {
     fromOpening: true,
@@ -1458,7 +1474,7 @@ export function branchFromCheckpoint(session: GameSession, checkpointId: string,
         turnSeq: branch.transcript.length,
         checkpoints: [...branch.checkpoints],
         manifest: { ...branch.manifest },
-        journal: { calls: [], turns: [], events: [] },
+        journal: inheritJournal(session.journal, source.createdAt),
       }
       recordJournalEvent(branched, 'branch', title, {
         fromCheckpointId: checkpointId,
@@ -1486,7 +1502,7 @@ export function branchFromCheckpoint(session: GameSession, checkpointId: string,
       createdAt: nowIso(),
     }],
     manifest: session.manifest ? { ...session.manifest, runId } : null,
-    journal: { calls: [], turns: [], events: [] },
+    journal: inheritJournal(session.journal, source.createdAt),
   }
   recordJournalEvent(next, 'branch', title, {
     fromCheckpointId: checkpointId,

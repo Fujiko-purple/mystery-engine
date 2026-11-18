@@ -589,6 +589,26 @@ function defaultStorage(): StorageLike | null {
  * 所有写操作后立即落盘（fail-open：写失败只记录，不影响游戏）；
  * 读失败或损坏数据不会静默覆盖（见 overwriteGuard）。
  */
+/** 分支显示名：根分支直接用案件名，子分支继承父分支名并追加分叉点。 */
+function displayBranchTitle(record: CaseRecord, branch: Branch): string {
+  const raw = record.titles[branch.branchId] ?? ''
+  if (!branch.parentBranchId && (!raw || raw === '原始分支')) return record.instance.caseName
+  return raw || record.instance.caseName
+}
+
+function forkDescriptor(checkpoint: TurnCheckpoint): string {
+  if (checkpoint.stepType === 'opening' || checkpoint.stepType === 'truth_locked') return '开场分支'
+  return `第${checkpoint.turnNumber}轮正文分支`
+}
+
+function uniqueBranchTitle(record: CaseRecord, desired: string): string {
+  const used = new Set(Object.values(record.instance.branches).map((branch) => record.titles[branch.branchId] ?? ''))
+  if (!used.has(desired)) return desired
+  let ordinal = 2
+  while (used.has(desired + ' ' + ordinal)) ordinal++
+  return desired + ' ' + ordinal
+}
+
 export class CaseStore {
   private readonly storage: StorageLike | null
   private readonly key: string
@@ -640,7 +660,7 @@ export class CaseStore {
     const record = this.resolve(handle)
     return Object.values(record.instance.branches).map((branch) => ({
       ...toBranchRef(branch),
-      title: record.titles[branch.branchId] ?? '',
+      title: displayBranchTitle(record, branch),
     }))
   }
 
@@ -734,7 +754,7 @@ export class CaseStore {
       stateJournal: [],
       stateIndex: new Map(),
       branchSeqs: { [branchId]: [] },
-      titles: { [branchId]: '原始分支' },
+      titles: { [branchId]: blueprint.caseName },
     }
     this.records.set(caseInstanceId, record)
     this.persist()
@@ -898,10 +918,9 @@ export class CaseStore {
       checkpoints: [cloneCheckpoint(instance, checkpoint)],
       transcript: seqs.map((seq) => record.journal[seq]),
     }
-    const ordinal = Object.keys(instance.branches).length
     instance.branches[branchId] = child
     record.branchSeqs[branchId] = [...seqs]
-    record.titles[branchId] = title?.trim() || `分支 ${ordinal + 1}`
+    record.titles[branchId] = uniqueBranchTitle(record, title?.trim() || displayBranchTitle(record, source) + ' · ' + forkDescriptor(checkpoint))
     this.persist()
     return child
   }
@@ -949,10 +968,9 @@ export class CaseStore {
       checkpoints: [],
       transcript: [],
     }
-    const ordinal = Object.keys(instance.branches).length
     instance.branches[branchId] = child
     record.branchSeqs[branchId] = []
-    record.titles[branchId] = title?.trim() || `分支 ${ordinal + 1}`
+    record.titles[branchId] = uniqueBranchTitle(record, title?.trim() || displayBranchTitle(record, source) + ' · 开场分支')
     this.persist()
     return child
   }
