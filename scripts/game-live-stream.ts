@@ -200,6 +200,11 @@ try {
   const reviewRunning = await rowText('审查真相')
   const truthDone = (await rowText('生成案件真相')).includes('完成')
   await browser.shoot(join(outDir, '00-generation-progress.png'))
+  // 进度卡本身也能点开阶段，查看发给模型的内容 / 模型回复（与侧边过程共用一套详情）。
+  const stageOpened = await browser.evaluate<boolean>('(() => { const rows = [...document.querySelectorAll(".cinema-panel ol li")]; const row = rows.find((item) => (item.innerText || "").includes("生成案件真相")); const button = row && row.querySelector("button"); if (!button) return false; button.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.querySelector(".cinema-panel")?.innerText.includes("发送给模型")'), 10_000, '等待进度卡阶段展开')
+  const progressStageDetailVisible = await browser.evaluate<boolean>('document.querySelector(".cinema-panel")?.innerText.includes("调用信息（不发给模型）") && document.querySelector(".cinema-panel")?.innerText.includes("发送给模型")')
+  await browser.shoot(join(outDir, '00b-generation-stage-expanded.png'))
 
   await browser.click('button[title*="推理过程"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("审查真相")'), 10_000, '等待过程面板')
@@ -247,6 +252,8 @@ try {
     truthRunning,
     reviewRunning,
     truthDone,
+    stageOpened,
+    progressStageDetailVisible,
     truthRecordedWhileReviewing,
     reviseRunning,
     reviseRecorded,
@@ -260,7 +267,7 @@ try {
     turnRecorded,
     shots: outDir,
   }, null, 2))
-  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded) process.exit(1)
+  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))
