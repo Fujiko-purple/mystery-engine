@@ -290,7 +290,7 @@ try {
   await browser.shoot(join(outDir, '04-lobby-return.png'))
 
   // 档案里能展开分支，看到原始分支与开场重写分支。
-  await browser.click('button[title*="案件版本"]')
+  await browser.click('button[title*="案件档案"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("案件档案")'), 10_000, '等待案件档案')
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "查看分支"); if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("开场分支") && document.body.innerText.includes("根分支")'), 10_000, '等待档案分支列表')
@@ -314,15 +314,15 @@ try {
   await browser.evaluate<boolean>('(() => { const buttons = [...document.querySelectorAll("button")].filter((x) => (x.textContent || "").trim() === "继续此分支"); const b = buttons[buttons.length - 1]; if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 10_000, '等待进入分支')
   await waitFor(async () => browser.evaluate<boolean>('!document.body.innerText.includes("案件档案")'), 5_000, '等待档案关闭')
-  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "分支"); if (!b) return false; b.click(); return true })()')
-  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("时间线分支")'), 10_000, '等待时间线分支')
+  await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "时间线"); if (!b) return false; b.click(); return true })()')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("当前案件时间线")'), 10_000, '等待当前案件时间线')
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").includes("查看正文")); if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("唯一记录")'), 5_000, '等待 checkpoint 正文展开')
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").includes("收起正文")); if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>('!document.body.innerText.includes("唯一记录")'), 5_000, '等待 checkpoint 正文收起')
   const checkpointCollapses = await browser.evaluate<boolean>('!document.body.innerText.includes("唯一记录")')
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").includes("收起详情")); if (!b) return false; b.click(); return true })()')
-  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("展开详情")'), 5_000, '等待时间线分支详情收起')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("展开详情")'), 5_000, '等待当前案件时间线详情收起')
   const timelineCollapses = await browser.evaluate<boolean>('document.body.innerText.includes("展开详情")')
   await browser.shoot(join(outDir, '06-timeline-collapsed.png'))
   console.log(JSON.stringify({

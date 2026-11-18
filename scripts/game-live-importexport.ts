@@ -19,8 +19,8 @@ try {
   await browser.shoot(join(outDir, '01-before-export.png'))
 
   async function openArchive(): Promise<void> {
-    const opened = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('title') || '').includes('案件版本')); if (!b) return false; b.click(); return true })()`)
-    if (!opened) throw new Error('找不到案件版本入口')
+    const opened = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('title') || '').includes('案件档案')); if (!b) return false; b.click(); return true })()`)
+    if (!opened) throw new Error('找不到案件档案入口')
     await waitFor(async () => browser.evaluate<boolean>(`document.body.innerText.includes('案件档案')`), 10_000, '等待档案打开')
   }
   async function expandFirstCase(): Promise<boolean> {

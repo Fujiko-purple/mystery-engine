@@ -35,7 +35,7 @@ export function GuidePanel() {
           <p>提示词：12 份提示词的覆盖、版本与恢复（只写浏览器 localStorage）。</p>
           <p>输出 Schema：只读查看六个工具的字段契约；硬校验在 state-reducer / executor，不能在这里改。</p>
           <p>外观：壁纸库、明暗度、卡片透明度与日夜主题。</p>
-          <p>档案 / 案件版本：本机 CaseInstance、分支与时间线。</p>
+          <p>档案：顶部「档案」统一管理本机案件、分支、时间线与导入导出。</p>
           <p>提供商与模型：多套接入档案、模型目录与游玩时的模型选择。</p>
         </Section>
 
@@ -56,13 +56,13 @@ export function GuidePanel() {
           <p>「未配置模型」：检查提供商 Base URL/Key 和选中的模型。</p>
           <p>「请求失败」：检查本地代理是否在运行，或端点/网络是否可达。</p>
           <p>页面空白：刷新；若仍空白，检查浏览器控制台与 dev server 日志。</p>
-          <p>想重来：结局后可揭晓真相或从时间线分支；不要删除其他案件的本地档案。</p>
+          <p>想重来：结局后可揭晓真相或从当前案件时间线分支；跨案件管理用顶部「档案」。</p>
         </Section>
 
         <Section title="测试与记录">
           <p>npm test：纯逻辑测试链（domain/reducer/prompt/journal/checkpoint/controller 等）。</p>
           <p>真实模型脚本在 scripts/game-live-*.ts，需要 LLM_ENDPOINT / LLM_MODEL / LLM_API_KEY。</p>
-          <p>运行记录可在案件版本/运行记录页查看；原始日志在 logs/。</p>
+          <p>运行记录在顶部「过程」或 Dock「复盘」查看；原始日志在 logs/。</p>
         </Section>
       </div>
     </div>

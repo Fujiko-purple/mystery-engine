@@ -193,7 +193,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   )
 }
 
-export function Dock({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onArchive: () => void; onEnding: () => void; onLog: () => void }) {
+export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onEnding: () => void; onLog: () => void }) {
   const view = useGameStore((s) => s.view)
   const busy = useGameStore((s) => s.busy)
   const act = useGameStore((s) => s.act)
@@ -218,8 +218,7 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, 
         <div className="flex items-center gap-1.5">
           <DockButton onClick={onReasoning} icon="brain" label="推理" />
           <DockButton onClick={onVerdict} icon="scale" label={view.uiTerminology.actionLabel} accent />
-          <DockButton onClick={onTimeline} icon="network" label="分支" />
-          <DockButton onClick={onArchive} icon="book-open" label="档案" />
+          <DockButton onClick={onTimeline} icon="network" label="时间线" />
           <DockButton onClick={onLog} icon="scroll" label="复盘" />
           {ended && <DockButton onClick={onEnding} icon="trophy" label="查看结局" />}
         </div>
@@ -250,7 +249,7 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, 
   )
 }
 
-function DockButton({ onClick, icon, label, accent }: { onClick: () => void; icon: 'brain' | 'scale' | 'network' | 'book-open' | 'trophy' | 'scroll'; label: string; accent?: boolean }) {
+function DockButton({ onClick, icon, label, accent }: { onClick: () => void; icon: 'brain' | 'scale' | 'network' | 'trophy' | 'scroll'; label: string; accent?: boolean }) {
   return (
     <button type="button" onClick={onClick} className={cx('inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] transition', accent ? 'border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20' : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200')}>
       <Icon name={icon} size={11} />{label}
@@ -258,7 +257,7 @@ function DockButton({ onClick, icon, label, accent }: { onClick: () => void; ico
   )
 }
 
-export function Game({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onArchive: () => void; onEnding: () => void; onLog: () => void }) {
+export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onEnding: () => void; onLog: () => void }) {
   const view = useGameStore((s) => s.view)
   const busy = useGameStore((s) => s.busy)
   const streamText = useGameStore((s) => s.streamText)
@@ -306,7 +305,7 @@ export function Game({ onReasoning, onVerdict, onTimeline, onArchive, onEnding, 
           </div>
         </aside>
       </div>
-      <Dock onReasoning={onReasoning} onVerdict={onVerdict} onTimeline={onTimeline} onArchive={onArchive} onEnding={onEnding} onLog={onLog} />
+      <Dock onReasoning={onReasoning} onVerdict={onVerdict} onTimeline={onTimeline} onEnding={onEnding} onLog={onLog} />
     </div>
   )
 }

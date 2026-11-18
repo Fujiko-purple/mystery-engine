@@ -1,8 +1,8 @@
 /**
  * 设置/治理弹窗。
  *
- * 只包含需要的页签：概览 / 提示词 / 输出 Schema / 外观 / 档案 / 案件版本 / 操作手册 / 提供商与模型。
- * 不引入旧版前端 store，也不展示旧 V2 的流程 / 治理 Agent / 输出 Schema 页。
+ * 只包含需要的页签：概览 / 提示词 / 输出 Schema / 外观 / 操作手册 / 提供商与模型。
+ * 案件档案统一走顶部「档案」，设置里不再重复做档案/案件版本页。
  */
 import { useEffect, useState } from 'react'
 import { ApiSettingsPanel } from '../../ui/ApiSettings'
@@ -12,13 +12,11 @@ import { ModalFrame } from '../../ui/ModalFrame'
 import { useGameStore } from '../store'
 import {
   SettingsAppearance,
-  SettingsArchive,
   SettingsFlow,
   SettingsOverview,
   SettingsPrompts,
   SettingsRouting,
   SettingsSchema,
-  SettingsVersions,
 } from './SettingsPanels'
 import { ConstraintPackPanel } from './ConstraintPackPanel'
 
@@ -26,8 +24,6 @@ export type SettingsTab =
   | 'overview'
   | 'prompts'
   | 'appearance'
-  | 'archive'
-  | 'versions'
   | 'guide'
   | 'providers'
   | 'routing'
@@ -49,8 +45,6 @@ const TABS: SettingsTabDef[] = [
   { id: 'schema', label: '输出 Schema', icon: 'note', group: '治理' },
   { id: 'constraints', label: '场景约束包', icon: 'sparkles', group: '治理' },
   { id: 'appearance', label: '外观', icon: 'picture', group: '游戏' },
-  { id: 'archive', label: '档案', icon: 'archive', group: '游戏' },
-  { id: 'versions', label: '案件版本', icon: 'network', group: '游戏' },
   { id: 'guide', label: '操作手册', icon: 'book', group: '治理' },
   { id: 'providers', label: '提供商与模型', icon: 'key', group: '接入' },
   { id: 'routing', label: '模型路由', icon: 'network', group: '接入' },
@@ -143,8 +137,6 @@ export function SettingsModal({
           {tab === 'overview' && <SettingsOverview />}
           {tab === 'prompts' && <SettingsPrompts />}
           {tab === 'appearance' && <SettingsAppearance />}
-          {tab === 'archive' && <SettingsArchive onClose={onClose} />}
-          {tab === 'versions' && <SettingsVersions />}
           {tab === 'guide' && <GuidePanel />}
           {tab === 'providers' && <ApiSettingsPanel />}
           {tab === 'routing' && <SettingsRouting />}

@@ -60,8 +60,8 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
         <button type="button" onClick={onProcess} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="推理过程 / 模型阶段">
           <Icon name="scroll" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">过程</span>
         </button>
-        <button type="button" onClick={onArchive} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="案件版本 / 档案">
-          <Icon name="archive" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">案件版本</span>
+        <button type="button" onClick={onArchive} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title="案件档案 / 分支 / 导入导出">
+          <Icon name="archive" size={14} className="sm:mr-1.5 inline-block" /><span className="hidden sm:inline">档案</span>
         </button>
         {view && (
           <button type="button" disabled={busy} onClick={() => setLobbyConfirmOpen(true)} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200 disabled:cursor-not-allowed disabled:opacity-40" title={busy ? '当前正在生成，完成后可返回大厅' : '返回大厅 / 重新开一局'}>
@@ -80,7 +80,7 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
       <ConfirmDialog
         open={lobbyConfirmOpen}
         title="返回大厅？"
-        message="当前案件进度已经保存在「案件版本」中，返回大厅后仍可从档案继续。也可以直接开始新一局。"
+        message="当前案件进度已经保存在「档案」中，返回大厅后仍可从档案继续。也可以直接开始新一局。"
         confirmLabel="返回大厅"
         tone="primary"
         onConfirm={() => { setLobbyConfirmOpen(false); init() }}

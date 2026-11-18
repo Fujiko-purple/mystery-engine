@@ -22,10 +22,10 @@ try {
   const processText = await browser.evaluate<string>('document.body.innerText')
   const processOk = processText.includes('推理过程')
 
-  // 重新加载后打开档案与设置里的案件版本。
+  // 重新加载后打开统一档案。
   await browser.goto('http://127.0.0.1:5199/')
   await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待重新加载')
-  await browser.click('button[title*="案件版本"]')
+  await browser.click('button[title*="案件档案"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("案件档案")'), 15_000, '等待档案弹窗')
   await browser.shoot(join(outDir, '02-archive.png'))
   const archiveText = await browser.evaluate<string>('document.body.innerText')
@@ -33,11 +33,11 @@ try {
 
   // 关闭档案弹窗后打开分支时间线。
   await browser.evaluate<boolean>(`(() => { const list = [...document.querySelectorAll('button')].filter((x) => ((x.textContent || '').trim() === '关闭')); const b = list[list.length - 1]; if (!b) return false; b.click(); return true })()`)
-  await browser.evaluate<boolean>(`(() => { const list = [...document.querySelectorAll('button')].filter((x) => ((x.textContent || '').trim() === '分支')); const b = list[list.length - 1]; if (!b) return false; b.click(); return true })()`)
-  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("时间线分支")'), 15_000, '等待时间线分支')
+  await browser.evaluate<boolean>(`(() => { const list = [...document.querySelectorAll('button')].filter((x) => ((x.textContent || '').trim() === '时间线')); const b = list[list.length - 1]; if (!b) return false; b.click(); return true })()`)
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("当前案件时间线")'), 15_000, '等待当前案件时间线')
   await browser.shoot(join(outDir, '03-timeline.png'))
   const timelineText = await browser.evaluate<string>('document.body.innerText')
-  const timelineOk = timelineText.includes('时间线分支')
+  const timelineOk = timelineText.includes('当前案件时间线')
 
   const report = { ok: processOk && archiveOk && timelineOk, processOk, archiveOk, timelineOk, shots: outDir }
   console.log(JSON.stringify(report, null, 2))

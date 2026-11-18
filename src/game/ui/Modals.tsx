@@ -126,7 +126,7 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <ModalFrame open={open} onClose={onClose} cardClass="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/95 backdrop-blur-md">
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
-        <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="network" size={16} />时间线分支</h3><p className="mt-1 text-[11px] text-slate-500">案件：{session.blueprint?.caseName || '未命名案件'} · 任意历史节点都能开辟新分支；原分支完整保留。</p></div>
+        <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="network" size={16} />当前案件时间线</h3><p className="mt-1 text-[11px] text-slate-500">案件：{session.blueprint?.caseName || '未命名案件'} · 当前分支的快照与分支点；跨案件管理请用顶部「档案」。</p></div>
         <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">

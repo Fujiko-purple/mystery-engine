@@ -61,7 +61,7 @@ export function App() {
       {phase === 'lobby' && <Lobby />}
       {phase === 'scene-select' && <SceneSelect onProcess={() => setProcessOpen(true)} />}
       {phase === 'difficulty-select' && <DifficultySelect onProcess={() => setProcessOpen(true)} />}
-      {inGame && <Game onReasoning={() => setReasoningOpen(true)} onVerdict={() => setVerdictOpen(true)} onTimeline={() => setTimelineOpen(true)} onArchive={() => setArchiveOpen(true)} onEnding={() => setEndingOpen(true)} onLog={() => setLogOpen(true)} />}
+      {inGame && <Game onReasoning={() => setReasoningOpen(true)} onVerdict={() => setVerdictOpen(true)} onTimeline={() => setTimelineOpen(true)} onEnding={() => setEndingOpen(true)} onLog={() => setLogOpen(true)} />}
       {reasoningOpen && (
         <Suspense fallback={null}>
           <ReasoningModal open onClose={() => setReasoningOpen(false)} />
@@ -79,7 +79,7 @@ export function App() {
       )}
       {archiveOpen && (
         <Suspense fallback={null}>
-          <ArchiveModal open onClose={() => setArchiveOpen(false)} />
+          <ArchiveModal open onClose={() => setArchiveOpen(false)} onTimeline={() => setTimelineOpen(true)} />
         </Suspense>
       )}
       {logOpen && (
