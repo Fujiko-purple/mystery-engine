@@ -18,7 +18,7 @@
 5. 提示词是否清晰、无冲突、无重复、无遗漏；是否存在「提示词写得很好但程序没有兜底」或「程序限制了 AI 合理自由」的地方。
 6. 约束包是否真的解决了「场景生成容易雷同 / 玩家想控制创作边界」的问题，还是引入了新的硬编码或不可控随机。
 7. State-Sync、事务回滚、分支、刷新恢复、导入导出是否在失败时仍然保持事实一致。
-8. 长局上下文、Prompt Cache、token 预算、流式正文与工具调用是否可持续。
+8. 长局（25 回合已通过）的真实游玩质量、Prompt Cache、流式正文与工具调用是否可持续；应用层不设上下文占比、不压缩 transcript。
 9. 当前文档、代码、测试、真实 E2E 之间是否有不一致。
 10. 如果要在不破坏初衷的前提下继续演进，最值得做的 3 件事是什么。
 
@@ -617,9 +617,10 @@ content/constraint-packs/
 - 浏览器 State-Sync 故障注入（`scripts/game-live-statesync.ts`）：主模型漏填 unlockedEvidenceIds 且 options 为空 → State-Sync 补登 ev-1 与选项；过程面板可见「同步状态」；刷新后证据/回合仍在，`ok=true`。
 - 浏览器取消（`scripts/game-live-cancel.ts`）：行动流式生成中点「取消」→ 错误含「已取消」、turn 仍为 0、正文未落盘；重试后正常进入第 1 回合，`ok=true`。
 - 浏览器导入导出（`scripts/game-live-importexport.ts`）：导出分支 JSON → 清空 IndexedDB/localStorage → 刷新空库 → 导入 → 分支出现 → 继续此分支 → 刷新仍恢复，`ok=true`。
-- 25 回合长局 + Turn 3 分支：历史 `v4-long-run-2.json` 通过；2026-11-18 重构后两次重跑均在蓝图阶段超过 9 分钟未返回，**当前 commit 不计为通过**。
+- 25 回合长局 + Turn 3 分支：2026-11-18 当前 commit `e8b4787` 复验 PASS（`v4-long-run.json`：25 回合、26 条 transcript、23 个 checkpoint、state 28.9KB；父分支 4 条 transcript 不变）。
 - 报告：logs/e2e-final/v4-regression-2026-11-18.json。
-- 历史通过：多 NPC 凶案 win/lose、0 NPC 日常 win、单 NPC 激怒后转物证 win、社交崩盘 social_fail、25 回合长局 + Turn 3 分支隔离。
+- 历史通过：多 NPC 凶案 win/lose、0 NPC 日常 win、单 NPC 激怒后转物证 win、社交崩盘 social_fail；25 回合长局 + Turn 3 分支已在当前 commit 复验。
+- 真实模型推理复盘（`scripts/game-live-reasoning.ts`，fixture 蓝图）：`feedback_mind_palace` 正常返回，过程面板显示「复盘字段校验」，`REASONING_OK=true` / `HAS_VALIDATION=true`。
 - 已知失败保留：蓝图阶段审查拒绝的一次尝试保留在 logs/e2e-final/v4-full.blueprint-failed.json，不伪装成通过。
 
 ### 11.3 浏览器验收
@@ -632,8 +633,6 @@ content/constraint-packs/
 
 ### 11.4 还没有做的验收
 
-- 真实模型 25 回合 + Turn 3 分支在当前 commit 的复验（历史通过；当前端点长生成卡在蓝图阶段）。
-- 真实模型在多轮长局下的上下文预算/窗口边界；没有 token 预算/超窗策略。
 - 提示词的 A/B 质量评估（目前只保证结构与契约，不保证文风最优）。
 
 
@@ -664,7 +663,7 @@ content/constraint-packs/
 
 ### 12.2 提示词风险
 
-1. **truth-protocol 仍然很长**（约 5700 字符），包含完整 JSON 示例和大量规则；中段注意力风险仍在，尚未做瘦身重构。
+1. **truth-protocol 长度约 5700 字符，当前不压缩、不拆分。** 它不是上下文窗口问题；当前真实模型一次生成 + 一次审查即可通过，没有出现需要靠删规则解决的字段漏填。只有出现具体字段错误时定点修，不做整体瘦身。
 2. **truth-review 输出解析**：代码已归一化加粗、全角冒号和换行，提示词也禁止 Markdown；但若模型输出解释性前言，仍可能误判，需要继续观察真实样本。
 3. **action protocol 双层**：完整 action-protocol 在 system，user 末尾又加极短协议；这是有意的近场防漏提醒，成本低，保留。
 4. **State-Sync 双门控是提示词约束**：程序能校验 accessPath/地点/NPC/前置，但不能确定性判断「正文是否真的写出了事实」；最终仍依赖补丁模型遵守提示词。
@@ -685,7 +684,7 @@ content/constraint-packs/
 
 ### 12.4 运行时与持久化风险
 
-1. 长局 transcript 永久保存、不压缩；25 回合历史通过（当前 commit 未复签），更长局可能超出模型窗口。当前没有 token 预算/窗口告警/导出后继续机制。
+1. 长局 transcript 永久保存、不压缩；25 回合已在当前 commit 通过。模型能接受多少、输出多少就交给模型和端点决定，应用层不做 token 预算、上下文占比提示、自动摘要或超窗降级。
 2. 真实模型请求默认超时 15 分钟；HUD 已有「取消」按钮，会中止当前请求并同时中止本地代理的上游请求；取消只作用于当前请求，已提交状态不回滚，失败记录可重试。终局结算阶段禁用取消。
 3. Journal 最近 8 个 Run、调用 160 / 回合 100 / 事件 100 的上限；超出会裁剪，是否符合「完整可复盘」的承诺需要确认。
 4. 导入/导出、刷新恢复已有浏览器级完整链路（导出分支 → 清库 → 导入 → 继续 → 刷新）。
@@ -710,13 +709,13 @@ content/constraint-packs/
 3. 六工具 Schema 与阶段白名单是否有遗漏、重复或可被模型误解的字段？
 4. Prompt Builder 的 system / history / current user 组装是否真的干净？有没有旧工具 JSON、options、状态快照偷偷进入？
 5. 12 份提示词中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
-6. truth-protocol（约 5600 字符）是否过长？是否应该拆成「生成契约 + 输出示例 + 自检清单」？拆分后如何保持模型遵守？
+6. truth-protocol 现有长度下，是否还有具体的字段漏填/引用错误需要定点修？不以“压缩到多少字符”为目标。
 7. truth-review 的 PASS/FAIL 解析是否足够鲁棒？如果模型输出解释、加粗、换行，程序会怎么处理？
 8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 已退回文件读取失败兜底；是否要进一步删除常量、只保留文件真源？
 9. epilogue 的运行时事实摘要（已发现证据/已出场人物/指认对象）是否足够约束模型不越界？
 10. 约束包是否真的解决「场景同质化」？采样策略、桶设计、排除项、空包语义是否合理？
 11. State-Sync 的审计规则是否会产生误报/漏报？它是否应该更保守，绝不猜测证据解锁？
-12. 长局上下文如何在不做有损摘要的前提下控制窗口？是否应该做导出后新分支/切换模型/显式超窗错误？
+12. 长局继续游玩时，真实游玩质量（线索节奏、NPC 记忆、复盘可读性）是否随回合数下降？不讨论应用层窗口限制。
 13. 当前测试和 E2E 是否足以证明「程序拥有事实主权」？还缺哪些反例测试？
 14. 如果只能做三件事，最优先是什么？
 

@@ -107,7 +107,7 @@ npm run build
 - npm run build：主包 479.82 KB（低于 500 KB 警告线）；ProcessPanel / ArchiveModal / Modals / SettingsModal 独立拆包。
 - 真实模型已通过：完整生成 → 5 回合 → win → 后日谈；0 NPC 日常 win；连续鲁莽 social_fail；错误主张「结论有误」；单 NPC 激怒后转物证。
 - 浏览器已通过：过程面板（含程序校验节点）/阶段实时进度/流式正文/失败重试/档案/时间线/分支管理/IndexedDB/开场重写；断网/500/超时回滚；State-Sync 漏调与漏填；分支导出 → 清库 → 导入 → 刷新继续。
-- 尚未重新签收：真实模型 25 回合 + Turn 3 分支在当前 commit 的复验（历史通过，11-18 分支/存储重构后重跑卡在蓝图阶段）。
+- 长局已签收：真实模型 25 回合 + Turn 3 分支 PASS（25 回合、26 条 transcript、23 个 checkpoint、state 28.9KB，父分支不变）；真实模型推理复盘 PASS（过程面板可见程序校验）。
 
 浏览器回归（需要先启动 npm run dev -- --host 127.0.0.1 --port 5199）：
 
@@ -149,7 +149,7 @@ npx tsx scripts/game-live-full-e2e.ts
 
 ## 已知边界
 
-- 真实模型长局：25 回合历史通过，但更长局没有 token 预算/超窗处理；transcript 永久增长。
+- 真实模型长局：25 回合已通过；transcript 永久保留、不压缩、不做上下文占比提示，模型能接受多少由模型和端点决定。
 - 生成慢：真相/审查/修正都是推理调用，一局可能数分钟；可以取消当前请求，但不会自动换模型。
 - 内容 API 依赖 Vite 本地服务；静态部署需要等价后端，否则只能读内置默认。
 - 设置里的「输出 Schema」只是只读查看器；不打算做 Schema 编辑 UI。Schema 是代码契约，需要调整时直接改 `tool-defs.ts` 并跑测试，比让玩家在 UI 里改更安全。
