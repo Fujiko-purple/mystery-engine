@@ -204,10 +204,14 @@ export function EndingModal({ open, onClose, onTimeline }: { open: boolean; onCl
   const truth = useGameStore((s) => s.truthView)
   const reveal = useGameStore((s) => s.revealTruth)
   const init = useGameStore((s) => s.init)
+  const busy = useGameStore((s) => s.busy)
+  const regenerateEpilogue = useGameStore((s) => s.regenerateEpilogue)
+  const acceptEndingSummary = useGameStore((s) => s.acceptEndingSummary)
   if (!view?.ending || !open) return null
   const ending = view.ending
   const meta = OUTCOME_META[ending.outcome] ?? OUTCOME_META.lose_insufficient
   const failed = ending.outcome !== 'win'
+  const epilogueMissing = !ending.epilogueText.trim()
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl sm:p-8">
@@ -216,6 +220,20 @@ export function EndingModal({ open, onClose, onTimeline }: { open: boolean; onCl
         <h2 className={cx('text-center text-2xl font-bold', meta.color)}>{ending.title}</h2>
         <p className="mt-1 text-center text-sm text-slate-500">{meta.desc}</p>
         <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-sm leading-7 text-slate-300">{renderAiText(ending.epilogueText || ending.summary)}</div>
+        {epilogueMissing && (
+          <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
+            <p className="font-medium">后日谈生成失败</p>
+            <p className="mt-1 text-xs leading-6 text-amber-200/80">结局已经保留。你可以重新生成后日谈，或直接使用结局摘要结束。</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => { void regenerateEpilogue() }} className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-3 py-2 text-xs font-semibold text-amber-100 transition hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-50">
+                {busy ? '正在重新生成…' : '重新生成后日谈'}
+              </button>
+              <button type="button" disabled={busy} onClick={acceptEndingSummary} className="rounded-lg border border-slate-600 px-3 py-2 text-xs text-slate-300 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-50">
+                使用结局摘要
+              </button>
+            </div>
+          </div>
+        )}
         <div className="mt-4 grid grid-cols-3 gap-2 text-center">
           <Stat label="回合" value={view.turnCount} />
           <Stat label="证据" value={view.discoveredEvidence.length} />

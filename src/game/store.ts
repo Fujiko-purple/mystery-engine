@@ -21,6 +21,8 @@ import {
   submitHypothesis as submitHypothesisController,
   prepareVerdict,
   confirmVerdict,
+  regenerateEpilogue as regenerateEpilogueController,
+  acceptEndingSummary as acceptEndingSummaryController,
   discardPendingVerdict,
   revealTruth as revealTruthController,
   truthRevealView,
@@ -111,6 +113,10 @@ interface StoreState {
   submitHypothesis(text: string): Promise<void>
   prepareAccusation(text: string, attachedIds: string[]): Promise<void>
   confirmAccusation(): Promise<void>
+  /** 后日谈生成失败后：只重试后日谈，不重开裁决。 */
+  regenerateEpilogue(): Promise<void>
+  /** 后日谈生成失败后：接受结局摘要，不再调用模型。 */
+  acceptEndingSummary(): void
   cancelAccusation(): void
   revealTruth(): void
   branch(checkpointId: string, title?: string): void
@@ -606,6 +612,24 @@ export const useGameStore = create<StoreState>((set, get) => {
         stage: 'epilogue',
         retry: () => get().confirmAccusation(),
       }))
+    },
+
+    async regenerateEpilogue() {
+      await run((session, callbacks) => regenerateEpilogueController(session, callbacks), createAiOperation({
+        label: '重新生成后日谈',
+        stage: 'epilogue',
+        retry: () => get().regenerateEpilogue(),
+      }))
+    },
+
+    acceptEndingSummary() {
+      const session = get().session
+      try {
+        acceptEndingSummaryController(session)
+        set({ ...snapshot(session), error: null, notice: null, lastOperation: null })
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
     },
 
     cancelAccusation() {

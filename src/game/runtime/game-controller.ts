@@ -1334,26 +1334,42 @@ async function writeEpilogue(
       turnId: epilogueTurnId, callbacks,
     })
     text = String(result.content ?? '').trim()
-  } catch {
-    text = ''
-    reportStage(callbacks, 'epilogue', { status: 'failed', note: '后日谈生成失败，已使用结局摘要' })
-    callbacks.onWarning?.('后日谈生成失败，已使用结局摘要；本局裁决与结局不受影响。')
+  } catch (error) {
+    reportStage(callbacks, 'epilogue', { status: 'failed', note: '后日谈生成失败，等待玩家选择重试或使用摘要' })
+    callbacks.onWarning?.('后日谈生成失败：可以重新生成后日谈，或使用结局摘要结束。')
+    throw error
   }
+  if (!text) {
+    const error = new Error('后日谈生成失败：模型返回空正文')
+    reportStage(callbacks, 'epilogue', { status: 'failed', note: '后日谈生成失败，等待玩家选择重试或使用摘要' })
+    callbacks.onWarning?.('后日谈生成失败：可以重新生成后日谈，或使用结局摘要结束。')
+    throw error
+  }
+  commitEpilogue(session, text, epilogueTurnId, beforeEpilogue)
+}
+
+/** 把后日谈正文写进结局、transcript、checkpoint 与运行记录；成功/玩家接受摘要共用。 */
+function commitEpilogue(
+  session: GameSession,
+  text: string,
+  epilogueTurnId: string,
+  beforeEpilogue: GameState,
+): void {
   session.state = {
     ...session.state,
     ending: {
-      ...session.state.ending,
-      epilogueText: text || ending.summary,
+      ...session.state.ending!,
+      epilogueText: text,
     },
   }
-  const epilogueEntry = appendTranscript(session, 'epilogue', '', session.state.ending?.epilogueText ?? '', epilogueTurnId)
+  const epilogueEntry = appendTranscript(session, 'epilogue', '', text, epilogueTurnId)
   persistStep(session, epilogueEntry, checkpoint(session, 'accuse', session.state.turnCount, '结局后日谈', epilogueTurnId))
   recordJournalTurn(session, {
     turnId: epilogueTurnId,
     turnNumber: session.state.turnCount,
     stepType: 'epilogue',
     action: '结局后日谈',
-    body: session.state.ending?.epilogueText ?? '',
+    body: text,
     options: [],
     stateBefore: beforeEpilogue,
     stateAfter: session.state,
@@ -1361,54 +1377,99 @@ async function writeEpilogue(
   })
 }
 
+/** 后日谈失败后只重试后日谈；不重开裁决，也不要求 pending 仍存在（刷新后也能用）。 */
+export async function regenerateEpilogue(session: GameSession, callbacks: GameCallbacks = {}): Promise<GameState> {
+  if (!session.blueprint || !session.state.ending) throw new Error('本局还没有结局')
+  await writeEpilogue(session, callbacks, session.pendingVerdict)
+  session.pendingVerdict = null
+  if (session.caseInstanceId && session.branchId) {
+    session.store.setBranchStatus(session.caseInstanceId, session.branchId, branchStatusOfOutcome(session.state.ending.outcome))
+  }
+  logFlow(session, 'accuse', 'done', { outcome: session.state.ending.outcome })
+  return session.state
+}
+
+/** 玩家选择“使用结局摘要”时，不调用模型，直接把摘要落成后日谈。 */
+export function acceptEndingSummary(session: GameSession): GameState {
+  const ending = session.state.ending
+  if (!ending) throw new Error('本局还没有结局')
+  if (ending.epilogueText.trim()) return session.state
+  const before = cloneState(session.state)
+  const epilogueTurnId = session.runId + ':epilogue:' + (session.turnSeq + 1)
+  commitEpilogue(session, ending.summary, epilogueTurnId, before)
+  session.pendingVerdict = null
+  if (session.caseInstanceId && session.branchId) {
+    session.store.setBranchStatus(session.caseInstanceId, session.branchId, branchStatusOfOutcome(ending.outcome))
+  }
+  logFlow(session, 'accuse', 'done', { outcome: ending.outcome })
+  return session.state
+}
+
 /** 玩家在确认卡点击「确认并结算」后才真正应用 pending verdict。 */
 export async function confirmVerdict(session: GameSession, callbacks: GameCallbacks = {}): Promise<GameState> {
   if (!session.blueprint) throw new Error('尚未生成案件蓝图')
   const pending = session.pendingVerdict
   if (!pending) throw new Error('没有待确认的终局裁决')
+  const alreadyApplied = Boolean(session.state.ending)
   const beforeVerdict = cloneState(session.state)
-  const outcome = outcomeOfVerdict(pending)
-  const confirmTurnId = session.runId + ':verdict:confirm:' + (session.turnSeq + 1)
-  const draft = {
-    state: session.state,
-    transcript: session.transcript,
-    checkpoint: null,
-    turnId: confirmTurnId,
-    callCount: 0,
-  }
-  const committedVerdict = await runInTransaction(draft, confirmTurnId, () => {
-    draft.state = applyVerdict(draft.state, session.blueprint!, {
-      outcome,
-      summary: pending.reason,
-      missingEvidenceIds: pending.missingEvidenceIds,
-      citedEvidenceIds: pending.citedEvidenceIds,
+
+  if (!alreadyApplied) {
+    const outcome = outcomeOfVerdict(pending)
+    const confirmTurnId = session.runId + ':verdict:confirm:' + (session.turnSeq + 1)
+    const draft = {
+      state: session.state,
+      transcript: session.transcript,
+      checkpoint: null,
+      turnId: confirmTurnId,
+      callCount: 0,
+    }
+    const committedVerdict = await runInTransaction(draft, confirmTurnId, () => {
+      draft.state = applyVerdict(draft.state, session.blueprint!, {
+        outcome,
+        summary: pending.reason,
+        missingEvidenceIds: pending.missingEvidenceIds,
+        citedEvidenceIds: pending.citedEvidenceIds,
+      })
+      return draft.state
     })
-    return draft.state
-  })
-  session.state = committedVerdict
-  session.pendingVerdict = null
-  const verdictState = cloneState(session.state)
-  recordJournalTurn(session, {
-    turnId: confirmTurnId,
-    turnNumber: session.state.turnCount,
-    stepType: 'verdict',
-    action: '确认终局裁决',
-    body: pending.reason,
-    options: [],
-    stateBefore: beforeVerdict,
-    stateAfter: verdictState,
-  })
-  recordJournalEvent(session, 'confirm_claim', pending.targetText || '终局裁决', {
-    outcome: verdictState.ending?.outcome ?? outcome,
-    citedEvidenceIds: [...pending.citedEvidenceIds],
-    missingEvidenceIds: [...pending.missingEvidenceIds],
-  }, confirmTurnId)
+    session.state = committedVerdict
+    // 先把“裁决已生效”落成检查点：即使后日谈失败/刷新，结局也不会丢。
+    if (session.caseInstanceId && session.branchId) {
+      const verdictCheckpoint = checkpoint(session, 'accuse', session.state.turnCount, '终局裁决', confirmTurnId)
+      try {
+        session.store.appendCheckpoint(session.caseInstanceId, session.branchId, verdictCheckpoint)
+      } catch (error) {
+        console.warn('[game] 终局检查点写入失败：', error instanceof Error ? error.message : error)
+      }
+    }
+    const verdictState = cloneState(session.state)
+    recordJournalTurn(session, {
+      turnId: confirmTurnId,
+      turnNumber: session.state.turnCount,
+      stepType: 'verdict',
+      action: '确认终局裁决',
+      body: pending.reason,
+      options: [],
+      stateBefore: beforeVerdict,
+      stateAfter: verdictState,
+    })
+    recordJournalEvent(session, 'confirm_claim', pending.targetText || '终局裁决', {
+      outcome: verdictState.ending?.outcome ?? outcome,
+      citedEvidenceIds: [...pending.citedEvidenceIds],
+      missingEvidenceIds: [...pending.missingEvidenceIds],
+    }, confirmTurnId)
+  }
+
+  // 后日谈失败时不自动用摘要定稿：保留 pending，玩家可以重新生成后日谈或选择摘要。
   await writeEpilogue(session, callbacks, pending)
+  session.pendingVerdict = null
   if (session.caseInstanceId && session.branchId && session.state.ending) {
     session.store.setBranchStatus(session.caseInstanceId, session.branchId, branchStatusOfOutcome(session.state.ending.outcome))
   }
-  logTurn(session, beforeVerdict, session.state, '终局裁决', [])
-  logFlow(session, 'accuse', 'done', { outcome: session.state.ending?.outcome })
+  if (!alreadyApplied) {
+    logTurn(session, beforeVerdict, session.state, '终局裁决', [])
+    logFlow(session, 'accuse', 'done', { outcome: session.state.ending?.outcome })
+  }
   return session.state
 }
 

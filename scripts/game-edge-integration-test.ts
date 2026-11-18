@@ -13,6 +13,7 @@ import {
   act,
   prepareVerdict,
   confirmVerdict,
+  regenerateEpilogue,
   branchFromCheckpoint,
   playerView,
   type GameSession,
@@ -681,7 +682,7 @@ async function testBlindGuessBlocked(): Promise<void> {
 async function testEpilogueFallback(): Promise<void> {
   console.log('\n=== 7. 后日谈失败兜底 ===')
   const blueprint = singleNpcBlueprint(5)
-  const { session } = await boot({
+  const { session, mock } = await boot({
     blueprint,
     opening: openingFor(blueprint),
     accuse: () => toolResult('submit_verdict', {
@@ -693,14 +694,28 @@ async function testEpilogueFallback(): Promise<void> {
       reason: '证据不足，按硬边界降级。',
       missingEvidenceIds: [],
     }),
-    epilogue: () => { throw new Error('simulated epilogue failure') },
+    epilogue: (index) => {
+      if (index === 0) throw new Error('simulated epilogue failure')
+      return textResult('重新生成的后日谈：雨停之后，旧书店重新亮起了灯。')
+    },
   })
   const warnings: string[] = []
   await prepareVerdict(session, '老周把登记写错了。', [])
-  await confirmVerdict(session, { onWarning: (message) => warnings.push(message) })
+  let firstError = ''
+  try {
+    await confirmVerdict(session, { onWarning: (message) => warnings.push(message) })
+  } catch (error) {
+    firstError = error instanceof Error ? error.message : String(error)
+  }
   checkEqual('后日谈失败仍进入 ended', session.state.phase, 'ended')
-  check('后日谈失败仍写入结局摘要', (session.state.ending?.epilogueText ?? '').length > 0)
-  check('后日谈失败产生可读降级提示', warnings.some((message) => message.includes('后日谈生成失败')))
+  check('后日谈失败不自动写摘要', (session.state.ending?.epilogueText ?? '') === '')
+  check('后日谈失败保留待确认状态，供玩家选择重试', session.pendingVerdict !== null)
+  check('后日谈失败产生可读提示', warnings.some((message) => message.includes('后日谈生成失败')))
+  check('后日谈失败错误可读', firstError.includes('simulated epilogue failure') || firstError.includes('后日谈'))
+  await regenerateEpilogue(session)
+  check('重试后日谈后写入正文', (session.state.ending?.epilogueText ?? '').includes('重新生成的后日谈'))
+  check('重试成功后清除待确认状态', session.pendingVerdict === null)
+  checkEqual('后日谈只调用两次模型', mock.counts.epilogue, 2)
 }
 
 // ---------------------------------------------------------------------

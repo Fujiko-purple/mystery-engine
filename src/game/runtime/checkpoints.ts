@@ -941,8 +941,11 @@ export class CaseStore {
       }
       // 先把状态挂到案件蓝图（串案蓝图优先报错，比缺正文更接近真实原因）
       normalizedState = normalizeStateForCase(record.instance, checkpoint.gameState)
-      if (journalSeq === undefined && NARRATIVE_STEP_TYPES.includes(checkpoint.stepType)) {
-        // 叙事步骤必须指到真实正文：否则刷新重建时这段正文无处可取（静默丢文）
+      // accuse 是终局裁决检查点，正文由随后的 epilogue 承载；允许它先于正文落盘，
+      // 这样后日谈生成失败/刷新时结局状态仍然存在。
+      const narrativeWithoutTranscript = NARRATIVE_STEP_TYPES.includes(checkpoint.stepType) && checkpoint.stepType !== 'accuse'
+      if (journalSeq === undefined && narrativeWithoutTranscript) {
+        // 其他叙事步骤必须指到真实正文：否则刷新重建时这段正文无处可取（静默丢文）
         throw new StoreError(
           'missing_transcript',
           '叙事步骤 ' + checkpoint.stepType + ' 缺少对应 transcript 正文（turnId=' + checkpoint.turnId + '）',
