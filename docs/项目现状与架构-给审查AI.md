@@ -594,8 +594,8 @@ content/constraint-packs/
 ### 11.1 自动化
 
 - npm run typecheck:all：通过。
-- npm test：15 个 V4 测试脚本全部通过 / 0 失败。
-- npm run build：通过；主包约 499 KB，ArchiveModal 独立 chunk 约 8 KB，设置 chunk 约 80 KB，构建时已无 >500 KB 警告。
+- npm test：15 个 V4 测试脚本全部通过 / 0 失败，共 1166 条断言。
+- npm run build：通过；主包 494.82 KB，ProcessPanel 独立 chunk 约 7 KB、ArchiveModal 约 8 KB、设置约 80 KB，构建时已无 >500 KB 警告。
 
 ### 11.2 真实模型 E2E
 
@@ -607,7 +607,11 @@ content/constraint-packs/
 - 浏览器面板 smoke（`scripts/game-live-panels.ts`）：过程面板、档案面板、时间线分支均可打开，`ok=true`（`screenshots/v4-live-panels-*`）；过程面板展开可见 system/历史/本轮消息、工具 Schema 与字符数。
 - 场景生成错误重试（`scripts/game-live-retry.ts`）：伪造模型只返回 2 个候选 → 错误横幅「重试」→ 第二次 3 个候选 → 场景选择，`ok=true`；生成中大厅卡片转圈/计时；换一批也在内容区显示进度卡；失败记录保留、重试新增条目；过程面板阶段节点可展开/收起，独立条目与调用元信息标注正确；scene_generate 只发 scene-protocol。
 - 生成进度/流式回归（`scripts/game-live-stream.ts`）：真相生成 → 审查 FAIL → 修正真相 → 审查 PASS → 写开场逐阶段实时推进；审查阶段过程面板已记录生成真相；写开场与行动回合正文流式上屏；`truthRecordedWhileReviewing=true`、`reviseRecorded=true`、`streamingBodyVisible=true`、`actionStreamingVisible=true`；HUD「大厅」确认返回后 `returnedLobby=true`、`hasContinue=true`；重写开场后 `openingRewriteVisible=true`、`openingRewriteProcessAppended=true`、`branchProcessRestored=true`（旧记录 + 新分支标记 + 新开场），档案分支列表 `archiveBranches=true`、`archiveBranchActions=true`（分支行继续/重命名/导出/删除，案件行不再有整案继续/导出；当前叶子分支删除后回退父分支；分支删除自动裁剪未引用 journal/state，档案显示本地占用）。
-- 25 回合长局 + Turn 3 分支：两次尝试均在蓝图阶段超过 9 分钟未返回，已停止，**不计为通过**；这是端点/长生成问题，不是已签收结果。
+- 浏览器超时回滚（`scripts/game-live-timeout.ts`）：注入 700ms 超时，上游不返回 → 错误横幅含「超时」、turn 仍为 0、正文未落盘；恢复默认超时后「重试」正常提交第 1 回合，`ok=true`。
+- 浏览器 State-Sync 故障注入（`scripts/game-live-statesync.ts`）：主模型漏填 unlockedEvidenceIds 且 options 为空 → State-Sync 补登 ev-1 与选项；过程面板可见「同步状态」；刷新后证据/回合仍在，`ok=true`。
+- 浏览器取消（`scripts/game-live-cancel.ts`）：行动流式生成中点「取消」→ 错误含「已取消」、turn 仍为 0、正文未落盘；重试后正常进入第 1 回合，`ok=true`。
+- 浏览器导入导出（`scripts/game-live-importexport.ts`）：导出分支 JSON → 清空 IndexedDB/localStorage → 刷新空库 → 导入 → 分支出现 → 继续此分支 → 刷新仍恢复，`ok=true`。
+- 25 回合长局 + Turn 3 分支：历史 `v4-long-run-2.json` 通过；2026-11-18 重构后两次重跑均在蓝图阶段超过 9 分钟未返回，**当前 commit 不计为通过**。
 - 报告：logs/e2e-final/v4-regression-2026-11-18.json。
 - 历史通过：多 NPC 凶案 win/lose、0 NPC 日常 win、单 NPC 激怒后转物证 win、社交崩盘 social_fail、25 回合长局 + Turn 3 分支隔离。
 - 已知失败保留：蓝图阶段审查拒绝的一次尝试保留在 logs/e2e-final/v4-full.blueprint-failed.json，不伪装成通过。
@@ -622,11 +626,10 @@ content/constraint-packs/
 
 ### 11.4 还没有做的验收
 
-- State-Sync 故障注入在真实浏览器链路中的验收（漏调 submit_turn / 漏填 evidence ID）。
-- 500 / 断网 / 超时的浏览器级回滚。
-- 刷新恢复、导出/导入的完整浏览器链路（单元测试覆盖了 store 层，但没有浏览器级签收）。
-- 真实模型在多轮长局下的上下文预算/窗口边界。
+- 真实模型 25 回合 + Turn 3 分支在当前 commit 的复验（历史通过；当前端点长生成卡在蓝图阶段）。
+- 真实模型在多轮长局下的上下文预算/窗口边界；没有 token 预算/超窗策略。
 - 提示词的 A/B 质量评估（目前只保证结构与契约，不保证文风最优）。
+- 工具 Schema 可视化治理 UI（V4 只有 6 个固定工具，Schema 由代码执行；不阻塞玩法）。
 
 ---
 
@@ -676,10 +679,10 @@ content/constraint-packs/
 
 ### 12.4 运行时与持久化风险
 
-1. 长局 transcript 永久保存、不压缩；25 回合已通过，但更长局可能超出模型窗口。当前没有 token 预算/窗口告警/导出后继续机制。
-2. 真实模型请求默认超时 15 分钟；没有用户主动取消/中止按钮。生成 6 分钟时玩家只能等。
+1. 长局 transcript 永久保存、不压缩；25 回合历史通过（当前 commit 未复签），更长局可能超出模型窗口。当前没有 token 预算/窗口告警/导出后继续机制。
+2. 真实模型请求默认超时 15 分钟；HUD 已有「取消」按钮，会中止当前请求并同时中止本地代理的上游请求；取消只作用于当前请求，已提交状态不回滚，失败记录可重试。终局结算阶段禁用取消。
 3. Journal 最近 8 个 Run、调用 160 / 回合 100 / 事件 100 的上限；超出会裁剪，是否符合「完整可复盘」的承诺需要确认。
-4. 导入/导出、刷新恢复目前有 store 单测，但缺少浏览器级完整验收。
+4. 导入/导出、刷新恢复已有浏览器级完整链路（导出分支 → 清库 → 导入 → 继续 → 刷新）。
 5. 内容 API 依赖 Vite 本地服务；静态部署需要等价后端，否则只能读内置默认。
 6. 旧档迁移代码存在，但当前产品不承诺旧档适配；不要把它当作主路径。
 
@@ -688,7 +691,7 @@ content/constraint-packs/
 - 15 个 npm 测试脚本覆盖领域/归约/Prompt/流式/Journal/checkpoint/controller/集成/约束包。
 - 浏览器 fixture、CDP 截图、真实 E2E 不在 npm test 中，需要显式运行。
 - 真实模型 E2E 依赖本地 wb2api key；仓库不保存 Key。
-- State-Sync 的 mock 覆盖在 engine 集成测试里，但浏览器级故障注入还没签收。
+- State-Sync 的 mock 覆盖在 engine 集成测试里；浏览器级漏调/漏填、超时回滚、取消、导入导出已签收（`game-live-statesync.ts` / `game-live-timeout.ts` / `game-live-cancel.ts` / `game-live-importexport.ts`）。
 
 ---
 

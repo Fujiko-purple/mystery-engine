@@ -8,9 +8,9 @@ mystery-engine：LLM 驱动的文字推理游戏。当前主线是 V4：无 AP�
 
 1. README.md（项目全貌 / 运行 / 接手）
 2. docs/全链路运行文档.md（当前真实架构与运行链路）
-3. docs/重构实施纲要.md（迁移路线、边界、验收）
-4. docs/经验与教训.md（踩坑记录，改机制前必读）
-5. docs/关于讨论的内容.md（原始 PRD，仅作背景；与实施纲要有冲突时以实施纲要和代码为准）
+3. docs/V4收口执行清单.md（当前执行顺序、边界、验收 Gate）
+4. docs/项目现状与架构-给审查AI.md（完整现状、风险、开放问题）
+5. docs/经验与教训.md（踩坑记录，改机制前必读）
 
 ## 常用命令
 
@@ -41,6 +41,7 @@ npm run build
 - 终局必须先 `prepareVerdict`（只展示理解卡）再 `confirmVerdict`；确认前不得显示胜负。
 - 新提示词默认放 `src/game/prompts/`，Markdown 与 `prompts.generated.ts` 必须用 `scripts/game-prompts-sync.ts` 保持同源。
 - 不引入预设 API Key / .env；不设置任意模型输出上限；不做上下文占比提示/自动摘要降级。
+- 玩家取消只中止当前请求：已提交状态不回滚；失败记录保留并可重试；终局结算阶段不提供取消。
 
 ## 验证
 
@@ -49,6 +50,7 @@ npm run build
 - 改 prompt：`npx tsx scripts/game-prompt-test.ts` + `npx tsx scripts/game-prompt-builder-test.ts`
 - 改持久化/分支：`npx tsx scripts/game-checkpoint-test.ts`
 - 改 controller：`npx tsx scripts/game-controller-test.ts`
+- 浏览器错误处理：`npx tsx scripts/game-live-timeout.ts` / `game-live-statesync.ts` / `game-live-cancel.ts` / `game-live-importexport.ts`（需先起 127.0.0.1:5199 dev server）
 - 全量：`npm run typecheck:all && npm test && npm run build`
 
 ## 治理中心

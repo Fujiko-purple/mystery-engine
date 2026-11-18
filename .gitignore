@@ -1,5 +1,21 @@
-# Logs
-logs
+# 依赖与构建产物
+node_modules
+dist
+dist-ssr
+*.local
+
+# 敏感信息: API Key 等本地环境变量,绝不入库
+# (.env / .env.development / .env.production 等变体; vite loadEnv 会读 .env.[mode])
+.env
+.env.*
+!.env.example
+
+# 运行时数据: 游玩记录 / 案件档案 / 截图 / 临时夹具(用户本地数据,不入库)
+# 注意: content/prompts 与 content/constraint-packs 是启动所需内容,必须入库。
+logs/
+saves/
+screenshots/
+tmp/
 *.log
 npm-debug.log*
 yarn-debug.log*
@@ -7,18 +23,7 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
-*.local
-
-# 敏感信息:API Key 等本地环境变量,绝不入库
-# (.env / .env.development / .env.production 等变体;vite loadEnv 会读 .env.[mode])
-.env
-.env.*
-!.env.example
-
-# Editor directories and files
+# 编辑器 / 系统文件
 .vscode/*
 !.vscode/extensions.json
 .idea
@@ -28,21 +33,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-logs/
-
-# 运行时数据:游玩记录 / 结局档案(用户本地数据,不入库)
-logs
-saves
 
 # 本地 AI 助手产物(DSH 的自动记忆索引与运行标记,不属于项目源码)
 .dsh/
 MEMORY.md
 memory/
-
-# 截图测试产物(scripts/screenshot.ts 生成,每次跑都变,不入库)
-screenshots/
-
 .archify/
-
-# 本地测试夹具/临时数据
-tmp/
