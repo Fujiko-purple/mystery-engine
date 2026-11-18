@@ -355,7 +355,7 @@ function handleLlmProxy(req: import('node:http').IncomingMessage, res: import('n
 
 function apiPlugin(defaultKey: string): Plugin {
   return {
-    name: 'v4-api',
+    name: 'game-api',
     configureServer(server) {
       server.middlewares.use('/api', async (req, res) => {
         const origin = String(req.headers.origin ?? '')
