@@ -138,7 +138,7 @@ export interface SnapshotTimelineProps {
   onToggle: (turnId: string) => void
 }
 
-/** 右侧快照轴：点击哪条，哪条下面内联展开正文；继承行只读，仍可查看正文。 */
+/** 右侧快照轴：点击哪条，哪条下面内联展开正文；继承行灰显并标注父分支。 */
 export function SnapshotTimeline({ rows, journal, selectedTurnId, onToggle }: SnapshotTimelineProps) {
   if (rows.length === 0) {
     return <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">当前分支还没有快照。</p>
@@ -156,7 +156,7 @@ export function SnapshotTimeline({ rows, journal, selectedTurnId, onToggle }: Sn
             {index === firstOwnIndex && firstOwnIndex > 0 && (
               <li data-timeline-branch-start className="relative flex items-center gap-2 pl-8 text-[10px] text-amber-200/80">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300" aria-hidden="true" />
-                本分支起点 · {checkpointStepLabel(item.stepType, item.turnNumber)}（以上 {firstOwnIndex} 条继承自父分支，只读）
+                本分支起点 · {checkpointStepLabel(item.stepType, item.turnNumber)}（以上 {firstOwnIndex} 条继承自父分支）
               </li>
             )}
             <li className="relative pl-8">
@@ -172,7 +172,7 @@ export function SnapshotTimeline({ rows, journal, selectedTurnId, onToggle }: Sn
                 data-timeline-inherited={inherited ? 'true' : undefined}
                 onClick={() => onToggle(item.turnId)}
                 aria-expanded={isOpen}
-                title={inherited ? '来自父分支「' + (row.branchTitle || '父分支') + '」，只读' : undefined}
+                title={inherited ? '来自父分支「' + (row.branchTitle || '父分支') + '」' : undefined}
                 className={cx(
                   'w-full rounded-xl border px-3 py-2.5 text-left transition',
                   inherited

@@ -43,6 +43,8 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
   const view = useGameStore((s) => s.view)
   const session = useGameStore((s) => s.session)
   const busy = useGameStore((s) => s.busy)
+  const busyBranchId = useGameStore((s) => s.busyBranchId)
+  const busyBranchTitle = useGameStore((s) => s.busyBranchTitle)
   const stageLabel = useGameStore((s) => s.stageLabel)
   const streamStage = useGameStore((s) => s.streamStage)
   const cancelCurrentRequest = useGameStore((s) => s.cancelCurrentRequest)
@@ -70,6 +72,8 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
   const turnCount = view?.turnCount ?? session.state.turnCount
   // 裁决确认后，无论结算还是回弹都不允许中途取消：否则玩家一试就知道自己指错了，等于零代价悔棋。
   const cancelLocked = streamStage === 'epilogue' || streamStage === 'accusation_rebound'
+  // 生成可能发生在别的分支上：那种情况下进度与取消按钮不属于当前界面，只留一行提示。
+  const busyHere = busy && (!busyBranchId || busyBranchId === session.branchId)
   return (
     <div data-game-busy={busy ? '1' : undefined} className="sticky top-2 z-40 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/60 bg-slate-950 px-3 py-2 shadow-lg sm:mb-6 sm:gap-3 sm:px-4 sm:py-2.5">
       <div className="flex min-w-0 items-center gap-2 text-sm text-slate-300 sm:gap-3">
@@ -81,8 +85,13 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
         {turnCount > 0 && <span className="hidden shrink-0 text-[11px] text-slate-500 sm:inline">回合 {turnCount}</span>}
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
-        {busy && !(view && view.phase === 'playing') && <span className="hidden animate-pulse text-[11px] text-violet-300 sm:inline">{stageLabel || 'AI 思考中…'}</span>}
-        {busy && !(view && view.phase === 'playing') && (
+        {busyHere && !(view && view.phase === 'playing') && <span className="hidden animate-pulse text-[11px] text-violet-300 sm:inline">{stageLabel || 'AI 思考中…'}</span>}
+        {!busyHere && busy && (
+          <span data-busy-elsewhere className="hidden text-[11px] text-slate-500 sm:inline">
+            「{busyBranchTitle || '其他分支'}」正在生成，完成前不能再发言
+          </span>
+        )}
+        {busyHere && !(view && view.phase === 'playing') && (
           <button
             type="button"
             data-game-cancel

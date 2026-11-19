@@ -25,6 +25,7 @@ const OPENING_STEPS: GenerationStep[] = [
 
 export function Lobby() {
   const busy = useGameStore((s) => s.busy)
+  const busyBranchId = useGameStore((s) => s.busyBranchId)
   const stageLabel = useGameStore((s) => s.stageLabel)
   const process = useGameStore((s) => s.process)
   const session = useGameStore((s) => s.session)
@@ -59,7 +60,7 @@ export function Lobby() {
           </div>
 
           <div className="border-t border-white/10 px-8 py-7 text-center">
-            {busy ? (
+            {busy && (!busyBranchId || busyBranchId === session.branchId) ? (
               <div className="flex flex-col items-center gap-3 py-2">
                 <span className="relative flex h-11 w-11 items-center justify-center">
                   <span className="absolute inset-0 animate-spin rounded-full border-2 border-violet-400/20 border-t-violet-300" />

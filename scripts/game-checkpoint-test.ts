@@ -15,6 +15,7 @@
  */
 
 import type { CaseBlueprint } from '../src/game/domain/blueprint'
+import { resolvePendingRestore } from '../src/game/runtime/pending-state'
 import { defaultUiTerminology } from '../src/game/domain/blueprint'
 import type { CheckpointStepType, RunManifest, TurnCheckpoint } from '../src/game/domain/checkpoint'
 import { BRANCH_STATUSES, CHECKPOINT_STEP_TYPES } from '../src/game/domain/checkpoint'
@@ -899,6 +900,30 @@ function storageSection(): void {
   check('中途失败:checkpoint 回滚', rollbackCase.branches[rollbackCase.activeBranchId].checkpoints.length === 1)
 }
 
+
+/* ------------------------------------------------------------------ */
+/* 10. pending 恢复：切走分支不算中断                                    */
+/* ------------------------------------------------------------------ */
+
+function pendingSection(): void {
+  console.log('\n── 10. pending 恢复 ──')
+  const live = resolvePendingRestore({ storedStatus: 'running', live: true })
+  check('任务还活着时保持 running', live.status === 'running' && live.error === undefined, JSON.stringify(live))
+
+  const dead = resolvePendingRestore({ storedStatus: 'running', live: false })
+  check('任务已结束/刷新后降级为 stopped', dead.status === 'stopped', JSON.stringify(dead))
+  check('中断说明用默认文案', dead.error === '页面刷新，生成已中断', String(dead.error))
+
+  const custom = resolvePendingRestore({ storedStatus: 'running', storedError: '网络中断', live: false })
+  check('已有错误文案时保留原话', custom.status === 'stopped' && custom.error === '网络中断', JSON.stringify(custom))
+
+  const stopped = resolvePendingRestore({ storedStatus: 'stopped', storedError: '已取消', live: false })
+  check('stopped 原样保留', stopped.status === 'stopped' && stopped.error === '已取消', JSON.stringify(stopped))
+
+  const failed = resolvePendingRestore({ storedStatus: 'failed', storedError: '超时', live: true })
+  check('failed 不会被 live 改回 running', failed.status === 'failed' && failed.error === '超时', JSON.stringify(failed))
+}
+
 /* ------------------------------------------------------------------ */
 /* 主流程                                                              */
 /* ------------------------------------------------------------------ */
@@ -908,6 +933,7 @@ async function main(): Promise<void> {
   await asyncSection()
   storeSection()
   storageSection()
+  pendingSection()
 
   console.log('\n========== 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ==========')
   if (fail > 0) process.exit(1)

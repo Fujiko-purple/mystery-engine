@@ -39,6 +39,7 @@ import type { GameCallbacks } from './runtime/game-controller'
 import type { JournalCall } from './governance/journal'
 import { getJournalStorageError, saveGameJournal } from './runtime/journal-store'
 import { clearPendingTurn, loadPendingTurn, savePendingTurn } from './runtime/pending-turn-store'
+import { resolvePendingRestore } from './runtime/pending-state'
 import { extractStringField } from './runtime/stream-extract'
 import { createAiOperation, type AiOperation } from './runtime/ai-operation'
 import { FormatRepairNeededError, type FailureOption, type FormatIssue } from './engine/format-repair'
@@ -129,6 +130,10 @@ interface StoreState {
   view: PlayerView | null
   history: TranscriptEntry[]
   busy: boolean
+  /** 正在生成的分支：和 session.branchId 不同就说明「别的分支在生成」，进度 UI 不该显示成本分支。 */
+  busyBranchId: string | null
+  /** 正在生成的分支展示名，跨分支提示用。 */
+  busyBranchTitle: string | null
   error: string | null
   /** 非阻塞降级提示：游戏继续，但玩家需要知道某一步被兜底了。 */
   notice: string | null
@@ -334,19 +339,37 @@ function snapshot(session: GameSession) {
 const initialSession = newGameSession()
 
 export const useGameStore = create<StoreState>((set, get) => {
-  /** 当前进行中的 AI 请求；只存在于内存，不进快照/持久化。 */
-  let activeAbort: AbortController | null = null
+  /** 当前进行中的 AI 请求；带分支身份，切走分支不会中止，只在回到该分支时更新界面。 */
+  let activeTask: { caseInstanceId: string | null; branchId: string | null; abort: AbortController } | null = null
+
+  /** 当前界面是否就停在任务所属分支上；不是时不写流式/过程状态，避免串到别的分支。 */
+  function viewingTask(task: { caseInstanceId: string | null; branchId: string | null }): boolean {
+    const current = get().session
+    return current.caseInstanceId === task.caseInstanceId && current.branchId === task.branchId
+  }
+
+  /** 分支展示名；取不到返回 null，提示文案回退成「其他分支」。 */
+  function branchTitleOf(session: GameSession): string | null {
+    try {
+      if (!session.caseInstanceId || !session.branchId) return null
+      return session.store.listBranches(session.caseInstanceId).find((item) => item.branchId === session.branchId)?.title ?? null
+    } catch {
+      return null
+    }
+  }
 
   /** 刷新后恢复「已停止/失败」的玩家消息；状态 running 说明页面在生成中被刷新，按已停止处理。 */
   function restorePendingTurn(session: GameSession): PendingAction | null {
     const stored = loadPendingTurn(session.caseInstanceId, session.branchId)
     if (!stored) return null
-    const status = stored.status === 'running' ? 'stopped' as const : stored.status
+    // 该分支确实还在生成（切走再切回）：保持 running，不误报「生成已中断」。
+    const live = !!activeTask && activeTask.caseInstanceId === session.caseInstanceId && activeTask.branchId === session.branchId
+    const restored = resolvePendingRestore({ storedStatus: stored.status, storedError: stored.error, live })
     return {
       text: stored.text,
       startedAt: stored.startedAt,
-      status,
-      error: stored.error ?? (stored.status === 'running' ? '页面刷新，生成已中断' : undefined),
+      status: restored.status,
+      error: restored.error,
       retry: () => get().act(stored.text),
     }
   }
@@ -357,7 +380,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     operation?: AiOperation,
     options?: { pendingTurn?: PendingAction },
   ): Promise<void> {
-    if (get().busy) return
+    if (get().busy || activeTask) return
     const startedAt = Date.now()
     set((state) => ({
       busy: true,
@@ -387,10 +410,17 @@ export const useGameStore = create<StoreState>((set, get) => {
       clearPendingTurn(session.caseInstanceId, session.branchId)
     }
     const abort = new AbortController()
-    activeAbort = abort
+    const task = { caseInstanceId: session.caseInstanceId, branchId: session.branchId, abort }
+    const branchTitle = branchTitleOf(session)
+    activeTask = task
+    set({ busyBranchId: task.branchId, busyBranchTitle: branchTitle })
+    // 只有玩家还停在任务所属分支上时才刷新界面；切走后继续跑，但不把内容串到别的分支。
+    const guardedSet = (partial: StoreState | Partial<StoreState> | ((state: StoreState) => StoreState | Partial<StoreState>)) => {
+      if (viewingTask(task)) set(partial as never)
+    }
     const callbacks: GameCallbacks = {
       signal: abort.signal,
-      onWarning: (message) => set({ notice: message }),
+      onWarning: (message) => guardedSet({ notice: message }),
       onValidation: (report) => {
         recordJournalEvent(session, 'validation', '程序校验 · ' + report.label, {
           stage: report.stage,
@@ -399,7 +429,7 @@ export const useGameStore = create<StoreState>((set, get) => {
           warnings: report.warnings ?? [],
           detail: report.detail ?? '',
         })
-        set((state) => ({
+        guardedSet((state) => ({
           process: [...state.process, {
           id: 'validation-' + report.stage + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
           stage: 'validate:' + report.stage,
@@ -414,19 +444,19 @@ export const useGameStore = create<StoreState>((set, get) => {
           }],
         }))
       },
-      onText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
-      onReasoning: (delta) => set((state) => ({ thinkingStream: state.thinkingStream + delta })),
-      onToolText: (delta) => set((state) => ({ streamText: state.streamText + delta })),
+      onText: (delta) => guardedSet((state) => ({ streamText: state.streamText + delta })),
+      onReasoning: (delta) => guardedSet((state) => ({ thinkingStream: state.thinkingStream + delta })),
+      onToolText: (delta) => guardedSet((state) => ({ streamText: state.streamText + delta })),
       // onToolText 是增量回调；这里再从累计参数提取一次作为兜底，
       // 避免不同 provider 的 tool_call SSE 分片方式导致正文流不出来。
-      onToolArgs: (argsText) => set(() => {
+      onToolArgs: (argsText) => guardedSet(() => {
         const body = extractStringField(argsText, 'body')
         return {
           toolStream: argsText,
           ...(body !== null ? { streamText: body } : {}),
         }
       }),
-      onStage: (stage) => set((state) => {
+      onStage: (stage) => guardedSet((state) => {
         // state_sync 是行动后的补丁调用，不应把刚流出来的正文清掉；
         // 其余阶段切换时清空上一阶段的流式文本，避免过程面板把上一阶段的
         // 工具参数/正文错挂到当前阶段。
@@ -449,7 +479,7 @@ export const useGameStore = create<StoreState>((set, get) => {
           }],
         }
       }),
-      onStageResult: (stage, result) => set((state) => {
+      onStageResult: (stage, result) => guardedSet((state) => {
         const entries = [...state.process]
         for (let i = entries.length - 1; i >= 0; i--) {
           if (entries[i].stage !== stage) continue
@@ -464,8 +494,8 @@ export const useGameStore = create<StoreState>((set, get) => {
         }
         return { process: entries }
       }),
-      onStateSync: () => set({}),
-      onCallStart: (call) => set((state) => {
+      onStateSync: () => guardedSet({}),
+      onCallStart: (call) => guardedSet((state) => {
         const entries = [...state.process]
         let index = -1
         const kind = call.kind ?? 'primary'
@@ -499,7 +529,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       }),
       onCall: (call) => {
         appendJournalCall(session, call)
-        set((state) => {
+        guardedSet((state) => {
           const entries = [...state.process]
           const kind = call.kind ?? 'primary'
           let index = -1
@@ -535,7 +565,23 @@ export const useGameStore = create<StoreState>((set, get) => {
       const journalError = persistJournal(session)
       const storageError = session.store.lastStorageError ?? journalError
       clearPendingTurn(session.caseInstanceId, session.branchId)
-      set({ ...safeSnapshot(session), busy: false, error: storageError, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' })
+      if (viewingTask(task)) {
+        set({ ...safeSnapshot(session), busy: false, busyBranchId: null, busyBranchTitle: null, error: storageError, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' })
+      } else {
+        // 玩家已经切到别的分支：结果已按分支落盘，这里只解除锁定并提示，不抢当前视图。
+        set({
+          busy: false,
+          busyBranchId: null,
+          busyBranchTitle: null,
+          error: null,
+          thinkingStream: '',
+          streamText: '',
+          toolStream: '',
+          streamStage: null,
+          stageLabel: '',
+          notice: '分支「' + (branchTitle || '其他分支') + '」已完成，切回该分支即可看到新回合',
+        })
+      }
     } catch (error) {
       const journalError = persistJournal(session)
       const storageError = session.store.lastStorageError ?? journalError
@@ -585,14 +631,35 @@ export const useGameStore = create<StoreState>((set, get) => {
           }
         },
       } : null
+      // pending 必须落在任务所属分支上：切走之后 get().pendingTurn 已经是另一个分支的消息了。
+      const storedPending = loadPendingTurn(session.caseInstanceId, session.branchId)
+      const taskPendingText = options?.pendingTurn?.text ?? storedPending?.text
+      const taskPendingStartedAt = options?.pendingTurn?.startedAt ?? storedPending?.startedAt
       const currentPending = get().pendingTurn
-      if (currentPending) {
+      if (taskPendingText) {
         savePendingTurn(session.caseInstanceId, session.branchId, {
-          text: currentPending.text,
-          startedAt: currentPending.startedAt,
+          text: taskPendingText,
+          startedAt: taskPendingStartedAt ?? Date.now(),
           status: canceled ? 'stopped' : 'failed',
           error: message,
         })
+      }
+      if (!viewingTask(task)) {
+        // 失败发生在已经切走的分支上：不动当前界面，只把该分支的失败记录与提示留下。
+        set({
+          busy: false,
+          busyBranchId: null,
+          busyBranchTitle: null,
+          pendingRepair: null,
+          thinkingStream: '',
+          streamText: '',
+          toolStream: '',
+          streamStage: null,
+          stageLabel: '',
+          error: null,
+          notice: '分支「' + (branchTitle || '其他分支') + '」' + (canceled ? '已停止' : '生成失败：' + message) + '，切回该分支可重新生成',
+        })
+        return
       }
       set((state) => {
         const process = [...state.process]
@@ -633,7 +700,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         }
       })
     } finally {
-      if (activeAbort === abort) activeAbort = null
+      if (activeTask === task) activeTask = null
     }
   }
 
@@ -653,6 +720,8 @@ export const useGameStore = create<StoreState>((set, get) => {
     view: playerView(initialSession),
     history: [],
     busy: false,
+    busyBranchId: null,
+    busyBranchTitle: null,
     error: null,
     notice: null,
     thinkingStream: '',
@@ -693,7 +762,18 @@ export const useGameStore = create<StoreState>((set, get) => {
       try {
         if (branchId) current.store.switchBranch(caseInstanceId, branchId)
         const restored = resumeCase(current, caseInstanceId, branchId)
-        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null, notice: null, pendingTurn: restorePendingTurn(restored) })
+        const enteringTask = !!activeTask && restored.caseInstanceId === activeTask.caseInstanceId && restored.branchId === activeTask.branchId
+        set({
+          ...snapshot(restored),
+          process: processFromJournal(restored.journal),
+          lastOperation: null,
+          // 别的分支还在生成时保持锁定，避免同时开第二个任务。
+          busy: get().busy,
+          error: null,
+          notice: null,
+          pendingTurn: restorePendingTurn(restored),
+          ...(enteringTask ? {} : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
+        })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -964,7 +1044,16 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       try {
         const switched = switchGameBranch(session, branchId)
-        set({ ...snapshot(switched), process: processFromJournal(switched.journal), lastOperation: null, error: null, pendingTurn: restorePendingTurn(switched) })
+        const enteringTask = !!activeTask && switched.caseInstanceId === activeTask.caseInstanceId && switched.branchId === activeTask.branchId
+        set({
+          ...snapshot(switched),
+          process: processFromJournal(switched.journal),
+          lastOperation: null,
+          error: null,
+          pendingTurn: restorePendingTurn(switched),
+          // 离开正在生成的分支时清掉流式残留；回到正在生成的分支则保留，接着显示这一段。
+          ...(enteringTask ? {} : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
+        })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -995,7 +1084,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     cancelCurrentRequest() {
-      const controller = activeAbort
+      const controller = activeTask?.abort
       if (!controller || controller.signal.aborted) return
       controller.abort()
     },
