@@ -911,7 +911,7 @@ const FLOW_NODES: FlowNodeDef[] = [
   { id: 'validator', label: '程序格式校验', desc: '当前阶段 validator：字段 / 枚举 / 工具调用 / ID / 正文。', phase: '', tone: 'side', kind: 'validator', x: 700, y: 360, w: 200, h: 90 },
   { id: 'format_repair', label: '格式修复 AI', desc: '独立调用 · promptId=format-repair · 沿用原阶段工具 · 只改结构。', phase: '', tone: 'truth', kind: 'ai', stage: 'format_repair', x: 960, y: 355, w: 220, h: 100 },
   { id: 'revalidate', label: '再校验', desc: '同一套 validator 再跑一次；仍失败才交给玩家。', phase: '', tone: 'side', kind: 'revalidate', x: 1230, y: 360, w: 180, h: 90 },
-  { id: 'repair-pass', label: '通过 → 继续', desc: '进入原阶段后续：审查 / reducer / 锁定 / 下一阶段。', phase: '', tone: 'play', kind: 'pass', x: 960, y: 140, w: 220, h: 80 },
+  { id: 'repair-pass', label: '通过 → 继续', desc: '进入原阶段后续：审查 / reducer / 锁定 / 下一阶段。', phase: '', tone: 'play', kind: 'pass', x: 960, y: 260, w: 220, h: 80 },
   { id: 'repair-choice', label: '玩家选择', desc: '再修复一次\n重新生成这一阶段\n取消 / 返回', phase: '', tone: 'end', kind: 'choice', x: 1450, y: 380, w: 220, h: 150 },
   { id: 'repair-outcome', label: '重新生成 / 取消', desc: '换一批 / 重跑本回合（新分支）/ 返回上一阶段。', phase: '', tone: 'side', kind: 'outcome', x: 1450, y: 620, w: 220, h: 64 },
 ]
@@ -933,8 +933,8 @@ const FLOW_EDGES: FlowEdgeDef[] = [
   // 公共校验 / 修复路径
   { from: 'validator', to: 'format_repair', label: '失败', labelX: 930, labelY: 393, tone: 'ai' },
   { from: 'format_repair', to: 'revalidate', label: '结果', labelX: 1205, labelY: 393, tone: 'ai' },
-  { from: 'validator', to: 'repair-pass', points: [[800, 360], [800, 220], [960, 220]], label: '通过', labelX: 880, labelY: 208, tone: 'pass' },
-  { from: 'revalidate', to: 'repair-pass', points: [[1320, 360], [1320, 220], [1180, 220]], label: '通过', labelX: 1320, labelY: 300, tone: 'pass' },
+  { from: 'validator', to: 'repair-pass', points: [[800, 360], [800, 300], [960, 300]], label: '通过', labelX: 880, labelY: 288, tone: 'pass' },
+  { from: 'revalidate', to: 'repair-pass', points: [[1320, 360], [1320, 300], [1180, 300]], label: '通过', labelX: 1320, labelY: 330, tone: 'pass' },
   { from: 'revalidate', to: 'repair-choice', label: '仍失败', labelX: 1430, labelY: 393, tone: 'amber' },
   { from: 'repair-choice', to: 'format_repair', points: [[1450, 470], [1420, 470], [1420, 560], [1070, 560], [1070, 455]], label: '再修复一次（不限次数）', labelX: 1245, labelY: 548, dashed: true, tone: 'violet' },
   { from: 'repair-choice', to: 'repair-outcome', label: '重新生成 / 取消', labelX: 1560, labelY: 575, tone: 'amber' },
