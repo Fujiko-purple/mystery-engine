@@ -414,33 +414,6 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   )
 }
 
-/**
- * 结局待收尾条：后日谈没生成时，关掉结局卡也还能看到下一步。
- * 避免「关掉卡片后整个界面像没有东西可点」。
- */
-function EpiloguePendingBar({ onEnding }: { onEnding: () => void }) {
-  const busy = useGameStore((s) => s.busy)
-  const regenerateEpilogue = useGameStore((s) => s.regenerateEpilogue)
-  const acceptEndingSummary = useGameStore((s) => s.acceptEndingSummary)
-  return (
-    <div data-epilogue-pending className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">
-      <Icon name="alert" size={13} className="shrink-0 text-amber-300" />
-      <span className="min-w-0 flex-1">
-        {busy ? '正在重新生成后日谈…' : '结局已经确定，但后日谈还没生成。重新生成一次，或直接用结局摘要收尾。'}
-      </span>
-      <button type="button" disabled={busy} onClick={() => { void regenerateEpilogue() }} className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-50">
-        {busy ? '生成中…' : '重新生成后日谈'}
-      </button>
-      <button type="button" disabled={busy} onClick={acceptEndingSummary} className="shrink-0 rounded-lg border border-slate-600 px-2.5 py-1 text-[11px] text-slate-200 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-50">
-        使用结局摘要
-      </button>
-      <button type="button" onClick={onEnding} className="shrink-0 rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 transition hover:text-slate-100">
-        查看结局
-      </button>
-    </div>
-  )
-}
-
 export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onEnding: () => void; onLog: () => void }) {
   const view = useGameStore((s) => s.view)
   const busy = useGameStore((s) => s.busy)
@@ -450,6 +423,8 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   const clearDraft = useComposerStore((s) => s.clear)
   const fillDraft = useComposerStore((s) => s.fill)
   const focusSignal = useComposerStore((s) => s.focusSignal)
+  const regenerateEpilogue = useGameStore((s) => s.regenerateEpilogue)
+  const acceptEndingSummary = useGameStore((s) => s.acceptEndingSummary)
   const [selected, setSelected] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const caseKey = view?.caseName ?? ''
@@ -493,56 +468,77 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
         </div>
       </div>
       <div className="px-3 pb-2.5 pt-2">
-        <div className="flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0">
-          {options.map((option, index) => (
-            <div
-              key={option + index}
-              role="button"
-              tabIndex={0}
-              aria-pressed={selected === option}
-              aria-disabled={busy || ended}
-              onClick={() => { if (!busy && !ended) setSelected((current) => current === option ? null : option) }}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return
-                event.preventDefault()
-                if (!busy && !ended) setSelected((current) => current === option ? null : option)
-              }}
-              className={cx(
-                'rise-in flex min-h-[44px] min-w-[240px] shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-2 py-1.5 text-left text-[12px] leading-snug transition sm:min-w-0 sm:shrink',
-                selected === option ? 'border-violet-400 bg-violet-500/15 text-slate-100' : 'border-slate-700/70 bg-slate-950/50 text-slate-300 hover:border-amber-400/50 hover:bg-slate-900/80',
-                (busy || ended) && 'cursor-not-allowed opacity-50',
-              )}
-            >
-              <span className={cx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold', selected === option ? 'border-violet-300 bg-violet-500/25 text-violet-100' : 'border-slate-700 text-violet-300/90')}>{index + 1}</span>
-              <span className="line-clamp-2 min-w-0 flex-1">{option}</span>
-              <button
-                type="button"
-                title="填入输入框，补充细节后执行"
-                aria-label={'把选项 ' + (index + 1) + ' 填入输入框'}
-                onClick={(event) => { event.stopPropagation(); fillDraft(option) }}
-                className="shrink-0 rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
-              >
-                <Icon name="pencil" size={12} />
+        {ended ? (
+          <div data-game-ended className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800/80 bg-slate-950/50 px-3 py-2.5">
+            <Icon name="trophy" size={13} className="shrink-0 text-amber-300/90" />
+            <span className="min-w-0 flex-1 text-[11px] text-slate-400">
+              {epilogueMissing ? '本局已结束 · 后日谈还没生成' : '本局已结束 · 可以查看结局，或从时间线分支重探'}
+            </span>
+            {epilogueMissing && (
+              <>
+                <button type="button" disabled={busy} onClick={() => { void regenerateEpilogue() }} className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-100 transition hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50">
+                  {busy ? '生成中…' : '重新生成后日谈'}
+                </button>
+                <button type="button" disabled={busy} onClick={acceptEndingSummary} className="shrink-0 rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 transition hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-50">
+                  使用结局摘要
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0">
+              {options.map((option, index) => (
+                <div
+                  key={option + index}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={selected === option}
+                  aria-disabled={busy}
+                  onClick={() => { if (!busy) setSelected((current) => current === option ? null : option) }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return
+                    event.preventDefault()
+                    if (!busy) setSelected((current) => current === option ? null : option)
+                  }}
+                  className={cx(
+                    'rise-in flex min-h-[44px] min-w-[240px] shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-2 py-1.5 text-left text-[12px] leading-snug transition sm:min-w-0 sm:shrink',
+                    selected === option ? 'border-violet-400 bg-violet-500/15 text-slate-100' : 'border-slate-700/70 bg-slate-950/50 text-slate-300 hover:border-amber-400/50 hover:bg-slate-900/80',
+                    busy && 'cursor-not-allowed opacity-50',
+                  )}
+                >
+                  <span className={cx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold', selected === option ? 'border-violet-300 bg-violet-500/25 text-violet-100' : 'border-slate-700 text-violet-300/90')}>{index + 1}</span>
+                  <span className="line-clamp-2 min-w-0 flex-1">{option}</span>
+                  <button
+                    type="button"
+                    title="填入输入框，补充细节后执行"
+                    aria-label={'把选项 ' + (index + 1) + ' 填入输入框'}
+                    onClick={(event) => { event.stopPropagation(); fillDraft(option) }}
+                    className="shrink-0 rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
+                  >
+                    <Icon name="pencil" size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            {options.length === 0 && <p className="rounded-lg border border-slate-800/70 bg-slate-950/40 px-3 py-3 text-center text-[11px] text-slate-500">这一回合没有推荐行动；直接输入你想做的事。</p>}
+            <div className="mt-2 flex items-center gap-2">
+              <input
+                ref={inputRef}
+                value={draft}
+                onChange={(event) => { setDraft(event.target.value); if (selected) setSelected(null) }}
+                onKeyDown={(event) => { if (event.key === 'Enter') submit() }}
+                disabled={busy}
+                placeholder="自由行动：描述你想做的事（检查、追问、移动、对峙……）"
+                title="常规探索不消耗资源；无据污蔑、威胁、破坏现场才会提高警戒"
+                className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-[12px] text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-500 disabled:opacity-50"
+              />
+              <button type="button" onClick={submit} disabled={busy || (!selected && !draft.trim())} className="shrink-0 rounded-lg bg-violet-600 px-4 py-2 text-[11px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">
+                {busy ? '等待…' : '执行'}
               </button>
             </div>
-          ))}
-        </div>
-        {options.length === 0 && <p className="rounded-lg border border-slate-800/70 bg-slate-950/40 px-3 py-3 text-center text-[11px] text-slate-500">这一回合没有推荐行动；直接输入你想做的事。</p>}
-        <div className="mt-2 flex items-center gap-2">
-          <input
-            ref={inputRef}
-            value={draft}
-            onChange={(event) => { setDraft(event.target.value); if (selected) setSelected(null) }}
-            onKeyDown={(event) => { if (event.key === 'Enter') submit() }}
-            disabled={busy || ended}
-            placeholder={ended ? '本局已结束：可查看结局，或从时间线分支重探' : '自由行动：描述你想做的事（检查、追问、移动、对峙……）'}
-            title="常规探索不消耗资源；无据污蔑、威胁、破坏现场才会提高警戒"
-            className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-[12px] text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-500 disabled:opacity-50"
-          />
-          <button type="button" onClick={submit} disabled={busy || ended || (!selected && !draft.trim())} className="shrink-0 rounded-lg bg-violet-600 px-4 py-2 text-[11px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">
-            {ended ? '已结束' : busy ? '等待…' : '执行'}
-          </button>
-        </div>
+          </>
+        )}
       </div>
     </section>
   )
@@ -619,7 +615,6 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
           </div>
         </aside>
       </div>
-      {view.ending && !view.ending.epilogueText.trim() && <EpiloguePendingBar onEnding={onEnding} />}
       <Dock onReasoning={onReasoning} onVerdict={onVerdict} onTimeline={onTimeline} onEnding={onEnding} onLog={onLog} />
     </div>
   )
