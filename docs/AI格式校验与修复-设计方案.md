@@ -1,0 +1,605 @@
+# AI 格式校验与修复层：设计方案（待确认，未实施）
+
+> - 状态：**待确认；本轮只写方案，不改代码。**
+> - 日期：2026-11-19
+> - 范围：所有会产生模型输出的阶段（场景、真相、审查、修正、开场、回合、State-Sync、推理、裁决、后日谈）的格式契约、校验、修复、失败交互、过程记录与拓扑展示。
+
+---
+
+## 0. 结论先行
+
+1. **只维护一份共享的 format-repair 提示词，不写九份重复提示词。**
+2. 每个阶段仍然有自己的**格式契约、校验器、错误类型和保留字段**；修复 AI 接收的是：
+   - 原阶段的 system / user 上下文；
+   - 上次非法输出；
+   - 当前阶段的校验错误；
+   - 当前阶段允许的工具与 Schema；
+   - 必须保留的字段清单。
+3. 修复 AI 是**独立的一次模型调用**，但仍然只调用该阶段原有的六个工具之一，**绝不新增第七个工具**。
+4. 默认自动修复 1 次；仍失败就报错，交给玩家选择：**再修复一次 / 重新生成这一阶段 / 取消或返回**。
+5. 全过程写进过程面板与 Journal：主调用、校验失败、修复调用、修复后校验、玩家选择都是独立条目，不覆盖、不静默。
+6. 拓扑图增加「校验与修复」视图，仍然在现有「设置 → 流程拓扑」里，用视图切换，不新开页面。
+7. 实施时所有 AI 阶段一次性补齐，随后统一跑测试；不做半套上线。
+
+---
+
+## 1. 背景
+
+### 1.1 直接触发案例
+
+2026-11-19 的真实模型模拟中：
+
+- 场景生成成功；
+- 真相生成后审查 FAIL，进入 truth_revise；
+- 模型返回了一份所有字段为空的蓝图；
+- 程序正确拦截：caseType、caseName、protagonist 五个字段、locations 全部为空；
+- 但 reviseBlueprint 直接抛错，generateBlueprint 立即中止，整局没有进入 opening。
+
+结论：结构校验是对的，缺的是**把错误回给模型定向修复**，以及失败后的玩家选择。
+
+### 1.2 当前各阶段缺口
+
+| 阶段 | 当前校验 | 当前修复 | 缺口 |
+|---|---|---|---|
+| scene_generate | 3 个候选、字段、playerHook | 无，直接报错 | 无格式修复 |
+| truth_generate | validateCaseBlueprint、风险带 | 重新生成，最多 3 次 | 无专门格式修复 |
+| truth_review | 两行 PASS/FAIL 解析 | 无 | 解析失败直接报错 |
+| truth_revise | validateCaseBlueprint | 无，直接中止 | 本次模拟暴露的缺口 |
+| opening | start_game 调用、字段、reducer | 漏调工具补一次；正文兜底 | 无通用格式修复 |
+| turn | 字段审计、State-Sync、applyTurnPatch | 一次补丁；补丁失败 fail-open；reducer 失败回滚 | 工具 JSON 本身非法时没有格式修复 |
+| state_sync | 补丁 JSON/ID 校验 | 失败 fail-open | 补丁格式错误没有修复 |
+| reasoning | mode/feedback 校验 | 无 | 直接报错 |
+| accuse | submit_verdict 字段、applyVerdict 硬校验 | 无 | 直接报错 |
+| epilogue | 正文非空 | 玩家手动重新生成 | 无自动修复 |
+
+---
+
+## 2. 核心概念
+
+### 2.1 格式错误与语义错误分开
+
+- **格式错误**：JSON 不合法、缺必填字段、字段类型错、枚举非法、ID 不存在、候选数量不对、工具调用缺失、补丁结构不对、正文为空。
+- **语义错误**：真相不成立、NPC 全知、误导不可证伪、玩家身份剧透、文风差、剧情节奏差。
+
+格式修复层只处理前者；后者继续走 truth-review / truth-revise / 玩家重开，不交给格式修复 AI。
+
+### 2.2 共享协议和阶段契约分开
+
+- **共享**：一份 format-repair 提示词，定义「你是格式修复器，不是作者」「只改结构」「不改正文/真相/玩家输入」「只调用当前阶段工具一次」「无法修复输出 REPAIR_IMPOSSIBLE」。
+- **分阶段**：每个阶段有自己的 validator、错误码、保留字段、允许工具、失败选项。阶段契约由代码和原阶段 system 提供，不复制九份提示词。
+
+### 2.3 修复不是重写
+
+- 修复 AI 可以补字段，但不能新增世界事实；
+- 不能改写正文 body；
+- 不能改写玩家原文；
+- 不能改写已锁定真相；
+- 修完蓝图后必须重新走 truth-review，不能直接锁定；
+- 修完回合后必须重新走字段审计与 reducer，不能跳过硬校验。
+
+### 2.4 同一批工具
+
+修复调用仍然使用原阶段工具：
+
+- 场景：set_scene_options
+- 真相生成/修正：save_case_outline
+- 开场：start_game
+- 回合：submit_turn
+- 推理：feedback_mind_palace
+- 裁决：submit_verdict
+
+truth_review、state_sync、epilogue 没有工具，按纯文本/JSON 修复。
+
+**不新增第七个工具，也不放宽阶段白名单。**
+
+---
+
+## 3. 总体流程
+
+~~~text
+阶段模型调用
+   │
+   ▼
+程序格式校验（阶段 validator）
+   ├─ 通过 → 进入下一步（语义审查 / reducer / 下一阶段）
+   └─ 失败
+        │
+        ▼
+   自动格式修复调用（最多 1 次）
+        │  输入：原 system/user + 非法输出 + 校验错误 + 保留字段
+        │  输出：同一工具的合法完整对象，或 REPAIR_IMPOSSIBLE
+        ▼
+   再校验
+        ├─ 通过 → 进入下一步
+        └─ 失败 / 无法修复
+             │
+             ▼
+        报错 + 玩家选择
+        [再修复一次]
+        [重新生成这一阶段]
+        [取消 / 返回]
+~~~
+
+任何阶段都不允许无限循环；每次修复都有次数上限和过程记录。
+
+---
+
+## 4. 共享修复提示词
+
+### 4.1 为什么一份
+
+- 九个阶段如果各写一份，规则会漂移，改一处要改九处；
+- 真正不同的只是「当前阶段允许什么工具、输出什么结构、哪些字段必须保留、错误码是什么」；
+- 这些差异可以由原阶段 system、工具 Schema、validator 错误和保留字段清单注入，不需要复制整套提示词。
+
+如果未来某个阶段确实需要特殊修复规则，只加一个**阶段覆盖片段**，不复制整份。
+
+### 4.2 输入
+
+修复调用的消息由以下几部分组成：
+
+1. 原阶段的 system（原输出契约、原阶段规则）；
+2. 追加共享 format-repair 规则（作为 system 后缀，或独立 system 消息，按模型兼容性选择）；
+3. 原阶段的 user 消息（场景、真相、玩家输入等）；
+4. 上次非法输出（assistant 内容或工具参数）；
+5. 一条 repair user 消息，包含：
+   - stage；
+   - validationErrors（code + 人话）；
+   - preserveFields；
+   - repairAttempt；
+   - REPAIR_IMPOSSIBLE 约定。
+
+不压缩原上下文，不改写玩家输入，不做摘要降级。
+
+### 4.3 输出
+
+- 有工具的阶段：只调用一次该阶段工具，提交完整合法对象；
+- 无工具的阶段：只输出规定格式的纯文本/JSON；
+- 无法在保持事实不变的前提下修复时：输出 REPAIR_IMPOSSIBLE，并说明缺什么；
+- 不允许解释、Markdown、额外工具或正文。
+
+### 4.4 提示词骨架
+
+~~~text
+你是格式修复器，不是作者。
+
+只修复结构、字段类型、缺失必填项、非法引用和输出格式。
+不得改写正文、故事、真相、玩家输入或已确认事实。
+不得新增 NPC / 地点 / 证据 / 案件事实。
+不得改变已锁定的真相。
+只调用一次当前阶段允许的工具，提交完整合法对象。
+无法在保持事实不变的前提下修复时，输出 REPAIR_IMPOSSIBLE，并说明缺什么。
+不要解释，不要 Markdown，不要调用其他工具。
+~~~
+
+各阶段实际看到的工具 Schema 仍然是原阶段的 Schema，所以输出格式天然不同。
+
+---
+
+## 5. 阶段契约
+
+### 5.1 总表
+
+| 阶段 | 工具 | 校验器 | 修复输出 | 必须保留 |
+|---|---|---|---|---|
+| scene_generate | set_scene_options | 候选数量、字段、playerHook | 完整三候选 | 已有 caseName/sceneName/sceneDesc 尽量保留 |
+| truth_generate | save_case_outline | validateCaseBlueprint、风险带 | 完整蓝图 | 场景、caseName、已定核心设定 |
+| truth_review | 无 | 两行 PASS/FAIL 解析 | 两行纯文本 | 原审查结论，不重新判案 |
+| truth_revise | save_case_outline | validateCaseBlueprint | 完整蓝图 | 原蓝图、审查意见、场景入口 |
+| opening | start_game | 工具调用、字段、地点、reducer | 完整 start_game 参数 | 已写好的 body 尽量不改 |
+| turn | submit_turn | 工具 JSON、字段审计、accessPath、reducer | 完整 submit_turn 参数 | 正文 body、玩家输入 |
+| state_sync | 无（JSON） | 补丁字段、ID、riskDelta | 合法 JSON 补丁 | 原正文、playerInput |
+| reasoning | feedback_mind_palace | mode 枚举、feedback 非空 | 完整参数 | 原 feedback 文本 |
+| accuse | submit_verdict | 必填字段/枚举/证据 ID | 完整参数 | 玩家主张、已发现证据 |
+| epilogue | 无 | 正文非空、无工具 JSON | 纯正文 | 结局摘要允许披露的事实 |
+
+### 5.2 场景生成
+
+- 校验：恰好 3 个候选、caseName/sceneName/sceneDesc/genreHint/playerHook 非空；hook 长度和剧透只是 warning。
+- 修复：返回完整三候选，尽量保留已有的合法候选；不得改用旧工具。
+- 修复后重新校验；通过后进入 scene-select。
+
+### 5.3 真相生成
+
+- 校验：validateCaseBlueprint + isRiskInBand。
+- 修复：返回完整 CaseBlueprint，保留场景、caseName、已定核心设定。
+- 修复后必须重新走 truth-review；不直接锁定。
+- 如果修复输出仍不合法，进入玩家选择；玩家可再修、重新生成或返回。
+
+### 5.4 真相审查
+
+- 校验：输出必须能解析出「审查结论:PASS|FAIL」和「修改意见:」两行。
+- 修复：只把原输出重排成两行，不允许重新判案，不允许改变 PASS/FAIL 结论。
+- 如果原输出没有可辨认的结论，按 REPAIR_IMPOSSIBLE 处理，让玩家决定重跑审查。
+
+### 5.5 真相修正
+
+- 校验：validateCaseBlueprint。
+- 修复：返回完整蓝图，保留原蓝图、审查意见和场景入口。
+- 修复后重新走 truth-review。
+- 这是本次模拟暴露的第一优先场景。
+
+### 5.6 开场
+
+- 校验：start_game 工具调用、body、options、证据 ID、地点、reducer。
+- 修复：返回完整 start_game 参数，保留已写好的 body。
+- 如果模型只写了正文没调工具：先走现有「补一次工具」逻辑；补调仍不合法再进格式修复。
+- 修复失败：玩家选择再修、重写开场或返回难度选择。
+
+### 5.7 回合
+
+回合分四层，避免两个修复 AI 打架：
+
+~~~text
+submit_turn 工具/JSON 不合法
+  → 格式修复（submit_turn，保留 body 和玩家输入）
+  → 重新校验 JSON/字段
+
+JSON 合法但正文与字段不一致
+  → 现有 auditTurnSubmission
+  → 现有 State-Sync 一次补丁（不是格式修复）
+  → 补丁 JSON 不合法
+      → 补丁格式修复（无工具，纯 JSON）
+  → 合并 → applyTurnPatch reducer 硬校验
+~~~
+
+- 格式修复不改正文；
+- State-Sync 只补缺漏字段；
+- reducer 失败仍然事务回滚，不循环；
+- 修复失败：玩家选择再修、重跑本回合（新分支/检查点）或取消。
+
+### 5.8 State-Sync
+
+- 校验：JSON 可解析、字段白名单、证据/NPC/地点 ID 存在、riskDelta 范围。
+- 修复：只修 JSON 结构和字段，不重新读正文、不新增事实。
+- 修复失败：fail-open 保留正文与中性选项，或让玩家选择重试；不能伪造证据解锁。
+
+### 5.9 推理复盘
+
+- 校验：mode 只能是 guide/correct/complete，feedback 非空。
+- 修复：保留原 feedback 文本，只修 mode/格式。
+- 失败：玩家选择重试或关闭。
+
+### 5.10 终局裁决
+
+- 校验：submit_verdict 必填字段、枚举、证据 ID；applyVerdict 硬集合校验。
+- 修复：保留玩家主张与已发现证据，只修字段/ID/枚举；不得新增未发现证据。
+- 失败：玩家选择重试、返回修改主张或取消。
+
+### 5.11 后日谈
+
+- 校验：正文非空、纯正文、无工具 JSON/状态栏。
+- 修复：只重新生成正文，保留结局摘要允许披露的事实；不得新增人物/真相。
+- 失败：玩家选择重新生成或使用结局摘要（沿用现有选项）。
+
+---
+
+## 6. 重试与玩家选择
+
+### 6.1 自动修复
+
+- 每个阶段每次非法输出默认自动修复 1 次；
+- 每次修复调用都记录 repairAttempt；
+- 整个阶段最多 3 次修复（含玩家触发），避免无限调用；
+- 超过上限只能重新生成或取消。
+
+### 6.2 失败选项（统一）
+
+修复失败后显示统一错误卡：
+
+1. **再修复一次**
+   - 继续带错误列表调用修复 AI；
+   - 显示这是第几次、会再调用一次模型。
+2. **重新生成这一阶段**
+   - 场景：换一批；
+   - 真相：重新生成；
+   - 开场：重写开场（新分支）；
+   - 回合：从上一检查点重跑（新分支）；
+   - 推理/裁决：重新执行该阶段；
+   - 后日谈：重新生成后日谈。
+3. **取消 / 返回**
+   - 未提交的回合回滚；
+   - 真相未锁定时返回难度选择；
+   - 已锁定的真相不允许格式修复，只能回退/重开。
+
+### 6.3 已锁定真相
+
+- 真相一旦锁定，不再修蓝图；
+- 后续阶段只修自己的输出；
+- 不允许用格式修复绕过真相不可变边界。
+
+### 6.4 不静默
+
+- 修复失败不可以使用「看起来差不多」的旧对象继续；
+- 不可以静默改用兜底字段；
+- 每次失败都显示错误和选择，玩家可选择取消。
+
+---
+
+## 7. 过程记录
+
+### 7.1 过程面板
+
+每个阶段按顺序出现：
+
+1. 主调用；
+2. 程序校验（通过/失败，错误码 + 人话）；
+3. 格式修复调用（显示「格式修复」标签、模型、耗时、promptId）；
+4. 修复后校验；
+5. 玩家选择（再修/重新生成/取消）。
+
+失败条目保留，不覆盖，不合并成一条。
+
+### 7.2 Journal 字段
+
+JournalCall 增加可选字段：
+
+- kind: primary | format-repair；
+- repairOfTurnId?: string；
+- repairAttempt?: number；
+- validationCodes?: string[]。
+
+流程面板、复盘、AI 使用统计都可以据此区分主调用和修复调用。
+
+### 7.3 错误类型
+
+每个 validator 返回结构化错误：
+
+~~~ts
+interface FormatIssue {
+  code: string          // 例：truth.missing_field
+  field?: string        // 例：premise.protagonist.role
+  message: string       // 人话
+  hint?: string
+}
+~~~
+
+阶段标签示例：
+
+- 场景候选校验
+- 蓝图结构校验
+- 审查输出解析
+- 修正蓝图结构校验
+- 开场结构校验
+- 行动字段完整性
+- 补丁解析与字段校验
+- 复盘字段校验
+- 裁决字段校验
+- 后日谈正文校验
+
+错误码和标签按阶段不同，修复 AI 接收同一份 errors 数组。
+
+### 7.4 统计
+
+后续 AI 使用统计面板应按 kind 区分：
+
+- 主调用次数 / 修复调用次数；
+- 修复成功率；
+- 每阶段修复率；
+- 修复额外 token/成本。
+
+---
+
+## 8. 拓扑图中的「校验与修复」视图
+
+### 8.1 它是什么
+
+**不是新页面，也不是新的设置页签。**
+
+仍然在现有「设置 → 流程拓扑」里，顶部加一个分段切换：
+
+~~~text
+[主流程] [校验与修复]
+~~~
+
+- 主流程：保留现在这张阶段/工具图，保持干净；
+- 校验与修复：同一批阶段节点，增加 validator、修复 AI、失败分支、玩家选择。
+
+注意：拓扑图是**静态架构图**，只说明路径存在；每次运行的具体修复调用、错误和玩家选择仍然记录在过程面板与 Journal 里，不会把历史画进拓扑图。
+
+### 8.2 为什么不直接叠在主图上
+
+如果每个阶段都加「校验 → 修复 → 再校验 → 玩家选择」四条边，主图会变成蜘蛛网，反而看不清主流程。
+
+所以推荐：
+
+- 主图只保留阶段和工具；
+- 校验修复图单独视图；
+- 主图节点上加一个小的「校验」徽标，点了可切到对应修复视图。
+
+### 8.3 校验修复图内容
+
+~~~text
+stage → 程序校验
+          ├─ 通过 → 下一阶段
+          └─ 失败 → 格式修复 AI
+                       ↓
+                    再校验
+                       ├─ 通过 → 下一阶段
+                       └─ 失败 → 玩家选择
+                                  [再修复]
+                                  [重新生成]
+                                  [取消/返回]
+~~~
+
+节点注明：
+
+- 校验器名称；
+- 阶段错误类型；
+- 修复提示词；
+- 自动/手动次数；
+- 失败后是回滚、保留正文还是返回大厅。
+
+---
+
+## 9. 模块与类型
+
+建议新增：
+
+- src/game/engine/format-contracts.ts
+  - 每阶段 adapter：validator、工具、保留字段、错误码映射。
+- src/game/engine/format-repair.ts
+  - runWithFormatRepair 通用执行器；
+  - FormatIssue / FormatValidation / RepairContext / RepairOutcome 类型。
+- src/game/prompts/format-repair.md
+  - 共享修复提示词；
+  - content/prompts/format-repair/default.md 同步；
+  - prompts.generated.ts 由 sync 脚本生成。
+- src/game/ui/RepairFailureDialog.tsx
+  - 统一失败卡。
+- src/game/ui/SettingsFlow 中增加校验修复视图。
+
+现有 validator 不强行搬家：
+
+- validateCaseBlueprint 继续在 blueprint-validation.ts；
+- auditTurnSubmission / parseStateSyncResult 继续在 state-sync.ts；
+- reducer 继续在 state-reducer.ts；
+- 只在 format-contracts.ts 里做薄适配，避免大改。
+
+### 9.1 执行器接口草案
+
+~~~ts
+interface StageFormatContract<Output> {
+  stage: string
+  tool?: ToolName
+  validate: (output: unknown, context: unknown) => FormatValidation<Output>
+  preserveFields: string[]
+  maxAutoRepairs: number
+  failureOptions: Array<'retry_repair' | 'regenerate' | 'cancel'>
+}
+
+interface FormatValidation<Output> {
+  ok: boolean
+  value?: Output
+  issues: FormatIssue[]
+}
+
+interface RepairOutcome<Output> {
+  status: 'valid' | 'repaired' | 'needs_player_choice'
+  value?: Output
+  issues: FormatIssue[]
+}
+~~~
+
+### 9.2 事务边界
+
+- 修复只发生在提交前；
+- 修复失败不写 checkpoint；
+- 回合失败仍然事务回滚；
+- 真相锁定后不再调用格式修复；
+- 修复调用本身也走现有 LLM 调用/Journal/过程记录，不绕过审计。
+
+---
+
+## 10. 提示词与治理
+
+- 新增 1 份 format-repair 提示词，而不是 9 份；
+- 修复调用 promptId = format-repair；stage 仍是原阶段；
+- 修复提示词可在设置里版本化、覆盖；
+- 不改变现有 12 份阶段提示词的职责；
+- 修复提示词只负责「结构修复」，不负责「写故事」；
+- 如果某阶段需要特殊规则，用阶段覆盖片段，不复制整份。
+
+---
+
+## 11. 测试
+
+### 11.1 单元测试
+
+- 每个 validator：合法/非法输入；
+- 错误码与字段路径；
+- 保留字段不会被修复改写；
+- REPAIR_IMPOSSIBLE 处理。
+
+### 11.2 执行器测试
+
+- 第一次非法 → 修复合法；
+- 第一次非法 → 修复仍非法 → needs_player_choice；
+- 修复次数上限；
+- 修复调用不会无限循环；
+- 修复失败不写 checkpoint。
+
+### 11.3 集成测试
+
+每个阶段至少一条：
+
+- 主模型返回非法 → 修复 AI 返回合法 → 流程继续；
+- 修复 AI 也非法 → 玩家选择出现；
+- 失败记录在过程面板；
+- 真相修复后重新审查；
+- 回合修复后仍走 reducer；
+- 不新增第七个工具。
+
+### 11.4 浏览器测试
+
+- 过程面板出现「格式修复」条目；
+- 修复失败弹窗三个选项；
+- 再修复/重新生成/取消各自生效；
+- 拓扑图「主流程 / 校验与修复」切换；
+- 移动端可用；
+- 失败记录刷新后仍保留。
+
+### 11.5 回归
+
+- 现有 typecheck / npm test / build；
+- 现有 game-live-panels / stream / retry / theme；
+- 真实模型至少在 truth 阶段跑一次非法→修复成功的样本。
+
+---
+
+## 12. 实施范围与顺序
+
+按确认后的方案一次性补齐所有 AI 阶段：
+
+1. 类型、contracts、通用执行器；
+2. 共享 format-repair 提示词 + content 镜像 + generated；
+3. 阶段接线：scene / truth / review / opening / turn / state-sync / reasoning / accuse / epilogue；
+4. 失败卡与过程面板；
+5. 校验修复拓扑视图；
+6. 测试、文档、回归。
+
+不在本轮做：
+
+- 语义修复 AI（truth-review 已经负责语义）；
+- 新的第七个工具；
+- 自动改写已锁定真相；
+- 上下文压缩/摘要；
+- 自动无限重试。
+
+验收：
+
+- 每个阶段非法输出都能进入修复路径；
+- 修复失败一定出现玩家选择；
+- 全过程可展开、可复盘；
+- 没有静默兜底；
+- 现有 6 工具和阶段白名单不变；
+- typecheck / test / build 全绿。
+
+---
+
+## 13. 风险与边界
+
+1. **修复 AI 可能改写内容**：靠保留字段、validator、diff 审计和「修完重新审查」约束。
+2. **修复增加成本**：只在失败时发生，默认 1 次自动，之后玩家决定；统计面板记录修复调用。
+3. **模型可能一直修不好**：不无限循环，报错交玩家。
+4. **文本阶段没有结构可修**：review 只重排结论，不重新判案；epilogue 空正文按重新生成处理。
+5. **真相锁定后不修复**：不可变边界优先。
+6. **修复提示词是一份，但阶段契约仍分开**：避免规则漂移，也避免九份重复。
+7. **过程面板不能变成噪音**：修复条目默认折叠，失败默认展开；与现有主调用并列。
+
+---
+
+## 14. 决策状态
+
+| 决策 | 状态 |
+|---|---|
+| 一份共享 format-repair 提示词，不写九份 | **已确认** |
+| 修复 AI 是独立调用，但只使用原阶段工具 | **已确认** |
+| 失败选项统一为「再修复 / 重新生成 / 取消·返回」 | **已确认** |
+| 所有 AI 阶段一次性补齐，再统一测试 | **已确认** |
+| 默认自动修复 1 次，之后交给玩家 | 待确认（推荐） |
+| 拓扑在现有「流程拓扑」内切换「主流程 / 校验与修复」 | 待确认（推荐） |
+| format-repair 提示词允许设置页版本化覆盖 | 待确认（推荐，和现有提示词治理一致） |
+| 每个阶段最多 3 次修复（含玩家触发） | 待确认（推荐，可调整） |
+
+确认剩余四项后，再按第 12 节顺序开工。
