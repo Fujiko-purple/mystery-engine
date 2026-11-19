@@ -934,8 +934,8 @@ const FLOW_EDGES: FlowEdgeDef[] = [
   { from: 'validator', to: 'format_repair', label: '失败', labelX: 930, labelY: 393, tone: 'ai' },
   { from: 'format_repair', to: 'revalidate', label: '结果', labelX: 1205, labelY: 393, tone: 'ai' },
   { from: 'validator', to: 'repair-pass', points: [[800, 360], [800, 300], [960, 300]], label: '通过', labelX: 880, labelY: 288, tone: 'pass' },
-  { from: 'revalidate', to: 'repair-pass', points: [[1320, 360], [1320, 300], [1180, 300]], label: '通过', labelX: 1320, labelY: 330, tone: 'pass' },
-  { from: 'revalidate', to: 'repair-choice', label: '仍失败', labelX: 1430, labelY: 393, tone: 'amber' },
+  { from: 'revalidate', to: 'repair-pass', points: [[1320, 360], [1320, 300], [1180, 300]], label: '通过', labelX: 1250, labelY: 288, tone: 'pass' },
+  { from: 'revalidate', to: 'repair-choice', points: [[1410, 405], [1450, 405]], label: '仍失败', labelX: 1430, labelY: 393, tone: 'amber' },
   { from: 'repair-choice', to: 'format_repair', points: [[1450, 470], [1420, 470], [1420, 560], [1070, 560], [1070, 455]], label: '再修复一次（不限次数）', labelX: 1245, labelY: 548, dashed: true, tone: 'violet' },
   { from: 'repair-choice', to: 'repair-outcome', label: '重新生成 / 取消', labelX: 1560, labelY: 575, tone: 'amber' },
 ]
