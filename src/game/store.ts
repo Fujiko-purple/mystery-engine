@@ -92,6 +92,17 @@ export interface PendingUnderstanding {
   missingEvidenceIds: string[]
 }
 
+/** 玩家刚发出、尚未写入 transcript 的行动；用于立即回显 + 取消后的就地重试。 */
+export interface PendingAction {
+  text: string
+  startedAt: number
+  status: 'running' | 'stopped' | 'failed'
+  /** 取消/失败原因，只用于 inline title，不弹大横幅。 */
+  error?: string
+  /** 重发同一句输入（取消/失败后点「重新生成」）。 */
+  retry: () => Promise<void>
+}
+
 interface StoreState {
   session: GameSession
   view: PlayerView | null
@@ -120,6 +131,8 @@ interface StoreState {
   lastOperation: AiOperation | null
   /** 格式修复失败卡：再修复 / 重新生成 / 取消。 */
   pendingRepair: PendingFormatRepair | null
+  /** 行动回合的乐观回显：发出即显示在右侧，成功后由 transcript 接替。 */
+  pendingTurn: PendingAction | null
 
   init(): void
   restoreLatest(): boolean
@@ -284,6 +297,7 @@ function safeSnapshot(session: GameSession) {
       pendingUnderstanding: understandingOf(session.pendingVerdict),
       truthView: null,
       journal: journalOf(session),
+      pendingTurn: null,
     }
   }
 }
@@ -297,6 +311,8 @@ function snapshot(session: GameSession) {
     pendingUnderstanding: understandingOf(session.pendingVerdict),
     truthView: truthRevealView(session),
     journal: journalOf(session),
+    // 乐观回显只存在于内存；任何一次快照（加载/成功/切分支）都由 transcript 接替。
+    pendingTurn: null,
   }
 }
 
@@ -310,6 +326,7 @@ export const useGameStore = create<StoreState>((set, get) => {
   async function run(
     fn: (session: GameSession, callbacks: GameCallbacks) => Promise<unknown>,
     operation?: AiOperation,
+    options?: { pendingTurn?: PendingAction },
   ): Promise<void> {
     if (get().busy) return
     const startedAt = Date.now()
@@ -319,6 +336,8 @@ export const useGameStore = create<StoreState>((set, get) => {
       error: null,
       notice: null,
       lastOperation: operation ?? state.lastOperation,
+      // 乐观回显只在行动回合出现；其它操作开始时清掉上一轮的残留。
+      pendingTurn: options?.pendingTurn ?? null,
       pendingRepair: null,
       thinkingStream: '',
       streamText: '',
@@ -475,6 +494,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       const journalError = persistJournal(session)
       const storageError = session.store.lastStorageError ?? journalError
       const message = error instanceof Error ? error.message : String(error)
+      const canceled = message.includes('已取消本次生成')
       const repair = error instanceof FormatRepairNeededError ? error : null
       const contract = repair ? contractOf(repair.stage) : null
       const regenerateOperation = operation?.regenerate ?? operation?.retry
@@ -541,7 +561,15 @@ export const useGameStore = create<StoreState>((set, get) => {
           process,
           busy: false,
           pendingRepair: pending,
-          error: storageError ? message + '；' + storageError : message,
+          // 取消不再弹红色大横幅；真正的失败仍保留横幅（含原因/重试）。
+          error: canceled ? null : (storageError ? message + '；' + storageError : message),
+          pendingTurn: state.pendingTurn
+            ? {
+                ...state.pendingTurn,
+                status: canceled ? 'stopped' as const : 'failed' as const,
+                error: message,
+              }
+            : null,
           thinkingStream: '',
           streamText: '',
           toolStream: '',
@@ -579,6 +607,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     process: [],
     lastOperation: null,
     pendingRepair: null,
+    pendingTurn: null,
     pendingUnderstanding: null,
     truthView: null,
     checkpoints: [],
@@ -690,12 +719,21 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     async act(text) {
-      await run((session, callbacks) => actController(session, text, callbacks), createAiOperation({
+      if (get().busy) return
+      const trimmed = String(text ?? '').trim()
+      if (!trimmed) return
+      const pending: PendingAction = {
+        text: trimmed,
+        startedAt: Date.now(),
+        status: 'running',
+        retry: () => get().act(trimmed),
+      }
+      await run((session, callbacks) => actController(session, trimmed, callbacks), createAiOperation({
         label: '推演行动回合',
         stage: 'turn',
-        retry: () => get().act(text),
+        retry: () => get().act(trimmed),
         regenerate: () => get().regenerateLastTurn(),
-      }))
+      }), { pendingTurn: pending })
     },
 
     async regenerateLastTurn() {

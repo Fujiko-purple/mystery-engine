@@ -82,20 +82,20 @@ try {
 
   await waitFor(async () => {
     const state = await browser.evaluate<{ busy: boolean; text: string }>(`({ busy: !!document.querySelector('[data-game-busy]'), text: document.body.innerText })`)
-    return !state.busy && state.text.includes('已取消')
-  }, 15_000, '等待取消后的错误态')
+    return !state.busy && state.text.includes('已停止')
+  }, 15_000, '等待取消后的就地停止态')
   await sleep(300)
   await browser.shoot(join(outDir, '02-after-cancel.png'))
 
   const afterCancel = await browser.evaluate<string>('document.body.innerText')
-  const cancelled = afterCancel.includes('已取消')
-  const turnStillZero = afterCancel.includes('第 0 回合') && !afterCancel.includes('第 1 回合')
-  const hasRetry = afterCancel.includes('重试')
+  const cancelled = afterCancel.includes('已停止')
+  const turnStillZero = !afterCancel.includes('第 1 回合')
+  const hasRetry = afterCancel.includes('重新生成')
   const bodyNotApplied = !afterCancel.includes('你重新俯身检查柜台下的借书登记')
   const cancelButtonGone = await browser.evaluate<boolean>('!document.querySelector(\'[data-game-cancel]\')')
 
   // 取消之后必须还能重试：第二次请求正常返回一回合。
-  const retried = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').trim()) === '重试'); if (!b) return false; b.click(); return true })()`)
+  const retried = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').trim()) === '重新生成'); if (!b) return false; b.click(); return true })()`)
   if (!retried) throw new Error('取消后找不到重试按钮')
   await waitFor(async () => browser.evaluate<boolean>(`document.body.innerText.includes('第 1 回合')`), 20_000, '等待重试完成后进入第 1 回合')
   const afterRetry = await browser.evaluate<string>('document.body.innerText')

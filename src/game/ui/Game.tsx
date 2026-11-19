@@ -153,6 +153,9 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   const history = useGameStore((s) => s.history)
   const busyStartedAt = useGameStore((s) => s.busyStartedAt)
   const stageLabel = useGameStore((s) => s.stageLabel)
+  const pendingTurn = useGameStore((s) => s.pendingTurn)
+  const cancelCurrentRequest = useGameStore((s) => s.cancelCurrentRequest)
+  const streamStage = useGameStore((s) => s.streamStage)
   const branch = useGameStore((s) => s.branch)
   const regenerateOpening = useGameStore((s) => s.regenerateOpening)
   const regenerateTurn = useGameStore((s) => s.regenerateTurn)
@@ -164,6 +167,8 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   interface PendingAction { kind: 'branch' | 'regenerate'; turnId: string; stepType: string; turnSeq: number }
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
   const actionEntries = history.filter((entry) => entry.stepType === 'action' && entry.playerInput)
+  // 终局结算/回弹阶段不允许中途停止，和 HUD 的取消边界保持一致。
+  const cancelLocked = streamStage === 'epilogue' || streamStage === 'accusation_rebound'
   const branchTitleFor = (action: PendingAction): string =>
     action.stepType === 'opening' ? '开场分支' : action.stepType === 'reasoning' ? '第' + action.turnSeq + '轮推理分支' : '第' + action.turnSeq + '轮分支'
   const pendingTitle = !pendingAction ? '' : pendingAction.kind === 'branch' ? '从这里新建分支？' : pendingAction.stepType === 'opening' ? '重新生成开场？' : pendingAction.stepType === 'reasoning' ? '重新生成这次复盘？' : '重新生成这条回复？'
@@ -260,15 +265,56 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
               )}
             </article>
           ))}
-          {busy && (
-            <article data-action-loading className="relative pl-5">
-              <span className="absolute left-0 top-1.5 h-2 w-2 animate-pulse rounded-full bg-violet-400 ring-2 ring-slate-950" />
-              <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[10px] text-violet-300/80">
-                <LoadingSpinner size={16} icon="brain" />
-                <span>{stageLabel || (streamText ? '正在书写…' : '正在推演…')}</span>
-                {busyStartedAt != null && <><span className="text-slate-600">·</span><ElapsedTime startedAt={busyStartedAt} /></>}
-              </div>
-              {streamText ? <div className="cinema-story prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(streamText)}<span className="stream-cursor" aria-hidden="true" /></div> : <div className="space-y-2 py-1"><div className="h-3 w-11/12 animate-pulse rounded bg-slate-800/70" /><div className="h-3 w-4/5 animate-pulse rounded bg-slate-800/50" /><div className="h-3 w-2/3 animate-pulse rounded bg-slate-800/40" /></div>}
+          {(pendingTurn || busy) && (
+            <article data-action-loading={pendingTurn ? 'pending' : 'busy'} className="relative pl-5">
+              <span className={cx(
+                'absolute left-0 top-1.5 h-2 w-2 rounded-full ring-2 ring-slate-950',
+                pendingTurn?.status === 'failed' ? 'bg-red-400/80' : pendingTurn?.status === 'stopped' ? 'bg-slate-500' : 'animate-pulse bg-violet-400',
+              )} />
+              {pendingTurn && (
+                <div className="mb-3 flex justify-end" data-story-user="pending">
+                  <div className="max-w-[88%] rounded-2xl border border-slate-700/70 bg-slate-800/60 px-3.5 py-2.5 shadow-sm">
+                    <p className="whitespace-pre-wrap text-[13px] leading-6 text-slate-100/90">{pendingTurn.text}</p>
+                  </div>
+                </div>
+              )}
+              {pendingTurn && pendingTurn.status !== 'running' ? (
+                <div className="flex flex-wrap items-center gap-2 text-[11px]" title={pendingTurn.error || undefined}>
+                  <span className={pendingTurn.status === 'failed' ? 'text-red-300' : 'text-slate-400'}>
+                    {pendingTurn.status === 'failed' ? '生成失败' : '已停止'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => { void pendingTurn.retry() }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/60 px-2 py-1 text-[10px] text-slate-300 transition hover:border-amber-400/40 hover:text-amber-200 disabled:opacity-40"
+                  >
+                    <Icon name="refresh" size={11} />重新生成
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[10px] text-violet-300/80">
+                    <LoadingSpinner size={16} icon="brain" />
+                    <span>{stageLabel || (streamText ? '正在书写…' : '正在推演…')}</span>
+                    {busyStartedAt != null && <><span className="text-slate-600">·</span><ElapsedTime startedAt={busyStartedAt} /></>}
+                  </div>
+                  {streamText ? <div className="cinema-story prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(streamText)}<span className="stream-cursor" aria-hidden="true" /></div> : <div className="space-y-2 py-1"><div className="h-3 w-11/12 animate-pulse rounded bg-slate-800/70" /><div className="h-3 w-4/5 animate-pulse rounded bg-slate-800/50" /><div className="h-3 w-2/3 animate-pulse rounded bg-slate-800/40" /></div>}
+                </>
+              )}
+              {busy && !cancelLocked && (
+                <div className="mt-2 flex justify-end">
+                  <button
+                    type="button"
+                    data-game-cancel
+                    onClick={cancelCurrentRequest}
+                    title="停止本次生成；已提交的回合不会丢失"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/60 px-2 py-1 text-[10px] text-slate-400 transition hover:border-red-400/40 hover:text-red-200"
+                  >
+                    <Icon name="x" size={11} />停止生成
+                  </button>
+                </div>
+              )}
             </article>
           )}
         </div>

@@ -81,8 +81,8 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
         {turnCount > 0 && <span className="hidden shrink-0 text-[11px] text-slate-500 sm:inline">回合 {turnCount}</span>}
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
-        {busy && <span className="hidden animate-pulse text-[11px] text-violet-300 sm:inline">{stageLabel || 'AI 思考中…'}</span>}
-        {busy && (
+        {busy && !(view && view.phase === 'playing') && <span className="hidden animate-pulse text-[11px] text-violet-300 sm:inline">{stageLabel || 'AI 思考中…'}</span>}
+        {busy && !(view && view.phase === 'playing') && (
           <button
             type="button"
             data-game-cancel

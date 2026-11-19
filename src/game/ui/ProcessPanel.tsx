@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useGameStore, type ProcessEntry } from '../store'
 import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
+import { LoadingSpinner } from './LoadingSpinner'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { ElapsedTime } from './ElapsedTime'
@@ -40,6 +41,7 @@ function labelOf(entry: ProcessEntry): string {
 
 function statusMeta(entry: ProcessEntry): { text: string; className: string } {
   if (entry.status === 'running') return { text: '进行中', className: 'border-violet-400/40 bg-violet-500/10 text-violet-200' }
+  if (entry.status === 'failed' && entry.error?.includes('已取消')) return { text: '已停止', className: 'border-slate-500/40 bg-slate-500/10 text-slate-300' }
   if (entry.status === 'failed') return { text: '失败', className: 'border-red-400/40 bg-red-500/10 text-red-300' }
   return { text: '完成', className: 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300' }
 }
@@ -152,7 +154,11 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
               }
               const meta = statusMeta(entry)
               const isRunning = entry.status === 'running'
+              const stopped = entry.status === 'failed' && (entry.error?.includes('已取消') ?? false)
               const isOpen = expanded[entry.id] ?? isRunning
+              const entryIcon = entry.validation
+                ? (entry.status === 'failed' ? 'alert' : 'check')
+                : (STAGE_ICON[entry.stage] ?? 'sparkles')
               return (
                 <li key={entry.id} className="relative pl-9">
                   <button
@@ -160,9 +166,11 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                     onClick={() => toggle(entry.id, isOpen)}
                     aria-expanded={isOpen}
                     title={isOpen ? '收起本轮' : '展开本轮'}
-                    className={cx('absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', isRunning ? 'border-violet-400/60 text-violet-200' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}
+                    className={cx('absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', isRunning ? 'border-violet-400/60 text-violet-200' : stopped ? 'border-slate-600 text-slate-400' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}
                   >
-                    <Icon name={entry.validation ? (entry.status === 'failed' ? 'alert' : 'check') : (STAGE_ICON[entry.stage] ?? 'sparkles')} size={13} />
+                    {isRunning
+                      ? <LoadingSpinner size={13} icon={entryIcon} />
+                      : <Icon name={entryIcon} size={13} />}
                   </button>
                   <div className={cx('rounded-xl border bg-slate-900/50', isRunning ? 'border-violet-500/30' : 'border-slate-800/80')}>
                     <div className="flex items-start gap-2 px-3 pt-2.5">

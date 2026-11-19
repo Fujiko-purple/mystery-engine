@@ -117,17 +117,18 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
   const toolCallsText = call ? formatToolCallsForDisplay(call) : ''
   const metadata = call ? callMetaLabel(call) : ''
   const isRunning = entry.status === 'running'
+  const stopped = entry.status === 'failed' && (entry.error ?? '').includes('已取消')
   const toolNames = entry.tools?.join(' / ') || '工具调用'
 
   return (
     <div className="space-y-2">
       {entry.status === 'failed' && (
-        <div className="rounded-lg border border-red-500/25 bg-red-500/5 px-2.5 py-2 text-[10px] leading-5 text-red-200">
-          <div className="font-semibold text-red-300">调用失败</div>
-          <div className="mt-0.5 break-words text-red-200/90">{entry.error ?? call?.response?.error ?? '模型调用失败，未返回错误详情'}</div>
+        <div className={stopped ? 'rounded-lg border border-slate-600/30 bg-slate-500/5 px-2.5 py-2 text-[10px] leading-5 text-slate-300' : 'rounded-lg border border-red-500/25 bg-red-500/5 px-2.5 py-2 text-[10px] leading-5 text-red-200'}>
+          <div className={stopped ? 'font-semibold text-slate-300' : 'font-semibold text-red-300'}>{stopped ? '调用已停止' : '调用失败'}</div>
+          <div className={stopped ? 'mt-0.5 break-words text-slate-400' : 'mt-0.5 break-words text-red-200/90'}>{entry.error ?? call?.response?.error ?? '模型调用失败，未返回错误详情'}</div>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            {entry.retry && <button type="button" disabled={busy} onClick={() => { void entry.retry?.() }} className="rounded border border-red-400/40 px-2 py-1 text-[10px] text-red-200 hover:bg-red-500/15 disabled:cursor-not-allowed disabled:opacity-40">重试</button>}
-            {call && <span className="text-[9px] text-red-300/60">模型：{call.model || '未记录'} · prompt：{call.promptId || '未记录'} · 耗时 {entry.durationMs != null ? (entry.durationMs < 1000 ? entry.durationMs + 'ms' : (entry.durationMs / 1000).toFixed(1) + 's') : '未知'}</span>}
+            {entry.retry && <button type="button" disabled={busy} onClick={() => { void entry.retry?.() }} className={stopped ? 'rounded border border-slate-600 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-700/40 disabled:cursor-not-allowed disabled:opacity-40' : 'rounded border border-red-400/40 px-2 py-1 text-[10px] text-red-200 hover:bg-red-500/15 disabled:cursor-not-allowed disabled:opacity-40'}>重试</button>}
+            {call && <span className={stopped ? 'text-[9px] text-slate-500' : 'text-[9px] text-red-300/60'}>模型：{call.model || '未记录'} · prompt：{call.promptId || '未记录'} · 耗时 {entry.durationMs != null ? (entry.durationMs < 1000 ? entry.durationMs + 'ms' : (entry.durationMs / 1000).toFixed(1) + 's') : '未知'}</span>}
           </div>
         </div>
       )}
