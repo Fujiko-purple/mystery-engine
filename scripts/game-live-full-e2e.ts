@@ -31,7 +31,6 @@ import {
   type GameSession,
 } from '../src/game/runtime/game-controller'
 import type { AccessPath, CaseBlueprint, Difficulty, KeyEvidence } from '../src/game/domain/blueprint'
-import type { EndingOutcome } from '../src/game/domain/state'
 
 const DEFAULT_KEY_FILE = 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json'
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:7863/v1/chat/completions'
@@ -40,7 +39,8 @@ const REPORT_PATH = process.env.V4_REPORT_PATH
   ? join(process.cwd(), process.env.V4_REPORT_PATH)
   : join(process.cwd(), 'logs', 'e2e-final', 'v4-full.json')
 const DIFFICULTIES: readonly Difficulty[] = ['简单', '标准', '困难']
-const VALID_OUTCOMES: readonly EndingOutcome[] = ['win', 'lose_wrong_target', 'lose_insufficient']
+// 2026-11-19 起：证据够但指错会进入 accusation_rebound，不产生 ending；rebound 也是合法终态。
+const VALID_OUTCOMES: readonly string[] = ['win', 'lose_wrong_target', 'lose_insufficient', 'rebound']
 
 interface AssertionRecord {
   id: string
@@ -499,17 +499,23 @@ async function main(): Promise<void> {
   const ended = await stage('verdict-confirm', () => confirmVerdict(session, callbacks))
   phaseOf(session)
   const ending = ended.ending
-  check('ending.present', !!ending, 'ending 为空')
-  check('phase.ended', String(ended.phase) === 'ended', 'phase=' + String(ended.phase))
-  const outcome = String(ending?.outcome ?? '')
-  check('ending.outcome', (VALID_OUTCOMES as readonly string[]).includes(outcome), 'outcome=' + outcome)
+  const rebound = !ending && ended.phase === 'playing' && ended.failedAccusationCount > 0
+  check('ending.or-rebound', !!ending || rebound, 'ending 为空且没有回弹；phase=' + String(ended.phase))
+  check('phase.ended-or-playing', rebound ? String(ended.phase) === 'playing' : String(ended.phase) === 'ended', 'phase=' + String(ended.phase))
+  const outcome = ending ? String(ending.outcome) : rebound ? 'rebound' : 'missing'
+  check('ending.outcome', VALID_OUTCOMES.includes(outcome), 'outcome=' + outcome)
   if (process.env.V4_EXPECT_WIN === '1') check('ending.win', outcome === 'win', 'expected win, got ' + outcome + '; cited=' + JSON.stringify(picked.cited))
   if (process.env.V4_EXPECT_LOSE === '1') check('ending.lose', outcome.startsWith('lose_'), 'expected lose_*, got ' + outcome + '; cited=' + JSON.stringify(picked.cited))
-  check('ending.epilogue', !!ending && ending.epilogueText.trim().length > 0, 'prologue empty')
+  check('ending.epilogue', rebound ? true : !!ending && ending.epilogueText.trim().length > 0, 'prologue empty')
+  if (rebound) {
+    check('rebound.failed-count', ended.failedAccusationCount === 1, 'failedAccusationCount=' + ended.failedAccusationCount)
+    check('rebound.options', ended.options.length > 0, 'options=' + JSON.stringify(ended.options))
+    check('rebound.risk-range', ended.risk >= 0 && ended.risk <= ended.maxRisk, 'risk=' + ended.risk + '/' + ended.maxRisk)
+  }
   const steps = session.transcript.map((entry) => entry.stepType)
   check('transcript.opening', steps.includes('opening'), JSON.stringify(steps))
   check('transcript.action', steps.includes('action'), JSON.stringify(steps))
-  check('transcript.epilogue', steps.includes('epilogue'), JSON.stringify(steps))
+  check('transcript.epilogue', rebound ? steps.includes('failed_accusation') : steps.includes('epilogue'), JSON.stringify(steps))
   assertV4State(session, 'after-ending')
   check('state.phase.no-final-call.history', !phaseHistory.includes('final-call'), JSON.stringify(phaseHistory))
 
@@ -521,7 +527,7 @@ async function main(): Promise<void> {
   check('turnId.transcript.unique', uniqueTranscript, JSON.stringify(transcriptTurnIds))
   check('turnId.checkpoint.unique', uniqueCheckpoints, JSON.stringify(checkpointTurnIds))
   check('turnId.checkpoint.covers-transcript', allTranscriptCovered, 'transcript=' + JSON.stringify(transcriptTurnIds) + ' checkpoints=' + JSON.stringify(checkpointTurnIds))
-  check('turnId.format', transcriptTurnIds.every((id) => /^[^:]+:(opening|turn|reasoning|epilogue|accuse):[0-9]+$/.test(id)), JSON.stringify(transcriptTurnIds))
+  check('turnId.format', transcriptTurnIds.every((id) => /^[^:]+:(opening|turn|reasoning|epilogue|accuse|rebound):[0-9]+$/.test(id)), JSON.stringify(transcriptTurnIds))
 
   report.turnIds = { transcript: transcriptTurnIds, checkpoints: checkpointTurnIds, uniqueTranscript, uniqueCheckpoints, allTranscriptCovered }
   report.verdict = {
