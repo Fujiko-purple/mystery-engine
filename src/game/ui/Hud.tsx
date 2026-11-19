@@ -3,6 +3,7 @@ import { useGameStore } from '../store'
 import { useShellStore } from './shell-store'
 import { ModelSwitcher } from './ModelSwitcher'
 import { Icon } from '../../ui/Icon'
+import { cx } from '../../ui/cx'
 import { loadSettingsModal } from './lazy-ui'
 import { ConfirmDialog } from './ConfirmDialog'
 import { RepairFailureDialog } from './RepairFailureDialog'
@@ -10,6 +11,28 @@ import type { SettingsTab } from './SettingsModal'
 
 const SettingsModal = lazy(() => loadSettingsModal().then((module) => ({ default: module.SettingsModal })))
 
+
+/** 全屏唯一的警戒数字：HUD 常驻；右侧「现场」只给原因，不再重复数字。 */
+function RiskMeter({ risk, maxRisk }: { risk: number; maxRisk: number }) {
+  const tone = risk <= 0
+    ? 'border-emerald-400/25 bg-emerald-400/5 text-emerald-300'
+    : risk >= maxRisk
+      ? 'border-red-400/35 bg-red-500/10 text-red-300'
+      : 'border-amber-400/30 bg-amber-400/10 text-amber-300'
+  return (
+    <span
+      title="警戒/鲁莽值：常规探索不增加；无据污蔑、威胁、破坏现场才会升高"
+      className={cx('inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px]', tone)}
+    >
+      警戒 <span className="tabular-nums">{risk}/{maxRisk}</span>
+      <span className="flex gap-0.5">
+        {Array.from({ length: Math.max(0, maxRisk) }, (_, index) => (
+          <span key={index} className={cx('h-[3px] w-2.5 rounded-full', index < risk ? (risk >= maxRisk ? 'bg-red-400' : 'bg-amber-400') : 'bg-slate-700')} />
+        ))}
+      </span>
+    </span>
+  )
+}
 
 function DifficultyBadge({ difficulty }: { difficulty: string }) {
   const color = difficulty === '简单' ? 'bg-green-500/15 text-green-300' : difficulty === '困难' ? 'bg-red-500/15 text-red-300' : 'bg-yellow-500/15 text-yellow-300'
@@ -25,6 +48,8 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
   const cancelCurrentRequest = useGameStore((s) => s.cancelCurrentRequest)
   const theme = useShellStore((s) => s.theme)
   const setTheme = useShellStore((s) => s.setTheme)
+  const readingFocus = useShellStore((s) => s.readingFocus)
+  const toggleReadingFocus = useShellStore((s) => s.toggleReadingFocus)
   const settingsRequest = useShellStore((s) => s.settingsRequest)
   const consumeSettingsRequest = useShellStore((s) => s.consumeSettingsRequest)
   const init = useGameStore((s) => s.init)
@@ -52,6 +77,7 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
         <span className="truncate font-semibold">{caseName || '推理游戏引擎'}</span>
         {caseName && sceneName && sceneName !== caseName && <span className="hidden text-[11px] text-slate-500 sm:inline">{sceneName}</span>}
         {difficulty && <DifficultyBadge difficulty={difficulty} />}
+        {view && <RiskMeter risk={view.risk} maxRisk={view.maxRisk} />}
         {turnCount > 0 && <span className="hidden shrink-0 text-[11px] text-slate-500 sm:inline">回合 {turnCount}</span>}
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
@@ -66,6 +92,17 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
             className="rounded-lg border border-red-400/40 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-200 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {cancelLocked ? '生成中…' : '取消'}
+          </button>
+        )}
+        {view && (
+          <button
+            type="button"
+            onClick={toggleReadingFocus}
+            className="hidden rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200 lg:inline-flex lg:items-center"
+            title={readingFocus ? '退出专注阅读，恢复左右两栏' : '专注阅读：收起左右两栏，把故事流放到最大'}
+          >
+            <Icon name={readingFocus ? 'minimize' : 'maximize'} size={14} className="sm:mr-1.5 inline-block" />
+            <span className="hidden sm:inline">{readingFocus ? '分栏' : '专注'}</span>
           </button>
         )}
         <button type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title={theme === 'dark' ? '日间模式' : '夜间模式'}>

@@ -5,6 +5,10 @@
  * **粗体** → 加粗 | *斜体* → 弱化/内心语气
  * 解析顺序:先切粗体 → 再切斜体(斜体优先于引号,否则 *「存放」* 会被引号拆开星号不成对)
  * → 非斜体段切引号(引号段内部再只处理斜体,不递归切引号)。
+ *
+ * 排版约定:
+ * - 对话不整段斜体、不用亮青底;连续 💬 行合并成一个引用块,只留一条左侧竖线。
+ * - *...* 只降一档颜色,不做中文斜体(中文斜体在暗色背景上毛刺感很强)。
  */
 import type { ReactNode } from 'react'
 
@@ -14,12 +18,12 @@ function renderItalicOnly(text: string, keyBase: number): ReactNode[] {
   return parts.map((part, j) => {
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
       return (
-        <em key={`${keyBase}-${j}`} className="italic text-slate-400">
+        <em key={keyBase + '-' + j} className="text-slate-400">
           {part.slice(1, -1)}
         </em>
       )
     }
-    return <span key={`${keyBase}-${j}`}>{part}</span>
+    return <span key={keyBase + '-' + j}>{part}</span>
   })
 }
 
@@ -27,33 +31,22 @@ function renderItalicOnly(text: string, keyBase: number): ReactNode[] {
 function quoteParse(text: string, keyBase = 0): ReactNode[] {
   const parts = text.split(/(💬\s*"[^"]*"|💭\s*\[[^\]]*\]|[""][^""]*[""]|「[^」]*」)/g)
   return parts.map((part, i) => {
+    const key = 'q-' + keyBase + '-' + i
     if (part.startsWith('💬')) {
-      return (
-        <span key={`q-${keyBase}-${i}`} className="text-sky-300 italic">
-          {renderItalicOnly(part, keyBase + i)}
-        </span>
-      )
+      return <span key={key} className="text-amber-100/95">{renderItalicOnly(part, keyBase + i)}</span>
     }
     if (part.startsWith('💭')) {
-      return (
-        <span key={`q-${keyBase}-${i}`} className="text-slate-400 italic">
-          {renderItalicOnly(part, keyBase + i)}
-        </span>
-      )
+      return <span key={key} className="text-slate-400">{renderItalicOnly(part, keyBase + i)}</span>
     }
     // 普通引号包裹的内容(无 💬 前缀)→ 对话色
     if (
       (part.startsWith('"') && part.endsWith('"')) ||
-      (part.startsWith('"') && part.endsWith('"')) ||
+      (part.startsWith('“') && part.endsWith('”')) ||
       (part.startsWith('「') && part.endsWith('」'))
     ) {
-      return (
-        <span key={`q-${keyBase}-${i}`} className="text-sky-300 italic">
-          {renderItalicOnly(part, keyBase + i)}
-        </span>
-      )
+      return <span key={key} className="text-amber-100/95">{renderItalicOnly(part, keyBase + i)}</span>
     }
-    return <span key={`q-${keyBase}-${i}`}>{part}</span>
+    return <span key={key}>{part}</span>
   })
 }
 
@@ -63,7 +56,7 @@ function renderItalic(text: string, keyBase = 0): ReactNode[] {
   return parts.map((part, j) => {
     if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
       return (
-        <em key={`i-${keyBase}-${j}`} className="italic text-slate-400">
+        <em key={'i-' + keyBase + '-' + j} className="text-slate-400">
           {part.slice(1, -1)}
         </em>
       )
@@ -89,26 +82,51 @@ function inlineParse(line: string): ReactNode[] {
 
 /**
  * 行级前缀 → 专用样式(行内仍解析标记)
- * no-indent:带标记的行不做首行缩进;对话/内心用左竖线分隔,观察/警告/关键发现用底色块
+ * no-indent:带标记的行不做首行缩进;观察/警告/关键发现用底色块,内心独白用浅灰缩进。
  */
 function lineClass(trimmed: string): string {
   if (trimmed.startsWith('🎯')) return 'no-indent my-1 rounded-md bg-amber-500/10 px-2 py-1 font-bold text-amber-300'
   if (trimmed.startsWith('⚠️')) return 'no-indent my-1 rounded-md bg-red-500/10 px-2 py-1 text-red-300'
   if (trimmed.startsWith('🔍')) return 'no-indent my-1 border-l-2 border-yellow-500/60 pl-3 font-semibold text-yellow-200'
-  /* 对话台词卡:浅蓝底纹 + 左侧粗竖线 + 圆角(阅读层次) */
-  if (trimmed.startsWith('💬')) return 'no-indent my-1.5 rounded-r-lg border-l-[3px] border-sky-500/60 bg-sky-500/10 py-1.5 pl-3 pr-2 italic text-sky-300'
-  if (trimmed.startsWith('💭')) return 'no-indent my-1 pl-3 italic text-slate-400'
+  if (trimmed.startsWith('💭')) return 'no-indent story-thought my-1.5 pl-3 text-slate-400'
   return 'leading-relaxed'
 }
 
-/** 渲染整段 AI 文本(按行 + 行内标记) */
+/**
+ * 渲染整段 AI 文本(按行 + 行内标记)。
+ * 连续 💬 行合成一个对话块:读起来是一段连续台词,而不是一叠各自带边框的盒子。
+ */
 export function renderAiText(text: string): ReactNode[] {
-  return text.split('\n').map((line, i) => {
+  const lines = text.split('\n')
+  const nodes: ReactNode[] = []
+  let dialogue: string[] = []
+
+  const flushDialogue = (key: number): void => {
+    if (dialogue.length === 0) return
+    nodes.push(
+      <div key={'dialogue-' + key} className="story-dialogue">
+        {dialogue.map((line, index) => (
+          <p key={index} className="story-dialogue-line">{inlineParse(line)}</p>
+        ))}
+      </div>,
+    )
+    dialogue = []
+  }
+
+  lines.forEach((line, index) => {
     const trimmed = line.trimStart()
-    return (
-      <p key={i} className={lineClass(trimmed)}>
+    if (trimmed.startsWith('💬')) {
+      // 去掉标记本身:对话块已有左侧竖线,再显示一个 💬 会像聊天图标。
+      dialogue.push(line.replace(/^\s*💬\s*/, ''))
+      return
+    }
+    flushDialogue(index)
+    nodes.push(
+      <p key={index} className={lineClass(trimmed)}>
         {inlineParse(line)}
-      </p>
+      </p>,
     )
   })
+  flushDialogue(lines.length)
+  return nodes
 }

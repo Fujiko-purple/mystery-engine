@@ -74,6 +74,8 @@ body {
 :root {
   --card-alpha: 0.7;
   --card-alpha-strong: 0.9;
+  /* 对话正文色（日间主题会覆盖，避免固定暖白在浅色底上不可读） */
+  --dialogue-ink: #efe6d6;
 }
 /* 主卡片(描述区/侧栏/选项/输入栏等):透明度跟随滑块 */
 .surface {
@@ -265,6 +267,61 @@ body {
   letter-spacing: 0.01em;
 }
 
+/* 对话块:连续台词合并成一段,只保留一条琥珀左竖线;中文不用斜体 */
+.story-dialogue {
+  position: relative;
+  margin: 8px 0;
+  padding: 1px 0 1px 14px;
+  color: var(--dialogue-ink);
+}
+.story-dialogue::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 5px;
+  bottom: 5px;
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.55), rgba(251, 191, 36, 0.12));
+}
+.story-dialogue p {
+  margin: 0;
+  text-indent: 0;
+  line-height: 1.95;
+}
+.story-dialogue p + p {
+  margin-top: 2px;
+}
+
+/* 内心独白:雾灰 + 虚线缩进,不做整段斜体 */
+.story-thought {
+  padding-left: 14px;
+  border-left: 1px dashed rgba(148, 163, 184, 0.22);
+  font-style: normal;
+}
+
+/* 长局定位:回合轨的 hover 浮标 */
+[data-turn-rail-item]::after {
+  content: attr(data-label);
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font-size: 9px;
+  color: #cbd5e1;
+  background: rgba(2, 6, 23, 0.96);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 5px;
+  padding: 2px 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+[data-turn-rail-item]:hover::after {
+  opacity: 1;
+}
+
 /* 琥珀按钮上的对比文字：暗色用深字，日间用白字 */
 .on-amber {
   color: #0f172a;
@@ -305,6 +362,7 @@ html[data-theme='light'] .on-amber {
 html[data-theme='light'] {
   color-scheme: light;
   background: #f3f3f0;
+  --dialogue-ink: #2c2620;
 
   /* slate：100–600 作为文字/描边，700–950 作为浅色背景 */
   --color-slate-50: #ffffff;

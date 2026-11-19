@@ -48,10 +48,13 @@ export interface ShellStore {
   theme: ShellTheme
   /** 界面字号缩放，只影响 rem 字体；不改变游戏数据 */
   fontScale: number
+  /** 专注阅读：收起左右两栏，把中间故事流放到最大。 */
+  readingFocus: boolean
   wallpaper: ShellWallpaperState
   /** 待处理的设置页签请求；HUD 打开弹窗后清空。 */
   settingsRequest: SettingsRequest | null
 
+  toggleReadingFocus(): void
   openSettings(tab: ShellSettingsTab): void
   consumeSettingsRequest(): void
 
@@ -70,6 +73,7 @@ const WALLPAPER_ACTIVE_KEY = 'mystery-wallpaper-active'
 const WALLPAPER_DARKNESS_KEY = 'mystery-wallpaper-darkness'
 const CARD_ALPHA_KEY = 'mystery-card-alpha'
 const FONT_SCALE_KEY = 'mystery-font-scale'
+const READING_FOCUS_KEY = 'mystery-reading-focus-v1'
 
 function readLocal(key: string): string | null {
   try {
@@ -116,6 +120,7 @@ function applyFontScale(scale: number): void {
 
 const initialTheme: ShellTheme = readLocal(THEME_KEY) === 'light' ? 'light' : 'dark'
 const initialFontScale = clampFontScale(readNumber(FONT_SCALE_KEY, 1))
+const initialReadingFocus = readLocal(READING_FOCUS_KEY) === '1'
 applyTheme(initialTheme)
 applyFontScale(initialFontScale)
 
@@ -146,6 +151,7 @@ async function fetchWallpaperImage(id: string): Promise<string | null> {
 export const useShellStore = create<ShellStore>((set, get) => ({
   theme: initialTheme,
   fontScale: initialFontScale,
+  readingFocus: initialReadingFocus,
   wallpaper: {
     list: [],
     active: null,
@@ -154,6 +160,12 @@ export const useShellStore = create<ShellStore>((set, get) => ({
     cardAlpha: readNumber(CARD_ALPHA_KEY, 0.7),
   },
   settingsRequest: null,
+
+  toggleReadingFocus() {
+    const next = !get().readingFocus
+    writeLocal(READING_FOCUS_KEY, next ? '1' : '0')
+    set({ readingFocus: next })
+  },
 
   openSettings(tab) {
     set({ settingsRequest: { tab, at: Date.now() } })

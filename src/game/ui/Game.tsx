@@ -6,6 +6,8 @@ import { renderAiText } from '../../ui/renderText'
 import { ElapsedTime } from './ElapsedTime'
 import { LoadingSpinner } from './LoadingSpinner'
 import { ConfirmDialog } from './ConfirmDialog'
+import { useComposerStore } from './composer-store'
+import { useShellStore } from './shell-store'
 import type { PlayerProtagonistView, PlayerView } from '../domain/views'
 
 /** 故事流用叙事化称谓（序章/调查/终章）；档案与时间线共用 step-display 的步骤名。 */
@@ -17,23 +19,18 @@ const STEP_LABEL: Record<string, string> = {
   epilogue: '终章',
 }
 
-function RiskBar({ risk, maxRisk }: { risk: number; maxRisk: number }) {
-  const tone = risk <= 0 ? 'text-emerald-300' : risk >= maxRisk ? 'text-red-300' : 'text-amber-300'
-  return (
-    <div className="flex items-center gap-2" title="警戒/鲁莽值：常规探索不增加；无据污蔑、威胁、破坏现场才会升高">
-      <span className={cx('text-[10px] tabular-nums', tone)}>警戒 {risk}/{maxRisk}</span>
-      <div className="flex gap-1">
-        {Array.from({ length: Math.max(0, maxRisk) }, (_, index) => (
-          <span key={index} className={cx('h-1.5 w-5 rounded-full transition', index < risk ? (risk >= maxRisk ? 'bg-red-400' : 'bg-amber-400') : 'bg-slate-800')} />
-        ))}
-      </div>
-    </div>
-  )
-}
-
 function Notebook({ view }: { view: PlayerView }) {
   const [tab, setTab] = useState<'evidence' | 'notes' | 'suspicions' | 'npcs'>('evidence')
+  const fill = useComposerStore((s) => s.fill)
   const unresolved = view.suspicions.filter((item) => !item.resolved).length
+  // 新内容圆点只提示「本回合新增」；点开对应 tab 或进入下一回合后消失。
+  const [ack, setAck] = useState<Record<string, boolean>>({})
+  useEffect(() => { setAck({}) }, [view.turnCount])
+  const newFlags: Record<string, boolean> = {
+    evidence: view.discoveredEvidence.some((item) => item.isNew),
+    notes: view.notes.some((item) => item.isNew),
+    suspicions: view.suspicions.some((item) => !item.resolved && item.isNew),
+  }
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="shrink-0 border-b border-slate-800/80 px-3 pb-2 pt-3">
@@ -48,9 +45,10 @@ function Notebook({ view }: { view: PlayerView }) {
             ['suspicions', '疑点'],
             ['npcs', '人物'],
           ] as const).map(([id, label]) => (
-            <button key={id} type="button" onClick={() => setTab(id)}
-              className={cx('rounded-md px-1.5 py-1 text-[10px] transition', tab === id ? 'bg-amber-400/15 text-amber-200' : 'text-slate-500 hover:text-slate-300')}>
+            <button key={id} type="button" onClick={() => { setTab(id); setAck((previous) => ({ ...previous, [id]: true })) }}
+              className={cx('relative rounded-md px-1.5 py-1 text-[10px] transition', tab === id ? 'bg-amber-400/15 text-amber-200' : 'text-slate-500 hover:text-slate-300')}>
               {label}
+              {newFlags[id] && !ack[id] && <span className="absolute right-1 top-1 h-1 w-1 rounded-full bg-amber-400" />}
             </button>
           ))}
         </div>
@@ -59,8 +57,14 @@ function Notebook({ view }: { view: PlayerView }) {
         {tab === 'evidence' && (view.discoveredEvidence.length === 0 ? <Empty text="尚未发现核心证据。去现场看看，或向人物提问。" /> : (
           <ul className="space-y-1.5">
             {view.discoveredEvidence.map((item) => (
-              <li key={item.evidenceId} className={cx('rounded-lg border px-2.5 py-2', item.isNew ? 'border-amber-400/50 bg-amber-400/10' : 'border-slate-800/70 bg-slate-950/50')}>
-                <div className="flex items-center gap-1.5 text-[9px] text-slate-500"><span className="rounded bg-slate-800 px-1 py-0.5">{item.category}</span><span className="tabular-nums">{item.evidenceId}</span></div>
+              <li key={item.evidenceId} title={'证据 ID：' + item.evidenceId} className={cx('rounded-lg border px-2.5 py-2', item.isNew ? 'border-amber-400/50 bg-amber-400/10' : 'border-slate-800/70 bg-slate-950/50')}>
+                <div className="flex items-center justify-between gap-1.5 text-[9px] text-slate-500">
+                  <span className="rounded bg-slate-800 px-1 py-0.5">{item.category}</span>
+                  <button type="button" onClick={() => fill('出示「' + item.title + '」并追问：')}
+                    className="rounded border border-violet-400/20 bg-violet-500/10 px-1.5 py-0.5 text-[9px] text-violet-200 transition hover:bg-violet-500/20">
+                    引用
+                  </button>
+                </div>
                 <p className="mt-1 text-[12px] font-medium leading-5 text-amber-100">{item.title}</p>
                 <p className="mt-0.5 text-[11px] leading-5 text-slate-400">{item.factText}</p>
                 {item.sources.length > 0 && <p className="mt-1 text-[9px] text-slate-600">来源：{item.sources.join(' / ')}</p>}
@@ -203,19 +207,10 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   }
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800/80 px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-amber-200/90"><Icon name="scroll" size={13} className="text-amber-400/80" />故事流</h2>
-          <span className="truncate text-[10px] text-slate-500">{view.premise.sceneName}</span>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 text-[10px] text-slate-500">
-          <RiskBar risk={view.risk} maxRisk={view.maxRisk} />
-          <span className="tabular-nums">第 {view.turnCount} 回合</span>
-        </div>
-      </header>
       <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+        <div className="mx-auto w-full max-w-[860px]">
         {view.premise.openingHook && history.length === 0 && (
-          <div className="mb-5 rounded-xl border border-amber-500/15 bg-amber-500/5 px-3 py-2 text-[11px] italic leading-relaxed text-amber-100/70">◆ {view.premise.openingHook}</div>
+          <div className="mb-5 rounded-xl border border-amber-500/15 bg-amber-500/5 px-3 py-2 text-[11px] leading-relaxed text-amber-100/70">◆ {view.premise.openingHook}</div>
         )}
         <div className="space-y-6">
           {history.map((entry, index) => (
@@ -277,6 +272,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
             </article>
           )}
         </div>
+        </div>
       </div>
       {actionEntries.length > 0 && (
         <nav aria-label="玩家发言跳转" data-turn-rail className="absolute right-1.5 top-1/2 z-20 hidden -translate-y-1/2 flex-col items-center gap-0.5 sm:flex">
@@ -287,10 +283,11 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
               data-turn-rail-item
               title={'跳到第 ' + entry.turnSeq + ' 回合：' + entry.playerInput.slice(0, 32)}
               aria-label={'跳到第 ' + entry.turnSeq + ' 回合玩家发言'}
+              data-label={'R' + entry.turnSeq + ' · ' + entry.playerInput.slice(0, 18)}
               onClick={() => jumpToTurn(entry.turnId)}
-              className="group flex h-3 w-4 items-center justify-center"
+              className="group relative flex h-3 w-4 items-center justify-center"
             >
-              <span className="h-1 w-1 rounded-full bg-slate-600/80 transition group-hover:scale-125 group-hover:bg-slate-300" />
+              <span className="h-1.5 w-1.5 rounded-full bg-slate-600/80 transition group-hover:scale-125 group-hover:bg-amber-300" />
             </button>
           ))}
         </nav>
@@ -313,24 +310,44 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   const view = useGameStore((s) => s.view)
   const busy = useGameStore((s) => s.busy)
   const act = useGameStore((s) => s.act)
+  const draft = useComposerStore((s) => s.draft)
+  const setDraft = useComposerStore((s) => s.setDraft)
+  const clearDraft = useComposerStore((s) => s.clear)
+  const fillDraft = useComposerStore((s) => s.fill)
+  const focusSignal = useComposerStore((s) => s.focusSignal)
   const [selected, setSelected] = useState<string | null>(null)
-  const [free, setFree] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  const caseKey = view?.caseName ?? ''
+
+  // 换案 / 回大厅时清空草稿，避免上一局的话跟到下一局输入框。
+  useEffect(() => { clearDraft() }, [caseKey, clearDraft])
+
+  // 引用 / ✎ 填入后清掉旧选项：否则输入框里有字，执行却会发旧选项。
+  useEffect(() => {
+    if (focusSignal <= 0) return
+    setSelected(null)
+    inputRef.current?.focus()
+  }, [focusSignal])
+
   if (!view) return null
   const ended = view.phase === 'ended' || !!view.ending
   const options = view.options.slice(0, 4)
+
   function submit() {
-    if (ended) return
-    if (busy) return
-    if (selected) { const text = selected; setSelected(null); void act(text) }
-    else if (free.trim()) { const text = free.trim(); setFree(''); void act(text) }
+    if (ended || busy) return
+    const text = selected ?? draft.trim()
+    if (!text) return
+    setSelected(null)
+    clearDraft()
+    void act(text)
   }
+
   return (
     <section className="cinema-panel shrink-0 overflow-hidden rounded-2xl border border-slate-700/70 shadow-2xl">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-3 py-2">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-amber-200/90"><Icon name="gamepad" size={13} className="text-amber-400/80" />行动</span>
-          <RiskBar risk={view.risk} maxRisk={view.maxRisk} />
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-amber-200/90">
+          <Icon name="gamepad" size={13} className="text-amber-400/80" />行动
+        </span>
         <div className="flex items-center gap-1.5">
           <DockButton onClick={onReasoning} icon="brain" label="推理" />
           <DockButton onClick={onVerdict} icon="scale" label={view.uiTerminology.actionLabel} accent />
@@ -339,27 +356,57 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
           {ended && <DockButton onClick={onEnding} icon="trophy" label="查看结局" />}
         </div>
       </div>
-      <div className="px-3 py-2.5">
+      <div className="px-3 pb-2.5 pt-2">
         <div className="flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0">
           {options.map((option, index) => (
-            <button key={option + index} type="button" disabled={busy || ended} onClick={() => setSelected((current) => current === option ? null : option)}
-              className={cx('rise-in flex min-h-[48px] min-w-[240px] shrink-0 items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left text-[12px] leading-snug transition sm:min-w-0 sm:shrink', selected === option ? 'border-violet-400 bg-violet-500/15 text-slate-100' : 'border-slate-700/70 bg-slate-950/50 text-slate-300 hover:border-amber-400/50 hover:bg-slate-900/80 disabled:opacity-50')}>
+            <div
+              key={option + index}
+              role="button"
+              tabIndex={0}
+              aria-pressed={selected === option}
+              aria-disabled={busy || ended}
+              onClick={() => { if (!busy && !ended) setSelected((current) => current === option ? null : option) }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return
+                event.preventDefault()
+                if (!busy && !ended) setSelected((current) => current === option ? null : option)
+              }}
+              className={cx(
+                'rise-in flex min-h-[44px] min-w-[240px] shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-2 py-1.5 text-left text-[12px] leading-snug transition sm:min-w-0 sm:shrink',
+                selected === option ? 'border-violet-400 bg-violet-500/15 text-slate-100' : 'border-slate-700/70 bg-slate-950/50 text-slate-300 hover:border-amber-400/50 hover:bg-slate-900/80',
+                (busy || ended) && 'cursor-not-allowed opacity-50',
+              )}
+            >
               <span className={cx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold', selected === option ? 'border-violet-300 bg-violet-500/25 text-violet-100' : 'border-slate-700 text-violet-300/90')}>{index + 1}</span>
-              <span className="min-w-0 flex-1">{option}</span>
-              {selected === option && <Icon name="check" size={13} className="shrink-0 text-violet-300" />}
-            </button>
+              <span className="line-clamp-2 min-w-0 flex-1">{option}</span>
+              <button
+                type="button"
+                title="填入输入框，补充细节后执行"
+                aria-label={'把选项 ' + (index + 1) + ' 填入输入框'}
+                onClick={(event) => { event.stopPropagation(); fillDraft(option) }}
+                className="shrink-0 rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
+              >
+                <Icon name="pencil" size={12} />
+              </button>
+            </div>
           ))}
         </div>
         {options.length === 0 && <p className="rounded-lg border border-slate-800/70 bg-slate-950/40 px-3 py-3 text-center text-[11px] text-slate-500">这一回合没有推荐行动；直接输入你想做的事。</p>}
         <div className="mt-2 flex items-center gap-2">
-          <input value={free} onChange={(event) => setFree(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') submit() }} disabled={busy || ended}
+          <input
+            ref={inputRef}
+            value={draft}
+            onChange={(event) => { setDraft(event.target.value); if (selected) setSelected(null) }}
+            onKeyDown={(event) => { if (event.key === 'Enter') submit() }}
+            disabled={busy || ended}
             placeholder="自由行动：描述你想做的事（检查、追问、移动、对峙……）"
-            className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-[12px] text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-500 disabled:opacity-50" />
-          <button type="button" onClick={submit} disabled={busy || ended || (!selected && !free.trim())} className="shrink-0 rounded-lg bg-violet-600 px-4 py-2 text-[11px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">
+            title="常规探索不消耗资源；无据污蔑、威胁、破坏现场才会提高警戒"
+            className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-[12px] text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-500 disabled:opacity-50"
+          />
+          <button type="button" onClick={submit} disabled={busy || ended || (!selected && !draft.trim())} className="shrink-0 rounded-lg bg-violet-600 px-4 py-2 text-[11px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">
             {ended ? '已结束' : busy ? '等待…' : '执行'}
           </button>
         </div>
-        <p className="mt-2 text-[9px] text-slate-600">常规探索不消耗资源。无据污蔑、威胁、破坏现场才会提高警戒。</p>
       </div>
     </section>
   )
@@ -377,6 +424,8 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   const view = useGameStore((s) => s.view)
   const busy = useGameStore((s) => s.busy)
   const streamText = useGameStore((s) => s.streamText)
+  const readingFocus = useShellStore((s) => s.readingFocus)
+  const fillDraft = useComposerStore((s) => s.fill)
   const [pane, setPane] = useState<'story' | 'notebook'>('story')
   if (!view) return <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-6 text-sm text-red-300">案件状态载入失败：请打开设置查看错误，或返回大厅重开。</div>
   const current = view.locations.find((item) => item.current)
@@ -390,16 +439,18 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
             </button>
           ))}
         </div>
-        <RiskBar risk={view.risk} maxRisk={view.maxRisk} />
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-[280px_minmax(0,1fr)_300px] xl:grid-cols-[320px_minmax(0,1fr)_340px]">
-        <aside className={cx('min-h-0', pane === 'notebook' ? 'flex' : 'hidden', 'lg:flex')}>
+      <div className={cx(
+        'grid min-h-0 flex-1 grid-cols-1 gap-2.5',
+        readingFocus ? 'lg:grid-cols-[0_minmax(0,1fr)_0]' : 'lg:grid-cols-[260px_minmax(0,1fr)_290px] xl:grid-cols-[290px_minmax(0,1fr)_320px]',
+      )}>
+        <aside className={cx('min-h-0', pane === 'notebook' ? 'flex' : 'hidden', 'lg:flex', readingFocus && 'lg:overflow-hidden lg:opacity-0 lg:pointer-events-none')}>
           <div className="cinema-panel flex w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-700/60"><Notebook view={view} /></div>
         </aside>
         <main className={cx('min-h-0', pane === 'story' ? 'flex' : 'hidden', 'lg:flex')}>
           <div className="cinema-panel flex w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-700/60"><Story view={view} busy={busy} streamText={streamText} /></div>
         </main>
-        <aside className="hidden min-h-0 lg:flex">
+        <aside className={cx('hidden min-h-0 lg:flex', readingFocus && 'lg:overflow-hidden lg:opacity-0 lg:pointer-events-none')}>
           <div className="cinema-panel flex w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-700/60">
             <header className="shrink-0 border-b border-slate-800/80 px-3 py-2.5"><h2 className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-amber-200/90"><Icon name="search" size={13} className="text-amber-400/80" />现场</h2></header>
             <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
@@ -409,13 +460,24 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
                 <p className="mt-1 text-[11px] leading-5 text-slate-500">{current?.publicDesc ?? view.premise.sceneDesc}</p>
               </div>
               <div className="mt-3 rounded-xl border border-slate-800/70 bg-slate-950/50 p-3">
-                <div className="flex items-center justify-between text-[10px] text-slate-500"><span>警戒 / 鲁莽</span><span className="tabular-nums">{view.risk}/{view.maxRisk}</span></div>
-                <div className="mt-2 flex gap-1">{Array.from({ length: Math.max(0, view.maxRisk) }, (_, index) => <span key={index} className={cx('h-2 flex-1 rounded-full', index < view.risk ? (view.risk >= view.maxRisk ? 'bg-red-400' : 'bg-amber-400') : 'bg-slate-800')} />)}</div>
-                <p className="mt-2 text-[9px] leading-4 text-slate-600">{view.lastRiskReason || '目前没有触发警戒。'}</p>
+                <div className="text-[10px] text-slate-500">风险记录</div>
+                <p className="mt-1 text-[10px] leading-4 text-slate-600">{view.lastRiskReason || '目前没有触发警戒。常规探索不增加警戒。'}</p>
               </div>
               <div className="mt-3 rounded-xl border border-slate-800/70 bg-slate-950/50 p-3">
                 <div className="text-[10px] text-slate-500">在场人物</div>
-                {view.npcs.filter((npc) => npc.attitude !== 'fled').length === 0 ? <p className="mt-2 text-[11px] text-slate-600">暂无人物。</p> : <ul className="mt-2 space-y-2">{view.npcs.filter((npc) => npc.attitude !== 'fled').map((npc) => <li key={npc.id} className="flex items-center justify-between gap-2"><span className="text-[11px] text-slate-300">{npc.name}</span><AttitudeBadge attitude={npc.attitude} /></li>)}</ul>}
+                {view.npcs.filter((npc) => npc.attitude !== 'fled').length === 0 ? <p className="mt-2 text-[11px] text-slate-600">暂无人物。</p> : (
+                  <ul className="mt-2 space-y-1.5">
+                    {view.npcs.filter((npc) => npc.attitude !== 'fled').map((npc) => (
+                      <li key={npc.id} className="flex items-center justify-between gap-2">
+                        <button type="button" onClick={() => fillDraft('询问 ' + npc.name + '：')} title="填入输入框，向这个人提问" className="min-w-0 flex-1 text-left">
+                          <span className="block truncate text-[11px] text-slate-300 transition hover:text-amber-200">{npc.name}</span>
+                          <span className="mt-0.5 block truncate text-[9px] text-slate-600">{npc.publicIdentity}</span>
+                        </button>
+                        <AttitudeBadge attitude={npc.attitude} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
           </div>
