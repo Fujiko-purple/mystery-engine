@@ -248,6 +248,8 @@ try {
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("正在书写") || document.body.innerText.includes("你蹲下去检查陶罐碎片")'), 10_000, '等待行动正文流式出现')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("你蹲下去检查陶罐碎片")'), 10_000, '等待行动正文片段')
   const actionStreamingVisible = await browser.evaluate<boolean>('document.body.innerText.includes("你蹲下去检查陶罐碎片")')
+  const actionLoading = await browser.evaluate<{ text: string; spinner: boolean }>(`(() => { const el = document.querySelector("[data-action-loading]"); return { text: el?.innerText || "", spinner: !!el?.querySelector(".animate-spin") } })()`)
+  const actionLoadingVisible = actionLoading.spinner && /[0-9]+\.[0-9]s/.test(actionLoading.text)
   await browser.shoot(join(outDir, '03-action-streaming.png'))
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("第 1 回合")'), 20_000, '等待行动回合完成')
   const actionFullVisible = await browser.evaluate<boolean>('document.body.innerText.includes("裂纹从底座中心一直延伸到承重点")')
@@ -358,6 +360,7 @@ try {
     streamingBodyVisible,
     fullOpening,
     actionStreamingVisible,
+    actionLoadingVisible,
     actionFullVisible,
     stagesRecorded,
     turnRecorded,
@@ -379,7 +382,7 @@ try {
     hasContinue,
     shots: outDir,
   }, null, 2))
-  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !storyUserBubble || messageActionCount < 2 || !turnRailPresent || turnRailItemCount < 1 || !turnRailJumped || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !indexedCaseStore || !returnedLobby || !hasContinue || !archiveBranches || !archiveBranchActions || !archiveCollapses || !checkpointCollapses || !timelineCollapses) process.exit(1)
+  if (!noBanner || !truthRunning.includes('进行中') || !reviewRunning.includes('进行中') || !truthDone || !stageOpened || !progressStageDetailVisible || !truthRecordedWhileReviewing || !reviseRunning.includes('进行中') || !reviseRecorded || !reviewFailRecorded || !openingRunning.includes('进行中') || !streamingBodyVisible || !fullOpening || !actionStreamingVisible || !actionLoadingVisible || !actionFullVisible || !stagesRecorded || !turnRecorded || !storyUserBubble || messageActionCount < 2 || !turnRailPresent || turnRailItemCount < 1 || !turnRailJumped || !openingRewriteVisible || !openingRewriteProcessAppended || !branchProcessRestored || !indexedCaseStore || !returnedLobby || !hasContinue || !archiveBranches || !archiveBranchActions || !archiveCollapses || !checkpointCollapses || !timelineCollapses) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

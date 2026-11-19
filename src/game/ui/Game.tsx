@@ -3,6 +3,8 @@ import { useGameStore } from '../store'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
+import { ElapsedTime } from './ElapsedTime'
+import { LoadingSpinner } from './LoadingSpinner'
 import type { PlayerView } from '../domain/views'
 
 const STEP_LABEL: Record<string, string> = {
@@ -112,6 +114,8 @@ export function AttitudeBadge({ attitude }: { attitude: string }) {
 
 function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; streamText: string }) {
   const history = useGameStore((s) => s.history)
+  const busyStartedAt = useGameStore((s) => s.busyStartedAt)
+  const stageLabel = useGameStore((s) => s.stageLabel)
   const branch = useGameStore((s) => s.branch)
   const regenerateOpening = useGameStore((s) => s.regenerateOpening)
   const regenerateTurn = useGameStore((s) => s.regenerateTurn)
@@ -214,9 +218,13 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
             </article>
           ))}
           {busy && (
-            <article className="relative pl-5">
+            <article data-action-loading className="relative pl-5">
               <span className="absolute left-0 top-1.5 h-2 w-2 animate-pulse rounded-full bg-violet-400 ring-2 ring-slate-950" />
-              <div className="mb-1.5 flex items-center gap-2 text-[10px] text-violet-300/80"><Icon name="brain" size={11} />{streamText ? '正在书写…' : '正在推演…'}</div>
+              <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[10px] text-violet-300/80">
+                <LoadingSpinner size={16} icon="brain" />
+                <span>{stageLabel || (streamText ? '正在书写…' : '正在推演…')}</span>
+                {busyStartedAt != null && <><span className="text-slate-600">·</span><ElapsedTime startedAt={busyStartedAt} /></>}
+              </div>
               {streamText ? <div className="cinema-story prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(streamText)}<span className="stream-cursor" aria-hidden="true" /></div> : <div className="space-y-2 py-1"><div className="h-3 w-11/12 animate-pulse rounded bg-slate-800/70" /><div className="h-3 w-4/5 animate-pulse rounded bg-slate-800/50" /><div className="h-3 w-2/3 animate-pulse rounded bg-slate-800/40" /></div>}
             </article>
           )}

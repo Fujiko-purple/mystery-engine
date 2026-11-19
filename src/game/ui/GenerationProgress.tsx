@@ -4,6 +4,7 @@ import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { ElapsedTime } from './ElapsedTime'
+import { LoadingSpinner } from './LoadingSpinner'
 
 export interface GenerationStep {
   stage: string
@@ -77,10 +78,7 @@ export function GenerationProgress({ title, subtitle, steps, onProcess, footer }
     <div className="mx-auto w-full max-w-2xl">
       <div className="cinema-panel overflow-hidden rounded-2xl border border-slate-700/70 shadow-2xl">
         <div className="flex items-start gap-3 border-b border-slate-800/80 px-5 py-4">
-          <span className="relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center">
-            <span className="absolute inset-0 animate-spin rounded-full border-2 border-violet-400/20 border-t-violet-300" />
-            <Icon name="sparkles" size={16} className="text-violet-300" />
-          </span>
+          <span className="mt-0.5 shrink-0"><LoadingSpinner size={40} icon="sparkles" /></span>
           <div className="min-w-0 flex-1">
             <h2 className="text-base font-semibold text-slate-100">{title}</h2>
             <p className="mt-1 text-xs leading-5 text-slate-400">{stageLabel || subtitle || 'AI 正在工作…'}</p>
