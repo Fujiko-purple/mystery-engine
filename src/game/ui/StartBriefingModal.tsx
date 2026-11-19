@@ -1,0 +1,520 @@
+/**
+ * 立案核验（Pre-flight Check）。
+ *
+ * 只读面板：打开不改任何配置、不调用模型；确认后由调用方 requestScenes()。
+ * 三块：场景约束包 → 模型路由（11 阶段）→ 提示词版本（14 份）。
+ * 数据来自 localStorage 与启动缓存（提示词生效版本名）；只有约束包需要读 content 文件。
+ */
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Icon } from '../../ui/Icon'
+import { ModalFrame } from '../../ui/ModalFrame'
+import { cx } from '../../ui/cx'
+import { describeLlmStageRoute, type LlmRouteSource, type LlmStageRoute } from '../../config'
+import { PROMPT_IDS, type PromptId } from '../prompts/ids'
+import { getContentPromptDefault, getPromptContentMeta, isPromptContentAvailable } from '../runtime/prompt-content'
+import { listContentFiles, readContentFile } from '../runtime/content-client'
+import { loadActiveConstraintPackId } from '../runtime/constraint-pack-settings'
+import { loadConstraintPack } from '../runtime/constraint-pack-store'
+import { normalizeConstraintPack, type SceneConstraintPack } from '../domain/constraint-pack'
+import { loadHistoryLimit } from '../runtime/history-settings'
+import { useGameStore } from '../store'
+import { useShellStore, type ShellSettingsTab } from './shell-store'
+
+interface StageDef {
+  stage: string
+  label: string
+  group: 'prep' | 'play'
+  /** 按需触发：不是每局都会跑。 */
+  conditional?: boolean
+}
+
+/** 实际会调用模型的 11 个阶段（5 + 6）；顺序即面板顺序。 */
+const STAGES: StageDef[] = [
+  { stage: 'scene_generate', label: '场景候选', group: 'prep' },
+  { stage: 'truth_generate', label: '真相蓝图', group: 'prep' },
+  { stage: 'truth_review', label: '蓝图审查', group: 'prep' },
+  { stage: 'truth_revise', label: '蓝图修正', group: 'prep', conditional: true },
+  { stage: 'opening', label: '原子开场', group: 'prep' },
+  { stage: 'turn', label: '行动回合', group: 'play' },
+  { stage: 'state_sync', label: '状态补全', group: 'play', conditional: true },
+  { stage: 'reasoning', label: '推理复盘', group: 'play' },
+  { stage: 'accuse', label: '终局裁决', group: 'play' },
+  { stage: 'accusation_rebound', label: '指认回弹', group: 'play', conditional: true },
+  { stage: 'epilogue', label: '结局后日谈', group: 'play' },
+]
+
+const SOURCE_LABEL: Record<LlmRouteSource, string> = {
+  stage: '阶段',
+  role: '角色',
+  selection: '顶部',
+  none: '未配置',
+}
+
+/** 面板里的中文短名；顺序与 PROMPT_IDS 一致（3 × 5 网格）。 */
+const PROMPT_LABELS: Record<PromptId, string> = {
+  'engine-skeleton': '核心法则',
+  'gm-rules': '偏好文风',
+  'scene-protocol': '场景协议',
+  'truth-protocol': '真相蓝图',
+  'truth-review': '蓝图审查',
+  'truth-revise': '蓝图修正',
+  'start-game-prompt': '原子开场',
+  'action-protocol': '行动回合',
+  'state-sync': '状态补全',
+  'reasoning-prompt': '推理复盘',
+  'verdict-judge-prompt': '终局裁决',
+  'accusation-rebound-prompt': '回弹协议',
+  'epilogue-prompt': '后日谈',
+  'format-repair': '共享修复',
+}
+
+interface PackState {
+  pack: SceneConstraintPack
+  /** content/constraint-packs 的文件 id；本地回退时为空。 */
+  id: string
+  fromContent: boolean
+}
+
+interface PromptRow {
+  id: PromptId
+  label: string
+  version: string
+  custom: boolean
+  hasContent: boolean
+}
+
+interface WarningRow {
+  tone: 'amber' | 'red'
+  text: string
+  action?: string
+  tab?: ShellSettingsTab
+}
+
+function readRoutes(): LlmStageRoute[] {
+  return STAGES.map((item) => describeLlmStageRoute(item.stage))
+}
+
+async function readActivePack(): Promise<PackState> {
+  try {
+    const files = await listContentFiles('constraint-packs')
+    const wanted = loadActiveConstraintPackId()
+    const preferred = files.find((file) => file.id === wanted)
+      ?? files.find((file) => file.id === 'default')
+      ?? files[0]
+    if (preferred) {
+      const raw = await readContentFile('constraint-packs', preferred.id)
+      if (raw) {
+        const pack = normalizeConstraintPack(JSON.parse(raw) as unknown)
+        // 与 loadConstraintPackFromContent 保持一致：文件包一律按启用处理。
+        return { pack: { ...pack, enabled: true }, id: preferred.id, fromContent: true }
+      }
+    }
+  } catch {
+    /* content 接口不可用：退回本地包 */
+  }
+  return { pack: loadConstraintPack(), id: '', fromContent: false }
+}
+
+function StatusPill({ tone, children }: { tone: 'green' | 'amber' | 'red' | 'slate'; children: ReactNode }) {
+  const cls = tone === 'green'
+    ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300'
+    : tone === 'amber'
+      ? 'border-amber-400/30 bg-amber-400/10 text-amber-200'
+      : tone === 'red'
+        ? 'border-red-400/30 bg-red-400/10 text-red-300'
+        : 'border-slate-700 bg-slate-800/60 text-slate-400'
+  return <span className={cx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px]', cls)}>{children}</span>
+}
+
+function SectionTitle({ index, title, hint, action, tab }: {
+  index: string
+  title: string
+  hint?: string
+  action: string
+  tab: ShellSettingsTab
+}) {
+  const openSettings = useShellStore((s) => s.openSettings)
+  return (
+    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <div className="flex min-w-0 items-baseline gap-2">
+        <span className="text-[11px] text-amber-300/70">{index}</span>
+        <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
+        {hint && <span className="truncate text-[10px] text-slate-500">{hint}</span>}
+      </div>
+      <button
+        type="button"
+        onClick={() => openSettings(tab)}
+        className="shrink-0 text-[11px] text-violet-300/80 transition hover:text-amber-200"
+      >
+        {action} <Icon name="arrow-right" size={10} className="inline-block" />
+      </button>
+    </div>
+  )
+}
+
+function StageLine({ def, route }: { def: StageDef; route: LlmStageRoute }) {
+  const dot = route.source === 'none' ? 'bg-red-400' : route.source === 'stage' ? 'bg-emerald-400' : 'bg-amber-300'
+  return (
+    <div className="flex items-center gap-2 border-t border-slate-800/60 py-1.5 first:border-t-0 first:pt-0">
+      <span className="w-[62px] shrink-0 text-[11px] text-slate-300">{def.label}</span>
+      <span
+        className={cx('min-w-0 flex-1 truncate text-[11px]', route.model ? 'text-slate-200' : 'text-red-300')}
+        title={route.model ? (route.profileName ? route.profileName + ' · ' + route.model : route.model) : '这个阶段解析不到可用模型'}
+      >
+        {route.model ?? '无可用模型'}
+      </span>
+      {def.conditional && (
+        <span className="shrink-0 rounded border border-amber-400/25 px-1 py-0.5 text-[9px] leading-none text-amber-300/80">按需</span>
+      )}
+      <span className={cx('w-8 shrink-0 text-right text-[9px]', route.source === 'none' ? 'text-slate-600' : 'text-slate-500')}>
+        {SOURCE_LABEL[route.source]}
+      </span>
+      <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', dot)} />
+    </div>
+  )
+}
+
+function ModelColumns({ routes }: { routes: LlmStageRoute[] }) {
+  const byStage = new Map(routes.map((route) => [route.stage, route]))
+  const renderColumn = (group: 'prep' | 'play', title: string) => (
+    <div>
+      <div className="mb-1 text-[10px] tracking-[0.18em] text-slate-500">{title}</div>
+      {STAGES.filter((item) => item.group === group).map((def) => {
+        const route = byStage.get(def.stage)
+        return route ? <StageLine key={def.stage} def={def} route={route} /> : null
+      })}
+    </div>
+  )
+  return (
+    <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
+      {renderColumn('prep', '筹备与开局（5）')}
+      <div className="sm:border-l sm:border-slate-800/60 sm:pl-5">
+        {renderColumn('play', '游玩与结算（6）')}
+      </div>
+    </div>
+  )
+}
+
+function PromptGrid({ rows }: { rows: PromptRow[] }) {
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      {rows.map((row) => (
+        <div
+          key={row.id}
+          title={row.id + (row.hasContent ? '' : '（无 content 正文，使用内置默认）')}
+          className={cx(
+            'min-w-0 rounded-lg border px-2 py-1.5',
+            row.custom ? 'border-amber-400/40 bg-amber-400/5' : 'border-slate-800 bg-slate-950/60',
+          )}
+        >
+          <div className="truncate text-[10px] text-slate-500">{row.label}</div>
+          <div className={cx('truncate text-[11px] font-medium', row.custom ? 'text-amber-200' : 'text-slate-300')}>{row.version}</div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function StartBriefingModal({
+  open,
+  onClose,
+  onConfirm,
+}: {
+  open: boolean
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  const openSettings = useShellStore((s) => s.openSettings)
+  const [routes, setRoutes] = useState<LlmStageRoute[]>(() => readRoutes())
+  const [pack, setPack] = useState<PackState | null>(null)
+  const [tick, setTick] = useState(0)
+
+  const promptRows = useMemo<PromptRow[]>(() => {
+    void tick
+    return PROMPT_IDS.map((id) => {
+      const meta = getPromptContentMeta(id)
+      return {
+        id,
+        label: PROMPT_LABELS[id],
+        version: meta ? meta.active : '内置默认',
+        custom: !!meta && meta.active !== 'default',
+        hasContent: !!getContentPromptDefault(id),
+      }
+    })
+  }, [tick])
+
+  const archived = useMemo(() => {
+    if (!open) return 0
+    try {
+      return useGameStore.getState().session.store.listCases().length
+    } catch {
+      return 0
+    }
+  }, [open])
+
+  const historyLimit = useMemo(() => loadHistoryLimit(), [open])
+  const historyText = archived === 0
+    ? '还没有已归档案件'
+    : historyLimit > 0
+      ? '最近 ' + Math.min(historyLimit, archived) + ' 案（已归档 ' + archived + ' 案）'
+      : '全部已归档案件（' + archived + ' 案）'
+
+  const missingModels = routes.filter((route) => !route.model)
+  const modelCount = new Set(routes.filter((route) => route.profileId).map((route) => route.profileId + '::' + route.model)).size
+  const stageBoundCount = routes.filter((route) => route.source === 'stage').length
+  const emptyKeyProfiles = [...new Map(
+    routes
+      .filter((route) => route.apiKeyMissing && route.profileId)
+      .map((route) => [route.profileId as string, route.profileName || (route.profileId as string)]),
+  ).values()]
+  const customCount = promptRows.filter((row) => row.custom).length
+  const missingContent = promptRows.filter((row) => !row.hasContent)
+  const packEmpty = !pack || pack.pack.buckets.every((bucket) => bucket.entries.length === 0)
+  const ready = !!pack && missingModels.length === 0
+
+  const warnings: WarningRow[] = []
+  if (missingModels.length > 0) {
+    warnings.push({
+      tone: 'red',
+      text: missingModels.length + ' 个阶段解析不到可用模型：' + missingModels.map((route) => STAGES.find((item) => item.stage === route.stage)?.label ?? route.stage).join('、') + '。',
+      action: '去配模型路由',
+      tab: 'routing',
+    })
+  }
+  if (emptyKeyProfiles.length > 0) {
+    warnings.push({
+      tone: 'amber',
+      text: '「' + emptyKeyProfiles.join('」「') + '」的 Key 为空；本地端点或环境变量回退时正常，否则会 401。',
+      action: '去检查 Key',
+      tab: 'providers',
+    })
+  }
+  if (!isPromptContentAvailable()) {
+    warnings.push({ tone: 'amber', text: '没有读到 content/prompts，14 份提示词都会用内置默认；不影响开局。' })
+  } else if (missingContent.length > 0) {
+    warnings.push({ tone: 'amber', text: missingContent.length + ' 份提示词没有 content 正文，将回退内置默认。', action: '去提示词', tab: 'prompts' })
+  }
+  if (packEmpty) {
+    warnings.push({ tone: 'amber', text: '约束包没有词条，本次抽取不会带场景约束。', action: '去编辑约束包', tab: 'constraints' })
+  }
+  const statusTone: 'green' | 'amber' | 'red' = missingModels.length > 0 ? 'red' : warnings.length > 0 ? 'amber' : 'green'
+  const statusText = missingModels.length > 0 ? '缺 ' + missingModels.length + ' 项配置' : warnings.length > 0 ? '有提醒' : '就绪'
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    setRoutes(readRoutes())
+    setPack(null)
+    void readActivePack()
+      .then((next) => { if (!cancelled) setPack(next) })
+      .catch(() => { if (!cancelled) setPack({ pack: loadConstraintPack(), id: '', fromContent: false }) })
+    return () => { cancelled = true }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const refresh = () => {
+      setRoutes(readRoutes())
+      setTick((value) => value + 1)
+    }
+    window.addEventListener('llm-profiles-changed', refresh)
+    window.addEventListener('llm-routing-changed', refresh)
+    window.addEventListener('prompt-content-changed', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.removeEventListener('llm-profiles-changed', refresh)
+      window.removeEventListener('llm-routing-changed', refresh)
+      window.removeEventListener('prompt-content-changed', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+        return
+      }
+      if (event.key !== 'Enter' || !ready) return
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+      event.preventDefault()
+      onConfirm()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, ready, onClose, onConfirm])
+
+  const bucketSummary = pack
+    ? pack.pack.buckets.map((bucket) => bucket.label + '(' + bucket.entries.length + ')').join(' · ')
+    : ''
+  const excludeCount = pack ? pack.pack.exclusions.length : 0
+
+  const modelContent = (
+    <>
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+        <span>{modelCount} 个模型</span>
+        <span className="text-slate-700">·</span>
+        <span>{stageBoundCount} 个阶段单独指定</span>
+        <span className="text-slate-700">·</span>
+        <span className={missingModels.length > 0 ? 'text-red-300' : 'text-emerald-300'}>{11 - missingModels.length}/11 可解析</span>
+      </div>
+      <ModelColumns routes={routes} />
+      <p className="mt-2 text-[10px] text-slate-600">格式修复跟随「顶部」选择；可在模型路由页单独指定。按需阶段不是每局都会跑。</p>
+    </>
+  )
+
+  const promptContent = (
+    <>
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+        <span>14 份</span>
+        <span className="text-slate-700">·</span>
+        <span className={customCount > 0 ? 'text-amber-200' : ''}>{customCount} 份自定义</span>
+      </div>
+      <PromptGrid rows={promptRows} />
+      <p className="mt-2 text-[10px] text-slate-600">琥珀金 = 非 default 版本；版本在设置 → 提示词里切换。</p>
+    </>
+  )
+
+  return (
+    <ModalFrame
+      open={open}
+      onClose={onClose}
+      zClass="z-[52]"
+      cardClass="flex max-h-[92vh] w-[min(900px,96vw)] flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900"
+    >
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-5 pb-3 pt-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[9px] uppercase tracking-[0.32em] text-amber-300/70">Pre-flight check</span>
+            <StatusPill tone={statusTone}>● {statusText}</StatusPill>
+          </div>
+          <h2 className="mt-1 text-lg font-semibold text-slate-100">立案核验</h2>
+          <p className="mt-1 text-[11px] leading-5 text-slate-500">确认本局的创作边界、提示词版本与模型配置后，抽取三份卷宗。这里只读，确认前不调用模型。</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => openSettings('overview')}
+            className="rounded-lg border border-slate-700 px-2 py-1 text-[11px] text-slate-400 transition hover:text-slate-200"
+          >
+            去完整设置
+          </button>
+          <button type="button" onClick={onClose} className="rounded p-1 text-slate-500 transition hover:text-slate-300" title="关闭">
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <section>
+          <SectionTitle index="①" title="场景约束包" hint="决定这局的创作边界" action="去编辑约束包" tab="constraints" />
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            {!pack ? (
+              <div className="space-y-1.5">
+                <div className="h-3 w-40 animate-pulse rounded bg-slate-800" />
+                <div className="h-2.5 w-64 animate-pulse rounded bg-slate-800/70" />
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium text-slate-200">{pack.pack.name || '未命名约束包'}</span>
+                  <StatusPill tone={pack.pack.enabled ? 'green' : 'amber'}>{pack.pack.enabled ? '已启用' : '未启用'}</StatusPill>
+                  {pack.fromContent
+                    ? <span className="text-[10px] text-slate-600">content/constraint-packs/{pack.id}.json</span>
+                    : <span className="text-[10px] text-slate-600">本地副本（content 里没有可用包）</span>}
+                </div>
+                <div className="mt-1.5 text-[11px] text-slate-400">{bucketSummary || '包内没有桶'}</div>
+                <div className="text-[11px] text-slate-500">排除项 {excludeCount} 项 · 历史避重：{historyText}</div>
+                {pack.pack.buckets.length > 0 && (
+                  <details className="mt-2">
+                    <summary className="cursor-pointer text-[11px] text-violet-300/80">展开词条预览</summary>
+                    <div className="mt-1.5 space-y-1">
+                      {pack.pack.buckets.map((bucket) => (
+                        <div key={bucket.id} className="text-[10px] leading-5 text-slate-400">
+                          <span className="text-slate-500">{bucket.label}：</span>
+                          {bucket.entries.length > 0 ? bucket.entries.slice(0, 6).join('、') + (bucket.entries.length > 6 ? ' 等 ' + bucket.entries.length + ' 项' : '') : '空桶（不参与采样）'}
+                        </div>
+                      ))}
+                      {excludeCount > 0 && (
+                        <div className="text-[10px] leading-5 text-slate-400">
+                          <span className="text-slate-500">排除：</span>{pack.pack.exclusions.slice(0, 8).join('、')}{excludeCount > 8 ? ' 等 ' + excludeCount + ' 项' : ''}
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                )}
+                <p className="mt-2 text-[10px] text-slate-600">A/B/C 三组在点击生成时采样；这里显示的是包本身。</p>
+              </>
+            )}
+          </div>
+        </section>
+
+        <section className="mt-4">
+          <SectionTitle index="②" title="模型路由" hint="11 个阶段" action="去配模型路由" tab="routing" />
+          <div className="hidden rounded-xl border border-slate-800 bg-slate-950/60 p-3 md:block">{modelContent}</div>
+          <details className="rounded-xl border border-slate-800 bg-slate-950/60 md:hidden">
+            <summary className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-[11px] text-slate-300">
+              <span>模型 {11 - missingModels.length}/11 就绪 · {stageBoundCount} 项阶段指定</span>
+              <span className="text-slate-500">展开</span>
+            </summary>
+            <div className="border-t border-slate-800 p-3">{modelContent}</div>
+          </details>
+        </section>
+
+        <section className="mt-4">
+          <SectionTitle index="③" title="提示词版本" hint={'14 份 · ' + customCount + ' 份自定义'} action="管理提示词版本" tab="prompts" />
+          <div className="hidden rounded-xl border border-slate-800 bg-slate-950/60 p-3 md:block">{promptContent}</div>
+          <details className="rounded-xl border border-slate-800 bg-slate-950/60 md:hidden">
+            <summary className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-[11px] text-slate-300">
+              <span>提示词 14 份 · {customCount} 项自定义</span>
+              <span className="text-slate-500">展开</span>
+            </summary>
+            <div className="border-t border-slate-800 p-3">{promptContent}</div>
+          </details>
+        </section>
+      </div>
+
+      <div className="shrink-0 border-t border-slate-800 bg-slate-900/95 px-5 py-3">
+        {warnings.length > 0 && (
+          <ul className="mb-2.5 space-y-1">
+            {warnings.map((warning) => (
+              <li key={warning.text} className={cx('flex flex-wrap items-start gap-1.5 text-[11px] leading-5', warning.tone === 'red' ? 'text-red-300' : 'text-amber-200')}>
+                <Icon name="alert" size={11} className="mt-1 shrink-0" />
+                <span className="min-w-0">{warning.text}</span>
+                {warning.action && warning.tab && (
+                  <button type="button" onClick={() => openSettings(warning.tab as ShellSettingsTab)} className="shrink-0 underline decoration-dotted hover:text-white">
+                    {warning.action}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-[10px] leading-4 text-slate-600">确认后才会调用一次场景模型并抽取三份候选；本面板不发请求、不改配置。</p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300 transition hover:bg-slate-800 sm:flex-none"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={!ready}
+              onClick={onConfirm}
+              className="flex-1 rounded-lg bg-gradient-to-r from-rose-300 to-pink-400 px-4 py-2 text-xs font-bold tracking-wide text-rose-950 transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
+            >
+              确认，抽取三份卷宗
+            </button>
+          </div>
+        </div>
+      </div>
+    </ModalFrame>
+  )
+}

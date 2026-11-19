@@ -9,6 +9,24 @@ import { create } from 'zustand'
 
 export type ShellTheme = 'dark' | 'light'
 
+/** 设置页签（与 SettingsModal 的 SettingsTab 同集合；这里只用来申请打开哪一页）。 */
+export type ShellSettingsTab =
+  | 'overview'
+  | 'prompts'
+  | 'appearance'
+  | 'guide'
+  | 'providers'
+  | 'routing'
+  | 'flow'
+  | 'schema'
+  | 'constraints'
+
+/** 一次「打开设置并定位页签」的请求；由 HUD 消费，避免大厅与 HUD 互相持有状态。 */
+export interface SettingsRequest {
+  tab: ShellSettingsTab
+  at: number
+}
+
 export interface WallpaperItem {
   id: string
   name: string
@@ -31,6 +49,11 @@ export interface ShellStore {
   /** 界面字号缩放，只影响 rem 字体；不改变游戏数据 */
   fontScale: number
   wallpaper: ShellWallpaperState
+  /** 待处理的设置页签请求；HUD 打开弹窗后清空。 */
+  settingsRequest: SettingsRequest | null
+
+  openSettings(tab: ShellSettingsTab): void
+  consumeSettingsRequest(): void
 
   loadWallpapers(): Promise<void>
   uploadWallpaper(data: string, thumb: string): Promise<void>
@@ -129,6 +152,15 @@ export const useShellStore = create<ShellStore>((set, get) => ({
     activeUrl: null,
     darkness: readNumber(WALLPAPER_DARKNESS_KEY, 0),
     cardAlpha: readNumber(CARD_ALPHA_KEY, 0.7),
+  },
+  settingsRequest: null,
+
+  openSettings(tab) {
+    set({ settingsRequest: { tab, at: Date.now() } })
+  },
+
+  consumeSettingsRequest() {
+    set({ settingsRequest: null })
   },
 
   async loadWallpapers() {

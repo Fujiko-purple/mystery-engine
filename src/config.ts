@@ -407,6 +407,60 @@ export function resolveLlmChoice(stage?: string): LlmModelChoice | null {
   return null
 }
 
+/** 一次阶段级路由解析的完整结果（开局核验面板用；只读，不改配置）。 */
+export type LlmRouteSource = 'stage' | 'role' | 'selection' | 'none'
+
+export interface LlmStageRoute {
+  stage: string
+  /** 阶段默认角色（没有映射时为 null）。 */
+  role: string | null
+  /** 实际生效来源：stage > role > 顶部选择；都没有可用项时 none。 */
+  source: LlmRouteSource
+  profileId: string | null
+  profileName: string | null
+  model: string | null
+  /** 路由里是否显式写过阶段/角色绑定（与能不能解析无关）。 */
+  explicit: boolean
+  /** 解析出的档案 Key 为空；本地端点或环境变量回退时合法，只做提醒。 */
+  apiKeyMissing: boolean
+}
+
+/**
+ * 解析某个阶段实际会用到的模型，并带上来源。
+ * 只读 localStorage，不发请求；与 resolveLlmChoice 共用同一套回退顺序。
+ */
+export function describeLlmStageRoute(stage: string): LlmStageRoute {
+  const state = loadLlmProfiles()
+  const routing = loadLlmRouting()
+  const role = STAGE_ROLE[stage] ?? null
+  const stageChoice = routing.stages[stage]
+  const roleChoice = role ? routing.roles[role] : undefined
+  const candidates: Array<{ source: LlmRouteSource; choice: LlmModelChoice | null | undefined }> = [
+    { source: 'stage', choice: stageChoice },
+    { source: 'role', choice: roleChoice },
+    { source: 'selection', choice: state.selection },
+  ]
+  const explicit = !!(stageChoice || roleChoice)
+  for (const candidate of candidates) {
+    const choice = candidate.choice
+    if (!choice) continue
+    const profile = state.profiles.find((item) => item.id === choice.profileId)
+    const model = profile?.models.find((item) => item.id === choice.model)
+    if (!profile || !isProfileEnabled(profile) || !model || !isModelEnabled(model)) continue
+    return {
+      stage,
+      role,
+      source: candidate.source,
+      profileId: profile.id,
+      profileName: profile.name,
+      model: model.id,
+      explicit,
+      apiKeyMissing: !profile.apiKey.trim(),
+    }
+  }
+  return { stage, role, source: 'none', profileId: null, profileName: null, model: null, explicit, apiKeyMissing: false }
+}
+
 /** 阶段级生成参数(可选):temperature / maxTokens */
 export function getLlmStageParams(stage?: string): LlmStageParams {
   if (!stage) return {}

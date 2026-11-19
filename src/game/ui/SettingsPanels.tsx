@@ -10,7 +10,7 @@ import { useGameStore } from '../store'
 import { PROMPT_DEFS } from '../prompts'
 import { loadPromptOverrides } from '../prompts/overrides'
 import { useShellStore } from './shell-store'
-import { getContentPromptDefault, setContentPromptDefault } from '../runtime/prompt-content'
+import { getContentPromptDefault, notePromptActiveVersion, setContentPromptDefault } from '../runtime/prompt-content'
 import { ConfirmDialog } from './ConfirmDialog'
 import { deletePromptVersion, listPromptVersions, readPromptActive, readPromptVersion, writePromptActive, writePromptVersion } from '../runtime/content-client'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
@@ -586,6 +586,7 @@ export function SettingsPrompts() {
     const ok = await writePromptActive(def.id, version)
     if (!ok) { setMsg('✗ 写入 active.txt 失败'); return }
     setContentPromptDefault(def.id, text)
+    notePromptActiveVersion(def.id, version)
     setActiveVersion(version)
     setDraft(text)
     setSavedDraft(text)
@@ -616,6 +617,7 @@ export function SettingsPrompts() {
     const ok = await writePromptVersion(def.id, target, text)
     if (!ok) { setMsg('✗ 重命名版本失败'); return }
     await writePromptActive(def.id, target)
+    notePromptActiveVersion(def.id, target)
     await deletePromptVersion(def.id, activeVersion)
     await loadPrompt(def.id)
     setMsg('✓ 已重命名为「' + target + '」')
@@ -645,7 +647,10 @@ export function SettingsPrompts() {
     const ok = await deletePromptVersion(def.id, version)
     setPendingDelete('')
     if (!ok) { setMsg('✗ 删除版本失败'); return }
-    if (version === activeVersion) await writePromptActive(def.id, 'default')
+    if (version === activeVersion) {
+      await writePromptActive(def.id, 'default')
+      notePromptActiveVersion(def.id, 'default')
+    }
     await loadPrompt(def.id)
     setMsg('✓ 已删除版本「' + version + '」')
   }
@@ -1133,6 +1138,7 @@ export function SettingsFlow() {
     const ok = await writePromptActive(selectedPrompt.id, value)
     if (!ok) { setPromptMsg('✗ 写入 active.txt 失败'); return }
     setContentPromptDefault(selectedPrompt.id, text)
+    notePromptActiveVersion(selectedPrompt.id, value)
     setPromptVersionId(value)
     setPromptDraft(text)
     setPromptMsg('✓ 已切换并启用文件版本「' + value + '」')
@@ -1145,6 +1151,7 @@ export function SettingsFlow() {
     if (!ok) { setPromptMsg('✗ 保存提示词文件失败'); return }
     await writePromptActive(selectedPrompt.id, version)
     setContentPromptDefault(selectedPrompt.id, promptDraft)
+    notePromptActiveVersion(selectedPrompt.id, version)
     setPromptVersionId(version)
     const files = await listPromptVersions(selectedPrompt.id)
     setPromptVersions(files)

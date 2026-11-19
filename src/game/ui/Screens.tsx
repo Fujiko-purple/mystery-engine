@@ -6,6 +6,7 @@ import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { ElapsedTime } from './ElapsedTime'
 import { GenerationProgress, type GenerationStep } from './GenerationProgress'
+import { StartBriefingModal } from './StartBriefingModal'
 
 const SCENE_STEPS: GenerationStep[] = [
   { stage: 'scene_generate', label: '生成场景候选', hint: '按本轮约束包采样三份互不重复的卷宗。' },
@@ -29,6 +30,7 @@ export function Lobby() {
   const session = useGameStore((s) => s.session)
   const requestScenes = useGameStore((s) => s.requestScenes)
   const restoreLatest = useGameStore((s) => s.restoreLatest)
+  const [briefingOpen, setBriefingOpen] = useState(false)
   const hasSaved = session.store.listCases().length > 0
   const runningStartedAt = [...process].reverse().find((entry) => entry.status === 'running')?.startedAt
 
@@ -73,7 +75,7 @@ export function Lobby() {
               <>
                 <button
                   type="button"
-                  onClick={() => void requestScenes()}
+                  onClick={() => setBriefingOpen(true)}
                   className="btn-bounce rounded-full bg-gradient-to-r from-rose-300 to-pink-400 px-14 py-3.5 text-lg font-bold tracking-[0.2em] text-rose-950 shadow-lg transition-colors duration-200 hover:brightness-95"
                 >
                   开 始 游 戏
@@ -92,6 +94,14 @@ export function Lobby() {
           </div>
         </div>
       </div>
+      <StartBriefingModal
+        open={briefingOpen}
+        onClose={() => setBriefingOpen(false)}
+        onConfirm={() => {
+          setBriefingOpen(false)
+          void requestScenes()
+        }}
+      />
     </div>
   )
 }

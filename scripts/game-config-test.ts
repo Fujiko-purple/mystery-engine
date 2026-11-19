@@ -11,6 +11,8 @@ import {
   setLlmModelEnabled,
   setLlmProfileEnabled,
   resolveLlmChoice,
+  saveLlmRouting,
+  describeLlmStageRoute,
 } from '../src/config'
 
 let pass = 0
@@ -94,6 +96,41 @@ check('站点停用标记已持久化', loadLlmProfiles().profiles.find((p) => p
 state = setLlmProfileEnabled('p2', false)
 check('所有站点停用后 selection 为空', state.selection === null)
 check('所有站点停用后 resolve 为空', resolveLlmChoice() === null)
+
+
+console.log('\n=== 7. 阶段路由来源与回退（开局核验面板用） ===')
+const routeProfile = normalizeLlmProfile({
+  id: 'p3',
+  name: '核验站点',
+  baseUrl: 'https://route.example.com/v1',
+  apiKey: 'sk-route',
+  models: [{ id: 'model-x' }, { id: 'model-y' }],
+})
+saveLlmProfiles({ profiles: [routeProfile], selection: { profileId: 'p3', model: 'model-y' } })
+saveLlmRouting({
+  roles: { narrator: { profileId: 'p3', model: 'model-y' } },
+  stages: {
+    scene_generate: { profileId: 'p3', model: 'model-x' },
+    state_sync: { profileId: 'p3', model: 'model-missing' },
+  },
+  params: {},
+})
+const stageRoute = describeLlmStageRoute('scene_generate')
+check('阶段绑定优先于角色/顶部', stageRoute.source === 'stage' && stageRoute.model === 'model-x', JSON.stringify(stageRoute))
+check('阶段绑定标记 explicit', stageRoute.explicit === true)
+const turnRoute = describeLlmStageRoute('turn')
+check('没有阶段绑定时回退角色', turnRoute.source === 'role' && turnRoute.model === 'model-y', JSON.stringify(turnRoute))
+const epilogueRoute = describeLlmStageRoute('epilogue')
+check('没有角色映射时回退顶部选择', epilogueRoute.source === 'selection' && epilogueRoute.model === 'model-y', JSON.stringify(epilogueRoute))
+check('顶部回退不算显式绑定', epilogueRoute.explicit === false)
+const staleRoute = describeLlmStageRoute('state_sync')
+check('阶段绑定失效时继续回退', staleRoute.source === 'selection' && staleRoute.model === 'model-y', JSON.stringify(staleRoute))
+check('失效的阶段绑定仍标记 explicit', staleRoute.explicit === true)
+check('Key 非空时不报缺 Key', stageRoute.apiKeyMissing === false)
+saveLlmProfiles({ profiles: [{ ...routeProfile, apiKey: '' }], selection: { profileId: 'p3', model: 'model-y' } })
+check('Key 为空时给出提醒标记', describeLlmStageRoute('scene_generate').apiKeyMissing === true)
+saveLlmProfiles({ profiles: [], selection: null })
+check('没有档案时路由为 none', describeLlmStageRoute('scene_generate').source === 'none')
 
 console.log('\n========================================')
 console.log('结果: ' + pass + ' 通过 / ' + fail + ' 失败（共 ' + (pass + fail) + ' 条断言）')

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useGameStore } from '../store'
 import { useShellStore } from './shell-store'
 import { ModelSwitcher } from './ModelSwitcher'
@@ -25,9 +25,19 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
   const cancelCurrentRequest = useGameStore((s) => s.cancelCurrentRequest)
   const theme = useShellStore((s) => s.theme)
   const setTheme = useShellStore((s) => s.setTheme)
+  const settingsRequest = useShellStore((s) => s.settingsRequest)
+  const consumeSettingsRequest = useShellStore((s) => s.consumeSettingsRequest)
   const init = useGameStore((s) => s.init)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('overview')
+
+  // 大厅核验面板/其它入口通过 shell store 申请打开某一页设置，HUD 是唯一持有弹窗的地方。
+  useEffect(() => {
+    if (!settingsRequest) return
+    setSettingsTab(settingsRequest.tab)
+    setSettingsOpen(true)
+    consumeSettingsRequest()
+  }, [settingsRequest, consumeSettingsRequest])
   const [lobbyConfirmOpen, setLobbyConfirmOpen] = useState(false)
   const caseName = view?.caseName || session.selectedCaseName || (session.state.phase === 'lobby' ? '推理游戏引擎' : '')
   const sceneName = view?.premise.sceneName || session.state.sceneName
