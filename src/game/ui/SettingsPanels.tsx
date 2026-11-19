@@ -895,21 +895,21 @@ interface FlowEdgeDef {
 }
 
 const FLOW_NODES: FlowNodeDef[] = [
-  // 主流程（放在左侧大框内，从上到下）
+  // 主流程（左侧主脊，从上到下）：节点间距按 120/140 递增，给连线和标签留出通道。
   { id: 'scene_generate', label: '场景生成', desc: '生成 3 份卷宗候选', phase: 'lobby', tone: 'setup', x: 60, y: 20, w: 220, h: 84 },
-  { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件与场景', phase: 'scene-select', tone: 'player', x: 60, y: 122, w: 220, h: 84 },
-  { id: 'difficulty_select', label: '选择难度', desc: '决定风险带与生成取向', phase: 'difficulty-select', tone: 'player', x: 60, y: 224, w: 220, h: 84 },
-  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', tone: 'truth', x: 60, y: 326, w: 220, h: 84 },
-  { id: 'truth_review', label: '真相审查', desc: '独立审查八条契约', phase: 'difficulty-select', tone: 'truth', x: 60, y: 428, w: 220, h: 84 },
-  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', tone: 'play', x: 60, y: 610, w: 220, h: 84 },
-  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', tone: 'play', x: 60, y: 712, w: 220, h: 84 },
-  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', tone: 'end', x: 60, y: 814, w: 220, h: 84 },
-  { id: 'accusation_rebound', label: '指认回弹', desc: '驳回后的现场反应 + Risk + 后果', phase: 'playing', tone: 'end', x: 330, y: 916, w: 220, h: 84 },
-  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended', tone: 'end', x: 60, y: 916, w: 220, h: 84 },
-  // 主流程侧分支（仍在左侧框内）
-  { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', tone: 'truth', x: 330, y: 428, w: 220, h: 84 },
-  { id: 'state_sync', label: '状态补全', desc: '漏填字段补 JSON；格式错也走修复', phase: 'playing', tone: 'side', x: 330, y: 712, w: 220, h: 84 },
-  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing', tone: 'side', x: 330, y: 814, w: 220, h: 84 },
+  { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件与场景', phase: 'scene-select', tone: 'player', x: 60, y: 140, w: 220, h: 84 },
+  { id: 'difficulty_select', label: '选择难度', desc: '决定风险带与生成取向', phase: 'difficulty-select', tone: 'player', x: 60, y: 260, w: 220, h: 84 },
+  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', tone: 'truth', x: 60, y: 380, w: 220, h: 84 },
+  { id: 'truth_review', label: '真相审查', desc: '独立审查八条契约', phase: 'difficulty-select', tone: 'truth', x: 60, y: 500, w: 220, h: 84 },
+  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', tone: 'play', x: 60, y: 700, w: 220, h: 84 },
+  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', tone: 'play', x: 60, y: 840, w: 220, h: 84 },
+  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', tone: 'end', x: 60, y: 980, w: 220, h: 84 },
+  { id: 'accusation_rebound', label: '指认回弹', desc: '驳回后的现场反应 + Risk + 后果', phase: 'playing', tone: 'end', x: 60, y: 1120, w: 220, h: 84 },
+  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended', tone: 'end', x: 60, y: 1320, w: 220, h: 84 },
+  // 侧分支（右列）：修正 / 补全 / 复盘，与主脊保持 100px 横向间隔。
+  { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', tone: 'truth', x: 380, y: 500, w: 220, h: 84 },
+  { id: 'state_sync', label: '状态补全', desc: '漏填字段补 JSON；格式错也走修复', phase: 'playing', tone: 'side', x: 380, y: 840, w: 220, h: 84 },
+  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing', tone: 'side', x: 380, y: 980, w: 220, h: 84 },
   // 公共校验 / 修复路径（从左侧大框延伸出去）
   { id: 'validator', label: '程序格式校验', desc: '当前阶段 validator：字段 / 枚举 / 工具调用 / ID / 正文。', phase: '', tone: 'side', kind: 'validator', x: 700, y: 360, w: 200, h: 90 },
   { id: 'format_repair', label: '格式修复 AI', desc: '独立调用 · promptId=format-repair · 沿用原阶段工具 · 只改结构。', phase: '', tone: 'truth', kind: 'ai', stage: 'format_repair', x: 960, y: 355, w: 220, h: 100 },
@@ -920,22 +920,28 @@ const FLOW_NODES: FlowNodeDef[] = [
 ]
 
 const FLOW_EDGES: FlowEdgeDef[] = [
+  // 主脊：一条直线向下，标签贴在节点之间的空白带里。
   { from: 'scene_generate', to: 'scene_select', tone: 'setup' },
   { from: 'scene_select', to: 'difficulty_select', tone: 'player' },
   { from: 'difficulty_select', to: 'truth_generate', tone: 'setup' },
   { from: 'truth_generate', to: 'truth_review', tone: 'truth' },
-  { from: 'truth_review', to: 'opening', label: 'PASS', labelX: 170, labelY: 559, tone: 'emerald' },
-  { from: 'truth_review', to: 'truth_revise', label: 'FAIL', labelX: 305, labelY: 456, tone: 'amber' },
-  { from: 'truth_revise', to: 'truth_review', points: [[440, 428], [440, 414], [210, 414], [210, 428]], label: '修正后重审', labelX: 325, labelY: 414, dashed: true, tone: 'violet' },
+  { from: 'truth_review', to: 'opening', label: 'PASS', labelX: 170, labelY: 642, tone: 'emerald' },
+  // 审查失败 → 修正 → 回到审查：走节点上方，避开主脊。
+  { from: 'truth_review', to: 'truth_revise', label: 'FAIL', labelX: 330, labelY: 518, tone: 'amber' },
+  { from: 'truth_revise', to: 'truth_review', points: [[490, 500], [490, 450], [210, 450], [210, 500]], label: '修正后重审', labelX: 350, labelY: 435, dashed: true, tone: 'violet' },
   { from: 'opening', to: 'turn', tone: 'play' },
-  { from: 'turn', to: 'state_sync', label: '漏字段时', labelX: 305, labelY: 740, dashed: true, tone: 'amber' },
-  { from: 'turn', to: 'reasoning', points: [[280, 772], [305, 772], [305, 854], [330, 854]], label: '随时复盘', labelX: 305, labelY: 803, dashed: true, tone: 'amber' },
+  // 回合侧分支：状态补全走右侧短横线；推理复盘走节点下方再绕回，不穿主脊。
+  { from: 'turn', to: 'state_sync', points: [[280, 882], [380, 882]], label: '漏字段时', labelX: 330, labelY: 860, dashed: true, tone: 'amber' },
+  { from: 'turn', to: 'reasoning', points: [[240, 924], [240, 952], [360, 952], [360, 1022], [380, 1022]], label: '随时复盘', labelX: 320, labelY: 972, dashed: true, tone: 'amber' },
   { from: 'turn', to: 'accuse', tone: 'play' },
-  { from: 'accuse', to: 'epilogue', label: 'win / 证据不足', labelX: 170, labelY: 892, tone: 'end' },
-  { from: 'accuse', to: 'accusation_rebound', points: [[280, 856], [305, 856], [305, 958], [330, 958]], label: '证据够但指错', labelX: 305, labelY: 900, dashed: true, tone: 'amber' },
-  { from: 'accusation_rebound', to: 'turn', points: [[330, 916], [305, 916], [305, 780], [280, 780]], label: '还能继续', labelX: 305, labelY: 846, dashed: true, tone: 'violet' },
-  { from: 'accusation_rebound', to: 'epilogue', points: [[330, 958], [305, 958], [305, 990], [280, 990]], label: '结案 / 社死', labelX: 300, labelY: 984, dashed: true, tone: 'end' },
-  { from: 'turn', to: 'epilogue', points: [[60, 772], [38, 772], [38, 956], [60, 956]], label: 'risk 触顶', labelX: 38, labelY: 864, dashed: true, tone: 'amber' },
+  // 终局分叉：裁决 → 回弹（主脊下段）；win / 证据不足走右侧旁路直接到后日谈。
+  { from: 'accuse', to: 'accusation_rebound', points: [[140, 1064], [140, 1120]], label: '证据够但指错', labelX: 205, labelY: 1092, dashed: true, tone: 'amber' },
+  { from: 'accuse', to: 'epilogue', points: [[280, 1000], [320, 1000], [320, 1362], [280, 1362]], label: 'win / 证据不足', labelX: 350, labelY: 1230, tone: 'end' },
+  // 回弹 → 回到游戏（最左回环）；回弹 → 结案 / 社死（主脊继续向下）。
+  { from: 'accusation_rebound', to: 'turn', points: [[60, 1162], [30, 1162], [30, 882], [60, 882]], label: '还能继续', labelX: 60, labelY: 960, dashed: true, tone: 'violet' },
+  { from: 'accusation_rebound', to: 'epilogue', points: [[140, 1204], [140, 1320]], label: '结案 / 社死', labelX: 205, labelY: 1262, dashed: true, tone: 'end' },
+  // Risk 触顶：最左侧独立通道，绕开回弹回环，从后日谈顶部进入。
+  { from: 'turn', to: 'epilogue', points: [[60, 860], [15, 860], [15, 1280], [100, 1280], [100, 1320]], label: 'risk 触顶', labelX: 90, labelY: 1280, dashed: true, tone: 'amber' },
   // 公共校验 / 修复路径
   { from: 'validator', to: 'format_repair', label: '失败', labelX: 930, labelY: 393, tone: 'ai' },
   { from: 'format_repair', to: 'revalidate', label: '结果', labelX: 1205, labelY: 393, tone: 'ai' },
@@ -947,7 +953,8 @@ const FLOW_EDGES: FlowEdgeDef[] = [
 ]
 
 const FLOW_WIDTH = 1770
-const FLOW_HEIGHT = 1050
+// 主脊拉长到 1400+，避免裁决 / 回弹 / 后日谈挤在同一屏高度里。
+const FLOW_HEIGHT = 1440
 
 const FLOW_EDGE_COLOR: Record<string, string> = {
   setup: 'rgba(148,163,184,0.55)',
@@ -1045,7 +1052,7 @@ export function SettingsFlow() {
   const [modelMsg, setModelMsg] = useState('')
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
-  const scale = Math.min(1.5, Math.max(0.45, zoom))
+  const scale = Math.min(1.5, Math.max(0.35, zoom))
   const zoomRef = useRef(scale)
   const panRef = useRef(pan)
   zoomRef.current = scale
@@ -1089,7 +1096,7 @@ export function SettingsFlow() {
   const hasModel = !!selectedPrompt
 
   function clampZoom(next: number): number {
-    return Math.min(1.5, Math.max(0.45, next))
+    return Math.min(1.5, Math.max(0.35, next))
   }
 
   function resetView(): void {
@@ -1192,7 +1199,8 @@ export function SettingsFlow() {
               type="button"
               onClick={() => {
                 const width = viewportRef.current?.clientWidth ?? 960
-                const next = Math.max(0.4, Math.min((width - 24) / FLOW_WIDTH, (620 - 24) / FLOW_HEIGHT, 1))
+                const height = viewportRef.current?.clientHeight ?? 680
+                const next = Math.max(0.35, Math.min((width - 24) / FLOW_WIDTH, (height - 24) / FLOW_HEIGHT, 1))
                 setZoom(next)
                 setPan({ x: Math.max(0, Math.round(width / 2 - 895 * next)), y: 0 })
               }}
@@ -1228,7 +1236,7 @@ export function SettingsFlow() {
             transformOrigin: '0 0',
           }}
         >
-          <div className="pointer-events-none absolute rounded-2xl border border-slate-700/50 bg-slate-900/10" style={{ left: 20, top: 10, width: 600, height: 1010 }}>
+          <div className="pointer-events-none absolute rounded-2xl border border-slate-700/50 bg-slate-900/10" style={{ left: 20, top: 10, width: 600, height: 1410 }}>
             <span className="absolute right-2 top-2 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-400">主流程</span>
           </div>
           <svg width={FLOW_WIDTH} height={FLOW_HEIGHT} className="pointer-events-none absolute inset-0">
