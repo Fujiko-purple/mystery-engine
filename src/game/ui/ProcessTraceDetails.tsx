@@ -78,7 +78,8 @@ export function callCharsLabel(call: NonNullable<ProcessEntry['call']>): string 
 
 export function callMetaLabel(call: NonNullable<ProcessEntry['call']>): string {
   const params = call.request?.params
-  return [call.model || '—', 'prompt ' + (call.promptId || '—'), params ? '参数 ' + JSON.stringify(params) : ''].filter(Boolean).join(' · ')
+  const model = call.profileName ? call.profileName + ' / ' + (call.model || '—') : (call.model || '—')
+  return [model, 'prompt ' + (call.promptId || '—'), params ? '参数 ' + JSON.stringify(params) : ''].filter(Boolean).join(' · ')
 }
 
 /** 旧记录兼容：按工具名还原本轮 Schema（新记录会直接带 toolSchema）。 */

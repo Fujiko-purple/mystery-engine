@@ -53,6 +53,19 @@ function TurnElapsed({ turnId }: { turnId: string }) {
   )
 }
 
+/** 回合主模型（格式修复的模型单独在过程条目里看，不在这里重复）。 */
+function TurnModel({ turnId }: { turnId: string }) {
+  const process = useGameStore((s) => s.process)
+  const call = process.find((entry) => entry.call?.turnId === turnId && entry.call.kind !== 'format-repair' && entry.call.kind !== 'tool-repair')?.call
+  if (!call) return null
+  const label = (call.profileName ? call.profileName + ' / ' : '') + (call.model || '—')
+  return (
+    <span className="max-w-[220px] truncate text-[9px] text-slate-500" title={'本回合主模型：' + label}>
+      · {label}
+    </span>
+  )
+}
+
 function Notebook({ view }: { view: PlayerView }) {
   const [tab, setTab] = useState<'evidence' | 'notes' | 'suspicions' | 'npcs'>('evidence')
   const fill = useComposerStore((s) => s.fill)
@@ -266,6 +279,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
               <div className="mb-1.5 flex min-w-0 items-center gap-2 text-[10px] text-slate-500">
                 <span className={cx('shrink-0 font-semibold', entry.stepType === 'opening' ? 'text-violet-300/80' : 'text-amber-300/70')}>{STEP_LABEL[entry.stepType] ?? entry.stepType}{entry.stepType === 'action' ? ' · 第 ' + entry.turnSeq + ' 回合' : ''}</span>
                 <TurnElapsed turnId={entry.turnId} />
+                <TurnModel turnId={entry.turnId} />
               </div>
               {entry.playerInput && (
                 <div className="mb-3 flex justify-end" data-story-user={entry.turnId}>

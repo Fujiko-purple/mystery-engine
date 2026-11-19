@@ -73,11 +73,19 @@ function nowIso(): string {
   return new Date().toISOString()
 }
 
-function modelOf(stage: string): string {
+interface ModelInfo {
+  model: string
+  profileName?: string
+}
+
+function modelInfoOf(stage: string): ModelInfo {
   try {
-    return String(getLlmConfig(stage).model ?? '').trim() || 'configured'
+    const config = getLlmConfig(stage)
+    const model = String(config.model ?? '').trim() || 'configured'
+    const profileName = String(config.name ?? '').trim()
+    return { model, ...(profileName ? { profileName } : {}) }
   } catch {
-    return 'configured'
+    return { model: 'configured' }
   }
 }
 
@@ -196,6 +204,7 @@ export async function callStage(
   const streamTiming = createStreamTiming()
   const turnId = String(options.turnId ?? options.runId + ':' + options.stage)
   const routeStage = options.routeStage ?? options.stage
+  const modelInfo = modelInfoOf(routeStage)
   const forceToolChoice = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GAME_FORCE_TOOL_CHOICE === '1'
     && tools.length === 1
     ? 'required' as const
@@ -215,7 +224,8 @@ export async function callStage(
     turnId,
     stage: options.stage,
     promptId: options.promptId,
-    model: modelOf(routeStage),
+    model: modelInfo.model,
+    ...(modelInfo.profileName ? { profileName: modelInfo.profileName } : {}),
     startedAt,
     durationMs: 0,
     ok: true,
@@ -255,7 +265,8 @@ export async function callStage(
       turnId,
       stage: options.stage,
       promptId: options.promptId,
-      model: modelOf(routeStage),
+      model: modelInfo.model,
+      ...(modelInfo.profileName ? { profileName: modelInfo.profileName } : {}),
       startedAt,
       durationMs,
       timing: streamTiming.snapshot(),
@@ -282,7 +293,8 @@ export async function callStage(
       turnId,
       stage: options.stage,
       promptId: options.promptId,
-      model: modelOf(routeStage),
+      model: modelInfo.model,
+      ...(modelInfo.profileName ? { profileName: modelInfo.profileName } : {}),
       startedAt,
       durationMs,
       timing: streamTiming.snapshot(),

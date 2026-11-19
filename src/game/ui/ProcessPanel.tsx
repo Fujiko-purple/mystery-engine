@@ -193,8 +193,15 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                           <span title={'开始：' + new Date(entry.startedAt).toLocaleString()} className="text-[9px] tabular-nums text-slate-600">开始 {clockOf(entry.startedAt)}</span>
                           {entry.durationMs != null && <span className="text-[9px] tabular-nums text-slate-600">{durationLabel(entry)}</span>}
                           {entry.call && <span className="text-[9px] tabular-nums text-slate-600">{callCharsLabel(entry.call)}</span>}
-                          {entry.tools?.length ? <span className="text-[9px] text-slate-500">工具：{entry.tools.join(' / ')}</span> : null}
                         </div>
+                        {(entry.call || entry.tools?.length) && (
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[9px] text-slate-500">
+                            {entry.call && (
+                              <span>模型：{entry.call.profileName ? entry.call.profileName + ' / ' : ''}{entry.call.model || '—'}</span>
+                            )}
+                            {entry.tools?.length ? <span>工具：{entry.tools.join(' / ')}</span> : null}
+                          </div>
+                        )}
                         {entry.note ? <div className="mt-1 text-[9px] text-amber-300/80">{entry.note}</div> : null}
                       </button>
                       <span className="shrink-0 pt-0.5 text-[9px] text-slate-600">{isOpen ? '▴ 收起' : '▾ 展开'}</span>

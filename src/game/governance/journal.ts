@@ -82,6 +82,8 @@ export interface JournalCall {
   stage: string
   promptId: string
   model: string
+  /** 模型站点显示名（档案 name）；旧记录缺省。 */
+  profileName?: string
   startedAt: string
   durationMs: number
   /** 流式分段时间；旧记录没有该字段，UI 需要兼容缺省。 */
