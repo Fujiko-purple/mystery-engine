@@ -8,6 +8,7 @@ import { LoadingSpinner } from './LoadingSpinner'
 import { ConfirmDialog } from './ConfirmDialog'
 import { useComposerStore } from './composer-store'
 import { useShellStore } from './shell-store'
+import { PROCESS_STATUS } from './process-appearance'
 import type { PlayerProtagonistView, PlayerView } from '../domain/views'
 
 /** 故事流用叙事化称谓（序章/调查/终章）；档案与时间线共用 step-display 的步骤名。 */
@@ -169,6 +170,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   const actionEntries = history.filter((entry) => entry.stepType === 'action' && entry.playerInput)
   // 终局结算/回弹阶段不允许中途停止，和 HUD 的取消边界保持一致。
   const cancelLocked = streamStage === 'epilogue' || streamStage === 'accusation_rebound'
+  const pendingAppearance = pendingTurn ? PROCESS_STATUS[pendingTurn.status] : null
   const branchTitleFor = (action: PendingAction): string =>
     action.stepType === 'opening' ? '开场分支' : action.stepType === 'reasoning' ? '第' + action.turnSeq + '轮推理分支' : '第' + action.turnSeq + '轮分支'
   const pendingTitle = !pendingAction ? '' : pendingAction.kind === 'branch' ? '从这里新建分支？' : pendingAction.stepType === 'opening' ? '重新生成开场？' : pendingAction.stepType === 'reasoning' ? '重新生成这次复盘？' : '重新生成这条回复？'
@@ -267,10 +269,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
           ))}
           {(pendingTurn || busy) && (
             <article data-action-loading={pendingTurn ? 'pending' : 'busy'} className="relative pl-5">
-              <span className={cx(
-                'absolute left-0 top-1.5 h-2 w-2 rounded-full ring-2 ring-slate-950',
-                pendingTurn?.status === 'failed' ? 'bg-red-400/80' : pendingTurn?.status === 'stopped' ? 'bg-slate-500' : 'animate-pulse bg-violet-400',
-              )} />
+              <span className={cx('absolute left-0 top-1.5 h-2 w-2 rounded-full ring-2 ring-slate-950', pendingAppearance?.dot)} />
               {pendingTurn && (
                 <div className="mb-3 flex justify-end" data-story-user="pending">
                   <div className="max-w-[88%] rounded-2xl border border-slate-700/70 bg-slate-800/60 px-3.5 py-2.5 shadow-sm">
@@ -280,8 +279,8 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
               )}
               {pendingTurn && pendingTurn.status !== 'running' ? (
                 <div className="flex flex-wrap items-center gap-2 text-[11px]" title={pendingTurn.error || undefined}>
-                  <span className={pendingTurn.status === 'failed' ? 'text-red-300' : 'text-slate-400'}>
-                    {pendingTurn.status === 'failed' ? '生成失败' : '已停止'}
+                  <span className={pendingAppearance?.text}>
+                    {pendingAppearance?.pendingLabel}
                   </span>
                   <button
                     type="button"

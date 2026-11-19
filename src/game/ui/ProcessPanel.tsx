@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useGameStore, type ProcessEntry } from '../store'
 import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
+import { PROCESS_STATUS, processStatusOf, processTagClass, processTagIconClass } from './process-appearance'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { ElapsedTime } from './ElapsedTime'
@@ -36,13 +37,6 @@ const STAGE_ICON: Record<string, 'sparkles' | 'search' | 'shield' | 'pencil' | '
 
 function labelOf(entry: ProcessEntry): string {
   return entry.validation ? entry.label : (PROCESS_LABEL[entry.stage] ?? entry.label ?? entry.stage)
-}
-
-function statusMeta(entry: ProcessEntry): { text: string; className: string } {
-  if (entry.status === 'running') return { text: '进行中', className: 'border-violet-400/40 bg-violet-500/10 text-violet-200' }
-  if (entry.status === 'stopped' || (entry.status === 'failed' && entry.error?.includes('已取消'))) return { text: '已停止', className: 'border-amber-400/35 bg-amber-400/10 text-amber-300' }
-  if (entry.status === 'failed') return { text: '失败', className: 'border-red-400/40 bg-red-500/10 text-red-300' }
-  return { text: '完成', className: 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300' }
 }
 
 
@@ -152,12 +146,12 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                   </li>
                 )
               }
-              const meta = statusMeta(entry)
-              const isRunning = entry.status === 'running'
-              const stopped = entry.status === 'stopped' || (entry.status === 'failed' && (entry.error?.includes('已取消') ?? false))
+              const status = processStatusOf(entry)
+              const appearance = PROCESS_STATUS[status]
+              const isRunning = status === 'running'
               const isOpen = expanded[entry.id] ?? isRunning
               const entryIcon = entry.validation
-                ? (entry.status === 'failed' ? 'alert' : 'check')
+                ? (status === 'failed' ? 'alert' : 'check')
                 : (STAGE_ICON[entry.stage] ?? 'sparkles')
               return (
                 <li key={entry.id} className="relative pl-9">
@@ -166,9 +160,9 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                     onClick={() => toggle(entry.id, isOpen)}
                     aria-expanded={isOpen}
                     title={isOpen ? '收起本轮' : '展开本轮'}
-                    className={cx('absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', isRunning ? 'process-node-spin border-violet-400/60 text-violet-200' : stopped ? 'border-amber-400/45 text-amber-300' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}
+                    className={cx('absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', appearance.node)}
                   >
-                    <Icon name={entryIcon} size={13} />
+                    <Icon name={entryIcon} size={13} className={processTagIconClass(entry.tagMode)} />
                   </button>
                   <div className={cx('rounded-xl border bg-slate-900/50', isRunning ? 'border-violet-500/30' : 'border-slate-800/80')}>
                     <div className="flex items-start gap-2 px-3 pt-2.5">
@@ -178,19 +172,12 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                           {entry.tag && (
                             <span
                               title={'操作类型：' + entry.tag + ' · ' + new Date(entry.startedAt).toLocaleString()}
-                              className={cx(
-                                'rounded-full border px-1.5 py-0.5 text-[9px]',
-                                entry.tagMode === 'reroll'
-                                  ? 'tag-reroll'
-                                  : entry.tagMode === 'regenerate'
-                                    ? 'tag-regenerate'
-                                    : 'border-slate-700 text-slate-400',
-                              )}
+                              className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', processTagClass(entry.tagMode))}
                             >
                               {entry.tag}
                             </span>
                           )}
-                          <span className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', meta.className)}>{meta.text}</span>
+                          <span className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', appearance.pill)}>{appearance.label}</span>
                           {isRunning && <ElapsedTime startedAt={entry.startedAt} className="text-[9px] text-violet-300/80" />}
                           {entry.durationMs != null && <span className="text-[9px] tabular-nums text-slate-600">{durationLabel(entry)}</span>}
                           {entry.call && <span className="text-[9px] tabular-nums text-slate-600">{callCharsLabel(entry.call)}</span>}

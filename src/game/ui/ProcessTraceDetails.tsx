@@ -2,6 +2,7 @@ import type { ProcessEntry } from '../store'
 import type { JournalCall } from '../governance/journal'
 import { formatDuration, formatOutputForDisplay, formatReasoningForDisplay, formatRequestForDisplay, formatToolCallsForDisplay } from '../governance/journal'
 import { TOOL_DEFS } from '../engine/tool-defs'
+import { PROCESS_STATUS, processStatusOf } from './process-appearance'
 
 /** 把持久化 JournalCall 转成阶段详情需要的运行时条目；复盘面板也复用这套渲染。 */
 export function processEntryFromCall(call: JournalCall): ProcessEntry {
@@ -132,19 +133,21 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
   const replyText = outputText.trim() ? outputText : toolBody
   const toolCallsText = call ? formatToolCallsForDisplay(call) : ''
   const metadata = call ? callMetaLabel(call) : ''
-  const isRunning = entry.status === 'running'
-  const stopped = entry.status === 'stopped' || (entry.status === 'failed' && (entry.error ?? '').includes('已取消'))
+  const status = processStatusOf(entry)
+  const appearance = PROCESS_STATUS[status]
+  const isRunning = status === 'running'
+  const trace = appearance.trace
   const toolNames = entry.tools?.join(' / ') || '工具调用'
 
   return (
     <div className="space-y-2">
-      {(entry.status === 'failed' || entry.status === 'stopped') && (
-        <div className={stopped ? 'rounded-lg border border-amber-400/25 bg-amber-400/5 px-2.5 py-2 text-[10px] leading-5 text-amber-100/80' : 'rounded-lg border border-red-500/25 bg-red-500/5 px-2.5 py-2 text-[10px] leading-5 text-red-200'}>
-          <div className={stopped ? 'font-semibold text-amber-300' : 'font-semibold text-red-300'}>{stopped ? '调用已停止' : '调用失败'}</div>
-          <div className={stopped ? 'mt-0.5 break-words text-amber-100/70' : 'mt-0.5 break-words text-red-200/90'}>{entry.error ?? call?.response?.error ?? '模型调用失败，未返回错误详情'}</div>
+      {(status === 'failed' || status === 'stopped') && trace && (
+        <div className={'rounded-lg border px-2.5 py-2 text-[10px] leading-5 ' + trace.box}>
+          <div className={'font-semibold ' + trace.title}>{trace.label}</div>
+          <div className={'mt-0.5 break-words ' + trace.text}>{entry.error ?? call?.response?.error ?? '模型调用失败，未返回错误详情'}</div>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            {entry.retry && <button type="button" disabled={busy} onClick={() => { void entry.retry?.() }} className={stopped ? 'rounded border border-amber-400/35 px-2 py-1 text-[10px] text-amber-200 hover:bg-amber-400/10 disabled:cursor-not-allowed disabled:opacity-40' : 'rounded border border-red-400/40 px-2 py-1 text-[10px] text-red-200 hover:bg-red-500/15 disabled:cursor-not-allowed disabled:opacity-40'}>重试</button>}
-            {call && <span className={stopped ? 'text-[9px] text-amber-300/60' : 'text-[9px] text-red-300/60'}>模型：{call.model || '未记录'} · prompt：{call.promptId || '未记录'} · 耗时 {entry.durationMs != null ? (entry.durationMs < 1000 ? entry.durationMs + 'ms' : (entry.durationMs / 1000).toFixed(1) + 's') : '未知'}</span>}
+            {entry.retry && <button type="button" disabled={busy} onClick={() => { void entry.retry?.() }} className={'rounded border px-2 py-1 text-[10px] disabled:cursor-not-allowed disabled:opacity-40 ' + trace.retry}>重试</button>}
+            {call && <span className={'text-[9px] ' + trace.meta}>模型：{call.model || '未记录'} · prompt：{call.promptId || '未记录'} · 耗时 {entry.durationMs != null ? (entry.durationMs < 1000 ? entry.durationMs + 'ms' : (entry.durationMs / 1000).toFixed(1) + 's') : '未知'}</span>}
           </div>
         </div>
       )}

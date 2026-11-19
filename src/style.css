@@ -343,6 +343,18 @@ html[data-theme='light'] .tag-regenerate {
   border-color: rgba(162, 28, 175, 0.3);
   background: rgba(162, 28, 175, 0.08);
 }
+.tag-reroll-icon {
+  color: #67e8f9;
+}
+.tag-regenerate-icon {
+  color: #f0abfc;
+}
+html[data-theme='light'] .tag-reroll-icon {
+  color: #0e7490;
+}
+html[data-theme='light'] .tag-regenerate-icon {
+  color: #a21caf;
+}
 
 /* 过程节点：转圈画在节点外圈上，不在图标周围再套一层小圈 */
 .process-node-spin::before {
