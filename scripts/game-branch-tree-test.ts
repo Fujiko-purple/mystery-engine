@@ -9,13 +9,14 @@ import {
 import { checkpointStepLabel, stepLabel } from '../src/game/ui/step-display'
 import { buildTimelineRows } from '../src/game/ui/timeline-rows'
 import type { TurnCheckpoint } from '../src/game/domain/checkpoint'
+import { STAGE_ICON, processIconOf, validationIconOf } from '../src/game/ui/process-icons'
 import type { BranchSummary } from '../src/game/runtime/checkpoints'
 
 let pass = 0
 let fail = 0
-function check(name: string, ok: boolean) {
+function check(name: string, ok: boolean, detail?: string) {
   if (ok) { pass++; console.log('  ✅ ' + name) }
-  else { fail++; console.log('  ❌ ' + name) }
+  else { fail++; console.log('  ❌ ' + name + (detail ? '（' + detail + '）' : '')) }
 }
 
 function branch(
@@ -122,7 +123,7 @@ console.log('\n── 5. 时间线继承 ──')
   const rootCps = [cp('root-cp0', 0), cp('root-cp1', 1), cp('root-cp2', 2), cp('root-cp3', 3), cp('root-cp4', 4)]
   const childCps = [cp('root-cp4', 4), cp('child-cp5', 5), cp('child-cp6', 6)]
   const grandCps = [cp('child-cp6', 6), cp('grand-cp7', 7)]
-  const store: Record<string, readonly Checkpoint[]> = { root: rootCps, child: childCps, grand: grandCps }
+  const store: Record<string, readonly TurnCheckpoint[]> = { root: rootCps, child: childCps, grand: grandCps }
   const mk = (branchId: string, parentBranchId: string | null, forkFromTurnId: string | null, title: string) => ({
     branchId,
     runId: 'run-' + branchId,
@@ -169,6 +170,39 @@ console.log('\n── 5. 时间线继承 ──')
 
   const noCurrent = buildTimelineRows({ branches: timelineBranches, currentBranchId: null, getCheckpoints })
   check('未选分支时返回空时间线', noCurrent.rows.length === 0 && noCurrent.ownStartTurnNumber === null)
+}
+
+
+console.log('\n── 6. 阶段图标区分度 ──')
+{
+  const stageIcons = Object.values(STAGE_ICON)
+  const stageKeys = Object.keys(STAGE_ICON)
+  check('每个阶段都有自己的图标', new Set(stageIcons).size === stageIcons.length, 'icons=' + stageIcons.join(','))
+  check('阶段数量与图标数量一致', stageKeys.length === stageIcons.length, String(stageKeys.length))
+
+  check('生成场景与生成真相不再共用图标', STAGE_ICON.scene_generate !== STAGE_ICON.truth_generate)
+  check('写开场与行动回合不再共用图标', STAGE_ICON.opening !== STAGE_ICON.turn)
+  check('后日谈不再用校验的对勾', STAGE_ICON.epilogue === 'sunrise', String(STAGE_ICON.epilogue))
+  check('终局裁决与指认回弹区分开', STAGE_ICON.accuse !== STAGE_ICON.accusation_rebound)
+
+  const validationIcons = [
+    validationIconOf('turn', '程序校验 · 行动输出格式校验'),
+    validationIconOf('truth_generate', '程序校验 · 蓝图结构校验'),
+    validationIconOf('truth_review', '程序校验 · 审查输出解析'),
+    validationIconOf('opening', '程序校验 · 开场结构校验'),
+    validationIconOf('state_sync', '程序校验 · 补丁调用'),
+    validationIconOf('epilogue', '程序校验 · 后日谈正文校验'),
+  ]
+  check('六类校验各有图标', new Set(validationIcons).size === validationIcons.length, validationIcons.join(','))
+  const collision = Object.entries(STAGE_ICON)
+    .filter(([stage, icon]) => String(validationIconOf(stage, '程序校验 · ' + stage)) === String(icon))
+    .map(([stage]) => stage)
+  check('校验图标不与同名阶段撞车', collision.length === 0, collision.join(','))
+  check('后日谈校验与后日谈调用不同图标', validationIconOf('epilogue', '程序校验 · 后日谈正文校验') !== STAGE_ICON.epilogue)
+  check('字段完整性有独立图标', validationIconOf('turn', '程序校验 · 行动字段完整性') === 'list-checks')
+  check('修复调用用修复图标', processIconOf({ stage: 'turn', label: '格式修复 · 行动回合', kind: 'repair' }) === 'cog')
+  check('校验条目优先用校验图标', processIconOf({ stage: 'turn', label: '程序校验 · 行动输出格式校验', validationStage: 'turn' }) === 'checklist')
+  check('主调用用阶段图标', processIconOf({ stage: 'epilogue', label: '后日谈' }) === 'sunrise')
 }
 
 console.log('\n========== 结果 ==========')

@@ -3,6 +3,7 @@ import { processOrderRank, useGameStore, type ProcessEntry } from '../store'
 import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
 import { PROCESS_STATUS, processStatusOf, processTagClass, processTagIconClass } from './process-appearance'
 import { Icon } from '../../ui/Icon'
+import { processIconOf } from './process-icons'
 import { cx } from '../../ui/cx'
 import { ElapsedTime } from './ElapsedTime'
 import { shortBranchId } from './branch-display'
@@ -19,20 +20,6 @@ const PROCESS_LABEL: Record<string, string> = {
   accuse: '终局裁决',
   accusation_rebound: '指认回弹',
   epilogue: '后日谈',
-}
-
-const STAGE_ICON: Record<string, 'sparkles' | 'search' | 'shield' | 'pencil' | 'scroll' | 'brain' | 'scale' | 'refresh' | 'check' | 'alert'> = {
-  scene_generate: 'sparkles',
-  truth_generate: 'sparkles',
-  truth_review: 'shield',
-  truth_revise: 'pencil',
-  opening: 'scroll',
-  turn: 'scroll',
-  state_sync: 'refresh',
-  reasoning: 'brain',
-  accuse: 'scale',
-  accusation_rebound: 'alert',
-  epilogue: 'check',
 }
 
 function labelOf(entry: ProcessEntry): string {
@@ -161,9 +148,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
               const appearance = PROCESS_STATUS[status]
               const isRunning = status === 'running'
               const isOpen = expanded[entry.id] ?? isRunning
-              const entryIcon = entry.validation
-                ? (status === 'failed' ? 'alert' : 'check')
-                : (STAGE_ICON[entry.stage] ?? 'sparkles')
+              const entryIcon = processIconOf({ stage: entry.stage, label: entry.label, kind: entry.kind, validationStage: entry.validation?.stage })
               return (
                 <li key={entry.id} className="relative pl-9">
                   <button

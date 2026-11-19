@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import type { CaseRef, CheckpointStepType } from '../domain/checkpoint'
 import type { BranchSummary, JournalViewEntry } from '../runtime/checkpoints'
-import { Icon } from '../../ui/Icon'
+import { Icon, type IconName } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import type { BranchTreeNode } from './branch-display'
 import { branchStatusDotClass, branchStatusLabel } from './branch-display'
@@ -120,14 +120,15 @@ function BranchNodeItem({
 /* 快照轴                                                              */
 /* ------------------------------------------------------------------ */
 
-const STEP_ICON: Record<CheckpointStepType, 'book' | 'scroll' | 'brain' | 'scale' | 'alert'> = {
-  scene_select: 'scroll',
-  truth_locked: 'book',
-  opening: 'book',
+/** 时间线每一类断点各用一种图标，和过程抽屉的阶段图标保持同一套语义。 */
+const STEP_ICON: Record<CheckpointStepType, IconName> = {
+  scene_select: 'map',
+  truth_locked: 'book-open',
+  opening: 'door',
   action: 'scroll',
   reasoning: 'brain',
   accuse: 'scale',
-  failed_accusation: 'alert',
+  failed_accusation: 'gavel',
 }
 
 export interface SnapshotTimelineProps {
