@@ -10,6 +10,8 @@ export interface AiOperation {
   stage: string
   /** 过程面板短标签（换一批 / 重写开场 / 重新生成）；普通调用缺省。 */
   tag?: string
+  /** 过程条目的颜色类别：换一批 / 重新生成；普通调用缺省。 */
+  mode?: 'reroll' | 'regenerate'
   /** 当前分支重试：失败时调用，不新建分支。 */
   retry: () => Promise<void>
   /** 从行动前检查点分叉重生成：成功后旧分支保留。 */
@@ -22,6 +24,7 @@ export function createAiOperation(input: {
   label: string
   stage: string
   tag?: string
+  mode?: 'reroll' | 'regenerate'
   retry: () => Promise<void>
   regenerate?: () => Promise<void>
 }): AiOperation {
@@ -31,6 +34,7 @@ export function createAiOperation(input: {
     label: input.label,
     stage: input.stage,
     ...(input.tag ? { tag: input.tag } : {}),
+    ...(input.mode ? { mode: input.mode } : {}),
     retry: input.retry,
     regenerate: input.regenerate,
   }

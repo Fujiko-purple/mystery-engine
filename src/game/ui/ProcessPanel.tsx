@@ -45,11 +45,6 @@ function statusMeta(entry: ProcessEntry): { text: string; className: string } {
   return { text: '完成', className: 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300' }
 }
 
-function clockOf(ms: number): string {
-  const date = new Date(ms)
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return pad(date.getHours()) + ':' + pad(date.getMinutes())
-}
 
 function ValidationDetails({ entry }: { entry: ProcessEntry }) {
   const report = entry.validation
@@ -181,14 +176,18 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[12px] font-medium text-slate-200">{labelOf(entry)}</span>
                           {entry.tag && (
-                            <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[9px] text-amber-300">{entry.tag}</span>
-                          )}
-                          {entry.attempt && entry.attempt > 1 && (
                             <span
-                              title={'第 ' + entry.attempt + ' 次调用 · ' + new Date(entry.startedAt).toLocaleString()}
-                              className="rounded border border-slate-700 px-1.5 py-0.5 text-[9px] tabular-nums text-slate-400"
+                              title={'操作类型：' + entry.tag + ' · ' + new Date(entry.startedAt).toLocaleString()}
+                              className={cx(
+                                'rounded-full border px-1.5 py-0.5 text-[9px]',
+                                entry.tagMode === 'reroll'
+                                  ? 'tag-reroll'
+                                  : entry.tagMode === 'regenerate'
+                                    ? 'tag-regenerate'
+                                    : 'border-slate-700 text-slate-400',
+                              )}
                             >
-                              第 {entry.attempt} 次 · {clockOf(entry.startedAt)}
+                              {entry.tag}
                             </span>
                           )}
                           <span className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', meta.className)}>{meta.text}</span>
