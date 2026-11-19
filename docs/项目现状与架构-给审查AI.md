@@ -586,7 +586,7 @@ content/constraint-packs/
 - 每个 LLM 调用记录 JournalCall：turnId、stage、promptId、model、startedAt、durationMs、ok、tools、tokenUsage、request/response、attempt，以及格式修复归因 kind / repairOfTurnId / repairAttempt / validationCodes。
 - 每个可复盘步骤记录 JournalTurn：turnId、turnNumber、stepType、action、body、options、stateDiff、ending。
 - 非 LLM 事件记录 JournalEvent：scene_select、difficulty_select、confirm_claim、branch、validation、archive。
-- 过程面板按发生顺序展示阶段；阶段在调用开始时实时落条目，完成/失败保留，点节点图标或标题可收起整轮；展开后按「发送给模型 / 工具 Schema / 模型思考 / 工具参数 / 工具调用（模型输出）/ 模型回复」拆分，运行中正文从工具参数 body 流式解码；工具调用条目显示字数，并说明它是同一次模型输出的一部分；思考/回复/工具参数行还会显示各自流式区间耗时（`JournalCall.timing`，区间可能重叠，单分片显示 <0.1s）。程序校验与格式修复都是独立条目（场景候选、蓝图结构/风险带、审查解析、开场结构、行动格式、补丁解析、复盘、裁决、后日谈正文），通过/失败都记录并持久化到 Journal。生成进度卡的阶段节点、复盘运行记录也能展开同一份详情；过程抽屉/进度卡/复盘三处共用 `ProcessTraceDetails`。没有 Journal 时回退 transcript 时间线。
+- 过程面板按发生顺序展示阶段；阶段在调用开始时实时落条目，完成/失败保留，点节点图标或标题可收起整轮；展开后按「发送给模型 / 工具 Schema / 模型思考 / 工具参数 / 工具调用（模型输出）/ 模型回复」拆分，运行中正文从工具参数 body 流式解码；工具调用条目显示字数，并说明它是同一次模型输出的一部分；思考/回复/工具参数行还会显示各自流式区间耗时（`JournalCall.timing`，区间可能重叠，单分片显示 <0.1s）。条目状态有独立颜色（运行中紫 / 完成绿 / 失败红 / 已停止琥珀）；筹备阶段重复调用显示「第 N 次 · HH:mm」，换一批/重写开场/重新生成等操作有标签。程序校验与格式修复都是独立条目（场景候选、蓝图结构/风险带、审查解析、开场结构、行动格式、补丁解析、复盘、裁决、后日谈正文），通过/失败都记录并持久化到 Journal。生成进度卡的阶段节点、复盘运行记录也能展开同一份详情；过程抽屉/进度卡/复盘三处共用 `ProcessTraceDetails`。没有 Journal 时回退 transcript 时间线。
 
 ---
 

@@ -40,9 +40,15 @@ function labelOf(entry: ProcessEntry): string {
 
 function statusMeta(entry: ProcessEntry): { text: string; className: string } {
   if (entry.status === 'running') return { text: '进行中', className: 'border-violet-400/40 bg-violet-500/10 text-violet-200' }
-  if (entry.status === 'failed' && entry.error?.includes('已取消')) return { text: '已停止', className: 'border-slate-500/40 bg-slate-500/10 text-slate-300' }
+  if (entry.status === 'stopped' || (entry.status === 'failed' && entry.error?.includes('已取消'))) return { text: '已停止', className: 'border-amber-400/35 bg-amber-400/10 text-amber-300' }
   if (entry.status === 'failed') return { text: '失败', className: 'border-red-400/40 bg-red-500/10 text-red-300' }
   return { text: '完成', className: 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300' }
+}
+
+function clockOf(ms: number): string {
+  const date = new Date(ms)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return pad(date.getHours()) + ':' + pad(date.getMinutes())
 }
 
 function ValidationDetails({ entry }: { entry: ProcessEntry }) {
@@ -153,7 +159,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
               }
               const meta = statusMeta(entry)
               const isRunning = entry.status === 'running'
-              const stopped = entry.status === 'failed' && (entry.error?.includes('已取消') ?? false)
+              const stopped = entry.status === 'stopped' || (entry.status === 'failed' && (entry.error?.includes('已取消') ?? false))
               const isOpen = expanded[entry.id] ?? isRunning
               const entryIcon = entry.validation
                 ? (entry.status === 'failed' ? 'alert' : 'check')
@@ -165,7 +171,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                     onClick={() => toggle(entry.id, isOpen)}
                     aria-expanded={isOpen}
                     title={isOpen ? '收起本轮' : '展开本轮'}
-                    className={cx('absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', isRunning ? 'process-node-spin border-violet-400/60 text-violet-200' : stopped ? 'border-slate-600 text-slate-400' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}
+                    className={cx('absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', isRunning ? 'process-node-spin border-violet-400/60 text-violet-200' : stopped ? 'border-amber-400/45 text-amber-300' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}
                   >
                     <Icon name={entryIcon} size={13} />
                   </button>
@@ -174,6 +180,17 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                       <button type="button" onClick={() => toggle(entry.id, isOpen)} className="min-w-0 flex-1 text-left">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[12px] font-medium text-slate-200">{labelOf(entry)}</span>
+                          {entry.tag && (
+                            <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[9px] text-amber-300">{entry.tag}</span>
+                          )}
+                          {entry.attempt && entry.attempt > 1 && (
+                            <span
+                              title={'第 ' + entry.attempt + ' 次调用 · ' + new Date(entry.startedAt).toLocaleString()}
+                              className="rounded border border-slate-700 px-1.5 py-0.5 text-[9px] tabular-nums text-slate-400"
+                            >
+                              第 {entry.attempt} 次 · {clockOf(entry.startedAt)}
+                            </span>
+                          )}
                           <span className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', meta.className)}>{meta.text}</span>
                           {isRunning && <ElapsedTime startedAt={entry.startedAt} className="text-[9px] text-violet-300/80" />}
                           {entry.durationMs != null && <span className="text-[9px] tabular-nums text-slate-600">{durationLabel(entry)}</span>}

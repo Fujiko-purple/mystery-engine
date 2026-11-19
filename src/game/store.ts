@@ -47,11 +47,15 @@ export interface ProcessEntry {
   id: string
   stage: string
   label: string
-  status: 'running' | 'done' | 'failed'
+  status: 'running' | 'done' | 'failed' | 'stopped'
   startedAt: number
   endedAt?: number
   durationMs?: number
   tools?: string[]
+  /** 同阶段第几次调用（重试/换一批/重新生成都会递增）。 */
+  attempt?: number
+  /** 操作标签（如「换一批」「重写开场」「重新生成」）；旧记录缺省。 */
+  tag?: string
   call?: JournalCall
   /** 程序侧阶段结果备注（例如「审查未通过，进入修正」），不是模型错误。 */
   note?: string
@@ -144,7 +148,7 @@ interface StoreState {
   chooseDifficulty(difficulty: '简单' | '标准' | '复杂' | '困难' | string): Promise<void>
   /** 从开场前开新分支，重新生成开场；原分支完整保留。 */
   regenerateOpening(): Promise<void>
-  act(text: string): Promise<void>
+  act(text: string, tag?: string): Promise<void>
   /** 从上一回合前的检查点分叉，并用同一玩家输入重新生成；旧分支保留。 */
   regenerateLastTurn(): Promise<void>
   /** 从指定行动回合前的检查点分叉，并用该回合玩家输入重新生成；旧分支保留。 */
@@ -153,7 +157,7 @@ interface StoreState {
   regenerateReasoning(turnId: string): Promise<void>
   /** 统一入口：按最近一次操作重试或重新生成。 */
   replayLastOperation(mode: 'retry' | 'regenerate'): Promise<void>
-  submitHypothesis(text: string): Promise<void>
+  submitHypothesis(text: string, tag?: string): Promise<void>
   prepareAccusation(text: string, attachedIds: string[]): Promise<void>
   confirmAccusation(): Promise<void>
   /** 后日谈生成失败后：只重试后日谈，不重开裁决。 */
@@ -178,6 +182,15 @@ interface StoreState {
   clearNotice(): void
 }
 
+
+/** 只有筹备阶段需要「第 N 次」：行动/同步/推理每回合都是新的一步，不能累计。 */
+const SETUP_STAGES = new Set(['scene_generate', 'truth_generate', 'truth_review', 'truth_revise', 'opening'])
+
+/** 同阶段已有多少条过程记录；新调用据此标「第 N 次」。 */
+function nextStageAttempt(process: readonly ProcessEntry[], stage: string): number {
+  if (!SETUP_STAGES.has(stage)) return 1
+  return process.filter((entry) => entry.stage === stage && entry.kind !== 'validation' && entry.kind !== 'branch').length + 1
+}
 
 function stageLabelOf(stage: string): string {
   const labels: Record<string, string> = {
@@ -225,21 +238,26 @@ function persistJournal(session: GameSession): string | null {
 }
 
 function processFromJournal(journal: GameJournal): ProcessEntry[] {
+  const attempts = new Map<string, number>()
   const calls: ProcessEntry[] = journal.calls.map((call, index) => {
     const startedAt = Date.parse(call.startedAt)
     const started = Number.isFinite(startedAt) ? startedAt : Date.now() + index
+    const attempt = SETUP_STAGES.has(call.stage) ? (attempts.get(call.stage) ?? 0) + 1 : 1
+    if (SETUP_STAGES.has(call.stage)) attempts.set(call.stage, attempt)
+    const error = call.ok ? undefined : call.response?.error
     return {
       id: 'journal-' + call.turnId + '-' + call.stage + '-' + index,
       stage: call.stage,
       label: callLabelOf(call),
       kind: call.kind === 'format-repair' || call.kind === 'tool-repair' ? 'repair' as const : 'call' as const,
-      status: call.ok ? 'done' : 'failed',
+      status: call.ok ? 'done' : (error?.includes('已取消') ? 'stopped' : 'failed'),
       startedAt: started,
       endedAt: started + (call.durationMs ?? 0),
       durationMs: call.durationMs,
       tools: call.tools,
       call,
-      error: call.ok ? undefined : call.response?.error,
+      error,
+      attempt,
     }
   })
   const branches: ProcessEntry[] = journal.events
@@ -405,6 +423,8 @@ export const useGameStore = create<StoreState>((set, get) => {
             label: stageLabelOf(stage),
             status: 'running' as const,
             startedAt: Date.now(),
+            attempt: nextStageAttempt(state.process, stage),
+            ...(operation?.tag ? { tag: operation.tag } : {}),
           }],
         }
       }),
@@ -450,6 +470,8 @@ export const useGameStore = create<StoreState>((set, get) => {
             startedAt: Date.parse(call.startedAt) || Date.now(),
             tools: call.tools,
             call,
+            attempt: nextStageAttempt(entries, call.stage),
+            ...(operation?.tag ? { tag: operation.tag } : {}),
           })
         }
         return { process: entries }
@@ -468,6 +490,7 @@ export const useGameStore = create<StoreState>((set, get) => {
           }
           const endedAt = Date.parse(call.startedAt) + (call.durationMs ?? 0)
           const completed: ProcessEntry = {
+            ...(index >= 0 ? entries[index] : {}),
             id: index >= 0 ? entries[index].id : 'call-' + call.turnId + '-' + call.stage + '-' + kind + '-' + entries.length,
             stage: call.stage,
             label: callLabelOf(call),
@@ -478,6 +501,7 @@ export const useGameStore = create<StoreState>((set, get) => {
             durationMs: call.durationMs,
             tools: call.tools,
             call,
+            ...(index >= 0 ? {} : { attempt: nextStageAttempt(entries, call.stage), ...(operation?.tag ? { tag: operation.tag } : {}) }),
           }
           if (index >= 0) entries[index] = completed
           else entries.push(completed)
@@ -550,7 +574,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         if (index >= 0) {
           process[index] = {
             ...process[index],
-            status: 'failed',
+            status: canceled ? 'stopped' as const : 'failed' as const,
             endedAt: process[index].endedAt ?? Date.now(),
             error: message,
             retry: pending?.retry ?? operation?.retry,
@@ -587,6 +611,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     await run((session, callbacks) => startGame(session, callbacks), createAiOperation({
       label: '重写开场',
       stage: 'opening',
+      tag: '重写开场',
       retry: () => startOpeningRun(),
     }))
   }
@@ -654,6 +679,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       await run((session, callbacks) => requestSceneOptions(session, callbacks, { reroll: true }), createAiOperation({
         label: '换一批场景候选',
         stage: 'scene_generate',
+        tag: '换一批',
         retry: () => get().rerollScenes(),
       }))
     },
@@ -718,7 +744,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       }
     },
 
-    async act(text) {
+    async act(text, tag) {
       if (get().busy) return
       const trimmed = String(text ?? '').trim()
       if (!trimmed) return
@@ -731,7 +757,8 @@ export const useGameStore = create<StoreState>((set, get) => {
       await run((session, callbacks) => actController(session, trimmed, callbacks), createAiOperation({
         label: '推演行动回合',
         stage: 'turn',
-        retry: () => get().act(trimmed),
+        ...(tag ? { tag } : {}),
+        retry: () => get().act(trimmed, tag),
         regenerate: () => get().regenerateLastTurn(),
       }), { pendingTurn: pending })
     },
@@ -771,7 +798,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         const branched = branchFromCheckpoint(session, before.turnId, title)
         persistJournal(branched)
         set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false })
-        await get().act(entry.playerInput)
+        await get().act(entry.playerInput, '重新生成')
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -803,7 +830,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         const branched = branchFromCheckpoint(session, before.turnId, title)
         persistJournal(branched)
         set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false })
-        await get().submitHypothesis(entry.playerInput)
+        await get().submitHypothesis(entry.playerInput, '重新生成')
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -826,11 +853,12 @@ export const useGameStore = create<StoreState>((set, get) => {
       await operation.regenerate()
     },
 
-    async submitHypothesis(text) {
+    async submitHypothesis(text, tag) {
       await run((session, callbacks) => submitHypothesisController(session, text, callbacks), createAiOperation({
         label: '推理复盘',
         stage: 'reasoning',
-        retry: () => get().submitHypothesis(text),
+        ...(tag ? { tag } : {}),
+        retry: () => get().submitHypothesis(text, tag),
       }))
     },
 
@@ -855,6 +883,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       await run((session, callbacks) => regenerateEpilogueController(session, callbacks), createAiOperation({
         label: '重新生成后日谈',
         stage: 'epilogue',
+        tag: '重新生成',
         retry: () => get().regenerateEpilogue(),
       }))
     },

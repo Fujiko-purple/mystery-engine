@@ -8,6 +8,8 @@ export interface AiOperation {
   id: string
   label: string
   stage: string
+  /** 过程面板短标签（换一批 / 重写开场 / 重新生成）；普通调用缺省。 */
+  tag?: string
   /** 当前分支重试：失败时调用，不新建分支。 */
   retry: () => Promise<void>
   /** 从行动前检查点分叉重生成：成功后旧分支保留。 */
@@ -19,6 +21,7 @@ let operationSeq = 0
 export function createAiOperation(input: {
   label: string
   stage: string
+  tag?: string
   retry: () => Promise<void>
   regenerate?: () => Promise<void>
 }): AiOperation {
@@ -27,6 +30,7 @@ export function createAiOperation(input: {
     id: 'op-' + Date.now().toString(36) + '-' + operationSeq,
     label: input.label,
     stage: input.stage,
+    ...(input.tag ? { tag: input.tag } : {}),
     retry: input.retry,
     regenerate: input.regenerate,
   }
