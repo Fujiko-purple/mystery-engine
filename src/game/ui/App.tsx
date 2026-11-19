@@ -68,7 +68,12 @@ export function App() {
   }, [restoreLatest, loadWallpapers])
 
   useEffect(() => {
-    if (phase === 'ended') setEndingOpen(true)
+    if (phase === 'ended') {
+      setEndingOpen(true)
+      // 结局出现时关掉终局裁决卡：结束后不能再发起或重复确认裁决。
+      setVerdictOpen(false)
+      setReasoningOpen(false)
+    }
     if (phase === 'lobby' || phase === 'scene-select' || phase === 'difficulty-select') setEndingOpen(false)
   }, [phase])
 

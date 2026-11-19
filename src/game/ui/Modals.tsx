@@ -7,6 +7,7 @@ import { renderAiText } from '../../ui/renderText'
 import { buildRunJournal, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
 import { StageTraceDetails, processEntryFromCall } from './ProcessTraceDetails'
 import { CaseRail, BranchTree, SnapshotTimeline } from './TimelineParts'
+import { CardBusy } from './CardBusy'
 import { buildTimelineRows } from './timeline-rows'
 import { buildBranchTree, flattenBranchTree } from './branch-display'
 
@@ -28,17 +29,41 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
   const [selected, setSelected] = useState<string[]>([])
   if (!view) return null
   const evidence = view.discoveredEvidence
+  const ended = !!view.ending || view.phase === 'ended'
   function toggle(id: string) {
     setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
   }
+  /** 关闭即放弃这次主张：不留「重新打开还能直接确认」的半截裁决；生成中不允许关闭。 */
+  function close(): void {
+    if (busy) return
+    if (pending && !ended) cancel()
+    onClose()
+  }
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
-      <div className="border-b border-slate-800 px-5 py-3">
-        <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-amber-200"><Icon name="scale" size={16} />{view.uiTerminology.actionLabel}</h3>
-        <p className="mt-1 text-[11px] text-slate-500">确认后可能被驳回并提高 Risk，不一定直接结束；{view.uiTerminology.targetLabel}与{view.uiTerminology.conclusionLabel}都需要说清楚。</p>
+    <ModalFrame open={open} onClose={close} cardClass="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
+      <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-3">
+        <div className="min-w-0">
+          <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-amber-200"><Icon name="scale" size={16} />{view.uiTerminology.actionLabel}</h3>
+          <p className="mt-1 text-[11px] text-slate-500">确认后可能被驳回并提高 Risk，不一定直接结束；{view.uiTerminology.targetLabel}与{view.uiTerminology.conclusionLabel}都需要说清楚。</p>
+        </div>
+        <button type="button" disabled={busy} onClick={close} className="shrink-0 rounded px-2 py-1 text-xs text-slate-500 transition hover:text-slate-200 disabled:cursor-not-allowed disabled:opacity-40">关闭</button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        {pending ? (
+        {busy ? (
+          <CardBusy
+            label={pending ? '正在裁决…' : '正在整理主张…'}
+            hint="生成中不能关闭；可以打开「过程」查看已发送内容"
+          />
+        ) : ended ? (
+          <div className="space-y-4">
+            <p className="rounded-xl border border-slate-700 bg-slate-950/50 p-4 text-sm leading-6 text-slate-300">
+              本局已经结束，终局裁决不能再发起。关闭这里可以查看结局，或从时间线分支重探。
+            </p>
+            <div className="flex justify-end">
+              <button type="button" onClick={close} className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:text-slate-100">关闭</button>
+            </div>
+          </div>
+        ) : pending ? (
           <div className="space-y-4">
             <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 p-4">
               <div className="text-[10px] font-semibold tracking-[0.18em] text-violet-300">系统理解你的主张为</div>
@@ -72,7 +97,7 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
               )}
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={onClose} className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-400 hover:text-slate-200">取消</button>
+              <button type="button" onClick={close} className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-400 hover:text-slate-200">取消</button>
               <button type="button" disabled={busy || !text.trim()} onClick={() => void prepare(text.trim(), selected)} className="rounded-lg bg-violet-600 px-5 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">{busy ? '正在整理…' : '整理主张'}</button>
             </div>
           </div>
@@ -254,16 +279,18 @@ export function EndingModal({ open, onClose, onTimeline }: { open: boolean; onCl
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl sm:p-8">
-        <div className="mb-2 flex justify-end"><button type="button" onClick={onClose} className="rounded px-2 py-1 text-slate-500 hover:text-slate-300"><Icon name="x" size={14} className="mr-1 inline-block" />关闭</button></div>
+        <div className="mb-2 flex justify-end"><button type="button" disabled={busy} onClick={onClose} className="rounded px-2 py-1 text-slate-500 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"><Icon name="x" size={14} className="mr-1 inline-block" />关闭</button></div>
         <div className={cx('mb-3 text-center', meta.color)}><Icon name={meta.icon} size={50} strokeWidth={1.4} /></div>
         <h2 className={cx('text-center text-2xl font-bold', meta.color)}>{ending.title}</h2>
         <p className="mt-1 text-center text-sm text-slate-500">{meta.desc}</p>
         <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-sm leading-7 text-slate-300">
-          {ending.epilogueText
-            ? renderAiText(ending.epilogueText)
-            : <p className="text-slate-500">后日谈尚未生成。你可以重新生成后日谈，或明确选择使用结局摘要。</p>}
+          {busy
+            ? <CardBusy label="正在写后日谈…" hint="完成后会自动更新这张结局卡" />
+            : ending.epilogueText
+              ? renderAiText(ending.epilogueText)
+              : <p className="text-slate-500">后日谈尚未生成。你可以重新生成后日谈，或明确选择使用结局摘要。</p>}
         </div>
-        {epilogueMissing && (
+        {!busy && epilogueMissing && (
           <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
             <p className="font-medium">后日谈生成失败</p>
             <p className="mt-1 text-xs leading-6 text-amber-200/80">结局已经保留。你可以重新生成后日谈，或直接使用结局摘要结束。</p>
@@ -282,11 +309,11 @@ export function EndingModal({ open, onClose, onTimeline }: { open: boolean; onCl
           <Stat label="证据" value={view.discoveredEvidence.length} />
           <Stat label="漏掉" value={ending.missedEvidenceCount} />
         </div>
-        {failed && !ending.truthRevealedToPlayer && <button type="button" onClick={reveal} className="mt-5 w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20">揭晓完整真相档案</button>}
+        {failed && !ending.truthRevealedToPlayer && <button type="button" disabled={busy} onClick={reveal} className="mt-5 w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20">揭晓完整真相档案</button>}
         {truth && <div className="mt-4 rounded-xl border border-amber-500/25 bg-amber-500/5 p-4"><div className="text-[10px] font-semibold tracking-[0.18em] text-amber-300">完整真相</div><p className="mt-2 text-sm leading-7 text-slate-300">{truth.worldTruth.summary}</p><p className="mt-1 text-xs leading-6 text-slate-500">机制：{truth.worldTruth.coreMechanism}</p><p className="mt-1 text-xs leading-6 text-slate-500">成因：{truth.worldTruth.motiveOrRootCause}</p></div>}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button type="button" onClick={() => { init(); onClose() }} className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"><Icon name="refresh" size={14} className="mr-1 inline-block" />新游戏</button>
-          <button type="button" onClick={() => { onClose(); onTimeline() }} className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-300 hover:border-slate-500 hover:text-slate-100"><Icon name="network" size={14} className="mr-1 inline-block" />从关键回合分支</button>
+          <button type="button" disabled={busy} onClick={() => { init(); onClose() }} className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"><Icon name="refresh" size={14} className="mr-1 inline-block" />新游戏</button>
+          <button type="button" disabled={busy} onClick={() => { onClose(); onTimeline() }} className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-300 hover:border-slate-500 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-50"><Icon name="network" size={14} className="mr-1 inline-block" />从关键回合分支</button>
         </div>
       </div>
     </div>

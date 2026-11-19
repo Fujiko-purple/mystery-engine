@@ -457,8 +457,8 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
           <Icon name="gamepad" size={13} className="text-amber-400/80" />行动
         </span>
         <div className="flex items-center gap-1.5">
-          <DockButton onClick={onReasoning} icon="brain" label="推理" />
-          <DockButton onClick={onVerdict} icon="scale" label={view.uiTerminology.actionLabel} accent />
+          {!ended && <DockButton onClick={onReasoning} icon="brain" label="推理" />}
+          {!ended && <DockButton onClick={onVerdict} icon="scale" label={view.uiTerminology.actionLabel} accent />}
           <DockButton onClick={onTimeline} icon="network" label="时间线" />
           <DockButton onClick={onLog} icon="scroll" label="复盘" />
           {ended && <DockButton onClick={onEnding} icon="trophy" label="查看结局" />}
@@ -507,7 +507,7 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
             onChange={(event) => { setDraft(event.target.value); if (selected) setSelected(null) }}
             onKeyDown={(event) => { if (event.key === 'Enter') submit() }}
             disabled={busy || ended}
-            placeholder="自由行动：描述你想做的事（检查、追问、移动、对峙……）"
+            placeholder={ended ? '本局已结束：可查看结局，或从时间线分支重探' : '自由行动：描述你想做的事（检查、追问、移动、对峙……）'}
             title="常规探索不消耗资源；无据污蔑、威胁、破坏现场才会提高警戒"
             className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-[12px] text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-500 disabled:opacity-50"
           />

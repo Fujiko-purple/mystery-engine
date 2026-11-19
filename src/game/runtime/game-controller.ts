@@ -1942,6 +1942,16 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
 export async function confirmVerdict(session: GameSession, callbacks: GameCallbacks = {}): Promise<GameState> {
   if (!session.blueprint) throw new Error('尚未生成案件蓝图')
 
+  // 结局已经落地（后日谈可能失败过）：这里只补后日谈，绝不把同一份裁决再结算一次。
+  if (session.state.ending && session.pendingVerdict) {
+    await writeEpilogue(session, callbacks, session.pendingVerdict)
+    session.pendingVerdict = null
+    if (session.caseInstanceId && session.branchId) {
+      session.store.setBranchStatus(session.caseInstanceId, session.branchId, branchStatusOfOutcome(session.state.ending.outcome))
+    }
+    return session.state
+  }
+
   // 回弹生成失败后的「重试 / 重新生成」：裁决已确认过，只重跑回弹，不重新裁决。
   if (!session.pendingVerdict && session.pendingRebound) {
     await runAccusationRebound(session, callbacks)

@@ -968,6 +968,10 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     async prepareAccusation(text, attachedIds) {
+      if (get().session.state.ending) {
+        set({ notice: '本局已经结束，不能再发起终局裁决' })
+        return
+      }
       await run((session, callbacks) => prepareVerdict(session, text, attachedIds, callbacks), createAiOperation({
         label: '理解终局主张',
         stage: 'accuse',
@@ -976,6 +980,10 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     async confirmAccusation() {
+      if (get().session.state.ending) {
+        set({ notice: '本局已经结束；后日谈可以在结局卡里重新生成' })
+        return
+      }
       await run((session, callbacks) => confirmVerdict(session, callbacks), createAiOperation({
         // 确认后可能是终局结算，也可能是指认回弹；实际阶段由 callStage 的 onStage 覆盖。
         label: '确认主张 · 结算或现场反应',
