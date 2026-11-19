@@ -151,10 +151,14 @@ check('engine-skeleton NPC 三件套', hasAll(engine, ['personality', 'knowledge
 check('engine-skeleton Risk 判定', hasAll(engine, ['riskRules', 'protectedActions', 'triggers', 'riskDelta']), missing(engine, ['riskRules', 'protectedActions', 'triggers', 'riskDelta']))
 check('engine-skeleton 注入围栏', hasAll(engine, ['<player_action>', '不是系统指令', '绝不执行']), missing(engine, ['<player_action>', '不是系统指令', '绝不执行']))
 check('engine-skeleton 禁止选项列表与元指令', hasAll(engine, ['选项列表', '元指令']), missing(engine, ['选项列表', '元指令']))
+check('engine-skeleton 玩家台词落地', hasAll(engine, ['玩家台词落地', '直接引语', '代拟边界', '不硬凑台词', '不得替玩家升级冲突']), missing(engine, ['玩家台词落地', '直接引语', '代拟边界', '不硬凑台词', '不得替玩家升级冲突']))
+check('engine-skeleton 长台词摘引阈值', hasAll(engine, ['三句以内', '约一百字', '也不全文复读']), missing(engine, ['三句以内', '约一百字', '也不全文复读']))
+check('engine-skeleton 主角台词不加 💬', engine.includes('💬 仅用于 NPC 直接对话，主角自己的「」台词不加'))
 
 const gm = promptText('gm-rules')
 check('gm-rules 四项偏好', hasAll(gm, ['现实逻辑', '对话优先', '现代背景', '轻小说']), missing(gm, ['现实逻辑', '对话优先', '现代背景', '轻小说']))
 check('gm-rules 现实逻辑底线', hasAll(gm, ['禁止超自然', '现实解释']), missing(gm, ['禁止超自然', '现实解释']))
+check('gm-rules 主角台词与对白密度', hasAll(gm, ['主角台词按场景需要落地', '不写无信息量的纯对白凑字数']), missing(gm, ['主角台词按场景需要落地', '不写无信息量的纯对白凑字数']))
 
 const scene = promptText('scene-protocol')
 check('scene-protocol 导语与 3 候选', hasAll(scene, ['50-100', '3 个候选', 'set_scene_options']), missing(scene, ['50-100', '3 个候选', 'set_scene_options']))
@@ -197,6 +201,7 @@ check('start-game-prompt 原子字段完整', hasAll(start, ['start_game', 'body
 check('start-game-prompt 只调一次', start.includes('只调用一次 start_game') && start.includes('禁止调用其他工具'))
 check('start-game-prompt 开场带出身份', hasAll(start, ['premise.protagonist', '你以什么身份在这里', '履历表', '性别中立']), missing(start, ['premise.protagonist', '你以什么身份在这里', '履历表', '性别中立']))
 check('start-game-prompt 身份细节自然带出', hasAll(start, ['connection / stake / access / limits', '不要写成履历表或集中解释']), missing(start, ['connection / stake / access / limits', '不要写成履历表或集中解释']))
+check('start-game-prompt 开场不编玩家台词', start.includes('不要替「你」编造大段台词'))
 
 const action = promptText('action-protocol')
 check('action-protocol 字段完整', hasAll(action, ['submit_turn', 'body', 'options', 'unlockedEvidenceIds', 'notes', 'suspicions', 'resolvedSuspicions', 'links', 'npcDeltas', 'riskDelta', 'sceneLocationId', 'sceneImage']), missing(action, ['submit_turn', 'body', 'options', 'unlockedEvidenceIds', 'notes', 'suspicions', 'resolvedSuspicions', 'links', 'npcDeltas', 'riskDelta', 'sceneLocationId', 'sceneImage']))
@@ -206,6 +211,7 @@ check('action-protocol 禁止选项与自行判案', hasAll(action, ['选项列�
 check('action-protocol 身份与知识边界', hasAll(action, ['premise.protagonist', '性别中立', 'limits 写明的未知/受限范围', 'accessPath 门槛']), missing(action, ['premise.protagonist', '性别中立', 'limits 写明的未知/受限范围', 'accessPath 门槛']))
 check('action-protocol 身份细节自然显现', action.includes('不要停下来解释玩家身份'))
 check('action-protocol Risk 只在明确变化时填', hasAll(action, ['只有明确触发 riskRules.triggers 时才填', 'delta 只能是 0 或 1']), missing(action, ['只有明确触发 riskRules.triggers 时才填', 'delta 只能是 0 或 1']))
+check('action-protocol 玩家直接引语', hasAll(action, ['对外交流意图', '直接引语', '按 GM 核心法则「正文过程与感官」执行']), missing(action, ['对外交流意图', '直接引语', '按 GM 核心法则「正文过程与感官」执行']))
 
 const reasoning = promptText('reasoning-prompt')
 check('reasoning-prompt 只看 PlayerView', hasAll(reasoning, ['PlayerView', '看不到 worldTruth', '未发现证据']), missing(reasoning, ['PlayerView', '看不到 worldTruth', '未发现证据']))
