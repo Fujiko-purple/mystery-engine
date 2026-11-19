@@ -31,7 +31,19 @@ function fixtureBlueprint(): CaseBlueprint {
     caseName: '雨夜旧书店',
     scale: 'standard',
     uiTerminology: { actionLabel: '揭晓谜底', targetLabel: '核心症结', conclusionLabel: '真实经过' },
-    premise: { sceneName: '旧书店', sceneDesc: '雨夜,一本旧书里夹着陌生人的车票。', openingHook: '车票为什么在这里?', initialLocationId: 'loc-1' },
+    premise: {
+      sceneName: '旧书店',
+      sceneDesc: '雨夜,一本旧书里夹着陌生人的车票。',
+      openingHook: '车票为什么在这里?',
+      initialLocationId: 'loc-1',
+      protagonist: {
+        role: '受托整理旧书的临时店员',
+        connection: '店主是介绍你来做临时工的老邻居',
+        stake: '你想弄清这张车票为什么会被夹进店里要卖的书',
+        access: '店主允许你整理柜台与借书登记',
+        limits: '你不知道最近一周谁值过夜班',
+      },
+    },
     worldTruth: {
       summary: '店主把借书登记写错了一行,车票是常客落下的。',
       coreMechanism: '借书登记错行,导致书与车票被误认。',
@@ -62,13 +74,16 @@ function fixtureBlueprint(): CaseBlueprint {
 }
 
 const bp = fixtureBlueprint()
+const playerHook = '你以受托整理旧书的临时店员身份进店盘点。'
 const scenes = [
-  { caseName: '雨夜旧书店', sceneName: '旧书店', sceneDesc: '雨夜,一本旧书里夹着陌生人的车票。', genreHint: '悬疑' },
-  { caseName: '午后的猫', sceneName: '社团教室', sceneDesc: '放学后,教室里的猫粮少了一半。', genreHint: '日常' },
-  { caseName: '最后一班车', sceneName: '公交总站', sceneDesc: '末班车回站时,座位上多了一只湿透的箱子。', genreHint: '犯罪' },
+  { caseName: '雨夜旧书店', sceneName: '旧书店', sceneDesc: '雨夜,一本旧书里夹着陌生人的车票。', genreHint: '悬疑', playerHook },
+  { caseName: '午后的猫', sceneName: '社团教室', sceneDesc: '放学后,教室里的猫粮少了一半。', genreHint: '日常', playerHook: '你是留下来补值日的学生，发现教室后门没锁。' },
+  { caseName: '最后一班车', sceneName: '公交总站', sceneDesc: '末班车回站时,座位上多了一只湿透的箱子。', genreHint: '犯罪', playerHook: '你是负责清点失物的夜班站务员。' },
 ]
+let truthUserMessage = ''
+let reviewSystem = ''
 
-__setChatTransportForTest(async (_messages, _tools, opts) => {
+__setChatTransportForTest(async (messages, _tools, opts) => {
   const raw = (name: string, args: Record<string, unknown>) => ({
     content: null, reasoning: null, toolCalls: [{ id: 'call-' + name, name, args, raw: { id: 'call-' + name, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } } }],
   })
@@ -76,9 +91,11 @@ __setChatTransportForTest(async (_messages, _tools, opts) => {
     case 'scene_generate':
       return raw('set_scene_options', { intro: '三份卷宗在雨声里等你翻开。', options: scenes })
     case 'truth_generate':
+      truthUserMessage = String(messages.find((item) => item.role === 'user')?.content ?? '')
       return raw('save_case_outline', JSON.parse(JSON.stringify(bp)))
     case 'truth_review':
       // 故意用 Markdown 加粗 + 全角冒号，验证解析器归一化。
+      reviewSystem = String(messages.find((item) => item.role === 'system')?.content ?? '')
       return { content: '**审查结论**：PASS\n**修改意见**：', reasoning: null, toolCalls: [] }
     case 'opening':
       return raw('start_game', {
@@ -117,9 +134,13 @@ check('场景为 3 个', sceneState.sceneOptions.length === 3)
 chooseScene(session, 0)
 check('选场景进入 difficulty-select', session.state.phase === 'difficulty-select')
 check('选中案件名', session.selectedCaseName === '雨夜旧书店')
+check('选中场景保存玩家入口', session.selectedPlayerHook === playerHook)
 
 await chooseDifficulty(session, '标准')
 check('蓝图生成', session.blueprint?.caseName === '雨夜旧书店')
+check('生成真相注入玩家入口', truthUserMessage.includes('玩家入口（playerHook）：' + playerHook))
+check('蓝图保留玩家身份', session.blueprint?.premise.protagonist?.role === '受托整理旧书的临时店员')
+check('审查提示词注入玩家入口', reviewSystem.includes('玩家入口（playerHook）：' + playerHook))
 check('开局进入 playing', session.state.phase === 'playing')
 check('开局 risk=0', session.state.risk === 0)
 check('开局 maxRisk=3', session.state.maxRisk === 3)
@@ -131,6 +152,8 @@ const view0 = playerView(session)!
 check('PlayerView 有案件名', view0.caseName === '雨夜旧书店')
 check('PlayerView 无 secret', !JSON.stringify(view0).includes('登记写错行'))
 check('PlayerView 有 risk', view0.risk === 0 && view0.maxRisk === 3)
+check('PlayerView 带玩家身份', view0.premise.protagonist?.role === '受托整理旧书的临时店员')
+check('PlayerView 身份含知识边界', view0.premise.protagonist?.limits === '你不知道最近一周谁值过夜班')
 
 const turnState = await act(session, '检查柜台下的借书登记')
 check('回合进入 turnCount=1', turnState.turnCount === 1)
@@ -309,6 +332,39 @@ check('取消信号传入模型调用', cancelSignalSeen)
 check('取消错误可读', cancelError.includes('已取消'))
 check('取消后 state 不变', JSON.stringify(branched.state) === stateBeforeCancel)
 check('取消后 transcript 不变', branched.transcript.length === transcriptBeforeCancel)
+
+// 场景入口只提醒、不阻塞：过长或含剧透词时把 warning 交给过程面板。
+{
+  const warningSession = newGameSession()
+  const reports: Array<{ label: string; ok: boolean; warnings?: string[] }> = []
+  __setChatTransportForTest(async (_messages, _tools, opts) => {
+    if (opts.stage !== 'scene_generate') return { content: 'ok', reasoning: null, toolCalls: [] }
+    const args = {
+      intro: '三份卷宗。',
+      options: [
+        { caseName: '长入口', sceneName: '门厅', sceneDesc: '雨夜门厅。', genreHint: '悬疑', playerHook: '你' + '很'.repeat(90) + '。' },
+        { caseName: '剧透入口', sceneName: '书房', sceneDesc: '灯下的书房。', genreHint: '悬疑', playerHook: '你是来帮忙的，其实你是凶手安排的。' },
+        { caseName: '正常入口', sceneName: '走廊', sceneDesc: '安静的走廊。', genreHint: '日常', playerHook: '你是临时来替班的门房。' },
+      ],
+    }
+    return {
+      content: null,
+      reasoning: null,
+      toolCalls: [{
+        id: 'scene-warn',
+        name: 'set_scene_options',
+        args,
+        raw: { id: 'scene-warn', type: 'function' as const, function: { name: 'set_scene_options', arguments: JSON.stringify(args) } },
+      }],
+    }
+  })
+  await requestSceneOptions(warningSession, {
+    onValidation: (report) => reports.push({ label: report.label, ok: report.ok, warnings: report.warnings }),
+  })
+  const hookReport = reports.find((item) => item.label === '场景候选玩家入口')
+  check('过长入口只警告不失败', hookReport?.ok === true && (hookReport?.warnings ?? []).some((w) => w.includes('建议 10-80')))
+  check('剧透入口只警告不失败', (hookReport?.warnings ?? []).some((w) => w.includes('可能剧透')))
+}
 
 __setChatTransportForTest(null)
 console.log('\n========== 结果 ==========')

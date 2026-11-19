@@ -12,6 +12,15 @@
 - caseType 按故事形态自选：murder、mystery、daily。daily 允许无犯罪、无死者、无反派；0 NPC 也合法。
 - 不要为了套凶案模板硬加死者、凶手或动机。
 
+### 玩家身份（premise.protagonist，必填）
+
+- role、connection、stake、access、limits 五个字段都要写实：公开身份、与案件/核心人物的关系、为什么必须查下去、凭什么能调查、明确不知道什么。
+- 必须承接玩家消息里的「玩家入口（playerHook）」：同一身份、同一介入理由；不得另起身份，也不得静默丢弃场景 hook。
+- 玩家是参与调查的主要人物，不是凶手、不是共犯、不是死者；不要用「玩家其实是凶手」制造反转。
+- 不写玩家姓名，不写固定性别；NPC 对玩家的称呼必须性别中立（身份词、「你」、「这位」）。
+- limits 必须真实限制玩家，不是装饰句；身份不得剧透真凶、手法、动机或最终反转。
+- 0 NPC 案件也必须给玩家一个调查入口（如审计员、代班店员、受托人、记录核对者）。
+
 ## 2. 完整 CaseBlueprint 契约
 
 字段名必须逐字一致，值仅为类型示意：
@@ -31,6 +40,13 @@
         "sceneDesc": "...",
         "openingHook": "...",
         "initialLocationId": "loc-1",
+        "protagonist": {
+          "role": "公开身份（第三人称短语，不写姓名/性别）",
+          "connection": "与案件或核心人物的关系",
+          "stake": "为什么必须把这件事查下去",
+          "access": "凭什么能进入现场、询问人物、翻看记录",
+          "limits": "明确不知道什么（知识边界，防全知）"
+        },
         "caseName": "...（可选，与顶层一致）"
       },
       "worldTruth": {
@@ -115,7 +131,7 @@
 
 ## 3. 零剧透红线
 
-- caseName、premise.sceneName、premise.sceneDesc、premise.openingHook、locations[].name、locations[].publicDesc、npcs[].name、npcs[].publicIdentity、keyEvidence.title（数组元素写作 keyEvidence[].title）是玩家可见字段，绝对零剧透。
+- caseName、premise.sceneName、premise.sceneDesc、premise.openingHook、premise.protagonist.role/connection/stake/access/limits、locations[].name、locations[].publicDesc、npcs[].name、npcs[].publicIdentity、keyEvidence.title（数组元素写作 keyEvidence[].title）是玩家可见字段，绝对零剧透。
 - 这些字段不得写出真凶身份、作案定性、作案手法、动机、最终反转或「凶手」「死者」「毒杀」「伪造」等定性词。
 - 证据标题只写可观察现象，不写结论：写「杯底干涸的茶渍」，不写「凶手留下的茶渍」。
 - worldTruth、pointsTo、secret、hiddenDetails、verdictSpec 只给导演/叙事与审查、裁判，不得复制进玩家可见字段。

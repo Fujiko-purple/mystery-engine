@@ -15,6 +15,7 @@ import type { CaseBlueprint } from '../src/game/domain/blueprint'
 import {
   RISK_MAX_BY_DIFFICULTY,
   defaultUiTerminology,
+  hasProtagonistContent,
   isCaseType,
   isRiskInBand,
   maxRiskForDifficulty,
@@ -404,6 +405,11 @@ function main(): void {
   check('投影保留 NPC 四态之一', player.npcs[0].attitude === 'hostile')
   check('投影不把未接触 NPC 计入', player.npcs.every((npc) => npc.id !== 'npc-2'))
 
+  console.log('\n── 8b. 玩家身份兜底 ──')
+  check('身份任一字段有内容即可展示', hasProtagonistContent({ role: '鉴定人' }))
+  check('身份全空不展示', !hasProtagonistContent({ role: '  ', connection: '' }))
+  check('身份缺失不展示', !hasProtagonistContent(undefined))
+
   console.log('\n── 9. 旧档迁移：CaseTruth + GameState ──')
   const legacy = {
     state: {
@@ -467,6 +473,8 @@ function main(): void {
   check('旧疑点保留', migrated.state.suspicions.length === 1 && migrated.state.suspicions[0].resolved === false)
   check('迁移结果可 JSON 序列化', json(JSON.parse(json(migrated.state))) === json(migrated.state))
   check('迁移 warnings 是可读数组', Array.isArray(migrated.warnings) && migrated.warnings.length > 0)
+  check('旧档迁移不补写玩家身份', !('protagonist' in migrated.blueprint.premise))
+  check('旧档 PlayerView 不伪造身份', !('protagonist' in toPlayerView({ blueprint: migrated.blueprint, state: migrated.state }).premise))
 
   console.log('\n── 10. 迁移容错 / 边界 ──')
   const nullMigration = migrateCase(null)

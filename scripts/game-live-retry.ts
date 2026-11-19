@@ -11,6 +11,7 @@ const scenes = (count: number) => Array.from({ length: count }, (_, index) => ({
   sceneName: '场景' + (index + 1),
   sceneDesc: '周日下午的旧活动室里，桌上多出一件不该出现的东西。',
   genreHint: '日常轻推理',
+  playerHook: '你是来活动室补做登记的志愿者。',
 }))
 
 let calls = 0
@@ -85,6 +86,7 @@ try {
   await sleep(500)
   await browser.shoot(join(outDir, '02-after-retry.png'))
   const ok = await browser.evaluate<boolean>('document.body.innerText.includes("选择一份卷宗")')
+  const sceneHookVisible = await browser.evaluate<boolean>('document.body.innerText.includes("你将扮演")')
 
   // 换一批：同样在内容区显示进度卡，不再出现顶部横条。
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "换一批"); if (!b) return false; b.click(); return true })()')
@@ -111,8 +113,8 @@ try {
   await sleep(200)
   await browser.shoot(join(outDir, '03-separated-items.png'))
 
-  console.log(JSON.stringify({ ok, calls, hasRetry, runningRequestVisible, lobbySpinner, rerollCard, separateItems, collapsed, nodeCollapses, shots: outDir }, null, 2))
-  if (!ok || !runningRequestVisible || !lobbySpinner || !rerollCard || !separateItems || !collapsed || !nodeCollapses) process.exit(1)
+  console.log(JSON.stringify({ ok, sceneHookVisible, calls, hasRetry, runningRequestVisible, lobbySpinner, rerollCard, separateItems, collapsed, nodeCollapses, shots: outDir }, null, 2))
+  if (!ok || !sceneHookVisible || !runningRequestVisible || !lobbySpinner || !rerollCard || !separateItems || !collapsed || !nodeCollapses) process.exit(1)
 } finally {
   await browser.close()
   await new Promise<void>((resolve) => upstream.close(() => resolve()))

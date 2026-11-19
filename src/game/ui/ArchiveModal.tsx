@@ -3,19 +3,10 @@ import { useGameStore } from '../store'
 import { ModalFrame } from '../../ui/ModalFrame'
 import { Icon } from '../../ui/Icon'
 import { ConfirmDialog } from './ConfirmDialog'
-import { shortBranchId } from './branch-display'
+import { branchDisplayLabel, branchStatusLabel, shortBranchId } from './branch-display'
+import { stepLabel } from './step-display'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 
-const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '调查中断', abandoned: '已放弃' }
-const STEP_LABEL: Record<string, string> = {
-  scene_select: '选场景',
-  truth_locked: '真相锁定',
-  opening: '开场',
-  action: '行动',
-  reasoning: '推理',
-  accuse: '裁决',
-  epilogue: '后日谈',
-}
 
 export function ArchiveModal({ open, onClose, onTimeline }: { open: boolean; onClose: () => void; onTimeline?: () => void }) {
   const session = useGameStore((s) => s.session)
@@ -90,7 +81,11 @@ export function ArchiveModal({ open, onClose, onTimeline }: { open: boolean; onC
                 </div>
                 {expanded && (
                   <div className="mt-2 space-y-1.5 border-t border-slate-800/70 pt-2">
-                    {branches.map((branch, index) => {
+                    {branches.map((branch) => {
+                      const parentTitle = branch.parentBranchId
+                        ? branches.find((parent) => parent.branchId === branch.parentBranchId)?.title
+                        : undefined
+                      const branchLabel = branchDisplayLabel(branch.title, parentTitle, item.caseName)
                       const checkpointList = session.store.getCheckpoints(item.caseInstanceId, branch.branchId)
                       const checkpoints = checkpointList.length
                       const last = checkpointList[checkpointList.length - 1]
@@ -112,13 +107,13 @@ export function ArchiveModal({ open, onClose, onTimeline }: { open: boolean; onC
                             ) : (
                               <div className="flex items-center gap-1.5 text-[11px] text-slate-300">
                                 {active && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
-                                <span className="truncate">{branch.title || (index === 0 ? '原始分支' : '分支 ' + (index + 1))}</span>
+                                <span className="truncate">{branchLabel}</span>
                                 {active && <span className="text-[9px] text-emerald-300">当前</span>}
                               </div>
                             )}
                             <div className="mt-0.5 text-[9px] text-slate-600">
-                              {BRANCH_STATUS_LABEL[branch.status] ?? branch.status} · {checkpoints} 个快照 · {branch.forkFromTurnId ? '从历史节点分支' : branch.parentBranchId ? '从开场前分支' : '根分支'} · <span className="font-mono text-slate-500" title={branch.branchId}>{shortBranchId(branch.branchId)}</span>
-                              <span className="ml-1 text-slate-500">{last ? '最后：' + (STEP_LABEL[last.stepType] ?? last.stepType) + ' · 第' + last.turnNumber + '回合' : '尚无快照'}</span>
+                              {branchStatusLabel(branch.status)} · {checkpoints} 个快照 · {branch.forkFromTurnId ? '从历史节点分支' : branch.parentBranchId ? '从开场前分支' : '根分支'} · <span className="font-mono text-slate-500" title={branch.branchId}>{shortBranchId(branch.branchId)}</span>
+                              <span className="ml-1 text-slate-500">{last ? '最后：' + stepLabel(last.stepType) + ' · 第' + last.turnNumber + '回合' : '尚无快照'}</span>
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5">

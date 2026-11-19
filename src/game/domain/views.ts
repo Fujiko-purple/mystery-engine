@@ -13,6 +13,7 @@ import type {
   KeyEvidence,
   Location,
   NpcDefinition,
+  Protagonist,
   RiskRules,
   UITerminology,
   VerdictSpec,
@@ -111,6 +112,8 @@ export interface PlayerView {
     sceneName: string
     sceneDesc: string
     openingHook: string
+    /** 玩家身份（旧案件可能缺失） */
+    protagonist?: Protagonist
   }
   currentLocationId: string | null
   /** 当前地点 + 已去地点（只含 publicDesc） */
@@ -148,6 +151,8 @@ export interface NarratorStaticView {
     sceneDesc: string
     openingHook: string
     initialLocationId: string
+    /** 玩家身份：NPC 称呼、态度与知识边界的唯一依据（旧案件可能缺失） */
+    protagonist?: Protagonist
   }
   worldTruth: WorldTruth
   locations: Location[]

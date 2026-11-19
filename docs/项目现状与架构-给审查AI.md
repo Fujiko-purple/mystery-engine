@@ -295,7 +295,7 @@ lobby
   - 结构、引用、地点连通、accessPath 可达、validProofPaths、minEvidenceFloor。
   - 零剧透词警告。
   - maxRisk 必须在难度风险带内。
-- 审查：system = truth-review，user 固定「请按七条契约审查」，不开放工具，只允许两行 PASS/FAIL + 修改意见。
+- 审查：system = truth-review，user 固定「请按八条契约审查」，不开放工具，只允许两行 PASS/FAIL + 修改意见。
 - 修正：system = truth-revise，user 固定「请提交完整修正版蓝图」，只允许 save_case_outline；最多 2 次修正（共 3 次审查）。
 - 通过后创建 CaseInstance、冻结 RunManifest，再进入 opening；不会用坏蓝图强行开局。
 
@@ -398,7 +398,7 @@ lobby
 | gm-rules | system | 现实逻辑、对话优先、轻小说文风、人物尺度 |
 | scene-protocol | scene_generate | 3 个场景候选 + 约束使用规则 |
 | truth-protocol | truth_generate | 完整 CaseBlueprint 生成契约 |
-| truth-review | truth_review | 七条契约独立审查 |
+| truth-review | truth_review | 八条契约独立审查 |
 | truth-revise | truth_revise | 按审查意见定向修正 |
 | start-game-prompt | opening | 原子开场 |
 | action-protocol | turn | 行动回合原子提交 |
@@ -423,9 +423,9 @@ content/prompts/<promptId>/
 | 阶段 | system | history | user | 工具 |
 |---|---|---|---|---|
 | scene_generate | scene-protocol | 无 | 历史案件标签 + 约束计划 + 已丢弃候选 | set_scene_options |
-| truth_generate | truth-protocol（变量填 difficulty/riskBand/tropeHistory） | 无 | 玩家选择 + 硬提醒 | save_case_outline |
-| truth_review | truth-review（变量填 blueprintJson/tropeHistory/riskBand） | 无 | 固定「请按七条契约审查」 | 无 |
-| truth_revise | truth-revise（变量填 blueprintJson/reviewAdvice/riskBand） | 无 | 固定「请提交完整修正版蓝图」 | save_case_outline |
+| truth_generate | truth-protocol（变量填 difficulty/riskBand/tropeHistory） | 无 | 玩家选择（含 playerHook）+ 硬提醒 | save_case_outline |
+| truth_review | truth-review（变量填 blueprintJson/playerHook/tropeHistory/riskBand） | 无 | 固定「请按八条契约审查」 | 无 |
+| truth_revise | truth-revise（变量填 blueprintJson/playerHook/reviewAdvice/riskBand） | 无 | 固定「请提交完整修正版蓝图」 | save_case_outline |
 | opening | engine-skeleton + gm-rules + renderNarratorStatic | 无 | start-game-prompt（变量填 caseName/sceneDesc/difficulty） | start_game |
 | turn | engine-skeleton + gm-rules + action-protocol + renderNarratorStatic | 玩家原文→AI 正文成对 | renderNarratorTurn + player_action 围栏 + 极短协议 | submit_turn |
 | reasoning | reasoning-prompt 文件（常量仅兜底） | 无 | PlayerView 渲染 + player_hypothesis 围栏 + 极短协议 | feedback_mind_palace |

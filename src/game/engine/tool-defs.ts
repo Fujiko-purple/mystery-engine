@@ -115,6 +115,18 @@ const worldTruthSchema = objectSchema(
   ['summary', 'coreMechanism', 'motiveOrRootCause', 'timeline'],
 )
 
+const protagonistSchema = objectSchema(
+  '玩家身份：唯一权威入口，必须承接玩家选择的 playerHook；不写姓名、不写固定性别、不剧透',
+  {
+    role: stringSchema('公开身份（第三人称短语，例如「受托随车清点藏品的鉴定人」）', { minLength: 1 }),
+    connection: stringSchema('与案件或核心人物的关系', { minLength: 1 }),
+    stake: stringSchema('为什么必须把这件事查下去（介入理由）', { minLength: 1 }),
+    access: stringSchema('凭什么能进入现场、询问人物、翻看记录', { minLength: 1 }),
+    limits: stringSchema('明确不知道什么（知识边界，防止玩家全知）', { minLength: 1 }),
+  },
+  ['role', 'connection', 'stake', 'access', 'limits'],
+)
+
 const premiseSchema = objectSchema(
   '玩家可见起点；Reviewer 必须确认绝对无剧透',
   {
@@ -122,9 +134,10 @@ const premiseSchema = objectSchema(
     sceneDesc: stringSchema('初始场景描述', { minLength: 1 }),
     openingHook: stringSchema('开场悬念引子', { minLength: 1 }),
     initialLocationId: stringSchema('初始地点 ID', { minLength: 1 }),
+    protagonist: protagonistSchema,
     caseName: stringSchema('与顶层 caseName 同步的冗余字段（可选）'),
   },
-  ['sceneName', 'sceneDesc', 'openingHook', 'initialLocationId'],
+  ['sceneName', 'sceneDesc', 'openingHook', 'initialLocationId', 'protagonist'],
 )
 
 const locationSchema = objectSchema(
@@ -391,8 +404,9 @@ const setSceneOptionsTool: GameToolDef = {
               sceneName: stringSchema('场景名', { minLength: 1 }),
               sceneDesc: stringSchema('场景描述', { minLength: 1 }),
               genreHint: stringSchema('题材提示', { minLength: 1 }),
+              playerHook: stringSchema('玩家入口：一句话说明玩家以什么身份、为什么在这个现场（零剧透、不写姓名/性别）', { minLength: 1 }),
             },
-            ['caseName', 'sceneName', 'sceneDesc', 'genreHint'],
+            ['caseName', 'sceneName', 'sceneDesc', 'genreHint', 'playerHook'],
           ),
           '必须恰好 3 个场景候选',
           { minItems: 3, maxItems: 3 },

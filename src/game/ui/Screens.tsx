@@ -13,7 +13,7 @@ const SCENE_STEPS: GenerationStep[] = [
 
 const CASE_STEPS: GenerationStep[] = [
   { stage: 'truth_generate', label: '生成案件真相', hint: '模型提交完整蓝图，程序先做结构校验。' },
-  { stage: 'truth_review', label: '审查真相', hint: '独立审查七条契约；不通过就带着意见重写。' },
+  { stage: 'truth_review', label: '审查真相', hint: '独立审查八条契约（含玩家身份）；不通过就带着意见重写。' },
   { stage: 'truth_revise', label: '修正真相', optional: true, hint: '只有审查未通过时才出现。' },
   { stage: 'opening', label: '写开场', hint: '蓝图锁定后生成第一幕。' },
 ]
@@ -138,6 +138,12 @@ export function SceneSelect({ onProcess }: { onProcess?: () => void }) {
             <h2 className="text-lg font-semibold text-amber-100">{option.caseName}</h2>
             <p className="mt-1 text-xs text-slate-500">{option.sceneName}</p>
             <p className="mt-4 flex-1 text-sm leading-7 text-slate-400">{option.sceneDesc}</p>
+            {option.playerHook && (
+              <div className="mt-3 rounded-lg border border-amber-400/15 bg-amber-400/5 px-2.5 py-2">
+                <div className="text-[9px] tracking-[0.18em] text-amber-300/70">你将扮演</div>
+                <p className="mt-1 text-[11px] leading-5 text-amber-100/80">{option.playerHook}</p>
+              </div>
+            )}
             <span className="mt-5 inline-flex items-center gap-1 text-xs text-violet-300 transition group-hover:text-amber-200">翻开卷宗 <Icon name="arrow-right" size={12} /></span>
           </button>
         ))}

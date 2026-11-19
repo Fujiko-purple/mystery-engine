@@ -14,19 +14,21 @@
  * - L3 JudgeView        worldTruth + verdictSpec + 已发现证据 + 玩家主张，绝不含 transcript。
  */
 
-import type {
-  AccessPath,
-  CaseBlueprint,
-  CharacterPersonality,
-  KeyEvidence,
-  Location,
-  NpcDefinition,
-  PressureRule,
-  RiskRules,
-  UITerminology,
-  VerdictProofPath,
-  VerdictSpec,
-  WorldTruth,
+import {
+  hasProtagonistContent,
+  type AccessPath,
+  type CaseBlueprint,
+  type CharacterPersonality,
+  type KeyEvidence,
+  type Location,
+  type NpcDefinition,
+  type PressureRule,
+  type Protagonist,
+  type RiskRules,
+  type UITerminology,
+  type VerdictProofPath,
+  type VerdictSpec,
+  type WorldTruth,
 } from '../domain/blueprint'
 import type { ProjectionSource } from '../domain/checkpoint'
 import type {
@@ -60,6 +62,19 @@ import type {
 
 function mapStringArray(values: readonly string[] | undefined): string[] {
   return Array.isArray(values) ? values.map((item) => String(item)) : []
+}
+
+/** 玩家身份：旧档缺失或全空时返回 undefined，UI 才能区分「未记录」与「已记录」。 */
+function mapProtagonist(value: Protagonist | undefined): Protagonist | undefined {
+  if (!value) return undefined
+  const mapped: Protagonist = {
+    role: String(value.role ?? ''),
+    connection: String(value.connection ?? ''),
+    stake: String(value.stake ?? ''),
+    access: String(value.access ?? ''),
+    limits: String(value.limits ?? ''),
+  }
+  return hasProtagonistContent(mapped) ? mapped : undefined
 }
 
 function mapUiTerminology(value: UITerminology): UITerminology {
@@ -304,17 +319,21 @@ export function toPlayerView(source: ProjectionSource): PlayerView {
 
   const maxRisk = Number.isFinite(state.maxRisk) ? Math.max(0, Math.trunc(state.maxRisk)) : blueprint.riskRules.maxRisk
 
+  const premise: PlayerView['premise'] = {
+    sceneName: String(blueprint.premise.sceneName),
+    sceneDesc: String(blueprint.premise.sceneDesc),
+    openingHook: String(blueprint.premise.openingHook),
+  }
+  const protagonist = mapProtagonist(blueprint.premise.protagonist)
+  if (protagonist) premise.protagonist = protagonist
+
   return {
     caseName: String(blueprint.caseName),
     caseType: blueprint.caseType,
     difficulty: state.difficulty ?? null,
     phase: state.phase,
     uiTerminology: mapUiTerminology(blueprint.uiTerminology),
-    premise: {
-      sceneName: String(blueprint.premise.sceneName),
-      sceneDesc: String(blueprint.premise.sceneDesc),
-      openingHook: String(blueprint.premise.openingHook),
-    },
+    premise,
     currentLocationId: state.currentLocationId,
     locations,
     npcs,
@@ -345,15 +364,18 @@ export function toPlayerView(source: ProjectionSource): PlayerView {
  * 显式排除 verdictSpec / tropeFingerprint / 历史 options / tool JSON。
  */
 export function toNarratorStaticView(blueprint: CaseBlueprint): NarratorStaticView {
+  const premise: NarratorStaticView['premise'] = {
+    sceneName: String(blueprint.premise.sceneName),
+    sceneDesc: String(blueprint.premise.sceneDesc),
+    openingHook: String(blueprint.premise.openingHook),
+    initialLocationId: String(blueprint.premise.initialLocationId),
+  }
+  const protagonist = mapProtagonist(blueprint.premise.protagonist)
+  if (protagonist) premise.protagonist = protagonist
   const view: NarratorStaticView = {
     caseName: String(blueprint.caseName),
     caseType: blueprint.caseType,
-    premise: {
-      sceneName: String(blueprint.premise.sceneName),
-      sceneDesc: String(blueprint.premise.sceneDesc),
-      openingHook: String(blueprint.premise.openingHook),
-      initialLocationId: String(blueprint.premise.initialLocationId),
-    },
+    premise,
     worldTruth: mapWorldTruth(blueprint.worldTruth),
     locations: Array.isArray(blueprint.locations) ? blueprint.locations.map(mapLocation) : [],
     npcs: Array.isArray(blueprint.npcs) ? blueprint.npcs.map(mapNpc) : [],

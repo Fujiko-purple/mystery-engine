@@ -83,15 +83,15 @@ const PROMPT_META: readonly PromptMeta[] = [
     id: 'truth-review',
     stage: 'truth_review',
     title: '真相独立审查官',
-    description: '独立冷酷审查 7 条契约，固定输出 PASS|FAIL 与修改意见，不调用工具。',
-    variables: ['{{blueprintJson}}', '{{tropeHistory}}', '{{riskBand}}'],
+    description: '独立冷酷审查 8 条契约（含玩家身份），固定输出 PASS|FAIL 与修改意见，不调用工具。',
+    variables: ['{{blueprintJson}}', '{{playerHook}}', '{{tropeHistory}}', '{{riskBand}}'],
   },
   {
     id: 'truth-revise',
     stage: 'truth_revise',
     title: '真相定向修正',
     description: '只按审查意见修正，提交完整 CaseBlueprint，不重写无关内容。',
-    variables: ['{{blueprintJson}}', '{{reviewAdvice}}', '{{riskBand}}'],
+    variables: ['{{blueprintJson}}', '{{playerHook}}', '{{reviewAdvice}}', '{{riskBand}}'],
   },
   {
     id: 'start-game-prompt',

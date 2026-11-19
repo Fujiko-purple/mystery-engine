@@ -19,6 +19,7 @@ import type {
   NpcDefinition,
   NpcInitialAttitude,
   PressureRule,
+  Protagonist,
   Relationship,
   RiskRules,
   TimelineEvent,
@@ -29,6 +30,7 @@ import type {
   WorldTruth,
 } from '../domain/blueprint'
 import {
+  PROTAGONIST_FIELDS,
   defaultUiTerminology,
   isAccessSourceType,
   isCaseScale,
@@ -84,6 +86,22 @@ function nonEmpty(value: unknown, field: string, errors: string[]): string {
 function warnSpoilerField(field: string, value: unknown, warnings: string[]): void {
   const content = text(value)
   if (content && containsLikelySpoiler(content)) warnings.push(field + ' 可能剧透: ' + content)
+}
+
+/** 玩家身份：五个字段全部必填；只对剧透词给 warning，语义交给审查 AI。 */
+function normalizeProtagonist(value: unknown, errors: string[], warnings: string[]): Protagonist {
+  const raw = asRecord(value)
+  const protagonist: Protagonist = {
+    role: nonEmpty(raw.role, 'premise.protagonist.role', errors),
+    connection: nonEmpty(raw.connection, 'premise.protagonist.connection', errors),
+    stake: nonEmpty(raw.stake, 'premise.protagonist.stake', errors),
+    access: nonEmpty(raw.access, 'premise.protagonist.access', errors),
+    limits: nonEmpty(raw.limits, 'premise.protagonist.limits', errors),
+  }
+  for (const field of PROTAGONIST_FIELDS) {
+    warnSpoilerField('premise.protagonist.' + field, protagonist[field], warnings)
+  }
+  return protagonist
 }
 
 function normalizeUiTerminology(value: unknown, caseType: CaseType): UITerminology {
@@ -381,6 +399,7 @@ export function validateCaseBlueprint(input: unknown): BlueprintValidationResult
   warnSpoilerField('premise.sceneName', rawPremise.sceneName, warnings)
   warnSpoilerField('premise.sceneDesc', rawPremise.sceneDesc, warnings)
   warnSpoilerField('premise.openingHook', rawPremise.openingHook, warnings)
+  const protagonist = normalizeProtagonist(rawPremise.protagonist, errors, warnings)
   const locations = normalizeLocations(raw.locations, errors)
   for (const [index, location] of locations.entries()) {
     warnSpoilerField('locations[' + index + '].name', location.name, warnings)
@@ -414,6 +433,7 @@ export function validateCaseBlueprint(input: unknown): BlueprintValidationResult
       sceneDesc: nonEmpty(rawPremise.sceneDesc, 'premise.sceneDesc', errors),
       openingHook: text(rawPremise.openingHook),
       initialLocationId,
+      protagonist,
       ...(text(rawPremise.caseName) ? { caseName: text(rawPremise.caseName) } : {}),
     },
     worldTruth: normalizeWorldTruth(raw.worldTruth, errors),

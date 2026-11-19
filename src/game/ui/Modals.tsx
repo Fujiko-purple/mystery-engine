@@ -6,8 +6,8 @@ import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { buildRunJournal, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
 import { StageTraceDetails, processEntryFromCall } from './ProcessTraceDetails'
-
-const BRANCH_STATUS_LABEL: Record<string, string> = { active: '进行中', win: '已破案', lose: '裁决失败', social_fail: '调查中断', abandoned: '已放弃' }
+import { CaseRail, BranchTree, SnapshotTimeline } from './TimelineParts'
+import { buildBranchTree, flattenBranchTree } from './branch-display'
 
 const OUTCOME_META: Record<string, { title: string; icon: 'trophy' | 'moon' | 'door' | 'alert'; color: string; desc: string }> = {
   win: { title: '真相大白', icon: 'trophy', color: 'text-amber-300', desc: '你以完整的证据链还原了真相。' },
@@ -112,10 +112,13 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   const busy = useGameStore((s) => s.busy)
   const [selected, setSelected] = useState<string | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(true)
+  function resetSnapshotView(): void {
+    setSelected(null)
+    setDetailsOpen(true)
+  }
   useEffect(() => {
     if (!open) return
-    setDetailsOpen(true)
-    setSelected(null)
+    resetSnapshotView()
   }, [open])
   if (!open) return null
   const caseId = session.caseInstanceId
@@ -125,151 +128,98 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   const journal = caseId ? session.store.getJournal(caseId) : []
   const checkpoints = caseId && session.branchId ? session.store.getCheckpoints(caseId, session.branchId) : session.checkpoints
   const currentCaseName = instance?.caseName || session.blueprint?.caseName || '未命名案件'
-  const branchLabel = (branch: { title?: string; parentBranchId: string | null }, index: number): string => {
-    if (!branch.parentBranchId) return '根分支'
-    const raw = branch.title || (index === 0 ? '根分支' : '分支 ' + (index + 1))
-    const prefix = currentCaseName + ' · '
-    return raw.startsWith(prefix) ? raw.slice(prefix.length) : raw
+  const tree = buildBranchTree(branches, currentCaseName)
+  const flatBranches = flattenBranchTree(tree)
+  const branchCounts: Record<string, number> = {}
+  for (const item of cases) branchCounts[item.caseInstanceId] = session.store.listBranches(item.caseInstanceId).length
+  const activeBranchLabel = flatBranches.find((item) => item.branch.branchId === session.branchId)?.label ?? '—'
+
+  function selectCase(nextCaseId: string): void {
+    if (busy || nextCaseId === caseId) return
+    loadCase(nextCaseId)
+    resetSnapshotView()
   }
+  function selectBranch(branchId: string): void {
+    if (busy || branchId === session.branchId) return
+    switchBranch(branchId)
+    resetSnapshotView()
+  }
+
   return (
     <ModalFrame open={open} onClose={onClose} cardClass="flex h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
       <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-950/40 sm:flex">
-          <div className="flex items-center gap-2 border-b border-slate-800 px-3 py-3 text-[10px] font-semibold tracking-[0.14em] text-slate-500">
+        <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-800 bg-slate-950/40 sm:flex">
+          <div className="flex shrink-0 items-center gap-2 border-b border-slate-800 px-3 py-2.5 text-[10px] font-semibold tracking-[0.14em] text-slate-500">
             <Icon name="archive" size={13} className="text-amber-400/70" />案件
           </div>
-          <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-            {cases.map((item) => {
-              const active = item.caseInstanceId === caseId
-              const itemBranches = session.store.listBranches(item.caseInstanceId)
-              return (
-                <button
-                  key={item.caseInstanceId}
-                  type="button"
-                  data-case-chip
-                  disabled={busy}
-                  onClick={() => {
-                    if (busy || active) return
-                    loadCase(item.caseInstanceId)
-                    setSelected(null)
-                    setDetailsOpen(true)
-                  }}
-                  className={cx('w-full rounded-xl border px-2.5 py-2 text-left transition', active ? 'border-amber-400/40 bg-amber-400/10' : 'border-transparent hover:border-slate-700 hover:bg-slate-900/60')}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', active ? 'bg-amber-300' : 'bg-slate-600')} />
-                    <span className="truncate text-[11px] text-slate-200">{item.caseName}</span>
-                  </div>
-                  <div className="mt-1 pl-3.5 text-[9px] text-slate-500">{itemBranches.length} 分支 · {item.caseType}</div>
-                </button>
-              )
-            })}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <CaseRail cases={cases} activeCaseId={caseId} branchCounts={branchCounts} busy={busy} onSelect={selectCase} />
+            <div className="flex items-center gap-2 border-b border-t border-slate-800 px-3 py-2 text-[10px] font-semibold tracking-[0.14em] text-slate-500">
+              <Icon name="branch" size={13} className="text-amber-400/70" />分支
+            </div>
+            <div className="p-2">
+              <BranchTree nodes={tree} activeBranchId={session.branchId} busy={busy} onSelect={selectBranch} />
+            </div>
           </div>
         </aside>
         <section className="flex min-h-0 flex-1 flex-col">
-          <header className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3 sm:px-5">
-            <div className="min-w-0">
-              <h3 className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="network" size={16} className="shrink-0" />案件时间线</h3>
-              <div className="mt-1 flex min-w-0 items-center gap-2 text-[11px] text-slate-500">
-                <span className="truncate">{currentCaseName}</span>
-                <span className="shrink-0 text-slate-600">·</span>
-                <span className="shrink-0">{branches.length} 分支</span>
-                <span className="shrink-0 text-slate-600">·</span>
-                <span className="shrink-0">{checkpoints.length} 快照</span>
+          <header className="border-b border-slate-800 px-4 py-3 sm:px-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="network" size={16} className="shrink-0" />案件时间线</h3>
+                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                  <span className="truncate">{currentCaseName}</span>
+                  <span className="text-slate-600">·</span>
+                  <span>{branches.length} 分支</span>
+                  <span className="text-slate-600">·</span>
+                  <span>{checkpoints.length} 快照</span>
+                  <span className="text-slate-600">·</span>
+                  <span className="truncate text-amber-200/70">当前 {activeBranchLabel}</span>
+                </div>
               </div>
+              <button type="button" onClick={onClose} className="shrink-0 text-xs text-slate-500 hover:text-slate-200">关闭</button>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:hidden">
               <select
                 value={caseId ?? ''}
                 disabled={busy}
-                onChange={(event) => {
-                  loadCase(event.target.value)
-                  setSelected(null)
-                  setDetailsOpen(true)
-                }}
-                className="mt-2 max-w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-slate-300 outline-none sm:hidden"
+                onChange={(event) => selectCase(event.target.value)}
                 aria-label="切换案件"
+                className="min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-slate-300 outline-none disabled:opacity-50"
               >
                 {cases.map((item) => <option key={item.caseInstanceId} value={item.caseInstanceId}>{item.caseName}</option>)}
               </select>
+              <select
+                value={session.branchId ?? ''}
+                disabled={busy || flatBranches.length === 0}
+                onChange={(event) => selectBranch(event.target.value)}
+                aria-label="切换分支"
+                className="min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-slate-300 outline-none disabled:opacity-50"
+              >
+                {flatBranches.map((item) => (
+                  <option key={item.branch.branchId} value={item.branch.branchId}>
+                    {'　'.repeat(item.depth) + (item.depth > 0 ? '└ ' : '') + item.label}
+                  </option>
+                ))}
+              </select>
             </div>
-            <button type="button" onClick={onClose} className="shrink-0 text-xs text-slate-500 hover:text-slate-200">关闭</button>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
             {!instance ? <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">本局还没有建立案件快照。</p> : (
-              <div className="space-y-4">
-                <div className="flex flex-wrap gap-1.5">
-                  {branches.map((item, index) => {
-                    const active = item.branchId === session.branchId
-                    return (
-                      <button
-                        key={item.branchId}
-                        type="button"
-                        data-branch-chip
-                        disabled={busy}
-                        title={item.branchId}
-                        onClick={() => {
-                          if (active) setDetailsOpen((value) => !value)
-                          else { switchBranch(item.branchId); setSelected(null); setDetailsOpen(true) }
-                        }}
-                        className={cx('inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] transition', active ? 'border-amber-400/50 bg-amber-400/10 text-amber-200' : 'border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200')}
-                      >
-                        <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', active ? 'bg-amber-300' : 'bg-slate-600')} />
-                        <span className="truncate">{branchLabel(item, index)}</span>
-                        <span className="shrink-0 text-[9px] opacity-70">{BRANCH_STATUS_LABEL[item.status] ?? item.status}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-                <div className="flex items-center justify-between border-t border-slate-800 pt-2">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
                   <div className="text-[10px] text-slate-500">当前分支 · {checkpoints.length} 个快照</div>
                   <button type="button" data-timeline-details-toggle onClick={() => setDetailsOpen((value) => !value)} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">
                     {detailsOpen ? '收起' : '展开'}
                   </button>
                 </div>
                 {detailsOpen && (
-                  <ol className="relative space-y-2 before:absolute before:bottom-3 before:left-[13px] before:top-3 before:w-px before:bg-slate-800">
-                    {checkpoints.map((item) => {
-                      const entry = journal.find((record) => record.turnId === item.turnId) ?? null
-                      const isOpen = selected === item.turnId
-                      const step = item.stepType === 'opening' ? '开场' : item.stepType === 'action' ? '第 ' + item.turnNumber + ' 回合' : item.stepType === 'reasoning' ? '推理复盘' : '结局'
-                      return (
-                        <li key={item.turnId} className="relative pl-8">
-                          <span className="absolute left-0 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-slate-700 bg-slate-900 text-slate-400">
-                            <Icon name={item.stepType === 'opening' ? 'book' : item.stepType === 'reasoning' ? 'brain' : item.stepType === 'accuse' ? 'scale' : 'scroll'} size={12} />
-                          </span>
-                          <button
-                            type="button"
-                            data-timeline-checkpoint
-                            onClick={() => setSelected((current) => current === item.turnId ? null : item.turnId)}
-                            aria-expanded={isOpen}
-                            className={cx('w-full rounded-xl border px-3 py-2.5 text-left transition', isOpen ? 'border-amber-400/30 bg-amber-400/5' : 'border-slate-800/80 bg-slate-950/30 hover:border-slate-700 hover:bg-slate-900/50')}
-                          >
-                            <div className="flex items-start gap-3">
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                  <span className="text-xs text-slate-300">{step}</span>
-                                  <span className="text-[10px] text-slate-600">{new Date(item.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
-                                  <span className="text-[9px] text-slate-600">证据 {Object.keys(item.gameState.discoveredEvidence).length}</span>
-                                </div>
-                                <div className="mt-1 truncate text-[11px] text-slate-500">{item.actionSummary || '无摘要'}</div>
-                              </div>
-                              <span className="shrink-0 pt-0.5 text-[9px] text-slate-600">{isOpen ? '收起' : '查看'}</span>
-                            </div>
-                          </button>
-                          {isOpen && (
-                            <div data-timeline-detail className="mt-1 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-3">
-                              {entry ? (
-                                <>
-                                  <div className="text-[10px] text-amber-200">唯一记录 · {entry.turnId}</div>
-                                  {entry.playerInput && <div className="mt-2 whitespace-pre-wrap text-xs leading-6 text-slate-400"><span className="text-slate-600">玩家：</span>{entry.playerInput}</div>}
-                                  <div className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{entry.narratorBody}</div>
-                                </>
-                              ) : <div className="text-[11px] text-slate-500">这条快照没有对应的正文记录。</div>}
-                            </div>
-                          )}
-                        </li>
-                      )
-                    })}
-                  </ol>
+                  <SnapshotTimeline
+                    checkpoints={checkpoints}
+                    journal={journal}
+                    selectedTurnId={selected}
+                    onToggle={(turnId) => setSelected((current) => current === turnId ? null : turnId)}
+                  />
                 )}
               </div>
             )}

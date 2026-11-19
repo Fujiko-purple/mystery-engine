@@ -137,6 +137,40 @@ export function defaultUiTerminology(caseType: CaseType): UITerminology {
   }
 }
 
+/**
+ * 玩家身份（premise.protagonist）——唯一权威的玩家入口。
+ *
+ * 只回答「玩家为什么在场、与谁有关、为什么必须查下去、凭什么调查、明确不知道什么」；
+ * 不写姓名、不写固定性别、不写秘密身份。L0 可见；旧蓝图可以没有该字段。
+ */
+export interface Protagonist {
+  /** 公开身份（第三人称短语，如「受托随车清点藏品的鉴定人」） */
+  role: string
+  /** 与案件或核心人物的关系 */
+  connection: string
+  /** 为什么必须把这件事查下去 */
+  stake: string
+  /** 凭什么能进入现场、询问人物、翻看记录 */
+  access: string
+  /** 明确不知道什么，防止玩家全知 */
+  limits: string
+}
+
+/** 身份字段的稳定顺序；校验、投影与 UI 都按这一份顺序读取。 */
+export const PROTAGONIST_FIELDS: readonly (keyof Protagonist)[] = [
+  'role',
+  'connection',
+  'stake',
+  'access',
+  'limits',
+]
+
+/** 旧档/异常数据兜底：只要有一个字段有内容，就认为可以展示身份卡。 */
+export function hasProtagonistContent(value: Partial<Protagonist> | null | undefined): boolean {
+  if (!value) return false
+  return PROTAGONIST_FIELDS.some((field) => typeof value[field] === 'string' && (value[field] as string).trim().length > 0)
+}
+
 /** 案件起点：Player 可见，Reviewer 必须审查此块绝对无剧透 */
 export interface Premise {
   sceneName: string
@@ -145,6 +179,10 @@ export interface Premise {
   /** 初始悬念引子 */
   openingHook: string
   initialLocationId: string
+  /**
+   * 玩家身份：唯一权威入口。旧蓝图没有该字段时，UI 显示「未记录身份」，不补写。
+   */
+  protagonist?: Protagonist
   /**
    * 对蓝图的合理补充：与顶层 caseName 同步的冗余字段，
    * 方便只拿到 premise 的 UI / 提示词片段直接引用。缺省时以顶层为准。

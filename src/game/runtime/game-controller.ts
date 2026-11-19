@@ -22,8 +22,8 @@ import { toJudgeView, toNarratorStaticView, toNarratorTurnView, toPlayerView } f
 import { toTruthRevealView } from '../engine/truth-reveal'
 import { applyMindPalace, applyStartGame, applyTurnPatch, applyVerdict, clearTurnFlags, isEvidenceUnlockable, StateReducerError } from '../engine/state-reducer'
 import type { NpcDeltaInput, RiskDeltaInput, TurnPatch } from '../engine/state-reducer'
-import { validateCaseBlueprint } from '../engine/blueprint-validation'
-import { buildJudgeMessages, buildNarratorMessages, buildReasoningMessages, DEFAULT_JUDGE_PROTOCOL, DEFAULT_REASONING_PROTOCOL, renderNarratorStatic } from '../engine/prompt-builder'
+import { containsLikelySpoiler, validateCaseBlueprint } from '../engine/blueprint-validation'
+import { buildJudgeMessages, buildNarratorMessages, buildReasoningMessages, DEFAULT_JUDGE_PROTOCOL, DEFAULT_REASONING_PROTOCOL, fillPromptVariables, renderNarratorStatic } from '../engine/prompt-builder'
 import { auditTurnSubmission, buildStateSyncMessages, parseStateSyncResult } from '../engine/state-sync'
 import { getPromptText } from '../prompts/overrides'
 import { getStageTools, TOOL_DEFS } from '../engine/tool-defs'
@@ -56,6 +56,10 @@ export interface GameJournal {
   events: JournalEvent[]
 }
 
+/** 场景入口的一句话长度：与 scene-protocol 的「10-80 字」保持一致；只提醒，不阻塞生成。 */
+const PLAYER_HOOK_MIN_LENGTH = 10
+const PLAYER_HOOK_MAX_LENGTH = 80
+
 export interface GameSession {
   runId: string
   /** 案件/分支/断点仓库；测试可注入 createCaseStore({storage:null}) */
@@ -68,6 +72,8 @@ export interface GameSession {
   selectedCaseName: string | null
   /** 选场景时冻结的题材基调；蓝图生成前用于 prompt */
   selectedGenreHint: string | null
+  /** 选场景时冻结的玩家入口（SceneOption.playerHook）；蓝图生成前注入 truth_generate */
+  selectedPlayerHook: string | null
   transcript: TranscriptEntry[]
   pendingVerdict: PendingVerdict | null
   turnSeq: number
@@ -286,15 +292,6 @@ export function promptText(id: string): string {
   return getPromptText(id)
 }
 
-function replace(template: string, values: Record<string, string>): string {
-  let out = template
-  for (const [key, value] of Object.entries(values)) {
-    const token = key.startsWith('{{') && key.endsWith('}}') ? key : '{{' + key + '}}'
-    out = out.split(token).join(value)
-  }
-  return out
-}
-
 function skeleton(): string {
   return promptText('engine-skeleton') + '\n\n' + promptText('gm-rules')
 }
@@ -390,6 +387,7 @@ export function newGameSession(): GameSession {
     blueprint: null,
     selectedCaseName: null,
     selectedGenreHint: null,
+    selectedPlayerHook: null,
     transcript: [],
     pendingVerdict: null,
     turnSeq: 0,
@@ -517,6 +515,7 @@ export async function requestSceneOptions(
       sceneName: String(raw.sceneName ?? '').trim(),
       sceneDesc: String(raw.sceneDesc ?? '').trim(),
       genreHint: String(raw.genreHint ?? '').trim(),
+      playerHook: String(raw.playerHook ?? '').trim(),
     }
   }).filter((item) => item.caseName && item.sceneName && item.sceneDesc)
   if (scenes.length !== 3) {
@@ -526,6 +525,31 @@ export async function requestSceneOptions(
     throw new Error(message)
   }
   reportValidation(callbacks, { stage: 'scene_generate', label: '场景候选数量', ok: true, detail: '3 份' })
+  const missingHook = scenes.filter((item) => !item.playerHook).length
+  if (missingHook > 0) {
+    const message = '每个场景候选都必须提供 playerHook（玩家入口），缺少 ' + missingHook + ' 份'
+    reportValidation(callbacks, { stage: 'scene_generate', label: '场景候选玩家入口', ok: false, errors: [message] })
+    reportStage(callbacks, 'scene_generate', { status: 'failed', error: message })
+    throw new Error(message)
+  }
+  // 入口只是提示，长度与剧透词不硬失败；把风险留在过程面板，交给人或审查判断。
+  const hookWarnings = scenes.flatMap((scene, index) => {
+    const label = '候选 ' + (index + 1) + ' 的 playerHook'
+    const length = [...scene.playerHook].length
+    const warnings: string[] = []
+    if (length < PLAYER_HOOK_MIN_LENGTH || length > PLAYER_HOOK_MAX_LENGTH) {
+      warnings.push(label + ' 建议 ' + PLAYER_HOOK_MIN_LENGTH + '-' + PLAYER_HOOK_MAX_LENGTH + ' 字（当前 ' + length + ' 字）')
+    }
+    if (containsLikelySpoiler(scene.playerHook)) warnings.push(label + ' 可能剧透: ' + scene.playerHook)
+    return warnings
+  })
+  reportValidation(callbacks, {
+    stage: 'scene_generate',
+    label: '场景候选玩家入口',
+    ok: true,
+    detail: '3 份',
+    ...(hookWarnings.length > 0 ? { warnings: hookWarnings } : {}),
+  })
   reportStage(callbacks, 'scene_generate', { status: 'done', note: '候选 ' + scenes.length + ' 份' })
   logFlow(session, 'scene_generate', 'done', { count: scenes.length })
   session.state = {
@@ -543,6 +567,7 @@ export function chooseScene(session: GameSession, index: number): GameState {
   if (!option) throw new Error('场景下标越界')
   session.selectedCaseName = option.caseName
   session.selectedGenreHint = option.genreHint || null
+  session.selectedPlayerHook = option.playerHook || null
   logFlow(session, 'scene_select', 'done', { caseName: option.caseName, sceneName: option.sceneName })
   session.state = {
     ...session.state,
@@ -555,6 +580,7 @@ export function chooseScene(session: GameSession, index: number): GameState {
   recordJournalEvent(session, 'scene_select', option.caseName, {
     sceneName: option.sceneName,
     genreHint: option.genreHint,
+    playerHook: option.playerHook ?? '',
   })
   return session.state
 }
@@ -576,7 +602,7 @@ function normalizeBlueprintForDifficulty(raw: CaseBlueprint, difficulty: Difficu
 
 function buildGenerationMessages(session: GameSession, difficulty: Difficulty, extraError = ''): { role: 'system' | 'user'; content: string }[] {
   refreshArchiveHistory(session)
-  const protocol = replace(promptText('truth-protocol'), {
+  const protocol = fillPromptVariables(promptText('truth-protocol'), {
     '{{difficulty}}': difficulty,
     '{{riskBand}}': riskBandText(difficulty),
     '{{tropeHistory}}': session.tropeHistory.join('\n') || '（无历史案件）',
@@ -587,6 +613,7 @@ function buildGenerationMessages(session: GameSession, difficulty: Difficulty, e
     '场景：' + session.state.sceneName,
     '场景描述：' + session.state.sceneDesc,
     '题材基调：' + (session.selectedGenreHint || '（未标注）'),
+    '玩家入口（playerHook）：' + (session.selectedPlayerHook || '（未记录，按场景与描述自行设计调查入口）'),
     '难度：' + difficulty,
     '',
     '【硬提醒】玩家可见字段零剧透；NPC 数量由剧本需要决定，不得为套模板硬加人，0 NPC 也合法；每条证据必须有可达 accessPath；minEvidenceFloor 不得高于最短合法路径。',
@@ -649,14 +676,15 @@ async function reviewBlueprint(
   difficulty: Difficulty,
   callbacks: GameCallbacks,
 ): Promise<{ pass: boolean; advice: string }> {
-  const protocol = replace(promptText('truth-review'), {
+  const protocol = fillPromptVariables(promptText('truth-review'), {
     '{{blueprintJson}}': JSON.stringify(blueprint, null, 2),
+    '{{playerHook}}': session.selectedPlayerHook || '（未记录）',
     '{{tropeHistory}}': session.tropeHistory.join('\n') || '（无历史案件）',
     '{{riskBand}}': riskBandText(difficulty),
   })
   const messages = [
     { role: 'system' as const, content: protocol },
-    { role: 'user' as const, content: '请按七条契约审查这份蓝图。' },
+    { role: 'user' as const, content: '请按八条契约审查这份蓝图。' },
   ]
   const result = await callStage(messages, [], {
     stage: 'truth_review',
@@ -669,7 +697,7 @@ async function reviewBlueprint(
   const pass = /审查结论\s*:\s*PASS/i.test(content)
   const adviceMatch = content.match(/修改意见\s*:\s*([\s\S]*)/)
   const advice = String(adviceMatch?.[1] ?? '').trim()
-  const finalAdvice = advice || (pass ? '' : '审查未通过，请按七条契约逐项修正。')
+  const finalAdvice = advice || (pass ? '' : '审查未通过，请按八条契约逐项修正。')
   reportValidation(callbacks, {
     stage: 'truth_review',
     label: '审查输出解析',
@@ -687,8 +715,9 @@ async function reviseBlueprint(
   difficulty: Difficulty,
   callbacks: GameCallbacks,
 ): Promise<CaseBlueprint> {
-  const protocol = replace(promptText('truth-revise'), {
+  const protocol = fillPromptVariables(promptText('truth-revise'), {
     '{{blueprintJson}}': JSON.stringify(blueprint, null, 2),
+    '{{playerHook}}': session.selectedPlayerHook || '（未记录）',
     '{{reviewAdvice}}': advice,
     '{{riskBand}}': riskBandText(difficulty),
   })
@@ -807,7 +836,7 @@ export async function startGame(
   if (!session.blueprint) throw new Error('尚未生成案件蓝图')
   if (session.state.phase !== 'difficulty-select') throw new Error('当前阶段不能开局')
   const staticView = toNarratorStaticView(session.blueprint)
-  const prompt = replace(promptText('start-game-prompt'), {
+  const prompt = fillPromptVariables(promptText('start-game-prompt'), {
     '{{caseName}}': session.blueprint.caseName,
     '{{sceneDesc}}': session.blueprint.premise.sceneDesc,
     '{{difficulty}}': session.state.difficulty ?? '标准',
@@ -1400,7 +1429,7 @@ async function writeEpilogue(
   const beforeEpilogue = cloneState(session.state)
   const epilogueTurnId = session.runId + ':epilogue:' + (session.turnSeq + 1)
   const staticView = toNarratorStaticView(session.blueprint)
-  const prompt = replace(promptText('epilogue-prompt'), {
+  const prompt = fillPromptVariables(promptText('epilogue-prompt'), {
     '{{outcome}}': ending.outcome,
     '{{endingSummary}}': ending.summary,
   })

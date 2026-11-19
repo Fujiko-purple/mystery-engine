@@ -14,7 +14,19 @@ process.env.LLM_API_KEY = secret
 const bp: CaseBlueprint = {
   caseId: 'case-daily-zero-npc', caseType: 'daily', caseName: '迟到的那把伞', scale: 'micro',
   uiTerminology: { actionLabel: '说出真相', targetLabel: '关键缘由', conclusionLabel: '事情原委' },
-  premise: { sceneName: '社区活动室', sceneDesc: '雨停后，活动室门口的伞架上多了一把不属于任何人的黑伞。', openingHook: '这把伞是谁落下的？', initialLocationId: 'loc-1' },
+  premise: {
+    sceneName: '社区活动室',
+    sceneDesc: '雨停后，活动室门口的伞架上多了一把不属于任何人的黑伞。',
+    openingHook: '这把伞是谁落下的？',
+    initialLocationId: 'loc-1',
+    protagonist: {
+      role: '负责清点活动室物品的社区志愿者',
+      connection: '活动室的钥匙和物品登记由你所在的小组保管',
+      stake: '多出来的伞要被登记进失物清单，你得写清楚来源',
+      access: '你可以翻看门口的维修登记本和储物柜',
+      limits: '你下午不在活动室，不知道谁来过',
+    },
+  },
   worldTruth: { summary: '黑伞是修理师傅落下的，他下午来修灯，走时雨停了。', coreMechanism: '修灯师傅把伞靠在门口，离开时忘了拿。', motiveOrRootCause: '一次普通的遗落。', timeline: [{ time: '下午', event: '师傅修完灯离开', actors: [] }] },
   locations: [{ id: 'loc-1', name: '社区活动室', publicDesc: '旧桌椅、雨伞架和一排储物柜。', hiddenDetails: '门后的维修登记本上写着下午换灯泡。', connectedIds: [] }],
   npcs: [],

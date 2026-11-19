@@ -23,6 +23,7 @@ import {
   buildReasoningMessages,
   escapeFenceText,
   fencePlayerText,
+  fillPromptVariables,
   renderNarratorStatic,
   renderNarratorTurn,
 } from '../src/game/engine/prompt-builder'
@@ -74,6 +75,13 @@ function buildBlueprint(): CaseBlueprint {
       sceneDesc: 'PREMiSE-DESC 雨夜，长窗外的钟停在十点。',
       openingHook: 'HOOK-MARK 大厅空无一人，钟却停了。',
       initialLocationId: 'loc-hall',
+      protagonist: {
+        role: 'PROTAG-ROLE 受托看管钟楼的记录员',
+        connection: 'PROTAG-CONN 与管家共事多年',
+        stake: 'PROTAG-STAKE 钟停的时间关系到你的值班记录',
+        access: 'PROTAG-ACCESS 你可以查看大厅与书房的登记',
+        limits: 'PROTAG-LIMITS 你不知道账本被谁挪走',
+      },
     },
     worldTruth: {
       summary: 'WORLDTRUTH-MARK 管家挪用公款，关掉钟并移走账本掩盖时间线。',
@@ -271,6 +279,9 @@ function transcriptFixtures(): TranscriptEntry[] {
 const blueprint = buildBlueprint()
 const state = buildState(blueprint)
 const staticView = toNarratorStaticView(blueprint)
+const legacyPremise = { ...blueprint.premise }
+delete legacyPremise.protagonist
+const legacyStaticView = toNarratorStaticView({ ...blueprint, premise: legacyPremise })
 const turnView = toNarratorTurnView({ blueprint, state })
 const playerView = toPlayerView({ blueprint, state })
 const judgeView = toJudgeView({
@@ -309,6 +320,10 @@ check('13 静态不含 verdictSpec 目标', !staticText.includes('VERDICT-TARGET
 check('13 静态不含 verdictSpec 结论', !staticText.includes('VERDICT-CONCLUSION-MARK'))
 check('14 静态不含 tropeFingerprint', !staticText.includes('TROPE-SETTING-MARK') && !staticText.includes('TROPE-MECH-MARK'))
 check('15 静态不含 minEvidenceFloor 字样', !staticText.includes('minEvidenceFloor'))
+check('15b 静态含玩家身份五字段', staticText.includes('【玩家身份】') && ['PROTAG-ROLE', 'PROTAG-CONN', 'PROTAG-STAKE', 'PROTAG-ACCESS', 'PROTAG-LIMITS'].every((mark) => staticText.includes(mark)))
+check('15c 旧档无身份时不渲染身份块', !renderNarratorStatic(legacyStaticView).includes('【玩家身份】'))
+check('15d PlayerView 带玩家身份', playerView.premise.protagonist?.role.includes('PROTAG-ROLE') === true)
+check('15e PlayerView 无身份时不伪造', !('protagonist' in toPlayerView({ blueprint: { ...blueprint, premise: legacyPremise }, state }).premise))
 
 /* ------------------------------------------------------------------ */
 /* 2. L1 动态视图：10~15 行极简盘面                                     */
@@ -559,6 +574,15 @@ check('88 构建不改状态', JSON.stringify(state) === stateSnapshot)
 check('89 构建不改 transcript 夹具', JSON.stringify(transcriptFixtures()) === transcriptSnapshot)
 check('90 构建不改视图', JSON.stringify(staticView) === staticSnapshot && JSON.stringify(turnView) === turnSnapshot)
 check('91 连续两次组装字节一致', JSON.stringify(built) === JSON.stringify(buildNarratorMessages({ skeleton: SKELETON, staticView, turnView, transcript: transcriptFixtures(), playerInput: 'PLAYER-ACTION-MARK 我推开内室的门' })))
+
+/* ------------------------------------------------------------------ */
+/* 9. 提示词变量替换                                                   */
+/* ------------------------------------------------------------------ */
+
+check('92 变量替换单次生效，不二次展开', fillPromptVariables('A={{a}} B={{b}}', { a: '{{b}}', b: 'X' }) === 'A={{b}} B=X')
+check('93 未知占位符原样保留', fillPromptVariables('{{known}} {{unknown}}', { known: 'K' }) === 'K {{unknown}}')
+check('94 无花括号的键也能替换', fillPromptVariables('{{a}}', { a: 'A' }) === 'A')
+check('95 替换值里的尖括号不被二次处理', fillPromptVariables('{{a}}', { a: '<x>' }) === '<x>')
 
 console.log('\n========== 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ==========')
 if (fail > 0) process.exit(1)

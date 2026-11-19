@@ -15,6 +15,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { deletePromptVersion, listPromptVersions, readPromptActive, readPromptVersion, writePromptActive, writePromptVersion } from '../runtime/content-client'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
+import { stepLabel } from './step-display'
 
 function PanelHeader({ title, desc, icon }: { title: string; desc?: string; icon: IconName }) {
   return (
@@ -426,21 +427,6 @@ export function SettingsArchive({ onClose }: { onClose?: () => void }) {
       )}
     </div>
   )
-}
-
-const CHECKPOINT_STEP_LABELS: Record<string, string> = {
-  scene_select: '选场景',
-  truth_locked: '真相锁定',
-  opening: '开场',
-  action: '行动',
-  reasoning: '推理',
-  verdict: '裁决',
-  accuse: '裁决',
-  epilogue: '后日谈',
-}
-
-function stepLabel(stepType: string): string {
-  return CHECKPOINT_STEP_LABELS[stepType] ?? stepType
 }
 
 /** 案件版本：当前案件的分支与 checkpoint 列表，可从快照分支。 */
@@ -883,7 +869,7 @@ const FLOW_NODES: FlowNodeDef[] = [
   { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件与场景', phase: 'scene-select', x: 250, y: 24, w: 190, h: 104 },
   { id: 'difficulty_select', label: '选择难度', desc: '决定风险带与生成取向', phase: 'difficulty-select', x: 476, y: 24, w: 190, h: 104 },
   { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', x: 702, y: 24, w: 190, h: 104 },
-  { id: 'truth_review', label: '真相审查', desc: '独立审查七条契约', phase: 'difficulty-select', x: 928, y: 24, w: 190, h: 104 },
+  { id: 'truth_review', label: '真相审查', desc: '独立审查八条契约', phase: 'difficulty-select', x: 928, y: 24, w: 190, h: 104 },
   { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', x: 702, y: 172, w: 190, h: 104 },
   { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', x: 928, y: 172, w: 190, h: 104 },
   { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', x: 1154, y: 172, w: 190, h: 104 },

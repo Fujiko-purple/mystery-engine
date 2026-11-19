@@ -14,7 +14,19 @@ process.env.LLM_API_KEY = secret
 const bp: CaseBlueprint = {
   caseId: 'case-social-fail', caseType: 'mystery', caseName: '不肯交出的登记簿', scale: 'micro',
   uiTerminology: { actionLabel: '揭晓谜底', targetLabel: '核心症结', conclusionLabel: '真实经过' },
-  premise: { sceneName: '旧书店', sceneDesc: '雨夜，旧书店的店主把借书登记簿压在柜台下，不肯让人看。', openingHook: '他为什么不肯交出登记簿？', initialLocationId: 'loc-1' },
+  premise: {
+    sceneName: '旧书店',
+    sceneDesc: '雨夜，旧书店的店主把借书登记簿压在柜台下，不肯让人看。',
+    openingHook: '他为什么不肯交出登记簿？',
+    initialLocationId: 'loc-1',
+    protagonist: {
+      role: '来核对寄售书目的旧书商',
+      connection: '你和店主做了多年寄售生意，这次是来对账的',
+      stake: '账目对不上，你带来的书可能被记到了别人名下',
+      access: '店主碍于生意关系，暂时让你留在柜台边',
+      limits: '你不清楚店主最近改过哪些登记',
+    },
+  },
   worldTruth: { summary: '店主把借书日期写错了，怕被追责。', coreMechanism: '登记日期写错。', motiveOrRootCause: '怕丢面子。', timeline: [{ time: '傍晚', event: '店主写错登记', actors: ['npc-1'] }] },
   locations: [{ id: 'loc-1', name: '旧书店', publicDesc: '潮湿的旧书和木柜台。', hiddenDetails: '柜台下压着借书登记簿。', connectedIds: [] }],
   npcs: [{ id: 'npc-1', name: '老周', publicIdentity: '旧书店店主', initialLocationId: 'loc-1', personality: { traits: ['固执', '自尊心强'], speechStyle: '冷淡', valuesAndFears: '怕丢面子' }, secret: '登记日期写错。', knowledgeScope: '知道借书登记。', initialAttitude: 'guarded', pressureRule: { calm: '敷衍', pressed: '沉默', exposed: '承认', wronglyAccused: '发火' }, relationships: [] }],

@@ -8,7 +8,19 @@ import type { CaseBlueprint } from '../src/game/domain/blueprint'
 const bp: CaseBlueprint = {
   caseId: 'case-fixture', caseType: 'mystery', caseName: '雨夜旧书店', scale: 'standard',
   uiTerminology: { actionLabel: '揭晓谜底', targetLabel: '核心症结', conclusionLabel: '真实经过' },
-  premise: { sceneName: '旧书店', sceneDesc: '雨夜，一本旧书里夹着陌生人的车票。', openingHook: '车票为什么在这里？', initialLocationId: 'loc-1' },
+  premise: {
+    sceneName: '旧书店',
+    sceneDesc: '雨夜，一本旧书里夹着陌生人的车票。',
+    openingHook: '车票为什么在这里？',
+    initialLocationId: 'loc-1',
+    protagonist: {
+      role: '受托整理旧书的临时店员',
+      connection: '店主是介绍你来做临时工的老邻居',
+      stake: '你想弄清这张车票为什么会被夹进店里要卖的书',
+      access: '店主允许你整理柜台与借书登记',
+      limits: '你不知道最近一周谁值过夜班',
+    },
+  },
   worldTruth: { summary: '店主把借书登记写错了一行，车票是常客落下的。', coreMechanism: '借书登记错行。', motiveOrRootCause: '一场误会。', timeline: [{ time: '傍晚', event: '常客借书', actors: ['npc-1'] }] },
   locations: [
     { id: 'loc-1', name: '旧书店', publicDesc: '潮湿的旧书与木梯。', hiddenDetails: '柜台下有借书登记。', connectedIds: ['loc-2'] },

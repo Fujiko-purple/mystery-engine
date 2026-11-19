@@ -17,6 +17,13 @@ const blueprint = {
     sceneDesc: '周三下午，社区展厅里一只陶罐突然从展台跌落，碎在参观者脚边。',
     openingHook: '展台前没有风，也没有人靠近，陶罐为什么会掉下来？',
     initialLocationId: 'loc-exhibit',
+    protagonist: {
+      role: '社区展厅的临时值班志愿者',
+      connection: '展品由你所在的社区小组负责登记与看管',
+      stake: '碎掉的是你昨天刚登记过的展品，你要弄清责任在哪',
+      access: '你可以查看展柜、仓库记录与维护日志',
+      limits: '你不懂展柜结构，也不知道最近谁来检修过',
+    },
   },
   worldTruth: {
     summary: '陶罐不是被人打碎的：展柜支架老化，仓库温湿度变化让底座开裂，最终在展厅跌落。',
@@ -121,7 +128,7 @@ const upstream = createServer((req, res) => {
   if (calls === 1) {
     streamTool(res, 'set_scene_options', {
       intro: '三份与午后展厅有关的卷宗。',
-      options: [{ caseName: '午后的陶罐', sceneName: '社区展厅', sceneDesc: '周三下午，社区展厅里一只陶罐突然从展台跌落，碎在参观者脚边。', genreHint: '日常轻推理' }, { caseName: '空掉的长椅', sceneName: '社区公园', sceneDesc: '午后长椅上只剩一只被晒热的保温杯。', genreHint: '日常' }, { caseName: '借走的钥匙', sceneName: '社区门房', sceneDesc: '门房钥匙串上少了一把，但没人记得借给谁。', genreHint: '日常' }],
+      options: [{ caseName: '午后的陶罐', sceneName: '社区展厅', sceneDesc: '周三下午，社区展厅里一只陶罐突然从展台跌落，碎在参观者脚边。', genreHint: '日常轻推理', playerHook: '你是社区展厅的临时值班志愿者。' }, { caseName: '空掉的长椅', sceneName: '社区公园', sceneDesc: '午后长椅上只剩一只被晒热的保温杯。', genreHint: '日常', playerHook: '你是来公园值班的社区巡逻员。' }, { caseName: '借走的钥匙', sceneName: '社区门房', sceneDesc: '门房钥匙串上少了一把，但没人记得借给谁。', genreHint: '日常', playerHook: '你是临时替班的门房。' }],
     }, { chunkDelayMs: 20 })
     return
   }
@@ -135,7 +142,7 @@ const upstream = createServer((req, res) => {
     return
   }
   if (calls === 3) {
-    streamText(res, '审查结论:FAIL\n修改意见:1. premise.sceneDesc 提到「陶罐突然跌落」，请改成只写可观察现象。', { delayMs: 300, chunkDelayMs: 30, reasoning: '逐条核对七条契约，发现可见字段有轻微剧透。' })
+    streamText(res, '审查结论:FAIL\n修改意见:1. premise.sceneDesc 提到「陶罐突然跌落」，请改成只写可观察现象。', { delayMs: 300, chunkDelayMs: 30, reasoning: '逐条核对八条契约，发现可见字段有轻微剧透。' })
     return
   }
   if (calls === 4) {
@@ -143,7 +150,7 @@ const upstream = createServer((req, res) => {
     return
   }
   if (calls === 5) {
-    streamText(res, '审查结论:PASS\n修改意见:', { delayMs: 300, chunkDelayMs: 40, reasoning: '复核修改后的可见字段，七条契约通过。' })
+    streamText(res, '审查结论:PASS\n修改意见:', { delayMs: 300, chunkDelayMs: 40, reasoning: '复核修改后的可见字段，八条契约通过。' })
     return
   }
   if (calls === 6) {

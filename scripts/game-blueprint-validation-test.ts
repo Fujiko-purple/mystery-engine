@@ -13,7 +13,19 @@ function base(): Record<string, unknown> {
     caseName: '雨天的失物',
     scale: 'micro',
     uiTerminology: { actionLabel: '说出真相', targetLabel: '关键缘由', conclusionLabel: '事情原委' },
-    premise: { sceneName: '旧书店', sceneDesc: '雨夜,一本旧书里夹着陌生人的车票。', openingHook: '车票为什么在这里?', initialLocationId: 'loc-1' },
+    premise: {
+      sceneName: '旧书店',
+      sceneDesc: '雨夜,一本旧书里夹着陌生人的车票。',
+      openingHook: '车票为什么在这里?',
+      initialLocationId: 'loc-1',
+      protagonist: {
+        role: '受托整理旧书的临时店员',
+        connection: '店主是介绍你来做临时工的老邻居',
+        stake: '你想弄清这张车票为什么会被夹进店里要卖的书',
+        access: '店主允许你整理柜台与借书登记',
+        limits: '你不知道最近一周谁值过夜班',
+      },
+    },
     worldTruth: { summary: '店主误把书借给了常客。', coreMechanism: '借书登记写错行。', motiveOrRootCause: '一场误会。', timeline: [{ time: '傍晚', event: '常客借书', actors: [] }] },
     locations: [{ id: 'loc-1', name: '旧书店', publicDesc: '潮湿的旧书与木梯。', hiddenDetails: '柜台下有借书登记。', connectedIds: [] }],
     npcs: [],
@@ -110,7 +122,33 @@ check('中性标题不误报', !containsLikelySpoiler('杯底干涸的茶渍'))
   check('地点公开描述剧透也警告', r.ok && r.warnings.some((w) => w.includes('locations[0].publicDesc')))
 }
 
-console.log('\n── 5. 规范化 ──')
+console.log('\n── 5. 玩家身份 ──')
+{
+  const r = validateCaseBlueprint(base())
+  check('合法身份保留', r.blueprint?.premise.protagonist?.role === '受托整理旧书的临时店员')
+}
+{
+  const b = base(); delete (b.premise as Record<string, unknown>).protagonist
+  const r = validateCaseBlueprint(b)
+  check('缺少玩家身份拒绝', !r.ok && r.errors.some((e) => e.includes('premise.protagonist')))
+}
+{
+  const b = base(); ((b.premise as Record<string, unknown>).protagonist as Record<string, unknown>).limits = '   '
+  const r = validateCaseBlueprint(b)
+  check('身份字段为空拒绝', !r.ok && r.errors.some((e) => e.includes('protagonist.limits')))
+}
+{
+  const b = base(); ((b.premise as Record<string, unknown>).protagonist as Record<string, unknown>).role = '真凶的帮手'
+  const r = validateCaseBlueprint(b)
+  check('身份剧透只警告不硬失败', r.ok && r.warnings.some((w) => w.includes('premise.protagonist.role')))
+}
+{
+  const b = base(); ((b.premise as Record<string, unknown>).protagonist as Record<string, unknown>).stake = '  想弄清车票  '
+  const r = validateCaseBlueprint(b)
+  check('身份字段 trim', r.blueprint?.premise.protagonist?.stake === '想弄清车票')
+}
+
+console.log('\n── 6. 规范化 ──')
 {
   const b = base(); (b.keyEvidence as Array<Record<string, unknown>>)[0].title = '  错行  '
   const r = validateCaseBlueprint(b)

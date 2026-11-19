@@ -109,6 +109,19 @@ export function escapeFenceText(raw: string): string {
     .replace(/>/g, '&gt;')
 }
 
+/**
+ * 单次替换 {{name}} 变量：替换进去的文本不会再被后续变量扫描。
+ * 防止模型生成内容里恰好含 {{riskBand}} 之类字样时被二次展开。
+ */
+export function fillPromptVariables(template: string, values: Readonly<Record<string, string>>): string {
+  return text(template).replace(/\{\{([^{}]+)\}\}/g, (match, name: string) => {
+    const braced = '{{' + name + '}}'
+    if (Object.prototype.hasOwnProperty.call(values, braced)) return values[braced]
+    if (Object.prototype.hasOwnProperty.call(values, name)) return values[name]
+    return match
+  })
+}
+
 /** 用给定标签包住一段玩家原文（自动转义；空串给稳定占位） */
 export function fencePlayerText(tag: string, raw: string, emptyFallback = '（空输入）'): string {
   const body = text(raw).trim().length > 0 ? text(raw) : emptyFallback
@@ -198,6 +211,20 @@ export function renderNarratorStatic(view: NarratorStaticView): string {
       '初始地点=' + nonEmpty(view.premise.initialLocationId) + '｜引子=' + nonEmpty(view.premise.openingHook),
     ].join('\n'),
   )
+
+  const protagonist = view.premise.protagonist
+  if (protagonist) {
+    sections.push(
+      [
+        '【玩家身份】',
+        '身份（role）：' + nonEmpty(protagonist.role),
+        '与案件的关系（connection）：' + nonEmpty(protagonist.connection),
+        '介入理由（stake）：' + nonEmpty(protagonist.stake),
+        '调查权限（access）：' + nonEmpty(protagonist.access),
+        '知识边界（limits）：' + nonEmpty(protagonist.limits),
+      ].join('\n'),
+    )
+  }
 
   sections.push(
     [

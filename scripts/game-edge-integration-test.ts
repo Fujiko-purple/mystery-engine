@@ -89,9 +89,10 @@ function sceneOptionsFor(blueprint: CaseBlueprint): Array<Record<string, string>
       sceneName: blueprint.premise.sceneName,
       sceneDesc: blueprint.premise.sceneDesc,
       genreHint: blueprint.caseType,
+      playerHook: '你是受托来现场清点记录的人。',
     },
-    { caseName: '雨夜的末班车', sceneName: '公交总站', sceneDesc: '末班车回站时，座位上多了一只湿透的箱子。', genreHint: '悬疑' },
-    { caseName: '半块橡皮', sceneName: '放学后的教室', sceneDesc: '值日生发现黑板上多了一行没人承认的字。', genreHint: '日常' },
+    { caseName: '雨夜的末班车', sceneName: '公交总站', sceneDesc: '末班车回站时，座位上多了一只湿透的箱子。', genreHint: '悬疑', playerHook: '你是负责清点失物的夜班站务员。' },
+    { caseName: '半块橡皮', sceneName: '放学后的教室', sceneDesc: '值日生发现黑板上多了一行没人承认的字。', genreHint: '日常', playerHook: '你是留下来补值日的学生。' },
   ]
 }
 
@@ -195,6 +196,13 @@ function dailyZeroNpcBlueprint(): CaseBlueprint {
       sceneDesc: '周三下午，社区展厅里一只陶罐突然从展台跌落，碎在参观者脚边。',
       openingHook: '展台前没有风，也没有人靠近，陶罐为什么会掉下来？',
       initialLocationId: 'loc-exhibit',
+      protagonist: {
+        role: '社区展厅的临时值班志愿者',
+        connection: '展品由你所在的社区小组负责登记与看管',
+        stake: '碎掉的是你昨天刚登记过的展品，你要弄清责任在哪',
+        access: '你可以查看展柜、仓库记录与维护日志',
+        limits: '你不懂展柜结构，也不知道最近谁来检修过',
+      },
     },
     worldTruth: {
       summary: '陶罐不是被人打碎的：展柜支架老化，仓库温湿度变化让底座开裂，最终在展厅跌落。',
@@ -251,6 +259,13 @@ function singleNpcBlueprint(maxRisk = 5): CaseBlueprint {
       sceneDesc: '雨夜，一本旧书里夹着一张陌生人的车票。',
       openingHook: '这张车票为什么会被夹在书里？',
       initialLocationId: 'loc-1',
+      protagonist: {
+        role: '受托整理旧书的临时店员',
+        connection: '店主是介绍你来做临时工的老邻居',
+        stake: '你想弄清这张车票为什么会被夹进店里要卖的书',
+        access: '店主允许你整理柜台与借书登记',
+        limits: '你不知道最近一周谁值过夜班',
+      },
     },
     worldTruth: {
       summary: '店主老周把借书登记写错了一行，车票是常客当天落下的。',

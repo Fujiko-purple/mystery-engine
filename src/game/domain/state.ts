@@ -35,6 +35,12 @@ export interface SceneOption {
   sceneName: string
   sceneDesc: string
   genreHint: string
+  /**
+   * 玩家入口（一句话）：玩家为什么会在这个现场、以什么身份进入案件。
+   * 只是入口提示，不是完整身份；完整身份在蓝图 premise.protagonist。
+   * 旧档/旧候选可以没有该字段。
+   */
+  playerHook?: string
 }
 
 /** NPC 运行期态度：单个 NPC 翻脸/跑路不结束游戏 */
