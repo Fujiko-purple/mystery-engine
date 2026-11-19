@@ -36,7 +36,16 @@ const STAGE_ICON: Record<string, 'sparkles' | 'search' | 'shield' | 'pencil' | '
 }
 
 function labelOf(entry: ProcessEntry): string {
-  return entry.validation ? entry.label : (PROCESS_LABEL[entry.stage] ?? entry.label ?? entry.stage)
+  // 修复调用必须保留自己的 label（「格式修复 · …」），不能按 stage 折叠回「行动回合」，
+  // 否则修复模型的输入/输出会被藏在主调用下面，看起来像黑盒。
+  if (entry.validation || entry.kind === 'repair') return entry.label
+  return PROCESS_LABEL[entry.stage] ?? entry.label ?? entry.stage
+}
+
+function clockOf(ms: number): string {
+  const date = new Date(ms)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds())
 }
 
 
@@ -179,6 +188,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                           )}
                           <span className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', appearance.pill)}>{appearance.label}</span>
                           {isRunning && <ElapsedTime startedAt={entry.startedAt} className="text-[9px] text-violet-300/80" />}
+                          <span title={'开始：' + new Date(entry.startedAt).toLocaleString()} className="text-[9px] tabular-nums text-slate-600">开始 {clockOf(entry.startedAt)}</span>
                           {entry.durationMs != null && <span className="text-[9px] tabular-nums text-slate-600">{durationLabel(entry)}</span>}
                           {entry.call && <span className="text-[9px] tabular-nums text-slate-600">{callCharsLabel(entry.call)}</span>}
                           {entry.tools?.length ? <span className="text-[9px] text-slate-500">工具：{entry.tools.join(' / ')}</span> : null}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { useGameStore } from '../store'
+import { useGameStore, type ProcessEntry } from '../store'
+import { formatDuration } from '../governance/journal'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
@@ -18,6 +19,25 @@ const STEP_LABEL: Record<string, string> = {
   reasoning: '推理',
   failed_accusation: '指认失败',
   epilogue: '终章',
+}
+
+/** 一个回合从第一条调用开始到最后一条调用结束的墙钟时间；只用于故事流标题。 */
+function turnElapsedMs(turnId: string, process: readonly ProcessEntry[]): number | null {
+  let start = Number.POSITIVE_INFINITY
+  let end = 0
+  for (const entry of process) {
+    if (entry.call?.turnId !== turnId) continue
+    start = Math.min(start, entry.startedAt)
+    end = Math.max(end, entry.endedAt ?? entry.startedAt + (entry.durationMs ?? 0))
+  }
+  return Number.isFinite(start) && end > start ? end - start : null
+}
+
+function TurnElapsed({ turnId }: { turnId: string }) {
+  const process = useGameStore((s) => s.process)
+  const elapsed = turnElapsedMs(turnId, process)
+  if (elapsed == null) return null
+  return <span className="text-[9px] tabular-nums text-slate-600">· 总耗时 {formatDuration(elapsed)}</span>
 }
 
 function Notebook({ view }: { view: PlayerView }) {
@@ -232,6 +252,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
               <span className={cx('absolute left-0 top-1.5 h-2 w-2 rounded-full ring-2 ring-slate-950', entry.stepType === 'opening' ? 'bg-violet-400/80' : entry.stepType === 'reasoning' ? 'bg-sky-400/70' : 'bg-amber-400/70')} />
               <div className="mb-1.5 flex min-w-0 items-center gap-2 text-[10px] text-slate-500">
                 <span className={cx('shrink-0 font-semibold', entry.stepType === 'opening' ? 'text-violet-300/80' : 'text-amber-300/70')}>{STEP_LABEL[entry.stepType] ?? entry.stepType}{entry.stepType === 'action' ? ' · 第 ' + entry.turnSeq + ' 回合' : ''}</span>
+                <TurnElapsed turnId={entry.turnId} />
               </div>
               {entry.playerInput && (
                 <div className="mb-3 flex justify-end" data-story-user={entry.turnId}>
