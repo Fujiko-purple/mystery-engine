@@ -144,7 +144,10 @@ export function defaultUiTerminology(caseType: CaseType): UITerminology {
  * 不写姓名、不写固定性别、不写秘密身份。L0 可见；旧蓝图可以没有该字段。
  */
 export interface Protagonist {
-  /** 公开身份（第三人称短语，如「受托随车清点藏品的鉴定人」） */
+  /**
+   * 一句可直接展示给玩家的身份描述（身份 + 在场理由，像 NPC 的 publicIdentity）。
+   * 不写姓名、性别、秘密；其余字段只进模型提示词，不在 UI 展开。
+   */
   role: string
   /** 与案件或核心人物的关系 */
   connection: string

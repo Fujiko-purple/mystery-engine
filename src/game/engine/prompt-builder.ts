@@ -217,6 +217,7 @@ export function renderNarratorStatic(view: NarratorStaticView): string {
     sections.push(
       [
         '【玩家身份】',
+        '（role 是玩家可见的一行；其余字段只用于称呼、态度与知识边界，不要逐条复述给玩家）',
         '身份（role）：' + nonEmpty(protagonist.role),
         '与案件的关系（connection）：' + nonEmpty(protagonist.connection),
         '介入理由（stake）：' + nonEmpty(protagonist.stake),

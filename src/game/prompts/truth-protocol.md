@@ -14,7 +14,8 @@
 
 ### 玩家身份（premise.protagonist，必填）
 
-- role、connection、stake、access、limits 五个字段都要写实：公开身份、与案件/核心人物的关系、为什么必须查下去、凭什么能调查、明确不知道什么。
+- role 是玩家可见的一句话身份（身份 + 在场理由，像 NPC 的 publicIdentity），要短、自然、零剧透。
+- connection、stake、access、limits 四个字段仍要写实：与案件/核心人物的关系、为什么必须查下去、凭什么能调查、明确不知道什么；这些是内部边界，由正文、对话与 NPC 反应自然带出，不要集中解释。
 - 必须承接玩家消息里的「玩家入口（playerHook）」：同一身份、同一介入理由；不得另起身份，也不得静默丢弃场景 hook。
 - 玩家是参与调查的主要人物，不是凶手、不是共犯、不是死者；不要用「玩家其实是凶手」制造反转。
 - 不写玩家姓名，不写固定性别；NPC 对玩家的称呼必须性别中立（身份词、「你」、「这位」）。
@@ -41,7 +42,7 @@
         "openingHook": "...",
         "initialLocationId": "loc-1",
         "protagonist": {
-          "role": "公开身份（第三人称短语，不写姓名/性别）",
+          "role": "一句玩家可见的身份描述（身份 + 在场理由；不写姓名/性别）",
           "connection": "与案件或核心人物的关系",
           "stake": "为什么必须把这件事查下去",
           "access": "凭什么能进入现场、询问人物、翻看记录",
@@ -134,6 +135,7 @@
 - caseName、premise.sceneName、premise.sceneDesc、premise.openingHook、premise.protagonist.role/connection/stake/access/limits、locations[].name、locations[].publicDesc、npcs[].name、npcs[].publicIdentity、keyEvidence.title（数组元素写作 keyEvidence[].title）是玩家可见字段，绝对零剧透。
 - 这些字段不得写出真凶身份、作案定性、作案手法、动机、最终反转或「凶手」「死者」「毒杀」「伪造」等定性词。
 - 证据标题只写可观察现象，不写结论：写「杯底干涸的茶渍」，不写「凶手留下的茶渍」。
+- premise.protagonist.role 会直接显示在人物 tab，必须像 NPC 的 publicIdentity 一样自然、短、零剧透；其余四个字段只进模型提示词，不作为 UI 分段说明。
 - worldTruth、pointsTo、secret、hiddenDetails、verdictSpec 只给导演/叙事与审查、裁判，不得复制进玩家可见字段。
 
 ## 4. CharacterKernel 与 NPC 边界

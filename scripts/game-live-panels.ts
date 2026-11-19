@@ -38,6 +38,7 @@ try {
   await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').trim() === '人物')); if (!b) return false; b.click(); return true })()`)
   await sleep(300)
   const identityOk = await browser.evaluate<boolean>('!!document.querySelector("[data-player-identity]") && document.body.innerText.includes("受托整理旧书的临时店员")')
+  const identityConcise = await browser.evaluate<boolean>('(() => { const card = document.querySelector("[data-player-identity]"); return !!card && !card.innerText.includes("你不知道什么") && !card.innerText.includes("与案件的关系") })()')
   await browser.shoot(join(outDir, '02b-identity.png'))
   // 消息结尾的分支图标：点击后应新增一条分支，且不破坏当前正文。
   const branchIconPresent = await browser.evaluate<boolean>(`!!document.querySelector('[data-message-action="branch"]')`)
@@ -81,7 +82,7 @@ try {
     await mobile.close()
   }
 
-  const report = { ok: processOk && archiveOk && identityOk && timelineOk && caseRailOk && branchSelectOk && noOldChips && mobileSelects && branchIconWorks && branchNoticeVisible && timelineNoTextActions && timelineDetailInline, processOk, archiveOk, identityOk, timelineOk, caseRailOk, branchSelectOk, noOldChips, mobileSelects, branchIconWorks, branchNoticeVisible, branchNodeCount, timelineNoTextActions, timelineDetailInline, shots: outDir }
+  const report = { ok: processOk && archiveOk && identityOk && identityConcise && timelineOk && caseRailOk && branchSelectOk && noOldChips && mobileSelects && branchIconWorks && branchNoticeVisible && timelineNoTextActions && timelineDetailInline, processOk, archiveOk, identityOk, identityConcise, timelineOk, caseRailOk, branchSelectOk, noOldChips, mobileSelects, branchIconWorks, branchNoticeVisible, branchNodeCount, timelineNoTextActions, timelineDetailInline, shots: outDir }
   console.log(JSON.stringify(report, null, 2))
   if (!report.ok) process.exit(1)
 } finally {

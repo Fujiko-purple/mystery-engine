@@ -118,7 +118,7 @@ const worldTruthSchema = objectSchema(
 const protagonistSchema = objectSchema(
   '玩家身份：唯一权威入口，必须承接玩家选择的 playerHook；不写姓名、不写固定性别、不剧透',
   {
-    role: stringSchema('公开身份（第三人称短语，例如「受托随车清点藏品的鉴定人」）', { minLength: 1 }),
+    role: stringSchema('一句可直接展示给玩家的身份描述（身份 + 在场理由，像 NPC 的 publicIdentity；不写姓名/性别/秘密）', { minLength: 1 }),
     connection: stringSchema('与案件或核心人物的关系', { minLength: 1 }),
     stake: stringSchema('为什么必须把这件事查下去（介入理由）', { minLength: 1 }),
     access: stringSchema('凭什么能进入现场、询问人物、翻看记录', { minLength: 1 }),

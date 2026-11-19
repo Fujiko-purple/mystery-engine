@@ -6,7 +6,7 @@ import { renderAiText } from '../../ui/renderText'
 import { ElapsedTime } from './ElapsedTime'
 import { LoadingSpinner } from './LoadingSpinner'
 import { ConfirmDialog } from './ConfirmDialog'
-import { PROTAGONIST_FIELDS, type Protagonist } from '../domain/blueprint'
+import type { Protagonist } from '../domain/blueprint'
 import type { PlayerView } from '../domain/views'
 
 /** 故事流用叙事化称谓（序章/调查/终章）；档案与时间线共用 step-display 的步骤名。 */
@@ -109,46 +109,27 @@ function Empty({ text }: { text: string }) {
   return <p className="px-3 py-10 text-center text-[11px] leading-6 text-slate-500">{text}</p>
 }
 
-/** 身份字段的中文标签；顺序统一取自 PROTAGONIST_FIELDS，避免 UI 与校验顺序漂移。 */
-const PROTAGONIST_LABELS: Record<keyof Protagonist, string> = {
-  role: '身份',
-  connection: '与案件的关系',
-  stake: '你为什么介入',
-  access: '你能做什么',
-  limits: '你不知道什么',
-}
-const PROTAGONIST_ROWS = PROTAGONIST_FIELDS.map((key) => ({ key, label: PROTAGONIST_LABELS[key] }))
-
 /**
- * 玩家身份卡：新案件显示五字段；旧案件没有 protagonist 时只显示「未记录身份」，
- * 不补写、不伪造。
+ * 玩家身份卡：和 NPC 卡一样是「名字 + 一行描述」，只显示 protagonist.role。
+ * connection/stake/access/limits 是模型用的边界，不在 UI 展开成分段说明。
+ * 旧案件没有 protagonist 时只显示「未记录身份」，不补写、不伪造。
  */
 function MissingIdentity() {
   return (
     <div data-player-identity className="rounded-lg border border-slate-800/70 bg-slate-950/50 px-2.5 py-2">
-      <div className="text-[9px] tracking-[0.16em] text-slate-500">你</div>
+      <span className="text-[12px] font-medium text-slate-200">你</span>
       <p className="mt-1 text-[10px] leading-5 text-slate-600">本案未记录玩家身份。</p>
     </div>
   )
 }
 
 function PlayerIdentityCard({ protagonist }: { protagonist?: Protagonist }) {
-  if (!protagonist) return <MissingIdentity />
-  const rows = PROTAGONIST_ROWS.filter((item) => (protagonist[item.key] ?? '').trim().length > 0)
-  if (rows.length === 0) return <MissingIdentity />
+  const role = (protagonist?.role ?? '').trim()
+  if (!role) return <MissingIdentity />
   return (
-    <div data-player-identity className="rounded-lg border border-violet-400/25 bg-violet-500/10 px-2.5 py-2.5">
-      <div className="inline-flex items-center gap-1 text-[9px] tracking-[0.16em] text-violet-200/80">
-        <Icon name="users" size={10} />你
-      </div>
-      <dl className="mt-1.5 space-y-1.5">
-        {rows.map((item) => (
-          <div key={item.key}>
-            <dt className="text-[9px] text-violet-300/60">{item.label}</dt>
-            <dd className="mt-0.5 text-[11px] leading-5 text-slate-200">{protagonist[item.key]}</dd>
-          </div>
-        ))}
-      </dl>
+    <div data-player-identity className="rounded-lg border border-violet-400/25 bg-violet-500/10 px-2.5 py-2">
+      <span className="text-[12px] font-medium text-slate-200">你</span>
+      <p className="mt-1 text-[10px] leading-5 text-slate-400">{role}</p>
     </div>
   )
 }

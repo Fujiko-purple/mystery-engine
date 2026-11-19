@@ -18,7 +18,7 @@
 5. 至少一条可达解法：所有 location、npc、evidence 引用都必须存在；每条 keyEvidence 至少有一个 accessPath，sourceId 可解析，conditionText 是玩家能执行的具体行动；location 路径必须有 requiredLocationId，npc/confront 路径必须有 requiredNpcId（除非 allowProxy）；至少一条 validProofPath 的全部 requiredEvidenceIds 都可达；minEvidenceFloor 大于等于 1 且不高于最短合法路径的证据数；不得存在只有设计者知道的路径。
 6. 误导可证伪：isRedHerring 为 true 的证据必须基于事实，debunkedByIds 必须指向真实存在且可获得的证据；每条误导至少有一个可被玩家找到的证伪出口；不能靠无解谜语、纯巧合或作者硬拗制造反转。
 7. 不重复历史与风险带：tropeFingerprint 的 settingTag、mechanismTag、twistTag 不得与历史案件三项全同；核心机制不得复刻；只换名字、换地点的换皮案件判 FAIL；riskRules.maxRisk 必须落在输入给定的风险带内，并与案件规模/长度相称。
-8. 玩家身份：premise.protagonist 的 role、connection、stake、access、limits 必须齐全且写实；必须承接场景阶段的 playerHook，并与地点、NPC 关系、开场钩子一致；必须解释玩家为什么在场、为什么介入、凭什么调查，limits 必须真实限制玩家而不是装饰句；玩家不得是凶手、共犯或死者；不得出现玩家姓名或固定性别；0 NPC 案件也必须给玩家调查入口。缺失、敷衍或自相矛盾判 FAIL。
+8. 玩家身份：premise.protagonist 的 role、connection、stake、access、limits 必须齐全且写实；role 必须是一句玩家可读的身份描述（像 NPC 的 publicIdentity），不要写成分段履历；其余四个字段只作为模型边界，不要求正文逐条解释；必须承接场景阶段的 playerHook，并与地点、NPC 关系、开场钩子一致；必须解释玩家为什么在场、为什么介入、凭什么调查，limits 必须真实限制玩家而不是装饰句；玩家不得是凶手、共犯或死者；不得出现玩家姓名或固定性别；0 NPC 案件也必须给玩家调查入口。缺失、敷衍或自相矛盾判 FAIL。
 
 ## 判定纪律
 
