@@ -895,18 +895,18 @@ interface FlowEdgeDef {
 const FLOW_NODES: FlowNodeDef[] = [
   // 主流程（放在左侧大框内，从上到下）
   { id: 'scene_generate', label: '场景生成', desc: '生成 3 份卷宗候选', phase: 'lobby', tone: 'setup', x: 60, y: 20, w: 220, h: 84 },
-  { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件与场景', phase: 'scene-select', tone: 'player', x: 60, y: 132, w: 220, h: 84 },
-  { id: 'difficulty_select', label: '选择难度', desc: '决定风险带与生成取向', phase: 'difficulty-select', tone: 'player', x: 60, y: 244, w: 220, h: 84 },
-  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', tone: 'truth', x: 60, y: 356, w: 220, h: 84 },
-  { id: 'truth_review', label: '真相审查', desc: '独立审查八条契约', phase: 'difficulty-select', tone: 'truth', x: 60, y: 468, w: 220, h: 84 },
-  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', tone: 'play', x: 60, y: 660, w: 220, h: 84 },
-  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', tone: 'play', x: 60, y: 772, w: 220, h: 84 },
-  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', tone: 'end', x: 60, y: 884, w: 220, h: 84 },
-  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended', tone: 'end', x: 60, y: 996, w: 220, h: 84 },
+  { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件与场景', phase: 'scene-select', tone: 'player', x: 60, y: 122, w: 220, h: 84 },
+  { id: 'difficulty_select', label: '选择难度', desc: '决定风险带与生成取向', phase: 'difficulty-select', tone: 'player', x: 60, y: 224, w: 220, h: 84 },
+  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', tone: 'truth', x: 60, y: 326, w: 220, h: 84 },
+  { id: 'truth_review', label: '真相审查', desc: '独立审查八条契约', phase: 'difficulty-select', tone: 'truth', x: 60, y: 428, w: 220, h: 84 },
+  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', tone: 'play', x: 60, y: 610, w: 220, h: 84 },
+  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', tone: 'play', x: 60, y: 712, w: 220, h: 84 },
+  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', tone: 'end', x: 60, y: 814, w: 220, h: 84 },
+  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended', tone: 'end', x: 60, y: 916, w: 220, h: 84 },
   // 主流程侧分支（仍在左侧框内）
-  { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', tone: 'truth', x: 360, y: 468, w: 220, h: 84 },
-  { id: 'state_sync', label: '状态补全', desc: '漏填字段补 JSON；格式错也走修复', phase: 'playing', tone: 'side', x: 360, y: 772, w: 220, h: 84 },
-  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing', tone: 'side', x: 360, y: 884, w: 220, h: 84 },
+  { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', tone: 'truth', x: 330, y: 428, w: 220, h: 84 },
+  { id: 'state_sync', label: '状态补全', desc: '漏填字段补 JSON；格式错也走修复', phase: 'playing', tone: 'side', x: 330, y: 712, w: 220, h: 84 },
+  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing', tone: 'side', x: 330, y: 814, w: 220, h: 84 },
   // 公共校验 / 修复路径（从左侧大框延伸出去）
   { id: 'validator', label: '程序格式校验', desc: '当前阶段 validator：字段 / 枚举 / 工具调用 / ID / 正文。', phase: '', tone: 'side', kind: 'validator', x: 700, y: 360, w: 200, h: 90 },
   { id: 'format_repair', label: '格式修复 AI', desc: '独立调用 · promptId=format-repair · 沿用原阶段工具 · 只改结构。', phase: '', tone: 'truth', kind: 'ai', stage: 'format_repair', x: 960, y: 355, w: 220, h: 100 },
@@ -921,15 +921,15 @@ const FLOW_EDGES: FlowEdgeDef[] = [
   { from: 'scene_select', to: 'difficulty_select', tone: 'player' },
   { from: 'difficulty_select', to: 'truth_generate', tone: 'setup' },
   { from: 'truth_generate', to: 'truth_review', tone: 'truth' },
-  { from: 'truth_review', to: 'opening', label: 'PASS', labelX: 170, labelY: 606, tone: 'emerald' },
-  { from: 'truth_review', to: 'truth_revise', label: 'FAIL', labelX: 320, labelY: 498, tone: 'amber' },
-  { from: 'truth_revise', to: 'truth_review', points: [[470, 468], [470, 454], [210, 454], [210, 468]], label: '修正后重审', labelX: 340, labelY: 454, dashed: true, tone: 'violet' },
+  { from: 'truth_review', to: 'opening', label: 'PASS', labelX: 170, labelY: 559, tone: 'emerald' },
+  { from: 'truth_review', to: 'truth_revise', label: 'FAIL', labelX: 305, labelY: 456, tone: 'amber' },
+  { from: 'truth_revise', to: 'truth_review', points: [[440, 428], [440, 414], [210, 414], [210, 428]], label: '修正后重审', labelX: 325, labelY: 414, dashed: true, tone: 'violet' },
   { from: 'opening', to: 'turn', tone: 'play' },
-  { from: 'turn', to: 'state_sync', label: '漏字段时', labelX: 320, labelY: 802, dashed: true, tone: 'amber' },
-  { from: 'turn', to: 'reasoning', points: [[280, 814], [320, 814], [320, 926], [360, 926]], label: '随时复盘', labelX: 320, labelY: 870, dashed: true, tone: 'amber' },
+  { from: 'turn', to: 'state_sync', label: '漏字段时', labelX: 305, labelY: 740, dashed: true, tone: 'amber' },
+  { from: 'turn', to: 'reasoning', points: [[280, 772], [305, 772], [305, 854], [330, 854]], label: '随时复盘', labelX: 305, labelY: 803, dashed: true, tone: 'amber' },
   { from: 'turn', to: 'accuse', tone: 'play' },
   { from: 'accuse', to: 'epilogue', tone: 'end' },
-  { from: 'turn', to: 'epilogue', points: [[60, 814], [38, 814], [38, 1038], [60, 1038]], label: 'risk 触顶', labelX: 38, labelY: 930, dashed: true, tone: 'amber' },
+  { from: 'turn', to: 'epilogue', points: [[60, 772], [38, 772], [38, 956], [60, 956]], label: 'risk 触顶', labelX: 38, labelY: 864, dashed: true, tone: 'amber' },
   // 公共校验 / 修复路径
   { from: 'validator', to: 'format_repair', label: '失败', labelX: 930, labelY: 393, tone: 'ai' },
   { from: 'format_repair', to: 'revalidate', label: '结果', labelX: 1205, labelY: 393, tone: 'ai' },
@@ -941,7 +941,7 @@ const FLOW_EDGES: FlowEdgeDef[] = [
 ]
 
 const FLOW_WIDTH = 1770
-const FLOW_HEIGHT = 1120
+const FLOW_HEIGHT = 1050
 
 const FLOW_EDGE_COLOR: Record<string, string> = {
   setup: 'rgba(148,163,184,0.55)',
@@ -1222,7 +1222,7 @@ export function SettingsFlow() {
             transformOrigin: '0 0',
           }}
         >
-          <div className="pointer-events-none absolute rounded-2xl border border-slate-700/50 bg-slate-900/10" style={{ left: 20, top: 10, width: 600, height: 1090 }}>
+          <div className="pointer-events-none absolute rounded-2xl border border-slate-700/50 bg-slate-900/10" style={{ left: 20, top: 10, width: 600, height: 1010 }}>
             <span className="absolute right-2 top-2 rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-400">主流程</span>
           </div>
           <svg width={FLOW_WIDTH} height={FLOW_HEIGHT} className="pointer-events-none absolute inset-0">
