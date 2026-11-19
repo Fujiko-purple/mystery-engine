@@ -11,6 +11,7 @@ const STEP_LABELS: Record<StepKind, string> = {
   action: '行动',
   reasoning: '推理',
   accuse: '裁决',
+  failed_accusation: '指认失败',
   epilogue: '后日谈',
 }
 

@@ -44,14 +44,18 @@ try {
   if (!(await clickText('整理主张'))) throw new Error('找不到整理主张')
   await waitFor(async () => browser.evaluate<boolean>(`document.body.innerText.includes('系统理解你的主张为')`), 300_000, '等待主张理解卡')
   await browser.shoot(join(outDir, '03-claim-card.png'))
-  if (!(await clickText('确认并结算'))) throw new Error('找不到确认结算')
-  await waitFor(async () => browser.evaluate<boolean>(`/真相大白|结论有误|指认有误|证据不足|社交崩盘/.test(document.body.innerText)`), 300_000, '等待结局')
+  if (!(await clickText('确认主张'))) throw new Error('找不到确认主张')
+  // 2026-11-19 起：证据够但指错会进入 accusation_rebound 回弹，不一定直接 ending。
+  await waitFor(async () => browser.evaluate<boolean>(`!document.querySelector('[data-game-busy]')`), 300_000, '等待确认主张结果')
   await sleep(800)
-  await browser.shoot(join(outDir, '04-ending.png'))
+  await browser.shoot(join(outDir, '04-confirm-result.png'))
   const body = await browser.evaluate<string>('document.body.innerText')
-  if (process.env.V4_CLAIM_MODE === 'wrong' && !body.includes('结论有误')) {
-    throw new Error('错误主张没有进入「结论有误」ending')
+  const ended = /真相大白|结论有误|指认有误|证据不足|社交崩盘/.test(body)
+  const rebounded = !ended && body.includes('揭晓谜底')
+  if (process.env.V4_CLAIM_MODE === 'wrong' && !(ended || rebounded)) {
+    throw new Error('错误主张既没有进入 ending，也没有回到可继续调查的盘面')
   }
+  console.log('CONFIRM_RESULT', ended ? 'ended' : rebounded ? 'rebound' : 'unknown')
   console.log('ENDING_TITLE_OK', body.includes('结论有误'))
   console.log('ENDING_TEXT', body.slice(0, 800).replace(/\s+/g, ' '))
   console.log('SHOTS', outDir)

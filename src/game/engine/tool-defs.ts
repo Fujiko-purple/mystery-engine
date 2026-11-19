@@ -472,6 +472,60 @@ const submitTurnTool: GameToolDef = {
   },
 }
 
+const reboundNpcDeltaSchema = objectSchema(
+  '回弹现场 NPC 的态度变化（不允许移动地点，不允许 fled）',
+  {
+    npcId: stringSchema('当前地点在场的 NPC ID', { minLength: 1 }),
+    attitude: stringSchema('新态度（可选；回弹阶段不允许 fled）', { enum: ['cooperative', 'guarded', 'hostile'] }),
+    reason: stringSchema('变化原因（可选）'),
+  },
+  ['npcId'],
+)
+
+const reboundRiskDeltaSchema = objectSchema(
+  'Risk 增量：整数 0..maxRisk，必须说明理由；Risk 不可降',
+  {
+    delta: integerSchema('Risk 变化，0 到本局 maxRisk 的整数', { minimum: 0 }),
+    reason: stringSchema('为什么是这个档位；即使填 0 也要写清为什么不升温', { minLength: 1 }),
+  },
+  ['delta', 'reason'],
+)
+
+/**
+ * 指认回弹阶段专属的 submit_turn 契约。
+ *
+ * 与普通回合的差异是物理性的：
+ * - 删掉 unlockedEvidenceIds / sceneLocationId，避免模型在回弹里顺手送核心证据或让玩家移动；
+ * - riskDelta 从 0|1 放宽到 0..maxRisk（由后果 AI 裁量，程序只校验边界）；
+ * - 新增 consequenceType，用单一枚举表达「还能继续 / 当场结案 / 社会性死亡」。
+ * 工具名仍然是 submit_turn，不新增第 7 个工具。
+ */
+export const ACCUSATION_REBOUND_TOOL: GameToolDef = {
+  type: 'function',
+  function: {
+    name: 'submit_turn',
+    description: '指认回弹：一次提交被驳回后的现场反应、选项与 Risk 增量；不得解锁证据、不得移动地点、不得宣布结局。',
+    parameters: objectSchema(
+      '指认回弹参数',
+      {
+        body: stringSchema('被驳回后的现场反应正文', { minLength: 1 }),
+        options: optionListSchema('1-4 条纯文本行动建议', 1, 4),
+        consequenceType: stringSchema('这次驳回的后果类型', {
+          enum: ['reaction', 'case_closed', 'social_fail'],
+        }),
+        riskDelta: reboundRiskDeltaSchema,
+        notes: arraySchema(noteSchema, '现场观察笔记'),
+        suspicions: arraySchema(suspicionSchema, '现场新疑点'),
+        resolvedSuspicions: arraySchema(resolvedSuspicionSchema, '现场解开的疑点'),
+        links: arraySchema(linkSchema, '已发现证据/笔记之间的关系'),
+        npcDeltas: arraySchema(reboundNpcDeltaSchema, '当前地点在场 NPC 的态度变化'),
+        sceneImage: stringSchema('可选画面描述（<=200 字）', { maxLength: 200 }),
+      },
+      ['body', 'consequenceType', 'riskDelta'],
+    ),
+  },
+}
+
 const feedbackMindPalaceTool: GameToolDef = {
   type: 'function',
   function: {
@@ -532,13 +586,30 @@ export const STAGE_TOOL_WHITELIST: Readonly<Record<string, readonly ToolName[]>>
   truth_review: [],
   opening: ['start_game'],
   turn: ['submit_turn'],
+  accusation_rebound: ['submit_turn'],
   reasoning: ['feedback_mind_palace'],
   accuse: ['submit_verdict'],
   epilogue: [],
 }
 
+/** 同名工具在不同阶段的专属契约：目前只有 accusation_rebound 覆盖 submit_turn。 */
+const STAGE_TOOL_OVERRIDES: Readonly<Record<string, Partial<Record<ToolName, GameToolDef>>>> = {
+  accusation_rebound: { submit_turn: ACCUSATION_REBOUND_TOOL },
+}
+
 export function getStageTools(stage: string): ToolName[] {
   return [...(STAGE_TOOL_WHITELIST[stage] ?? [])]
+}
+
+/**
+ * 阶段实际下发的工具定义（含阶段专属 Schema）。
+ * 过程面板必须记录这里真正发出去的 Schema，不能按工具名从 TOOL_DEFS 反推。
+ */
+export function getStageToolDefs(stage: string): GameToolDef[] {
+  const overrides = STAGE_TOOL_OVERRIDES[stage] ?? {}
+  return getStageTools(stage)
+    .map((name) => overrides[name] ?? getToolDef(name))
+    .filter((tool): tool is GameToolDef => !!tool)
 }
 
 export function isToolAllowed(stage: string, toolName: string): boolean {

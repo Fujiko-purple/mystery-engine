@@ -49,10 +49,13 @@ export interface CallCharStats {
 /** 请求消息 + 工具 Schema + 输出正文/思考/工具参数的字符数；只用于治理展示，不进入上下文。 */
 export function callCharStats(call: NonNullable<ProcessEntry['call']>): CallCharStats {
   const requestChars = (call.request?.messages ?? []).reduce((sum, message) => sum + countTextChars(message.content), 0)
-  const toolChars = (call.tools ?? []).reduce((sum, name) => {
-    const def = TOOL_DEFS.find((item) => item.function.name === name)
-    return sum + (def ? JSON.stringify(def.function).length : 0)
-  }, 0)
+  // 优先用这次调用真正下发的 Schema：同名工具在不同阶段契约不同（submit_turn）。
+  const toolChars = call.toolSchema
+    ? call.toolSchema.length
+    : (call.tools ?? []).reduce((sum, name) => {
+        const def = TOOL_DEFS.find((item) => item.function.name === name)
+        return sum + (def ? JSON.stringify(def.function).length : 0)
+      }, 0)
   const responseChars = countTextChars(call.response?.content) + countTextChars(call.response?.reasoning) + (call.response?.toolCalls?.length ? JSON.stringify(call.response.toolCalls).length : 0)
   return { request: requestChars, tools: toolChars, response: responseChars, total: requestChars + toolChars + responseChars }
 }
@@ -67,7 +70,7 @@ export function callMetaLabel(call: NonNullable<ProcessEntry['call']>): string {
   return [call.model || '—', 'prompt ' + (call.promptId || '—'), params ? '参数 ' + JSON.stringify(params) : ''].filter(Boolean).join(' · ')
 }
 
-/** 客户端按工具名还原本轮实际发送的 Schema；只用于过程面板展示。 */
+/** 旧记录兼容：按工具名还原本轮 Schema（新记录会直接带 toolSchema）。 */
 export function toolSchemaText(names: readonly string[] | undefined): string {
   const defs = (names ?? [])
     .map((name) => TOOL_DEFS.find((item) => item.function.name === name))
@@ -75,11 +78,13 @@ export function toolSchemaText(names: readonly string[] | undefined): string {
   return defs.map((item) => JSON.stringify(item.function, null, 2)).join('\n\n')
 }
 
-export function canReveal(entry: ProcessEntry, ended: boolean): boolean {
-  if (!entry.call) return false
-  // 终局裁决在玩家确认前绝不能把 verdict / reason / 证据判定展示出来。
-  if (entry.stage === 'accuse' && !ended) return false
-  return true
+/**
+ * 本条调用真正下发的 Schema。
+ * 阶段专属契约（accusation_rebound 的 submit_turn）必须看记录，不能按工具名反推。
+ */
+export function callToolSchemaText(call: NonNullable<ProcessEntry['call']>): string {
+  if (call.toolSchema && call.toolSchema.trim()) return call.toolSchema
+  return toolSchemaText(call.tools)
 }
 
 interface StageTraceDetailsProps {
@@ -127,14 +132,19 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
         </div>
       )}
 
-      {call && canReveal(entry, ended) && (
+      {call && (
         <div className="space-y-1.5">
           <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-1.5 text-[9px] leading-5 text-slate-500">
             调用信息（不发给模型）：{metadata}
           </div>
+          {entry.stage === 'accuse' ? (
+            <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5 text-[9px] leading-5 text-amber-200/80">
+              {ended ? '本局已结束：这是当时的裁决调用记录。' : '含裁决结果（verdict / reason / missingEvidenceIds），展开即剧透。'}
+            </div>
+          ) : null}
           <TraceItem title="发送给模型" meta={'消息 ' + (stats?.request ?? 0) + ' 字符'} text={requestText} />
           {entry.tools?.length ? (
-            <TraceItem title="工具 Schema" meta={entry.tools.join(' / ') + ' · ' + (stats?.tools ?? 0) + ' 字符'} text={toolSchemaText(entry.tools)} />
+            <TraceItem title="工具 Schema" meta={entry.tools.join(' / ') + ' · ' + (stats?.tools ?? 0) + ' 字符'} text={callToolSchemaText(call)} />
           ) : null}
           {isRunning ? (
             entry.stage === streamStage ? (
@@ -172,7 +182,6 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
       )}
 
       {!call && isRunning && <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 px-2.5 py-2 text-[10px] text-violet-300">请求正在构造，稍后可以展开查看。</div>}
-      {!isRunning && call && !canReveal(entry, ended) && <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 text-[10px] leading-5 text-amber-200/80">裁决已返回，等待你在确认卡确认；判定内容在结算前不会展示。</p>}
       {!isRunning && !call && <p className="text-[10px] text-slate-600">未保留该阶段的调用明细。</p>}
     </div>
   )

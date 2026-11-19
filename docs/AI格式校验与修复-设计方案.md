@@ -50,6 +50,7 @@
 | state_sync | 补丁 JSON/ID 校验 | 失败 fail-open | 补丁格式错误没有修复 |
 | reasoning | mode/feedback 校验 | 无 | 直接报错 |
 | accuse | submit_verdict 字段、applyVerdict 硬校验 | 无 | 直接报错 |
+| accusation_rebound | submit_turn 回弹字段、Risk 一致性、consequenceType | 1 次 | 失败卡：再修 / 重新生成这次回弹 / 返回修改主张 |
 | epilogue | 正文非空 | 玩家手动重新生成 | 无自动修复 |
 
 ---
@@ -191,6 +192,7 @@ truth_review、state_sync、epilogue 没有工具，按纯文本/JSON 修复。
 | state_sync | 无（JSON） | 补丁字段、ID、riskDelta | 合法 JSON 补丁 | 原正文、playerInput |
 | reasoning | feedback_mind_palace | mode 枚举、feedback 非空 | 完整参数 | 原 feedback 文本 |
 | accuse | submit_verdict | 必填字段/枚举/证据 ID | 完整参数 | 玩家主张、已发现证据 |
+| accusation_rebound | submit_turn（阶段专属） | 回弹字段、riskDelta 0..maxRisk + reason、consequenceType 与 Risk 一致、NPC 白名单 | 正文、合法增量 | 正文 body、裁决结果、玩家主张、当前 Risk |
 | epilogue | 无 | 正文非空、无工具 JSON | 纯正文 | 结局摘要允许披露的事实 |
 
 ### 5.2 场景生成
@@ -743,7 +745,7 @@ interface RepairOutcome<Output> {
   - `buildFormatRepairMessages`：原阶段消息 + 共享修复 system + 非法输出 + 错误/保留字段；
   - `REPAIR_IMPOSSIBLE` 识别。
 - `src/game/engine/format-contracts.ts`
-  - 10 个阶段的 validator 与契约元数据；
+  - 11 个阶段的 validator 与契约元数据；
   - 失败选项、自动修复次数、保留字段、重生成/取消文案；
   - 场景、蓝图、审查、开场、回合、State-Sync、复盘、裁决、后日谈。
 - `src/game/prompts/format-repair.md` + `content/prompts/format-repair/default.md`
@@ -798,7 +800,7 @@ interface RepairOutcome<Output> {
 
 ### 16.4 验证
 
-- `npx tsx scripts/game-format-repair-test.ts`：68 条断言，覆盖 10 个 validator、执行器、9 个阶段的真实 controller 接线、手动再修复、失败不写 checkpoint、修复后仍走审查 / reducer、审查修复不能把 FAIL 改成 PASS。
+- `npx tsx scripts/game-format-repair-test.ts`：69 条断言，覆盖 11 个 validator、执行器、10 个阶段的真实 controller 接线、手动再修复、失败不写 checkpoint、修复后仍走审查 / reducer、审查修复不能把 FAIL 改成 PASS。
 - `npx tsx scripts/game-format-repair-store-test.ts`：19 条断言，覆盖自动修复成功不弹卡、自动修复失败弹卡、再修复成功、取消清空、过程面板修复条目。
 - `npm run typecheck` / `npm run typecheck:all` / `npm test`（18 个脚本）/ `npm run build` 全部通过。
 - 未做：真实模型下“故意返回非法结构 → 修复成功”的稳定样本；需要模型侧配合或故障注入，当前用测试替身覆盖。

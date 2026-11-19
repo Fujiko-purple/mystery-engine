@@ -23,6 +23,8 @@ import {
 import type { TurnContext, VerdictInput, StartGameInput } from '../src/game/engine/state-reducer'
 import {
   StateReducerError,
+  applyAccusationCaseClosed,
+  applyFailedAccusation,
   applyMindPalace,
   applyStartGame,
   applyTurnPatch,
@@ -32,9 +34,11 @@ import {
 } from '../src/game/engine/state-reducer'
 import type { JsonSchema } from '../src/game/engine/tool-defs'
 import {
+  ACCUSATION_REBOUND_TOOL,
   STAGE_TOOL_WHITELIST,
   TOOL_DEFS,
   TOOL_NAMES,
+  getStageToolDefs,
   getStageTools,
   getToolDef,
   isToolAllowed,
@@ -582,6 +586,44 @@ function main(): void {
     'invalid_verdict',
   )
 
+  console.log('\n── 5b. 指认失败回弹纯函数 ──')
+  const failedOnce = applyFailedAccusation(turn1)
+  check('applyFailedAccusation 只加失败次数', failedOnce.failedAccusationCount === 1)
+  check('applyFailedAccusation 不改 risk', failedOnce.risk === turn1.risk)
+  check('applyFailedAccusation 不改 turnCount', failedOnce.turnCount === turn1.turnCount)
+  check('applyFailedAccusation 不结束游戏', failedOnce.phase === 'playing' && failedOnce.ending === null)
+  check('applyFailedAccusation 不修改入参', turn1.failedAccusationCount === 0)
+  expectThrows(
+    '已结束状态不能记录指认失败',
+    () => applyFailedAccusation(winState),
+    'invalid_phase',
+  )
+
+  const caseClosed = applyAccusationCaseClosed(turn1, blueprint)
+  check('case_closed 落 lose_wrong_target', caseClosed.ending?.outcome === 'lose_wrong_target')
+  check('case_closed phase=ended', caseClosed.phase === 'ended')
+  check('case_closed 清空 options', caseClosed.options.length === 0)
+  check(
+    'case_closed 使用中性 summary',
+    caseClosed.ending?.summary === endingCopyFor(blueprint.caseType, blueprint.npcs.length, 'lose_wrong_target').summary,
+  )
+  expectThrows(
+    'case_closed 不能重复结案',
+    () => applyAccusationCaseClosed(caseClosed, blueprint),
+    'invalid_phase',
+  )
+
+  const leakyFailure = applyVerdict(turn1, blueprint, {
+    outcome: 'lose_wrong_target',
+    summary: '真凶是林潮，你漏掉了 ev-3。',
+    citedEvidenceIds: ['ev-1', 'ev-2'],
+  })
+  check('失败结局不写入 judge.reason', leakyFailure.ending?.summary.includes('林潮') === false)
+  check(
+    '失败结局 summary 用中性文案',
+    leakyFailure.ending?.summary === endingCopyFor(blueprint.caseType, blueprint.npcs.length, 'lose_wrong_target').summary,
+  )
+
   console.log('\n── 6. clearTurnFlags ──')
   const cleared = clearTurnFlags(turn1)
   check('clearTurnFlags 清证据 isNew', Object.values(cleared.discoveredEvidence).every((item) => item.isNew === false))
@@ -603,6 +645,7 @@ function main(): void {
   check('truth_revise 只允许 save_case_outline', getStageTools('truth_revise').join(',') === 'save_case_outline')
   check('opening 只允许 start_game', getStageTools('opening').join(',') === 'start_game')
   check('turn 只允许 submit_turn', getStageTools('turn').join(',') === 'submit_turn')
+  check('accusation_rebound 只允许 submit_turn', getStageTools('accusation_rebound').join(',') === 'submit_turn')
   check('reasoning 只允许 feedback_mind_palace', getStageTools('reasoning').join(',') === 'feedback_mind_palace')
   check('accuse 只允许 submit_verdict', getStageTools('accuse').join(',') === 'submit_verdict')
   check('truth_review 不开放工具', getStageTools('truth_review').length === 0)
@@ -610,7 +653,7 @@ function main(): void {
   check('未知阶段返回空白名单', getStageTools('unknown-stage').length === 0)
   check('isToolAllowed 命中白名单', isToolAllowed('turn', 'submit_turn'))
   check('isToolAllowed 拒绝越界工具', !isToolAllowed('turn', 'start_game'))
-  check('STAGE_TOOL_WHITELIST 含 9 个阶段', Object.keys(STAGE_TOOL_WHITELIST).length === 9)
+  check('STAGE_TOOL_WHITELIST 含 10 个阶段', Object.keys(STAGE_TOOL_WHITELIST).length === 10)
 
   const submitTurn = getToolDef('submit_turn')
   check('getToolDef 能取到 submit_turn', !!submitTurn)
@@ -628,6 +671,29 @@ function main(): void {
   const riskSchema = submitProps.riskDelta as JsonSchema
   const riskProps = (riskSchema.properties ?? {}) as Record<string, JsonSchema>
   check('riskDelta.delta 枚举为 0/1', JSON.stringify(riskProps.delta.enum) === JSON.stringify([0, 1]))
+
+  // 阶段专属 Schema：回弹的 submit_turn 与普通回合物理不同。
+  const reboundStages = getStageToolDefs('accusation_rebound')
+  check('getStageToolDefs 回弹只下发 submit_turn', reboundStages.length === 1 && reboundStages[0].function.name === 'submit_turn')
+  check('回弹工具就是专属契约', reboundStages[0] === ACCUSATION_REBOUND_TOOL)
+  const reboundProps = reboundStages[0].function.parameters.properties as Record<string, JsonSchema>
+  check('回弹 Schema 含 consequenceType', hasKey(reboundProps, 'consequenceType'))
+  check('回弹 Schema 含 riskDelta', hasKey(reboundProps, 'riskDelta'))
+  check('回弹 Schema 不含 unlockedEvidenceIds', !hasKey(reboundProps, 'unlockedEvidenceIds'))
+  check('回弹 Schema 不含 sceneLocationId', !hasKey(reboundProps, 'sceneLocationId'))
+  const reboundRequired = (reboundStages[0].function.parameters.required ?? []) as string[]
+  check('回弹必填 consequenceType', reboundRequired.includes('consequenceType'))
+  check('回弹必填 riskDelta', reboundRequired.includes('riskDelta'))
+  const reboundRiskProps = (reboundProps.riskDelta.properties ?? {}) as Record<string, JsonSchema>
+  check('回弹 riskDelta.delta 最小 0', reboundRiskProps.delta.minimum === 0)
+  check('回弹 riskDelta.delta 无 0/1 枚举', reboundRiskProps.delta.enum === undefined)
+  const consequenceSchema = reboundProps.consequenceType as JsonSchema
+  check(
+    '回弹 consequenceType 枚举正确',
+    JSON.stringify(consequenceSchema.enum) === JSON.stringify(['reaction', 'case_closed', 'social_fail']),
+  )
+  const turnOnlyDefs = getStageToolDefs('turn')
+  check('普通回合仍用原 submit_turn 契约', turnOnlyDefs[0] === submitTurn)
 
   const startGame = getToolDef('start_game')
   const startProps = (startGame?.function.parameters.properties ?? {}) as Record<string, JsonSchema>

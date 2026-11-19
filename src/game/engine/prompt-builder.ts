@@ -16,6 +16,7 @@
 import type { TranscriptEntry } from '../domain/transcript'
 import { PROMPT_TEXTS } from '../prompts/prompts.generated'
 import type {
+  AccusationFailureContext,
   JudgeView,
   NarratorStaticView,
   NarratorTurnView,
@@ -538,6 +539,88 @@ export function buildNarratorMessages(input: NarratorMessageInput): PromptMessag
       content: renderNarratorCurrentUser({
         turnView: input.turnView,
         playerInput: input.playerInput,
+        protocol: input.protocol,
+      }),
+    },
+  ]
+  assertContextClean(messages)
+  return messages
+}
+
+
+/* ------------------------------------------------------------------ */
+/* 指认回弹（accusation_rebound）                                      */
+/* ------------------------------------------------------------------ */
+
+export const REBOUND_JUDGE_TAG = 'rebound_judge_note'
+
+export const DEFAULT_REBOUND_PROTOCOL =
+  '只调用一次 submit_turn：先写被驳回后的现场反应正文，再填 consequenceType 与 riskDelta（0..maxRisk，必须带 reason）。' +
+  '不解锁证据、不移动地点、不宣布结局；Risk 可以加 0，但不能为了少扣而编造温和反应。'
+
+export interface AccusationReboundMessageInput extends NarratorSystemInput {
+  turnView: NarratorTurnView
+  transcript: readonly TranscriptEntry[]
+  failure: AccusationFailureContext
+  protocol?: string
+}
+
+/**
+ * 回弹 user 消息：当前盘面 + 刚刚被驳回的指认 + 失败历史 + 协议。
+ *
+ * 动态信息只在这条 user 里；system 仍是 skeleton + 静态蓝图 + 回弹协议，
+ * 与 opening / turn 共享字节级静态前缀，命中 Prompt Cache。
+ */
+function renderAccusationFailure(failure: AccusationFailureContext): string {
+  const count = Number.isFinite(failure.failedAccusationCount)
+    ? Math.max(1, Math.trunc(failure.failedAccusationCount))
+    : 1
+  const lines = [
+    '【刚刚发生的指认（已被驳回）】',
+    '玩家指认对象：' + nonEmpty(failure.targetText),
+    '玩家给出的结论：' + nonEmpty(failure.conclusionText),
+    '裁决：不成立' + (failure.loseReasonType ? '（' + failure.loseReasonType + '）' : ''),
+    '失败历史：这是本局第 ' + count + ' 次指认被驳回。',
+    '难度：' + nonEmpty(failure.difficulty, '未记录'),
+  ]
+  const reason = text(failure.judgeReason).trim()
+  if (reason) {
+    lines.push('')
+    lines.push('【裁决说明（只用于约束你的输出；不得向玩家复述，也不得据此点名玩家漏掉的证据）】')
+    lines.push(fencePlayerText(REBOUND_JUDGE_TAG, reason))
+  }
+  return lines.join('\n')
+}
+
+export function renderAccusationReboundUser(input: {
+  turnView: NarratorTurnView
+  failure: AccusationFailureContext
+  protocol?: string
+}): string {
+  return [
+    renderNarratorTurn(input.turnView),
+    '',
+    renderAccusationFailure(input.failure),
+    '',
+    '[本阶段协议]',
+    text(input.protocol).trim() || DEFAULT_REBOUND_PROTOCOL,
+  ].join('\n')
+}
+
+/** 组装回弹消息：[system(稳定), ...history, user(盘面+失败事件+协议)]；组装后立即自审。 */
+export function buildAccusationReboundMessages(input: AccusationReboundMessageInput): PromptMessage[] {
+  const messages: PromptMessage[] = [
+    buildNarratorSystemMessage({
+      skeleton: input.skeleton,
+      staticView: input.staticView,
+      systemSuffix: input.systemSuffix,
+    }),
+    ...buildHistoryMessages(input.transcript),
+    {
+      role: 'user',
+      content: renderAccusationReboundUser({
+        turnView: input.turnView,
+        failure: input.failure,
         protocol: input.protocol,
       }),
     },

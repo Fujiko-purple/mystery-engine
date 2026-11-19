@@ -161,7 +161,7 @@ src/game/
     blueprint-validation.ts 结构、引用、可达性、零剧透校验
     prompt-builder.ts   稳定 system + 干净历史 + 当前盘面 + 围栏 + 自审
     state-sync.ts       漏调/漏填审计、补丁请求、补丁解析
-    format-contracts.ts 10 个阶段的格式契约、校验器、失败选项
+    format-contracts.ts 11 个阶段的格式契约、校验器、失败选项
     format-repair.ts    主调用 -> 校验 -> 自动修复 -> 再校验的通用执行器
     truth-reveal.ts     失败后主动授权才可看的完整真相
   runtime/
@@ -196,7 +196,8 @@ src/game/
 - 内容文件化、提示词版本、约束包管理已完成。
 - 真实模型完整链路已跑通。
 - 玩家身份两阶段生成（场景 playerHook + 蓝图 protagonist）与时间线案件栏/分支树已落地；旧档只读兼容，不补写身份。
-- 统一格式校验与修复层已落地：10 个阶段共享 format-repair system，自动修复 1 次，失败后玩家可再修 / 重新生成 / 取消；State-Sync 保留独立语义契约。
+- 统一格式校验与修复层已落地：11 个阶段共享 format-repair system，自动修复 1 次，失败后玩家可再修 / 重新生成 / 取消；State-Sync 保留独立语义契约。
+- 终局裁决失败分支已落地：planVerdict 纯门控 + accusation_rebound 阶段（后果 AI 判 Risk）+ failed_accusation 步骤 + 全量过程记录（含裁决）。真实模型已跑通「单人指错→回弹」「0 NPC 指错→自我复核回弹」「正确主张→win」；公开多人 social_fail 与 maxRisk=2 困难场景待跑。
 - 当前重点不是继续加机制，而是验收、提示词质量、失败恢复和文档对齐。
 
 ---
@@ -362,6 +363,11 @@ lobby
   - win 时 citedEvidenceIds 必须覆盖至少一条 validProofPaths 的全部 requiredEvidenceIds。
   - 不满足强制 lose_insufficient。
   - 应用 ending，写 checkpoint、Journal，再调后日谈。
+- 确认后的分叉由纯函数 planVerdict 决定：语义成立且证据面成立 → win；证据面不成立或裁决自判 insufficient_evidence → lose_insufficient；语义不成立但证据面成立 → accusation_rebound。
+- 回弹阶段复用叙事 AI 的完整上下文，由后果 AI 输出 riskDelta（0..maxRisk，必须带 reason）与 consequenceType（reaction / case_closed / social_fail）；程序只校验边界与一致性，不写死 +1/+2。
+- 回弹不解锁证据、不移动地点、不允许 NPC fled；Risk 与 turnCount 只在事务里落一次，失败 / 取消不改任何状态。
+- case_closed → lose_wrong_target；social_fail → Risk 触顶；reaction → 回到 playing。
+- 所有失败结局的 ending.summary 只用中性文案；judge.reason 只进 Journal 与过程面板，不进后日谈输入。
 
 ### 5.8 后日谈
 
@@ -389,7 +395,8 @@ lobby
 | set_scene_options | scene_generate | 生成 3 个场景候选 | intro、options[caseName/sceneName/sceneDesc/genreHint/playerHook] |
 | save_case_outline | truth_generate / truth_revise | 提交完整 CaseBlueprint | 完整蓝图（premise.protagonist 五字段必填） |
 | start_game | opening | 原子开场 | body、options、unlockedEvidenceIds、notes、suspicions、sceneLocationId、sceneImage |
-| submit_turn | turn | 原子行动回合 | body、options、unlockedEvidenceIds、notes、suspicions、resolvedSuspicions、links、npcDeltas、riskDelta、sceneLocationId、sceneImage |
+| submit_turn | turn | 原子行动回合 | body、options、unlockedEvidenceIds、notes、suspicions、resolvedSuspicions、links、npcDeltas、riskDelta（0/1）、sceneLocationId、sceneImage |
+| submit_turn（回弹专属） | accusation_rebound | 驳回后的现场反应 + Risk 裁量 | body、consequenceType、riskDelta（0..maxRisk + reason）、options、notes、suspicions、links、npcDeltas（无 fled / 无 locationId）；没有 unlockedEvidenceIds / sceneLocationId |
 | feedback_mind_palace | reasoning | 推理复盘反馈 | mode、feedback |
 | submit_verdict | accuse | 主张理解 + 语义裁决 | targetText、conclusionText、citedEvidenceIds、unmappedQuotes、verdict、loseReasonType、reason、missingEvidenceIds |
 
@@ -404,9 +411,9 @@ lobby
 
 ## 7. 提示词与上下文
 
-### 7.1 12 份静态提示词
+### 7.1 14 份静态提示词
 
-当前有 12 份提示词，每份是一个阶段文件夹：
+当前有 14 份提示词，每份是一个阶段文件夹：
 
 | id | 阶段 | 作用 |
 |---|---|---|
@@ -421,6 +428,7 @@ lobby
 | state-sync | state_sync | 漏填结构化字段时的 JSON 补丁提取 |
 | reasoning-prompt | reasoning | 思维殿堂 / 推理复盘 |
 | verdict-judge-prompt | accuse | 终局语义裁决 |
+| accusation-rebound-prompt | accusation_rebound | 驳回后的现场反应 + Risk 裁量（不送证据、不移动、不宣布结局） |
 | epilogue-prompt | epilogue | 结局后日谈 |
 
 文件结构：
@@ -446,6 +454,7 @@ content/prompts/<promptId>/
 | turn | engine-skeleton + gm-rules + action-protocol + renderNarratorStatic | 玩家原文→AI 正文成对 | renderNarratorTurn + player_action 围栏 + 极短协议 | submit_turn |
 | reasoning | reasoning-prompt 文件（常量仅兜底） | 无 | PlayerView 渲染 + player_hypothesis 围栏 + 极短协议 | feedback_mind_palace |
 | accuse | verdict-judge-prompt 文件（常量仅兜底） | 无 | renderJudgeUser（含玩家主张）+ 极短协议 | submit_verdict |
+| accusation_rebound | engine-skeleton + gm-rules + renderNarratorStatic + accusation-rebound-prompt | 玩家原文→AI 正文成对（含 failed_accusation） | renderNarratorTurn + 被驳回的指认 + rebound_judge_note 围栏 + 极短协议 | submit_turn（阶段专属 Schema） |
 | epilogue | gm-rules + renderNarratorStatic(staticView) | 无 | epilogue-prompt（变量填 outcome/endingSummary）+ 运行时事实摘要 | 无 |
 | state_sync | state-sync（状态补全补丁） | 无 | 小 JSON payload（正文/玩家原文/候选 ID/地点/NPC/风险规则） | 无（纯文本 JSON） |
 

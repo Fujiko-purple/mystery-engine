@@ -118,13 +118,14 @@ function BranchNodeItem({
 /* 快照轴                                                              */
 /* ------------------------------------------------------------------ */
 
-const STEP_ICON: Record<CheckpointStepType, 'book' | 'scroll' | 'brain' | 'scale'> = {
+const STEP_ICON: Record<CheckpointStepType, 'book' | 'scroll' | 'brain' | 'scale' | 'alert'> = {
   scene_select: 'scroll',
   truth_locked: 'book',
   opening: 'book',
   action: 'scroll',
   reasoning: 'brain',
   accuse: 'scale',
+  failed_accusation: 'alert',
 }
 
 export interface SnapshotTimelineProps {

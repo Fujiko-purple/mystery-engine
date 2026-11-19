@@ -356,6 +356,29 @@ async function main(): Promise<void> {
   check('空输入构建空 Run', buildRunJournal({ runId: 'r-empty' }).calls.length === 0)
   check('空 Run 状态为 abandoned', buildRunJournal({ runId: 'r-empty' }).status === 'abandoned')
 
+  console.log('\n── 指认失败步骤 ──')
+  const failedAccusationRun = buildRunJournal({
+    runId: 'r-rebound',
+    turns: [
+      makeTurn('t-1', 1, 'turn', { ts: '2026-11-16T10:00:00.000Z' }),
+      makeTurn('rebound-1', 2, 'failed_accusation', {
+        action: '指认失败 · 后巷的陌生人',
+        body: '老周把登记本往回一抽：「这话可不能乱讲。」',
+        ts: '2026-11-16T10:01:00.000Z',
+      }),
+      makeTurn('t-2', 3, 'turn', { ts: '2026-11-16T10:02:00.000Z' }),
+    ],
+  })
+  const reboundRows = toHumanTimeline(failedAccusationRun)
+  check('指认失败有独立步骤', failedAccusationRun.steps.some((step) => step.stepType === 'failed_accusation'))
+  check('指认失败标签为「指认失败」', reboundRows.some((row) => row.label === '指认失败'))
+  check('指认失败排在探索之后、后续回合之前', reboundRows.map((row) => row.stepType).join(',') === 'turn,failed_accusation,turn')
+  const reboundStageRun = buildRunJournal({
+    runId: 'r-rebound-stage',
+    calls: [makeCall('rb-1', 'accusation_rebound')],
+  })
+  check('只有回弹调用时也能推断步骤类型', reboundStageRun.unattributedCalls.length === 1)
+
   console.log('\n========== 结果: ' + passed + ' 通过 / ' + failed + ' 失败 ==========')
   if (failed > 0) process.exit(1)
 }

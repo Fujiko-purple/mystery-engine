@@ -13,6 +13,7 @@ const STEP_LABEL: Record<string, string> = {
   opening: '序章',
   action: '调查',
   reasoning: '推理',
+  failed_accusation: '指认失败',
   epilogue: '终章',
 }
 

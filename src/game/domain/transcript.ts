@@ -7,13 +7,14 @@
  * 依赖铁律：纯类型 + 纯函数；零外部依赖。
  */
 
-/** 只允许这四种步骤：开场、行动、推理、终局后日谈 */
-export type TranscriptStepType = 'opening' | 'action' | 'reasoning' | 'epilogue'
+/** 允许的步骤：开场、行动、推理、指认被驳回后的现场反应、终局后日谈 */
+export type TranscriptStepType = 'opening' | 'action' | 'reasoning' | 'failed_accusation' | 'epilogue'
 
 export const TRANSCRIPT_STEP_TYPES: readonly TranscriptStepType[] = [
   'opening',
   'action',
   'reasoning',
+  'failed_accusation',
   'epilogue',
 ]
 

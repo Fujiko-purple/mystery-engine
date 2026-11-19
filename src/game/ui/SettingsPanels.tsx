@@ -14,7 +14,7 @@ import { getContentPromptDefault, setContentPromptDefault } from '../runtime/pro
 import { ConfirmDialog } from './ConfirmDialog'
 import { deletePromptVersion, listPromptVersions, readPromptActive, readPromptVersion, writePromptActive, writePromptVersion } from '../runtime/content-client'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
-import { STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
+import { getStageToolDefs, STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 import { FORMAT_CONTRACT_LIST } from '../engine/format-contracts'
 import { stepLabel } from './step-display'
 
@@ -518,6 +518,7 @@ const PROMPT_STAGE_LABELS: Record<string, string> = {
   state_sync: '状态补全',
   reasoning: '推理复盘',
   accuse: '终局裁决',
+  accusation_rebound: '指认回弹',
   epilogue: '结局后日谈',
   format_repair: '共享修复',
 }
@@ -784,6 +785,7 @@ const ROUTING_STAGES: Array<{ id: string; label: string }> = [
   { id: 'state_sync', label: '状态补全' },
   { id: 'reasoning', label: '推理复盘' },
   { id: 'accuse', label: '终局裁决' },
+  { id: 'accusation_rebound', label: '指认回弹' },
   { id: 'epilogue', label: '结局后日谈' },
   { id: 'format_repair', label: '格式修复（共享）' },
 ]
@@ -902,6 +904,7 @@ const FLOW_NODES: FlowNodeDef[] = [
   { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', tone: 'play', x: 60, y: 610, w: 220, h: 84 },
   { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', tone: 'play', x: 60, y: 712, w: 220, h: 84 },
   { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', tone: 'end', x: 60, y: 814, w: 220, h: 84 },
+  { id: 'accusation_rebound', label: '指认回弹', desc: '驳回后的现场反应 + Risk + 后果', phase: 'playing', tone: 'end', x: 330, y: 916, w: 220, h: 84 },
   { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended', tone: 'end', x: 60, y: 916, w: 220, h: 84 },
   // 主流程侧分支（仍在左侧框内）
   { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', tone: 'truth', x: 330, y: 428, w: 220, h: 84 },
@@ -928,7 +931,10 @@ const FLOW_EDGES: FlowEdgeDef[] = [
   { from: 'turn', to: 'state_sync', label: '漏字段时', labelX: 305, labelY: 740, dashed: true, tone: 'amber' },
   { from: 'turn', to: 'reasoning', points: [[280, 772], [305, 772], [305, 854], [330, 854]], label: '随时复盘', labelX: 305, labelY: 803, dashed: true, tone: 'amber' },
   { from: 'turn', to: 'accuse', tone: 'play' },
-  { from: 'accuse', to: 'epilogue', tone: 'end' },
+  { from: 'accuse', to: 'epilogue', label: 'win / 证据不足', labelX: 170, labelY: 892, tone: 'end' },
+  { from: 'accuse', to: 'accusation_rebound', points: [[280, 856], [305, 856], [305, 958], [330, 958]], label: '证据够但指错', labelX: 305, labelY: 900, dashed: true, tone: 'amber' },
+  { from: 'accusation_rebound', to: 'turn', points: [[330, 916], [305, 916], [305, 780], [280, 780]], label: '还能继续', labelX: 305, labelY: 846, dashed: true, tone: 'violet' },
+  { from: 'accusation_rebound', to: 'epilogue', points: [[330, 958], [305, 958], [305, 990], [280, 990]], label: '结案 / 社死', labelX: 300, labelY: 984, dashed: true, tone: 'end' },
   { from: 'turn', to: 'epilogue', points: [[60, 772], [38, 772], [38, 956], [60, 956]], label: 'risk 触顶', labelX: 38, labelY: 864, dashed: true, tone: 'amber' },
   // 公共校验 / 修复路径
   { from: 'validator', to: 'format_repair', label: '失败', labelX: 930, labelY: 393, tone: 'ai' },
@@ -1072,8 +1078,8 @@ export function SettingsFlow() {
   const selectedNode = selectedId ? nodeById(selectedId) : null
   const selectedStage = selectedNode?.stage ?? selectedNode?.id ?? ''
   const selectedPrompt = selectedNode ? PROMPT_DEFS.find((item) => item.stage === selectedStage) ?? null : null
-  const selectedTools = selectedNode ? STAGE_TOOL_WHITELIST[selectedStage] ?? [] : []
-  const selectedToolDefs = TOOL_DEFS.filter((tool) => selectedTools.includes(tool.function.name))
+  // 阶段专属契约（accusation_rebound 的 submit_turn）必须按阶段取，不能按工具名从全局表反推。
+  const selectedToolDefs = selectedNode ? getStageToolDefs(selectedStage) : []
   const selectedContract = selectedNode ? FORMAT_CONTRACT_LIST.find((item) => item.stage === selectedStage) ?? null : null
   const outgoing = selectedNode ? FLOW_EDGES.filter((edge) => edge.from === selectedNode.id) : []
   const selectedProfile = profiles.find((item) => item.id === profileId) ?? null

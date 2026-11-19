@@ -348,6 +348,7 @@ const STAGE_ROLE: Record<string, string> = {
   truth_review: 'reviewer',
   opening: 'narrator',
   turn: 'narrator',
+  accusation_rebound: 'narrator',
   reasoning: 'narrator',
   accuse: 'judge',
   image: 'image',

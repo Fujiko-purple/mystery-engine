@@ -133,6 +133,9 @@ export async function callStage(
     ? 'required' as const
     : undefined
   const request = buildRequest(messages, tools, options)
+  const toolSchema = tools.length > 0
+    ? JSON.stringify(tools.map((tool) => tool.function), null, 2)
+    : undefined
   const repairMeta = {
     kind: options.kind ?? 'primary',
     ...(options.repairOfTurnId ? { repairOfTurnId: options.repairOfTurnId } : {}),
@@ -149,6 +152,7 @@ export async function callStage(
     durationMs: 0,
     ok: true,
     tools: tools.map((tool) => tool.function.name),
+    ...(toolSchema ? { toolSchema } : {}),
     request,
     response: { content: null, reasoning: null, toolCalls: [] },
     attempt: 1,
@@ -188,6 +192,7 @@ export async function callStage(
       durationMs,
       ok: true,
       tools: result.toolCalls.map((call) => call.name),
+      ...(toolSchema ? { toolSchema } : {}),
       tokenUsage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0 },
       request,
       response: {
@@ -213,6 +218,7 @@ export async function callStage(
       durationMs,
       ok: false,
       tools: [],
+      ...(toolSchema ? { toolSchema } : {}),
       tokenUsage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0 },
       request,
       response: { content: null, reasoning: null, toolCalls: [], error: message },

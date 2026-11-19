@@ -33,6 +33,8 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
   const sceneName = view?.premise.sceneName || session.state.sceneName
   const difficulty = session.state.difficulty
   const turnCount = view?.turnCount ?? session.state.turnCount
+  // 裁决确认后，无论结算还是回弹都不允许中途取消：否则玩家一试就知道自己指错了，等于零代价悔棋。
+  const cancelLocked = streamStage === 'epilogue' || streamStage === 'accusation_rebound'
   return (
     <div data-game-busy={busy ? '1' : undefined} className="sticky top-2 z-40 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/60 bg-slate-950 px-3 py-2 shadow-lg sm:mb-6 sm:gap-3 sm:px-4 sm:py-2.5">
       <div className="flex min-w-0 items-center gap-2 text-sm text-slate-300 sm:gap-3">
@@ -48,12 +50,12 @@ export function Hud({ onArchive, onProcess }: { onArchive: () => void; onProcess
           <button
             type="button"
             data-game-cancel
-            disabled={streamStage === 'epilogue'}
+            disabled={cancelLocked}
             onClick={cancelCurrentRequest}
-            title={streamStage === 'epilogue' ? '终局已经结算，正在写后日谈，不能中止' : '中止本次生成；已完成的回合不会丢失'}
+            title={cancelLocked ? '裁决已确认，正在生成结果，不能中途中止；如需修改请从失败卡返回' : '中止本次生成；已完成的回合不会丢失'}
             className="rounded-lg border border-red-400/40 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-200 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {streamStage === 'epilogue' ? '结算中…' : '取消'}
+            {cancelLocked ? '生成中…' : '取消'}
           </button>
         )}
         <button type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="rounded-lg border border-slate-700 surface px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200" title={theme === 'dark' ? '日间模式' : '夜间模式'}>

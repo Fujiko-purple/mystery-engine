@@ -91,7 +91,7 @@ function mdFiles(): string[] {
 }
 
 console.log('\n=== 提示词注册表 ===')
-check('提示词总数 = 13', PROMPT_DEFS.length === 13, String(PROMPT_DEFS.length))
+check('提示词总数 = 14', PROMPT_DEFS.length === 14, String(PROMPT_DEFS.length))
 check('ID 顺序与 ids.ts 一致', JSON.stringify(PROMPT_DEFS.map((d) => d.id)) === JSON.stringify([...PROMPT_IDS]))
 check('ID 无重复', new Set(PROMPT_DEFS.map((d) => d.id)).size === PROMPT_DEFS.length)
 check('ID 清单无重复', new Set(PROMPT_IDS).size === PROMPT_IDS.length)
@@ -111,6 +111,7 @@ const EXPECTED_STAGES: Record<string, string> = {
   'state-sync': 'state_sync',
   'reasoning-prompt': 'reasoning',
   'verdict-judge-prompt': 'accuse',
+  'accusation-rebound-prompt': 'accusation_rebound',
   'epilogue-prompt': 'epilogue',
   'format-repair': 'format_repair',
 }
@@ -219,6 +220,15 @@ check('verdict-judge L3 与证明契约', hasAll(verdict, ['L3 JudgeView', 'worl
 check('verdict-judge 宽严尺度', hasAll(verdict, ['对措辞宽容', '对实质严格', '空手蒙混不放纵']), missing(verdict, ['对措辞宽容', '对实质严格', '空手蒙混不放纵']))
 check('verdict-judge 不写状态结局', hasAll(verdict, ['不写正文', '不写后日谈', '不改状态', '不宣布结局']), missing(verdict, ['不写正文', '不写后日谈', '不改状态', '不宣布结局']))
 check('verdict-judge 勾选证据采信', hasAll(verdict, ['玩家勾选证据', '逻辑上支撑', '无关或误导凑数', '不能因为已勾选就漏算']), missing(verdict, ['玩家勾选证据', '逻辑上支撑', '无关或误导凑数', '不能因为已勾选就漏算']))
+
+const rebound = promptText('accusation-rebound-prompt')
+check('accusation-rebound 字段完整', hasAll(rebound, ['submit_turn', 'body', 'options', 'consequenceType', 'riskDelta', 'delta', 'reason', 'npcDeltas']), missing(rebound, ['submit_turn', 'body', 'options', 'consequenceType', 'riskDelta', 'delta', 'reason', 'npcDeltas']))
+check('accusation-rebound 单一枚举表达后果', hasAll(rebound, ['reaction', 'case_closed', 'social_fail']), missing(rebound, ['reaction', 'case_closed', 'social_fail']))
+check('accusation-rebound 三种在场情景', hasAll(rebound, ['被指认对象就在当前地点', '当前地点有其他人', '当前地点无人']), missing(rebound, ['被指认对象就在当前地点', '当前地点有其他人', '当前地点无人']))
+check('accusation-rebound 禁止越权', hasAll(rebound, ['不解锁任何核心证据', '不移动地点', '不允许 fled', 'npcDeltas 必须为空']), missing(rebound, ['不解锁任何核心证据', '不移动地点', '不允许 fled', 'npcDeltas 必须为空']))
+check('accusation-rebound Risk 由模型裁量', hasAll(rebound, ['Risk 由你裁量', '0..maxRisk', '不写数值']), missing(rebound, ['Risk 由你裁量', '0..maxRisk', '不写数值']))
+check('accusation-rebound 校准参考表', hasAll(rebound, ['建议档位', '第一次', '3..maxRisk']), missing(rebound, ['建议档位', '第一次', '3..maxRisk']))
+check('accusation-rebound 不复述裁决说明', rebound.includes('不得向玩家复述'))
 
 const epilogue = promptText('epilogue-prompt')
 check('epilogue-prompt 四种结果齐全', hasAll(epilogue, ['win', 'lose_wrong_target', 'lose_insufficient', 'social_fail']), missing(epilogue, ['win', 'lose_wrong_target', 'lose_insufficient', 'social_fail']))

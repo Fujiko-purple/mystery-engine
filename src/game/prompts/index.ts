@@ -25,6 +25,7 @@ export type PromptStage =
   | 'state_sync'
   | 'reasoning'
   | 'accuse'
+  | 'accusation_rebound'
   | 'epilogue'
   | 'format_repair'
 
@@ -127,6 +128,13 @@ const PROMPT_META: readonly PromptMeta[] = [
     stage: 'accuse',
     title: '终局裁决',
     description: '基于 L3 JudgeView 一次完成主张理解与语义裁决，提交 submit_verdict，不写状态与结局。',
+    variables: [],
+  },
+  {
+    id: 'accusation-rebound-prompt',
+    stage: 'accusation_rebound',
+    title: '指认回弹 / 现场反应',
+    description: '指认被驳回后写现场反应、选项与 Risk 增量；不解锁证据、不移动、不宣布结局；Risk 由模型按剧本/难度/NPC/失败历史裁量并说明理由。',
     variables: [],
   },
   {

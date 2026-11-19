@@ -8,6 +8,7 @@ import {
   submitHypothesis,
   prepareVerdict,
   confirmVerdict,
+  discardPendingVerdict,
   revealTruth,
   branchFromCheckpoint,
   branchFromOpening,
@@ -365,6 +366,257 @@ check('取消后 transcript 不变', branched.transcript.length === transcriptBe
   check('过长入口只警告不失败', hookReport?.ok === true && (hookReport?.warnings ?? []).some((w) => w.includes('建议 10-80')))
   check('剧透入口只警告不失败', (hookReport?.warnings ?? []).some((w) => w.includes('可能剧透')))
 }
+
+
+// ---------------------------------------------------------------------
+// 指认失败回弹：confirm → accusation_rebound → 继续 / 社死 / 结案 / 失败重试
+// ---------------------------------------------------------------------
+
+function toolCall(name: string, args: Record<string, unknown>) {
+  return {
+    content: null,
+    reasoning: null,
+    toolCalls: [{
+      id: 'call-' + name,
+      name,
+      args,
+      raw: { id: 'call-' + name, type: 'function' as const, function: { name, arguments: JSON.stringify(args) } },
+    }],
+  }
+}
+
+let reboundConsequence: 'reaction' | 'case_closed' | 'social_fail' = 'reaction'
+let reboundDelta = 1
+let failNextRebound = false
+let accuseLoseCount = 0
+let epilogueCalls = 0
+let reboundCalls = 0
+
+__setChatTransportForTest(async (_messages, _tools, opts) => {
+  switch (opts.stage) {
+    case 'scene_generate':
+      return toolCall('set_scene_options', { intro: '三份卷宗在雨声里等你翻开。', options: scenes })
+    case 'truth_generate':
+      return toolCall('save_case_outline', JSON.parse(JSON.stringify(bp)))
+    case 'truth_review':
+      return { content: '审查结论:PASS\n修改意见:', reasoning: null, toolCalls: [] }
+    case 'opening':
+      return toolCall('start_game', {
+        body: '你推开门，雨水味和旧纸味一起涌上来。老周站在柜台后，手指压着一张借书登记。',
+        options: ['检查柜台下的借书登记', '问老周车票的事'],
+        unlockedEvidenceIds: [],
+        notes: [],
+        suspicions: [],
+        sceneLocationId: 'loc-1',
+      })
+    case 'turn':
+      return toolCall('submit_turn', {
+        body: '你俯身检查柜台下的借书登记。第七行与第八行明显写反了，墨迹还新。',
+        options: ['把登记推到老周面前', '去后巷看看'],
+        unlockedEvidenceIds: ['ev-1'],
+        riskDelta: { delta: 0, reason: '' },
+        sceneLocationId: 'loc-1',
+      })
+    case 'accuse': {
+      accuseLoseCount++
+      return toolCall('submit_verdict', {
+        targetText: '后巷的陌生人',
+        conclusionText: '是后巷的陌生人偷走了书。',
+        citedEvidenceIds: ['ev-1'],
+        unmappedQuotes: [],
+        verdict: 'lose',
+        loseReasonType: 'wrong_target',
+        reason: '真凶其实是老周写错了登记，与后巷陌生人无关。',
+        missingEvidenceIds: ['ev-2'],
+      })
+    }
+    case 'accusation_rebound': {
+      reboundCalls++
+      if (failNextRebound) throw new Error('simulated rebound failure')
+      return toolCall('submit_turn', {
+        body: '老周把登记本往回一抽，指节压得发白：「这话可不能乱讲。」柜台后的空气一下子冷了。',
+        options: ['先缓和气氛，换个问法', '请他把登记本摊开再核对一次'],
+        consequenceType: reboundConsequence,
+        riskDelta: { delta: reboundDelta, reason: '当着店主的面指认错人，场面明显僵住' },
+      })
+    }
+    case 'epilogue':
+      epilogueCalls++
+      return { content: '雨停时，老周把登记本合上，低声说了一句「是我写错了」。', reasoning: null, toolCalls: [] }
+    default:
+      return { content: 'ok', reasoning: null, toolCalls: [] }
+  }
+})
+
+async function bootReboundSession() {
+  const session = newGameSession()
+  await requestSceneOptions(session)
+  chooseScene(session, 0)
+  await chooseDifficulty(session, '标准')
+  await act(session, '检查柜台下的借书登记')
+  return session
+}
+
+// 1) reaction：指错后还能继续，Risk 只加一次，回合只推进一次
+const reboundSession = await bootReboundSession()
+const turnBeforeRebound = reboundSession.state.turnCount
+const riskBeforeRebound = reboundSession.state.risk
+const transcriptBeforeRebound = reboundSession.transcript.length
+const checkpointsBeforeRebound = reboundSession.checkpoints.length
+await prepareVerdict(reboundSession, '是后巷的陌生人偷走了书。', ['ev-1'])
+check('回弹前置：裁决判 lose', reboundSession.pendingVerdict?.verdict === 'lose')
+await confirmVerdict(reboundSession)
+check('指错后游戏继续', reboundSession.state.phase === 'playing')
+check('指错后没有结局', reboundSession.state.ending === null)
+check('Risk 按后果 AI 的增量落地', reboundSession.state.risk === riskBeforeRebound + 1)
+check('Risk 未触顶', reboundSession.state.risk < reboundSession.state.maxRisk)
+check('失败次数 +1', reboundSession.state.failedAccusationCount === 1)
+check('回弹只推进一个回合', reboundSession.state.turnCount === turnBeforeRebound + 1)
+check('回弹不生成后日谈', epilogueCalls === 0)
+check('回弹写入 transcript', reboundSession.transcript.length === transcriptBeforeRebound + 1 && reboundSession.transcript[reboundSession.transcript.length - 1].stepType === 'failed_accusation')
+check('回弹写入 checkpoint', reboundSession.checkpoints.length === checkpointsBeforeRebound + 1 && reboundSession.checkpoints[reboundSession.checkpoints.length - 1].stepType === 'failed_accusation')
+check('回弹 checkpoint 带正文', reboundSession.checkpoints[reboundSession.checkpoints.length - 1].transcriptLength === reboundSession.transcript.length)
+const reboundInput = reboundSession.transcript[reboundSession.transcript.length - 1].playerInput
+check('回弹 playerInput 是人话摘要', reboundInput.includes('当场指认未成立') && reboundInput.includes('后巷的陌生人'))
+check('回弹 playerInput 不含协议字段', !/riskDelta|consequenceType|unlockedEvidenceIds/.test(reboundInput))
+check('回弹选项非空', reboundSession.state.options.length > 0)
+check('回弹正文进入 lastText', reboundSession.state.lastText.includes('这话可不能乱讲'))
+check('回弹清空 pending', reboundSession.pendingRebound === null && reboundSession.pendingVerdict === null)
+
+const reboundCheckpoint = [...reboundSession.checkpoints].reverse().find((cp) => cp.stepType === 'failed_accusation')
+check('回弹产生 failed_accusation 检查点', !!reboundCheckpoint)
+const reboundBranch = branchFromCheckpoint(reboundSession, reboundCheckpoint!.turnId, '回到指认失败后')
+check('从回弹检查点可分叉', reboundBranch.state.failedAccusationCount === 1)
+check('分叉保留回弹正文', reboundBranch.transcript.some((entry) => entry.stepType === 'failed_accusation'))
+check('分叉后 pending 均为空', reboundBranch.pendingRebound === null && reboundBranch.pendingVerdict === null)
+check('分叉保留回合数', reboundBranch.state.turnCount === reboundSession.state.turnCount)
+
+// 2) prepare → cancel → prepare 必须是两条独立 accuse 记录
+await prepareVerdict(reboundSession, '第一次重指。', ['ev-1'])
+discardPendingVerdict(reboundSession)
+await prepareVerdict(reboundSession, '第二次重指。', ['ev-1'])
+const accuseTurnIds = reboundSession.journal.turns.filter((turn) => turn.stepType === 'verdict').map((turn) => turn.turnId)
+check('每次指认都有唯一 turnId', new Set(accuseTurnIds).size === accuseTurnIds.length)
+check('prepare→cancel→prepare 不互相覆盖', accuseTurnIds.length === 3)
+
+// 3) social_fail：Risk 必须触顶
+reboundConsequence = 'social_fail'
+reboundDelta = reboundSession.state.maxRisk - reboundSession.state.risk
+await confirmVerdict(reboundSession)
+check('社会性死亡落 social_fail', reboundSession.state.ending?.outcome === 'social_fail')
+check('social_fail 时 Risk 满格', reboundSession.state.risk === reboundSession.state.maxRisk)
+check('social_fail 失败次数 +1', reboundSession.state.failedAccusationCount === 2)
+check('social_fail 生成后日谈', epilogueCalls === 1 && (reboundSession.state.ending?.epilogueText ?? '').length > 10)
+
+// 4) case_closed：当场结案，落 lose_wrong_target，摘要不含裁决原因
+reboundConsequence = 'case_closed'
+reboundDelta = 1
+const closedSession = await bootReboundSession()
+const closedRisk = closedSession.state.risk
+await prepareVerdict(closedSession, '是后巷的陌生人偷走了书。', ['ev-1'])
+await confirmVerdict(closedSession)
+check('当场结案落 lose_wrong_target', closedSession.state.ending?.outcome === 'lose_wrong_target')
+check('当场结案 phase=ended', closedSession.state.phase === 'ended')
+check('当场结案 Risk 未触顶', closedSession.state.risk === closedRisk + 1 && closedSession.state.risk < closedSession.state.maxRisk)
+check('当场结案生成后日谈', (closedSession.state.ending?.epilogueText ?? '').length > 10)
+check('失败结局摘要不泄露裁决原因', !(closedSession.state.ending?.summary ?? '').includes('老周写错了登记'))
+check('失败结局不泄露缺失证据 ID', !(closedSession.state.ending?.summary ?? '').includes('ev-2'))
+
+// 5) 回弹失败：不扣 Risk、不写 transcript、保留 pendingRebound；重试只加一次
+reboundConsequence = 'reaction'
+reboundDelta = 1
+failNextRebound = true
+const failureSession = await bootReboundSession()
+const failureRisk = failureSession.state.risk
+const failureTurn = failureSession.state.turnCount
+const failureTranscript = failureSession.transcript.length
+await prepareVerdict(failureSession, '又是后巷的陌生人。', ['ev-1'])
+let reboundError = ''
+try {
+  await confirmVerdict(failureSession)
+} catch (error) {
+  reboundError = error instanceof Error ? error.message : String(error)
+}
+check('回弹失败抛出可读错误', reboundError.includes('simulated rebound failure'))
+check('回弹失败不改 Risk', failureSession.state.risk === failureRisk)
+check('回弹失败不改 turnCount', failureSession.state.turnCount === failureTurn)
+check('回弹失败不写 transcript', failureSession.transcript.length === failureTranscript)
+check('回弹失败保留 pendingRebound', failureSession.pendingRebound !== null)
+check('回弹失败不扣失败次数', failureSession.state.failedAccusationCount === 0)
+failNextRebound = false
+await confirmVerdict(failureSession)
+check('重试成功后 Risk 只加一次', failureSession.state.risk === failureRisk + 1)
+check('重试成功后只写一条 transcript', failureSession.transcript.length === failureTranscript + 1)
+check('重试成功后失败次数为 1', failureSession.state.failedAccusationCount === 1)
+
+// 6) 回弹阶段尝试解锁证据 / 移动：validator 打回，不污染状态
+let badReboundAttempts = 0
+__setChatTransportForTest(async (_messages, _tools, opts) => {
+  if (opts.stage === 'accuse') {
+    return toolCall('submit_verdict', {
+      targetText: '后巷的陌生人',
+      conclusionText: '是后巷的陌生人偷走了书。',
+      citedEvidenceIds: ['ev-1'],
+      unmappedQuotes: [],
+      verdict: 'lose',
+      loseReasonType: 'wrong_target',
+      reason: '指错对象。',
+      missingEvidenceIds: [],
+    })
+  }
+  if (opts.stage === 'accusation_rebound') {
+    badReboundAttempts++
+    return toolCall('submit_turn', {
+      body: '老周把登记本一合，你却已经从柜台下抽出了另一张纸。',
+      options: ['继续追问'],
+      consequenceType: 'reaction',
+      riskDelta: { delta: 1, reason: '当面翻找' },
+      // 两个 forbidden 字段：validator 必须打回，不能静默写进状态。
+      unlockedEvidenceIds: ['ev-2'],
+      sceneLocationId: 'loc-2',
+    })
+  }
+  if (opts.stage === 'scene_generate') {
+    return toolCall('set_scene_options', { intro: '三份卷宗。', options: scenes })
+  }
+  if (opts.stage === 'truth_generate') return toolCall('save_case_outline', JSON.parse(JSON.stringify(bp)))
+  if (opts.stage === 'truth_review') return { content: '审查结论:PASS\n修改意见:', reasoning: null, toolCalls: [] }
+  if (opts.stage === 'opening') {
+    return toolCall('start_game', {
+      body: '你推开门，雨水味和旧纸味一起涌上来。',
+      options: ['检查柜台下的借书登记'],
+      unlockedEvidenceIds: [],
+      notes: [],
+      suspicions: [],
+      sceneLocationId: 'loc-1',
+    })
+  }
+  if (opts.stage === 'turn') {
+    return toolCall('submit_turn', {
+      body: '你俯身检查柜台下的借书登记。第七行与第八行明显写反了。',
+      options: ['把登记推到老周面前'],
+      unlockedEvidenceIds: ['ev-1'],
+      riskDelta: { delta: 0, reason: '' },
+      sceneLocationId: 'loc-1',
+    })
+  }
+  return { content: 'ok', reasoning: null, toolCalls: [] }
+})
+const forbiddenSession = await bootReboundSession()
+const forbiddenRisk = forbiddenSession.state.risk
+const forbiddenLocation = forbiddenSession.state.currentLocationId
+await prepareVerdict(forbiddenSession, '是后巷的陌生人偷走了书。', ['ev-1'])
+let forbiddenError = ''
+try {
+  await confirmVerdict(forbiddenSession)
+} catch (error) {
+  forbiddenError = error instanceof Error ? error.message : String(error)
+}
+check('回弹越权字段触发格式修复', forbiddenError.length > 0 && badReboundAttempts >= 1)
+check('回弹越权不改 Risk', forbiddenSession.state.risk === forbiddenRisk)
+check('回弹越权不移动地点', forbiddenSession.state.currentLocationId === forbiddenLocation)
+check('回弹越权不解锁证据', !forbiddenSession.state.discoveredEvidence['ev-2'])
+check('回弹越权不写 transcript', !forbiddenSession.transcript.some((entry) => entry.stepType === 'failed_accusation'))
 
 __setChatTransportForTest(null)
 console.log('\n========== 结果 ==========')

@@ -8,7 +8,14 @@
  * - 原始 JSON 只在 formatCallForDisplay 的不可解析分支兜底，markdown 不输出 JSON 墙。
  */
 
-export type JournalStepType = 'opening' | 'turn' | 'reasoning' | 'verdict' | 'epilogue' | 'unknown'
+export type JournalStepType =
+  | 'opening'
+  | 'turn'
+  | 'reasoning'
+  | 'failed_accusation'
+  | 'verdict'
+  | 'epilogue'
+  | 'unknown'
 
 export type RunStatus =
   | 'win'
@@ -69,6 +76,12 @@ export interface JournalCall {
   durationMs: number
   ok: boolean
   tools?: string[]
+  /**
+   * 本次实际下发的工具 Schema（JSON 文本）。
+   * 同名工具在不同阶段有专属契约（submit_turn 的 turn / accusation_rebound），
+   * 过程面板必须按这份记录展示，不能按工具名从全局定义反推。
+   */
+  toolSchema?: string
   tokenUsage?: Partial<JournalTokenUsage>
   request?: JournalRequest
   response?: JournalResponse
@@ -282,6 +295,7 @@ const STEP_META: Record<JournalStepType, { icon: string; label: string }> = {
   opening: { icon: '🎬', label: '开场' },
   turn: { icon: '🔍', label: '探索' },
   reasoning: { icon: '💭', label: '推理' },
+  failed_accusation: { icon: '🗯️', label: '指认失败' },
   verdict: { icon: '⚖️', label: '终局裁决' },
   epilogue: { icon: '📖', label: '后日谈' },
   unknown: { icon: '❓', label: '未知步骤' },
@@ -291,9 +305,10 @@ const STEP_ORDER: Record<JournalStepType, number> = {
   opening: 0,
   turn: 1,
   reasoning: 2,
-  verdict: 3,
-  epilogue: 4,
-  unknown: 5,
+  failed_accusation: 3,
+  verdict: 4,
+  epilogue: 5,
+  unknown: 6,
 }
 
 export const STATUS_BADGES: Record<RunStatus, { icon: string; label: string; tone: string }> = {
@@ -443,6 +458,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function inferStepType(turn: JournalTurn | null, calls: readonly JournalCall[]): JournalStepType {
   if (turn && STEP_META[turn.stepType]) return turn.stepType
   const stages = calls.map((call) => asText(call.stage).toLowerCase())
+  // 回弹阶段在 id 里含 accusation，必须先于 verdict/accuse 的判断。
+  if (stages.some((stage) => /rebound/.test(stage))) return 'failed_accusation'
   if (stages.some((stage) => /verdict|judge|accuse/.test(stage))) return 'verdict'
   if (stages.some((stage) => /reason|mind/.test(stage))) return 'reasoning'
   if (stages.some((stage) => /opening|start_game/.test(stage))) return 'opening'

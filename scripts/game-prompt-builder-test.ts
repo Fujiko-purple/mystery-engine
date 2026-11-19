@@ -12,6 +12,7 @@ import {
 import {
   DEFAULT_ACTION_PROTOCOL,
   OPENING_USER_MARKER,
+  buildAccusationReboundMessages,
   PromptContextViolationError,
   assertContextClean,
   auditContextClean,
@@ -586,6 +587,60 @@ check('92 变量替换单次生效，不二次展开', fillPromptVariables('A={{
 check('93 未知占位符原样保留', fillPromptVariables('{{known}} {{unknown}}', { known: 'K' }) === 'K {{unknown}}')
 check('94 无花括号的键也能替换', fillPromptVariables('{{a}}', { a: 'A' }) === 'A')
 check('95 替换值里的尖括号不被二次处理', fillPromptVariables('{{a}}', { a: '<x>' }) === '<x>')
+
+
+/* ------------------------------------------------------------------ */
+/* 10. 指认回弹消息：缓存前缀 / 不伪装玩家行动 / 裁决说明只进 user        */
+/* ------------------------------------------------------------------ */
+
+const reboundFailure = {
+  loseReasonType: 'wrong_target' as const,
+  targetText: 'CLAIM-TARGET 老周',
+  conclusionText: 'CLAIM-CONCLUSION 他关了钟',
+  judgeReason: '真实机制是账本调包，玩家漏掉 ev-2。',
+  failedAccusationCount: 1,
+  difficulty: '标准' as const,
+}
+
+const reboundMessages = buildAccusationReboundMessages({
+  skeleton: SKELETON,
+  staticView,
+  systemSuffix: PROMPT_TEXTS['accusation-rebound-prompt'],
+  turnView,
+  transcript: transcriptFixtures(),
+  failure: reboundFailure,
+})
+
+check('96 回弹消息通过洁净审计', auditContextClean(reboundMessages).length === 0)
+check('97 回弹 system 复用同一静态前缀', reboundMessages[0].role === 'system' && reboundMessages[0].content.startsWith(SKELETON + '\n\n' + renderNarratorStatic(staticView)))
+check('98 回弹 system 含回弹协议', reboundMessages[0].content.includes(PROMPT_TEXTS['accusation-rebound-prompt'].slice(0, 40)))
+check('99 回弹 history 与 turn 一致', reboundMessages.length === 1 + buildHistoryMessages(transcriptFixtures()).length + 1)
+const reboundUser = reboundMessages[reboundMessages.length - 1].content
+check('100 回弹 user 不伪装成 player_action', !reboundUser.includes('<player_action>'))
+check('101 回弹 user 注入失败事件', reboundUser.includes('刚刚发生的指认') && reboundUser.includes('CLAIM-TARGET 老周') && reboundUser.includes('失败历史'))
+check('102 回弹 user 注入裁决说明围栏', reboundUser.includes('<rebound_judge_note>') && reboundUser.includes('账本调包'))
+check('103 回弹 user 注明不得复述', reboundUser.includes('不得向玩家复述'))
+check('104 回弹 system 不含裁决说明', !reboundMessages[0].content.includes('账本调包'))
+check('105 回弹消息字节稳定', JSON.stringify(reboundMessages) === JSON.stringify(buildAccusationReboundMessages({
+  skeleton: SKELETON,
+  staticView,
+  systemSuffix: PROMPT_TEXTS['accusation-rebound-prompt'],
+  turnView,
+  transcript: transcriptFixtures(),
+  failure: reboundFailure,
+})))
+const cleanReboundTranscript: TranscriptEntry[] = [
+  {
+    turnId: 'r-1:rebound:2',
+    stepType: 'failed_accusation',
+    turnSeq: 2,
+    playerInput: '（当场指认未成立）对象：后巷的陌生人；主张：是陌生人偷走了书',
+    narratorBody: '老周把登记本往回一抽：「这话可不能乱讲。」',
+    timestamp: '2026-11-19T10:00:00.000Z',
+  },
+]
+check('106 failed_accusation 可进入 history', buildHistoryMessages(cleanReboundTranscript).length === 2)
+check('107 failed_accusation history 保留人话输入', buildHistoryMessages(cleanReboundTranscript)[0].content.includes('当场指认未成立'))
 
 console.log('\n========== 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ==========')
 if (fail > 0) process.exit(1)

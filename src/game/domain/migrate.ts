@@ -828,6 +828,8 @@ function buildState(input: BuildStateInput): GameState {
     lastText: text(rawState.lastText),
     lastAction: text(rawState.lastAction),
     turnCount: Math.max(0, integer(rawState.turnCount, 0)),
+    // 旧档没有这个字段：缺省必须是 0，否则 +1 会变 NaN。
+    failedAccusationCount: Math.max(0, integer(rawState.failedAccusationCount, 0)),
     ending,
     visitedLocationIds: visited,
   }

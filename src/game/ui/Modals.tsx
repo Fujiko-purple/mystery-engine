@@ -34,7 +34,7 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
     <ModalFrame open={open} onClose={onClose} cardClass="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
       <div className="border-b border-slate-800 px-5 py-3">
         <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-amber-200"><Icon name="scale" size={16} />{view.uiTerminology.actionLabel}</h3>
-        <p className="mt-1 text-[11px] text-slate-500">提交后本局即告结束。{view.uiTerminology.targetLabel}与{view.uiTerminology.conclusionLabel}都需要说清楚。</p>
+        <p className="mt-1 text-[11px] text-slate-500">确认后可能被驳回并提高 Risk，不一定直接结束；{view.uiTerminology.targetLabel}与{view.uiTerminology.conclusionLabel}都需要说清楚。</p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {pending ? (
@@ -48,10 +48,10 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
                 {pending.unmappedQuotes.length > 0 && <div><dt className="text-[10px] text-slate-500">未匹配原句</dt><dd className="mt-1 text-[11px] leading-5 text-slate-400">{pending.unmappedQuotes.join(' / ')}</dd></div>}
               </dl>
             </div>
-            <p className="text-[11px] leading-6 text-slate-500">确认前不会显示胜负。返回修改会重新整理主张，不记失败次数。</p>
+            <p className="text-[11px] leading-6 text-slate-500">确认前不会显示胜负。返回修改会重新整理主张，不记失败次数。对照上面的引用清单核对一遍：漏勾的证据现在还能补。</p>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => { cancel(); }} className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:text-slate-100">返回修改</button>
-              <button type="button" disabled={busy} onClick={() => void confirm().then(onClose)} className="rounded-lg bg-amber-500 px-5 py-2 text-xs font-semibold on-amber transition hover:bg-amber-400 disabled:opacity-50">{busy ? '正在裁决…' : '确认并结算'}</button>
+              <button type="button" disabled={busy} onClick={() => void confirm().then(onClose)} className="rounded-lg bg-amber-500 px-5 py-2 text-xs font-semibold on-amber transition hover:bg-amber-400 disabled:opacity-50">{busy ? '正在裁决…' : '确认主张'}</button>
             </div>
           </div>
         ) : (

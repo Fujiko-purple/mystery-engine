@@ -16,10 +16,11 @@ const PROCESS_LABEL: Record<string, string> = {
   state_sync: '同步状态',
   reasoning: '推理复盘',
   accuse: '终局裁决',
+  accusation_rebound: '指认回弹',
   epilogue: '后日谈',
 }
 
-const STAGE_ICON: Record<string, 'sparkles' | 'search' | 'shield' | 'pencil' | 'scroll' | 'brain' | 'scale' | 'refresh' | 'check'> = {
+const STAGE_ICON: Record<string, 'sparkles' | 'search' | 'shield' | 'pencil' | 'scroll' | 'brain' | 'scale' | 'refresh' | 'check' | 'alert'> = {
   scene_generate: 'sparkles',
   truth_generate: 'sparkles',
   truth_review: 'shield',
@@ -29,6 +30,7 @@ const STAGE_ICON: Record<string, 'sparkles' | 'search' | 'shield' | 'pencil' | '
   state_sync: 'refresh',
   reasoning: 'brain',
   accuse: 'scale',
+  accusation_rebound: 'alert',
   epilogue: 'check',
 }
 

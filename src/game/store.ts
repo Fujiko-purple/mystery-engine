@@ -174,6 +174,7 @@ function stageLabelOf(stage: string): string {
     truth_revise: '正在按审查意见修正…',
     opening: '正在写开场…',
     turn: '正在推演你的行动…',
+    accusation_rebound: '正在写被驳回后的现场反应…',
     reasoning: '正在梳理已知证据…',
     accuse: '正在整理你的主张…',
     epilogue: '正在写后日谈…',
@@ -500,6 +501,12 @@ export const useGameStore = create<StoreState>((set, get) => {
         cancel: () => {
           const current = get()
           set({ pendingRepair: null, error: null })
+          // 回弹失败卡取消：不做任何状态变更，只丢掉待生成的回弹，回到主张修改。
+          if (repair.stage === 'accusation_rebound') {
+            current.session.pendingRebound = null
+            set({ ...snapshot(current.session), error: null })
+            return
+          }
           // 后日谈的「取消」语义是接受结局摘要，沿用现有出口，不调用模型。
           if (repair.stage === 'epilogue' && current.session.state.ending) {
             try {
@@ -799,7 +806,8 @@ export const useGameStore = create<StoreState>((set, get) => {
 
     async confirmAccusation() {
       await run((session, callbacks) => confirmVerdict(session, callbacks), createAiOperation({
-        label: '终局裁决并写后日谈',
+        // 确认后可能是终局结算，也可能是指认回弹；实际阶段由 callStage 的 onStage 覆盖。
+        label: '确认主张 · 结算或现场反应',
         stage: 'epilogue',
         retry: () => get().confirmAccusation(),
       }))

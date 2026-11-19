@@ -208,6 +208,24 @@ export interface NarratorTurnView {
   unresolvedSuspicions: NarratorSuspicionRef[]
 }
 
+/**
+ * 指认失败的回弹上下文。
+ *
+ * 只渲染在 accusation_rebound 的 user 消息里，不塞进 NarratorTurnView，
+ * 因此不会破坏 opening / turn 共享的静态 system 前缀。
+ */
+export interface AccusationFailureContext {
+  /** 裁决的失败类型；insufficient_evidence 已被程序门控拦下，不会进入回弹。 */
+  loseReasonType?: 'wrong_target' | 'wrong_mechanism' | 'insufficient_evidence'
+  targetText: string
+  conclusionText: string
+  /** 裁决 AI 的判定说明：只给后果 AI 约束输出，提示词禁止向玩家复述。 */
+  judgeReason: string
+  /** 本局第几次指认失败（从 1 开始）。 */
+  failedAccusationCount: number
+  difficulty: Difficulty | null
+}
+
 /* ------------------------------------------------------------------ */
 /* L3：终局裁判视图                                                    */
 /* ------------------------------------------------------------------ */

@@ -95,10 +95,11 @@ try {
     if (!(await clickText('整理主张'))) throw new Error('找不到整理主张')
     await waitFor(async () => browser.evaluate<boolean>(`document.body.innerText.includes('系统理解你的主张为')`), 240_000, '等待主张理解卡')
     await browser.shoot(join(outDir, '07-verdict-confirm.png'))
-    if (!(await clickText('确认并结算'))) throw new Error('找不到确认结算')
-    await waitFor(async () => browser.evaluate<boolean>(`/真相大白|结论有误|指认有误|证据不足|社交崩盘/.test(document.body.innerText)`), 240_000, '等待终局结算')
+    if (!(await clickText('确认主张'))) throw new Error('找不到确认主张')
+    // 确认后可能是终局结算，也可能进入指认回弹（证据够但指错）；统一等 busy 结束再看结果。
+    await waitFor(async () => browser.evaluate<boolean>(`!document.querySelector('[data-game-busy]')`), 240_000, '等待确认主张结果')
     await sleep(800)
-    await browser.shoot(join(outDir, '08-ending.png'))
+    await browser.shoot(join(outDir, '08-confirm-result.png'))
   }
 
   const body = await browser.evaluate<string>('document.body.innerText')

@@ -34,6 +34,7 @@ export type CheckpointStepType =
   | 'action'
   | 'reasoning'
   | 'accuse'
+  | 'failed_accusation'
 
 export const CHECKPOINT_STEP_TYPES: readonly CheckpointStepType[] = [
   'scene_select',
@@ -42,6 +43,7 @@ export const CHECKPOINT_STEP_TYPES: readonly CheckpointStepType[] = [
   'action',
   'reasoning',
   'accuse',
+  'failed_accusation',
 ]
 
 export function isCheckpointStepType(value: unknown): value is CheckpointStepType {

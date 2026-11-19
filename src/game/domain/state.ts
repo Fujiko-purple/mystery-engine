@@ -189,6 +189,11 @@ export interface GameState {
   lastAction: string
   /** 玩家探索交互步数（不含推理） */
   turnCount: number
+  /**
+   * 指认被驳回的次数（AI 判输且进入回弹）。
+   * 只作为后果 AI 与运行记录的历史参考，不参与任何程序硬判定；旧档缺省为 0。
+   */
+  failedAccusationCount: number
   ending: EndingInfo | null
 
   /**
@@ -238,6 +243,7 @@ export function createInitialGameState(blueprint: CaseBlueprint, difficulty: Dif
     lastText: '',
     lastAction: '',
     turnCount: 0,
+    failedAccusationCount: 0,
     ending: null,
     visitedLocationIds: [blueprint.premise.initialLocationId],
   }

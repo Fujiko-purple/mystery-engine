@@ -177,7 +177,7 @@ check('后日谈 JSON 报错', !epilogueJson.ok && epilogueJson.issues[0].code =
 const epilogueOk = validateEpilogueOutput(out('雨停之后，书店重新安静下来。'))
 check('后日谈纯正文通过', epilogueOk.ok)
 
-check('格式契约覆盖 10 个阶段', FORMAT_CONTRACT_LIST.length === 10, String(FORMAT_CONTRACT_LIST.length))
+check('格式契约覆盖 11 个阶段', FORMAT_CONTRACT_LIST.length === 11, String(FORMAT_CONTRACT_LIST.length))
 check('工具仍是 6 个，没有第七个', TOOL_NAMES.length === 6)
 check('State-Sync 是 fail-open 且不弹失败卡', FORMAT_CONTRACT_LIST.find((c) => c.stage === 'state_sync')?.failOpen === true && (FORMAT_CONTRACT_LIST.find((c) => c.stage === 'state_sync')?.failureOptions.length ?? 1) === 0)
 check('所有非 fail-open 阶段都有三选项', FORMAT_CONTRACT_LIST.filter((c) => !c.failOpen).every((c) => c.failureOptions.join(',') === 'retry_repair,regenerate,cancel'))

@@ -233,7 +233,7 @@ function messageOf(error: unknown): string {
 }
 
 /** 叙事步骤：必须在 journal 里有对应正文，否则落盘后无法重建 */
-const NARRATIVE_STEP_TYPES: readonly CheckpointStepType[] = ['opening', 'action', 'reasoning', 'accuse']
+const NARRATIVE_STEP_TYPES: readonly CheckpointStepType[] = ['opening', 'action', 'reasoning', 'accuse', 'failed_accusation']
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`

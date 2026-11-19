@@ -280,6 +280,7 @@ const state: GameState = {
   lastText: '风声压过了你的问话。',
   lastAction: '检查木桌',
   turnCount: 4,
+  failedAccusationCount: 0,
   ending: null,
   visitedLocationIds: ['loc-1'],
 }
@@ -388,7 +389,8 @@ function main(): void {
   check('初始状态 risk=0 且 maxRisk 来自蓝图', (() => { const s = createInitialGameState(blueprint, '标准'); return s.risk === 0 && s.maxRisk === 3 })())
   check('GamePhase 只有五态且无 final-call', GAME_PHASES.length === 5 && !(GAME_PHASES as readonly string[]).includes('final-call'))
   check('isGamePhase 拒绝 final-call', !isGamePhase('final-call'))
-  check('transcript 只允许四种 stepType', TRANSCRIPT_STEP_TYPES.join(',') === 'opening,action,reasoning,epilogue')
+  check('transcript 允许五种 stepType', TRANSCRIPT_STEP_TYPES.join(',') === 'opening,action,reasoning,failed_accusation,epilogue')
+  check('isTranscriptStepType 接受指认失败', isTranscriptStepType('failed_accusation'))
   check('isTranscriptStepType 拒绝 accuse', !isTranscriptStepType('accuse') && isTranscriptStepType('opening'))
   check('isCaseType 守卫', isCaseType('daily') && !isCaseType('horror'))
 
@@ -471,6 +473,7 @@ function main(): void {
   check('旧 options 对象转纯文本', migrated.state.options.join(',') === '检查透镜,自由行动')
   check('旧关系符号 -> 关系枚举', migrated.state.links[0].relation === '矛盾')
   check('旧疑点保留', migrated.state.suspicions.length === 1 && migrated.state.suspicions[0].resolved === false)
+  check('旧档 failedAccusationCount 默认 0', migrated.state.failedAccusationCount === 0)
   check('迁移结果可 JSON 序列化', json(JSON.parse(json(migrated.state))) === json(migrated.state))
   check('迁移 warnings 是可读数组', Array.isArray(migrated.warnings) && migrated.warnings.length > 0)
   check('旧档迁移不补写玩家身份', !('protagonist' in migrated.blueprint.premise))

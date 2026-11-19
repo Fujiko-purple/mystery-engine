@@ -25,6 +25,7 @@ export type FormatStage =
   | 'state_sync'
   | 'reasoning'
   | 'accuse'
+  | 'accusation_rebound'
   | 'epilogue'
 
 export interface StageFormatContract {
@@ -146,6 +147,17 @@ export const FORMAT_CONTRACTS: Readonly<Record<FormatStage, StageFormatContract>
     autoRepairLimit: 1,
     failureOptions: ['retry_repair', 'regenerate', 'cancel'],
     regenerateLabel: '重新执行裁决',
+    cancelLabel: '返回修改主张',
+  },
+  accusation_rebound: {
+    stage: 'accusation_rebound',
+    title: '指认回弹',
+    tool: 'submit_turn',
+    validator: '回弹字段与 Risk 一致性校验',
+    preserveFields: ['正文 body', '裁决结果', '玩家主张', '当前 Risk'],
+    autoRepairLimit: 1,
+    failureOptions: ['retry_repair', 'regenerate', 'cancel'],
+    regenerateLabel: '重新生成这次回弹',
     cancelLabel: '返回修改主张',
   },
   epilogue: {
@@ -531,6 +543,191 @@ export function validateVerdictOutput(output: StageOutput): FormatValidation<Ver
       reason,
     },
     issues: [],
+  }
+}
+
+
+/* ------------------------------------------------------------------ */
+/* 指认回弹                                                            */
+/* ------------------------------------------------------------------ */
+
+export const CONSEQUENCE_TYPES = ['reaction', 'case_closed', 'social_fail'] as const
+export type ConsequenceType = (typeof CONSEQUENCE_TYPES)[number]
+
+export function isConsequenceType(value: unknown): value is ConsequenceType {
+  return typeof value === 'string' && (CONSEQUENCE_TYPES as readonly string[]).includes(value)
+}
+
+export interface ReboundValue {
+  args: Record<string, unknown>
+  body: string
+  options: string[]
+  consequenceType: ConsequenceType
+  riskDelta: number
+  riskReason: string
+  warnings: string[]
+}
+
+export interface ReboundValidationContext {
+  /** 当前 Risk（尚未应用本次 delta） */
+  risk: number
+  maxRisk: number
+}
+
+/**
+ * 指认回弹专属校验：字段、Risk 边界、consequenceType 与 Risk 的一致性、NPC 白名单。
+ *
+ * 不一致不静默夹值：reaction/case_closed 不允许把 Risk 加到上限，social_fail 必须触顶；
+ * 冲突时打回 format-repair，让模型自己改 consequenceType 或 delta。
+ */
+export function validateReboundOutput(
+  output: StageOutput,
+  context: ReboundValidationContext,
+): FormatValidation<ReboundValue> {
+  const args = singleToolArgs(output, 'submit_turn')
+  if (!args) {
+    return { ok: false, issues: [toolCallIssue(output, 'submit_turn', 'accusation_rebound')!] }
+  }
+  const issues: FormatIssue[] = []
+  const warnings: string[] = []
+
+  const body = String(args.body ?? '').trim()
+  if (!body) {
+    issues.push({
+      code: 'rebound.missing_body',
+      field: 'body',
+      message: '回弹正文不能为空；把已经写好的现场反应原样放进 body',
+      hint: '不要新写正文',
+    })
+  }
+
+  const forbiddenEvidence = Array.isArray(args.unlockedEvidenceIds)
+    ? args.unlockedEvidenceIds.map(String).filter((item) => item.trim().length > 0)
+    : []
+  if (forbiddenEvidence.length > 0) {
+    issues.push({
+      code: 'rebound.evidence_forbidden',
+      field: 'unlockedEvidenceIds',
+      message: '回弹阶段不能解锁任何核心证据（收到 ' + forbiddenEvidence.join(',') + '）',
+      hint: '删除 unlockedEvidenceIds；证据只能由后续正常回合获得',
+    })
+  }
+  if (args.sceneLocationId !== undefined && String(args.sceneLocationId).trim().length > 0) {
+    issues.push({
+      code: 'rebound.move_forbidden',
+      field: 'sceneLocationId',
+      message: '回弹阶段玩家不能移动地点；请删除 sceneLocationId',
+      hint: '玩家留在原地面对现场反应',
+    })
+  }
+
+  const consequenceType = isConsequenceType(args.consequenceType) ? args.consequenceType : null
+  if (!consequenceType) {
+    issues.push({
+      code: 'rebound.invalid_consequence',
+      field: 'consequenceType',
+      message: 'consequenceType 必须是 reaction / case_closed / social_fail，当前：' + String(args.consequenceType ?? '空'),
+    })
+  }
+
+  let delta: number | null = null
+  let riskReason = ''
+  const rawRisk = args.riskDelta
+  if (!rawRisk || typeof rawRisk !== 'object' || Array.isArray(rawRisk)) {
+    issues.push({
+      code: 'rebound.missing_risk',
+      field: 'riskDelta',
+      message: '必须提交 riskDelta: { delta, reason }',
+      hint: 'delta 是 0..maxRisk 的整数，reason 说明档位理由',
+    })
+  } else {
+    const record = rawRisk as { delta?: unknown; reason?: unknown }
+    const parsed = Number(record.delta)
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > context.maxRisk) {
+      issues.push({
+        code: 'rebound.invalid_risk_delta',
+        field: 'riskDelta.delta',
+        message: 'riskDelta.delta 必须是 0..' + context.maxRisk + ' 的整数（Risk 不可降），当前：' + String(record.delta),
+      })
+    } else {
+      delta = parsed
+    }
+    riskReason = String(record.reason ?? '').trim()
+    if (!riskReason) {
+      issues.push({
+        code: 'rebound.missing_risk_reason',
+        field: 'riskDelta.reason',
+        message: 'riskDelta.reason 不能为空；即使填 0 也要写清为什么不升温',
+      })
+    }
+  }
+
+  if (consequenceType && delta !== null) {
+    const next = Math.min(context.maxRisk, context.risk + delta)
+    if (consequenceType === 'social_fail' && next < context.maxRisk) {
+      issues.push({
+        code: 'rebound.social_not_maxed',
+        field: 'consequenceType',
+        message: '选 social_fail 时 Risk 必须触顶（' + context.risk + ' + ' + delta + ' = ' + next + ' / ' + context.maxRisk + '）',
+        hint: '若还能继续请改 reaction；若确实社会性死亡请调高 delta 到触顶',
+      })
+    }
+    if (consequenceType !== 'social_fail' && next >= context.maxRisk) {
+      issues.push({
+        code: 'rebound.reaction_maxed',
+        field: 'consequenceType',
+        message: '选 ' + consequenceType + ' 时 Risk 不能触顶（' + context.risk + ' + ' + delta + ' 会到 ' + next + ' / ' + context.maxRisk + '）',
+        hint: '若确实失控请改 social_fail，否则调低 delta',
+      })
+    }
+  }
+
+  const npcDeltas = Array.isArray(args.npcDeltas) ? args.npcDeltas : []
+  npcDeltas.forEach((item, index) => {
+    const record = item && typeof item === 'object' ? (item as Record<string, unknown>) : null
+    if (!record) {
+      issues.push({ code: 'rebound.invalid_npc_delta', field: 'npcDeltas[' + index + ']', message: 'npcDeltas[' + index + '] 不是对象' })
+      return
+    }
+    if (record.attitude === 'fled') {
+      issues.push({
+        code: 'rebound.npc_fled',
+        field: 'npcDeltas[' + index + '].attitude',
+        message: '回弹阶段不允许让 NPC fled（会让关键 NPC 消失、造成软锁）',
+        hint: '最坏只能写 hostile',
+      })
+    }
+    if (record.locationId !== undefined && String(record.locationId).trim().length > 0) {
+      issues.push({
+        code: 'rebound.npc_move',
+        field: 'npcDeltas[' + index + '].locationId',
+        message: '回弹阶段 NPC 不能移动；请删除 locationId',
+      })
+    }
+  })
+
+  const options = Array.isArray(args.options)
+    ? args.options.map((item) => String(item ?? '').trim()).filter(Boolean)
+    : []
+  if (options.length === 0) warnings.push('缺少 options，将使用确定性兜底选项')
+  if (options.length > 4) {
+    issues.push({ code: 'rebound.too_many_options', field: 'options', message: 'options 最多 4 条，当前 ' + options.length + ' 条' })
+  }
+
+  if (issues.length > 0) return { ok: false, issues, warnings }
+  return {
+    ok: true,
+    value: {
+      args,
+      body,
+      options,
+      consequenceType: consequenceType!,
+      riskDelta: delta!,
+      riskReason,
+      warnings,
+    },
+    issues: [],
+    warnings: warnings.length > 0 ? warnings : undefined,
   }
 }
 

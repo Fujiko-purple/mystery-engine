@@ -35,6 +35,7 @@ import {
   isNpcAttitude,
   mergeDiscoveredEvidence,
 } from '../domain/state'
+import { evaluateEvidenceGate } from './verdict'
 
 /* ------------------------------------------------------------------ */
 /* 错误与公共类型                                                      */
@@ -148,6 +149,12 @@ export interface TurnContext {
    * 省略时保留原有 lastAction。
    */
   playerAction?: string
+  /**
+   * 本回合允许的最大 Risk 增量。
+   * 普通探索回合固定 1（一次只记 1）；指认回弹由后果 AI 在 0..maxRisk 内裁量，
+   * 传入 maxRisk。省略=1，且永远不得超过本局 maxRisk。
+   */
+  maxRiskDelta?: number
 }
 
 export interface MindPalaceInput {
@@ -492,19 +499,20 @@ function applyNpcDeltas(
   return next
 }
 
-function parseRiskDelta(value: unknown): { delta: number; reason: string } {
+function parseRiskDelta(value: unknown, maxDelta = 1): { delta: number; reason: string } {
   if (value === undefined || value === null) return { delta: 0, reason: '' }
+  const upper = Math.max(0, Math.trunc(maxDelta))
   if (typeof value === 'number') {
-    if (!Number.isInteger(value) || value < 0 || value > 1) {
-      fail('invalid_risk_delta', 'riskDelta 只能是 0 / 1 的整数（Risk 不可降）')
+    if (!Number.isInteger(value) || value < 0 || value > upper) {
+      fail('invalid_risk_delta', 'riskDelta 只能是 0..' + upper + ' 的整数（Risk 不可降）')
     }
     return { delta: value, reason: '' }
   }
   if (typeof value === 'object' && !Array.isArray(value)) {
     const record = value as { delta?: unknown; reason?: unknown }
     const delta = record.delta ?? 0
-    if (!Number.isInteger(delta) || (delta as number) < 0 || (delta as number) > 1) {
-      fail('invalid_risk_delta', 'riskDelta.delta 只能是 0 / 1 的整数（Risk 不可降）')
+    if (!Number.isInteger(delta) || (delta as number) < 0 || (delta as number) > upper) {
+      fail('invalid_risk_delta', 'riskDelta.delta 只能是 0..' + upper + ' 的整数（Risk 不可降）')
     }
     if (record.reason !== undefined && typeof record.reason !== 'string') {
       fail('invalid_risk_delta', 'riskDelta.reason 必须是字符串')
@@ -699,7 +707,8 @@ export function applyTurnPatch(state: GameState, blueprint: CaseBlueprint, patch
     npcStates = moved.npcStates
   }
 
-  const riskPatch = parseRiskDelta(patch?.riskDelta)
+  // 普通回合只允许 0/1；回弹阶段由调用方传入 maxRisk。
+  const riskPatch = parseRiskDelta(patch?.riskDelta, ctx?.maxRiskDelta ?? 1)
   const nextRisk = clampRisk(state.risk + riskPatch.delta, state.maxRisk)
   const maxed = state.maxRisk > 0 && nextRisk >= state.maxRisk
   const lastRiskReason = riskPatch.delta !== 0 ? riskPatch.reason || state.lastRiskReason || '现场行为触发警戒' : state.lastRiskReason
@@ -761,29 +770,19 @@ export function applyVerdict(state: GameState, blueprint: CaseBlueprint, verdict
   if (state.ending) fail('already_ended', '已有结局，不能重复提交终局裁决')
   if (!isEndingOutcome(verdict?.outcome)) fail('invalid_verdict', 'verdict.outcome 非法')
 
-  const discoveredIds = new Set(Object.keys(state.discoveredEvidence))
-  const cited = normalizeEvidenceIds(verdict.citedEvidenceIds ?? [])
-  const validCited = cited.filter((id) => discoveredIds.has(id))
-  const invalidCited = cited.length !== validCited.length
-
-  const coreEvidenceIds = blueprint.keyEvidence.filter((item) => !item.isRedHerring).map((item) => item.id)
-  const coreIdSet = new Set(coreEvidenceIds)
-  const discoveredCoreCount = coreEvidenceIds.filter((id) => discoveredIds.has(id)).length
-  const coreCited = validCited.filter((id) => coreIdSet.has(id))
-  // 「0 核心证据直接强行终局」必须被硬拦截（蓝图验收矩阵）；最小硬底线从 1 起。
-  const floor = Math.max(1, Math.trunc(blueprint.verdictSpec.minEvidenceFloor || 0))
-  // win 还必须覆盖至少一条合法证明路径；这是纯 ID 集合判断，不做语义猜测。
-  const proofCovered = (blueprint.verdictSpec.validProofPaths ?? []).some((path) => {
-    const required = path.requiredEvidenceIds ?? []
-    return required.length > 0 && required.every((id) => coreCited.includes(id))
+  // 证据门控与 planVerdict / confirmVerdict 共用同一份纯函数，避免两份判断漂移。
+  const gate = evaluateEvidenceGate({
+    state,
+    blueprint,
+    citedEvidenceIds: verdict.citedEvidenceIds,
+    requiresProof: verdict.outcome === 'win',
   })
-  const evidenceOk = !invalidCited && coreCited.length >= floor && discoveredCoreCount >= floor &&
-    (verdict.outcome !== 'win' || proofCovered)
-
   const socialFail = verdict.outcome === 'social_fail'
-  const outcome: EndingOutcome = socialFail || evidenceOk ? verdict.outcome : 'lose_insufficient'
+  const outcome: EndingOutcome = socialFail || gate.evidenceOk ? verdict.outcome : 'lose_insufficient'
   const endingCopy = endingCopyFor(blueprint.caseType, blueprint.npcs.length, outcome)
-  const summary = text(verdict.summary) || endingCopy.summary
+  // 失败结局的 summary 只用中性文案：judge.reason 可能含真凶/缺失证据，
+  // 只允许进 journal 与过程面板，绝不写进结局摘要或后日谈输入。
+  const summary = outcome === 'win' ? text(verdict.summary) || endingCopy.summary : endingCopy.summary
   const missingEvidenceIds = normalizeEvidenceIds(verdict.missingEvidenceIds ?? []).filter((id) =>
     blueprint.keyEvidence.some((item) => item.id === id),
   )
@@ -801,6 +800,47 @@ export function applyVerdict(state: GameState, blueprint: CaseBlueprint, verdict
     ending,
     options: [],
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* 指认失败回弹                                                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 只累加「指认被驳回」次数。
+ *
+ * 不碰 risk / turnCount / options / ending：
+ * - Risk 由 applyTurnPatch 按后果 AI 给的 riskDelta 落地；
+ * - turnCount 也只在 applyTurnPatch 里 +1，避免同一个回弹回合被记两次。
+ */
+export function applyFailedAccusation(state: GameState): GameState {
+  if (state.phase !== 'playing') fail('invalid_phase', '只有 playing 阶段可以记录指认失败')
+  if (state.ending) fail('already_ended', '已有结局，不能记录指认失败')
+  const previous = Number.isFinite(state.failedAccusationCount)
+    ? Math.max(0, Math.trunc(state.failedAccusationCount))
+    : 0
+  return { ...state, failedAccusationCount: previous + 1 }
+}
+
+/**
+ * 后果 AI 判定「当场结案」：落 lose_wrong_target。
+ *
+ * 不重新跑证据门控——进入回弹前 planVerdict 已经确认证据面成立；
+ * summary 只用中性 endingCopy，judge.reason / riskDelta.reason 不进结局摘要。
+ */
+export function applyAccusationCaseClosed(state: GameState, blueprint: CaseBlueprint): GameState {
+  if (state.phase !== 'playing') fail('invalid_phase', '只有 playing 阶段可以因指认失败结案')
+  if (state.ending) fail('already_ended', '已有结局，不能重复结案')
+  const copy = endingCopyFor(blueprint.caseType, blueprint.npcs.length, 'lose_wrong_target')
+  const ending: EndingInfo = {
+    outcome: 'lose_wrong_target',
+    title: copy.title,
+    summary: copy.summary,
+    epilogueText: '',
+    missedEvidenceIds: [],
+    truthRevealedToPlayer: false,
+  }
+  return { ...state, phase: 'ended', ending, options: [] }
 }
 
 /* ------------------------------------------------------------------ */

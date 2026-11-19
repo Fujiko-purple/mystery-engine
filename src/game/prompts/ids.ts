@@ -14,6 +14,7 @@ export const PROMPT_IDS = [
   'state-sync',
   'reasoning-prompt',
   'verdict-judge-prompt',
+  'accusation-rebound-prompt',
   'epilogue-prompt',
   'format-repair',
 ] as const

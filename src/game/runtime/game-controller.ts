@@ -20,9 +20,28 @@ import { runInTransaction } from './transaction'
 import type { TranscriptEntry } from '../domain/transcript'
 import { toJudgeView, toNarratorStaticView, toNarratorTurnView, toPlayerView } from '../engine/projection'
 import { toTruthRevealView } from '../engine/truth-reveal'
-import { applyMindPalace, applyStartGame, applyTurnPatch, applyVerdict, clearTurnFlags, isEvidenceUnlockable, StateReducerError } from '../engine/state-reducer'
+import {
+  applyAccusationCaseClosed,
+  applyFailedAccusation,
+  applyMindPalace,
+  applyStartGame,
+  applyTurnPatch,
+  applyVerdict,
+  clearTurnFlags,
+  isEvidenceUnlockable,
+  StateReducerError,
+} from '../engine/state-reducer'
 import type { NpcDeltaInput, RiskDeltaInput, TurnPatch } from '../engine/state-reducer'
-import { buildJudgeMessages, buildNarratorMessages, buildReasoningMessages, DEFAULT_JUDGE_PROTOCOL, DEFAULT_REASONING_PROTOCOL, fillPromptVariables, renderNarratorStatic } from '../engine/prompt-builder'
+import {
+  buildAccusationReboundMessages,
+  buildJudgeMessages,
+  buildNarratorMessages,
+  buildReasoningMessages,
+  DEFAULT_JUDGE_PROTOCOL,
+  DEFAULT_REASONING_PROTOCOL,
+  fillPromptVariables,
+  renderNarratorStatic,
+} from '../engine/prompt-builder'
 import type { PromptMessage } from '../engine/prompt-builder'
 import { auditTurnSubmission, buildStateSyncMessages, type StateSyncPatch } from '../engine/state-sync'
 import {
@@ -41,6 +60,7 @@ import {
   validateBlueprintOutput,
   validateEpilogueOutput,
   validateReasoningOutput,
+  validateReboundOutput,
   validateReviewOutput,
   validateSceneOutput,
   validateStartGameOutput,
@@ -48,6 +68,7 @@ import {
   validateSubmitTurnOutput,
   validateVerdictOutput,
   type ReasoningValue,
+  type ReboundValue,
   type ReviewOutputValue,
   type SceneOutputValue,
   type StartGameValue,
@@ -55,12 +76,14 @@ import {
   type VerdictValue,
 } from '../engine/format-contracts'
 import { getPromptText } from '../prompts/overrides'
-import { getStageTools, TOOL_DEFS } from '../engine/tool-defs'
+import { getStageToolDefs, TOOL_DEFS } from '../engine/tool-defs'
 import type { GameToolDef } from '../engine/tool-defs'
 import { callStage, type CallHooks } from './llm-client'
 import type { JournalCall, JournalEvent, JournalEventKind, JournalStepType, JournalTurn } from '../governance/journal'
 import { diffJson } from '../governance/journal'
 import { flowAppend, turnAppend } from '../../log'
+import { planVerdict } from '../engine/verdict'
+import type { AccusationFailureContext } from '../domain/views'
 
 /* ------------------------------------------------------------------ */
 /* 会话与结果                                                          */
@@ -85,6 +108,11 @@ export interface GameJournal {
   events: JournalEvent[]
 }
 
+/** 已确认但还没生成完的指认回弹；只存在于内存，刷新即丢（不做任何状态变更）。 */
+export interface PendingRebound {
+  pending: PendingVerdict
+}
+
 export interface GameSession {
   runId: string
   /** 案件/分支/断点仓库；测试可注入 createCaseStore({storage:null}) */
@@ -101,7 +129,11 @@ export interface GameSession {
   selectedPlayerHook: string | null
   transcript: TranscriptEntry[]
   pendingVerdict: PendingVerdict | null
+  /** 裁决已确认、等待后果 AI 写回弹的中间态；失败时保留以便重试。 */
+  pendingRebound: PendingRebound | null
   turnSeq: number
+  /** 第几次发起终局裁决；用于给每次 accuse 调用/记录一个唯一 turnId，避免覆盖。 */
+  accusationSeq: number
   checkpoints: TurnCheckpoint[]
   manifest: RunManifest | null
   /** 供生成阶段注入的历史套路（人话短句即可） */
@@ -321,9 +353,9 @@ function skeleton(): string {
   return promptText('engine-skeleton') + '\n\n' + promptText('gm-rules')
 }
 
+/** 阶段实际下发的工具（含阶段专属 Schema）；过程面板记录的就是这一份。 */
 function stageTools(stage: string): GameToolDef[] {
-  const names = new Set(getStageTools(stage))
-  return TOOL_DEFS.filter((tool) => names.has(tool.function.name))
+  return getStageToolDefs(stage)
 }
 
 
@@ -510,7 +542,9 @@ export function newGameSession(): GameSession {
     selectedPlayerHook: null,
     transcript: [],
     pendingVerdict: null,
+    pendingRebound: null,
     turnSeq: 0,
+    accusationSeq: 0,
     checkpoints: [],
     manifest: null,
     tropeHistory: [],
@@ -1489,7 +1523,12 @@ export async function prepareVerdict(
     system: promptText('verdict-judge-prompt'),
     protocol: DEFAULT_JUDGE_PROTOCOL,
   })
-  const accuseTurnId = session.runId + ':accuse:' + (session.turnSeq + 1)
+  // 每次发起指认都拿一个新序号：prepare → cancel → prepare 必须是两条独立记录。
+  // 不能再用 turnSeq：取消不会推进 turnSeq，后一条会把前一条覆盖掉（buildRunJournal 按 turnId 归并）。
+  session.pendingRebound = null
+  const accusationSeq = session.accusationSeq + 1
+  session.accusationSeq = accusationSeq
+  const accuseTurnId = session.runId + ':accuse:' + accusationSeq
   const tools = stageTools('accuse')
   const applyVerdict = (value: VerdictValue, active: GameCallbacks): PendingVerdict => {
     const cited = normalizeCited([
@@ -1546,12 +1585,6 @@ function branchStatusOfOutcome(outcome: EndingOutcome): 'win' | 'lose' | 'social
   if (outcome === 'win') return 'win'
   if (outcome === 'social_fail') return 'social_fail'
   return 'lose'
-}
-
-function outcomeOfVerdict(pending: PendingVerdict): EndingOutcome {
-  if (pending.verdict === 'win') return 'win'
-  if (pending.loseReasonType === 'insufficient_evidence') return 'lose_insufficient'
-  return 'lose_wrong_target'
 }
 
 function npcAttitudeLabel(attitude: string): string {
@@ -1693,17 +1726,274 @@ export function acceptEndingSummary(session: GameSession): GameState {
   return session.state
 }
 
-/** 玩家在确认卡点击「确认并结算」后才真正应用 pending verdict。 */
+/** 回弹缺 options 时的确定性兜底：不为了补字段再调一次模型。 */
+const REBOUND_FALLBACK_OPTIONS = ['收住话头，先看对方反应', '换个方向核实', '先离开这里']
+
+/**
+ * 回弹 transcript 的 playerInput：干净人话摘要。
+ * 不拼 consequenceType / riskDelta / JSON 字段名，避免下一回合拼 history 时触发上下文自审。
+ */
+function reboundPlayerInput(pending: PendingVerdict): string {
+  const target = pending.targetText.trim() || '（未明确对象）'
+  const conclusion = pending.conclusionText.trim()
+  return '（当场指认未成立）对象：' + target + (conclusion ? '；主张：' + conclusion : '')
+}
+
+/**
+ * 后果 AI：写被驳回后的现场反应，并给出 riskDelta / consequenceType。
+ *
+ * 状态只在事务里落一次：
+ * 1. applyFailedAccusation 只加失败次数；
+ * 2. applyTurnPatch 应用正文 / options / riskDelta，turnCount 只在这里 +1；
+ * 3. consequenceType === case_closed 时再落 lose_wrong_target。
+ * 模型失败/取消时不做任何状态变更，pendingRebound 保留，玩家可以重试或返回修改主张。
+ */
+async function runAccusationRebound(session: GameSession, callbacks: GameCallbacks = {}): Promise<void> {
+  if (!session.blueprint) throw new Error('尚未生成案件蓝图')
+  const pendingRebound = session.pendingRebound
+  if (!pendingRebound) throw new Error('没有待生成的回弹')
+  const pending = pendingRebound.pending
+  const beforeTurn = cloneState(session.state)
+  const turnNumber = session.state.turnCount + 1
+  const turnSeq = session.turnSeq + 1
+  const turnId = session.runId + ':rebound:' + turnSeq
+  const staticView = toNarratorStaticView(session.blueprint)
+  const turnView = toNarratorTurnView({ blueprint: session.blueprint, state: session.state })
+  const previousFailures = Number.isFinite(session.state.failedAccusationCount)
+    ? Math.max(0, Math.trunc(session.state.failedAccusationCount))
+    : 0
+  const failure: AccusationFailureContext = {
+    ...(pending.loseReasonType ? { loseReasonType: pending.loseReasonType } : {}),
+    targetText: pending.targetText,
+    conclusionText: pending.conclusionText,
+    judgeReason: pending.reason,
+    failedAccusationCount: previousFailures + 1,
+    difficulty: session.state.difficulty,
+  }
+  const messages = buildAccusationReboundMessages({
+    skeleton: skeleton(),
+    staticView,
+    systemSuffix: promptText('accusation-rebound-prompt'),
+    turnView,
+    transcript: session.transcript,
+    failure,
+  })
+  const tools = stageTools('accusation_rebound')
+  const output = stageOutputOf(await callStage(messages, tools, {
+    stage: 'accusation_rebound',
+    promptId: 'accusation-rebound-prompt',
+    runId: session.runId,
+    turn: turnNumber,
+    turnId,
+    callbacks,
+  }))
+
+  const commitRebound = async (value: ReboundValue, active: GameCallbacks): Promise<void> => {
+    const body = value.body.trim()
+    if (!body) throw new Error('回弹没有正文，无法提交')
+    const options = value.options.length > 0 ? value.options : [...REBOUND_FALLBACK_OPTIONS]
+    // 只允许「当前地点在场 NPC」的态度变化；fled / 移动一律丢弃（validator 已拦，这里是最后一道门）。
+    const presentNpcIds = new Set(
+      Object.entries(session.state.npcStates ?? {})
+        .filter(([, runtime]) => runtime.locationId === session.state.currentLocationId)
+        .map(([npcId]) => npcId),
+    )
+    const npcDeltas = normalizeNpcDeltas(value.args.npcDeltas)
+      .filter((item) => presentNpcIds.has(item.npcId) && item.attitude !== 'fled')
+      .map((item) => ({ npcId: item.npcId, attitude: item.attitude, reason: item.reason }))
+    const visibleLinkIds = new Set<string>([
+      ...Object.keys(session.state.discoveredEvidence),
+      ...session.state.notes.map((note) => note.id),
+    ])
+    const links = (Array.isArray(value.args.links) ? value.args.links as Array<Record<string, unknown> | null> : [])
+      .filter((link): link is Record<string, unknown> => !!link && typeof link === 'object')
+      .filter((link) => visibleLinkIds.has(String(link.fromId)) && visibleLinkIds.has(String(link.toId)))
+    const normalizeSuspicionKey = (input: unknown): string => String(input ?? '').replace(/\s+/g, ' ').trim()
+    const visibleSuspicionKeys = new Set<string>([
+      ...session.state.suspicions.flatMap((item) => [item.id, normalizeSuspicionKey(item.text)]),
+      ...suspicionInputs(value.args.suspicions).map((item) => normalizeSuspicionKey(item.text)),
+    ])
+    const resolvedSuspicions = (Array.isArray(value.args.resolvedSuspicions) ? value.args.resolvedSuspicions as Array<Record<string, unknown> | null> : [])
+      .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+      .filter((item) => visibleSuspicionKeys.has(normalizeSuspicionKey(item.idOrText)))
+    const patch: TurnPatch = {
+      body,
+      options,
+      notes: noteInputs(value.args.notes) as TurnPatch['notes'],
+      suspicions: suspicionInputs(value.args.suspicions) as TurnPatch['suspicions'],
+      resolvedSuspicions: resolvedSuspicions as unknown as TurnPatch['resolvedSuspicions'],
+      links: links as unknown as TurnPatch['links'],
+      npcDeltas,
+      riskDelta: { delta: value.riskDelta, reason: value.riskReason },
+      sceneImage: value.args.sceneImage ? String(value.args.sceneImage) : undefined,
+      // 故意不传 unlockedEvidenceIds / sceneLocationId：回弹阶段没有这两个字段。
+    }
+    const draft = {
+      state: cloneState(session.state),
+      transcript: [...session.transcript],
+      checkpoint: null,
+      turnId,
+      callCount: 0,
+    }
+    const playerInput = reboundPlayerInput(pending)
+    let committed: { state: GameState; transcript: TranscriptEntry[] }
+    try {
+      committed = await runInTransaction(draft, turnId, () => {
+        let next = applyFailedAccusation(clearTurnFlags(draft.state))
+        next = applyTurnPatch(next, session.blueprint!, patch, {
+          turnId,
+          turnNumber,
+          playerAction: playerInput,
+          // 回弹是本局唯一允许一次加多点的回合；上限仍是 maxRisk，客户端不写死语义。
+          maxRiskDelta: session.state.maxRisk,
+        })
+        if (value.consequenceType === 'case_closed' && next.phase === 'playing') {
+          next = applyAccusationCaseClosed(next, session.blueprint!)
+        }
+        draft.state = next
+        draft.transcript = [...draft.transcript, {
+          turnId,
+          stepType: 'failed_accusation',
+          turnSeq,
+          playerInput,
+          narratorBody: body,
+          timestamp: nowIso(),
+        }]
+        return { state: draft.state, transcript: draft.transcript }
+      })
+    } catch (error) {
+      if (error instanceof StateReducerError) throw new Error('状态归约失败：' + error.message)
+      throw error
+    }
+    session.state = committed.state
+    session.transcript = committed.transcript
+    session.turnSeq = turnSeq
+    session.pendingRebound = null
+    const reboundEntry = session.transcript[session.transcript.length - 1]
+    persistStep(session, reboundEntry, checkpoint(session, 'failed_accusation', turnNumber, '指认失败 · ' + (pending.targetText || '现场反应'), turnId))
+    logTurn(session, beforeTurn, session.state, '指认失败', session.state.options)
+    logFlow(session, 'accusation_rebound', session.state.phase === 'ended' ? 'ended' : 'done', {
+      consequenceType: value.consequenceType,
+      riskDelta: value.riskDelta,
+      riskReason: value.riskReason,
+      failedAccusationCount: session.state.failedAccusationCount,
+    })
+    recordJournalTurn(session, {
+      turnId,
+      turnNumber,
+      stepType: 'failed_accusation',
+      action: '指认失败 · ' + (pending.targetText || '现场反应'),
+      body,
+      options,
+      stateBefore: beforeTurn,
+      stateAfter: session.state,
+    })
+    // 程序门控与 Risk 落地也必须是过程面板里的一条独立记录，不混进模型调用。
+    reportValidation(active, {
+      stage: 'accusation_rebound',
+      label: '回弹门控与 Risk 落地',
+      ok: true,
+      detail: 'consequenceType=' + value.consequenceType +
+        '；riskDelta=' + value.riskDelta +
+        '；risk ' + beforeTurn.risk + '→' + session.state.risk + ' / ' + session.state.maxRisk +
+        '；failedAccusationCount=' + session.state.failedAccusationCount,
+      warnings: value.warnings.length > 0 ? [...value.warnings] : undefined,
+    })
+    if (session.state.phase === 'ended') {
+      await writeEpilogue(session, active, pending)
+      if (session.caseInstanceId && session.branchId && session.state.ending) {
+        session.store.setBranchStatus(session.caseInstanceId, session.branchId, branchStatusOfOutcome(session.state.ending.outcome))
+      }
+    }
+  }
+
+  try {
+    const run = await runStageValidation<ReboundValue>({
+      session,
+      stage: 'accusation_rebound',
+      promptId: 'accusation-rebound-prompt',
+      turnId,
+      messages,
+      tools,
+      callbacks,
+      validate: (stageOutput) => validateReboundOutput(stageOutput, {
+        risk: session.state.risk,
+        maxRisk: session.state.maxRisk,
+      }),
+      primary: async () => output,
+    })
+    await commitRebound(run.value, callbacks)
+  } catch (error) {
+    if (error instanceof FormatRepairNeededError) {
+      reportStage(callbacks, 'accusation_rebound', { status: 'failed', error: error.message })
+      attachStageResume<ReboundValue>(error, callbacks, commitRebound)
+    }
+    throw error
+  }
+}
+
+/**
+ * 玩家在确认卡点击「确认主张」后才真正分叉：
+ * - win / lose_insufficient → 原终局路径（applyVerdict + 后日谈）；
+ * - 其余（证据面成立但语义不成立）→ accusation_rebound，由后果 AI 写现场反应并判 Risk。
+ *
+ * 门控是纯函数，先算完再决定；不在 prepareVerdict 之前做任何免费预检。
+ */
 export async function confirmVerdict(session: GameSession, callbacks: GameCallbacks = {}): Promise<GameState> {
   if (!session.blueprint) throw new Error('尚未生成案件蓝图')
+
+  // 回弹生成失败后的「重试 / 重新生成」：裁决已确认过，只重跑回弹，不重新裁决。
+  if (!session.pendingVerdict && session.pendingRebound) {
+    await runAccusationRebound(session, callbacks)
+    return session.state
+  }
+
   const pending = session.pendingVerdict
-  if (!pending) throw new Error('没有待确认的终局裁决')
+  if (!pending) {
+    // 回弹已经落地、但后日谈失败：只补后日谈，不重开裁决。
+    if (session.state.ending && !session.state.ending.epilogueText.trim()) {
+      await writeEpilogue(session, callbacks, null)
+      if (session.caseInstanceId && session.branchId && session.state.ending) {
+        session.store.setBranchStatus(session.caseInstanceId, session.branchId, branchStatusOfOutcome(session.state.ending.outcome))
+      }
+      return session.state
+    }
+    throw new Error('没有待确认的终局裁决')
+  }
+
+  const plan = planVerdict({
+    state: session.state,
+    blueprint: session.blueprint,
+    verdict: pending.verdict,
+    ...(pending.loseReasonType ? { loseReasonType: pending.loseReasonType } : {}),
+    citedEvidenceIds: pending.citedEvidenceIds,
+  })
+  const confirmTurnId = session.runId + ':verdict:confirm:' + (session.turnSeq + 1)
+
+  if (plan.kind === 'rebound') {
+    session.pendingVerdict = null
+    session.pendingRebound = { pending }
+    recordJournalEvent(session, 'confirm_claim', pending.targetText || '终局裁决', {
+      plan: plan.kind,
+      gateReason: plan.reason,
+      evidenceOk: plan.gate.evidenceOk,
+      floor: plan.gate.floor,
+      coreCited: [...plan.gate.coreCited],
+      discoveredCoreCount: plan.gate.discoveredCoreCount,
+      proofCovered: plan.gate.proofCovered,
+      citedEvidenceIds: [...pending.citedEvidenceIds],
+      missingEvidenceIds: [...pending.missingEvidenceIds],
+    }, confirmTurnId)
+    logFlow(session, 'accuse', 'rebound', { gate: plan.reason })
+    await runAccusationRebound(session, callbacks)
+    return session.state
+  }
+
   const alreadyApplied = Boolean(session.state.ending)
   const beforeVerdict = cloneState(session.state)
 
   if (!alreadyApplied) {
-    const outcome = outcomeOfVerdict(pending)
-    const confirmTurnId = session.runId + ':verdict:confirm:' + (session.turnSeq + 1)
+    const outcome = plan.outcome ?? 'lose_insufficient'
     const draft = {
       state: session.state,
       transcript: session.transcript,
@@ -1742,6 +2032,8 @@ export async function confirmVerdict(session: GameSession, callbacks: GameCallba
       stateAfter: verdictState,
     })
     recordJournalEvent(session, 'confirm_claim', pending.targetText || '终局裁决', {
+      plan: plan.kind,
+      gateReason: plan.reason,
       outcome: verdictState.ending?.outcome ?? outcome,
       citedEvidenceIds: [...pending.citedEvidenceIds],
       missingEvidenceIds: [...pending.missingEvidenceIds],
@@ -1801,7 +2093,9 @@ export function branchFromOpening(session: GameSession, title = '开场重写'):
     state,
     transcript: [],
     pendingVerdict: null,
+    pendingRebound: null,
     turnSeq: 0,
+    accusationSeq: 0,
     checkpoints: [],
     manifest: { ...branch.manifest },
     journal: inheritJournal(session.journal, nowIso()),
@@ -1829,7 +2123,9 @@ export function branchFromCheckpoint(session: GameSession, checkpointId: string,
         state: JSON.parse(JSON.stringify(last.gameState)) as GameState,
         transcript: [...branch.transcript],
         pendingVerdict: null,
+        pendingRebound: null,
         turnSeq: branch.transcript.length,
+        accusationSeq: 0,
         checkpoints: [...branch.checkpoints],
         manifest: { ...branch.manifest },
         journal: inheritJournal(session.journal, source.createdAt),
@@ -1851,7 +2147,9 @@ export function branchFromCheckpoint(session: GameSession, checkpointId: string,
     state: JSON.parse(JSON.stringify(source.gameState)) as GameState,
     transcript: session.transcript.slice(0, source.transcriptLength),
     pendingVerdict: null,
+    pendingRebound: null,
     turnSeq: source.transcriptLength,
+    accusationSeq: 0,
     checkpoints: [{
       ...source,
       turnId: runId + ':checkpoint:1',
@@ -1897,7 +2195,9 @@ export function resumeCase(session: GameSession, caseInstanceId: string, branchI
     selectedCaseName: instance.blueprint.caseName,
     transcript: [...branch.transcript],
     pendingVerdict: null,
+    pendingRebound: null,
     turnSeq: branch.transcript.length,
+    accusationSeq: 0,
     checkpoints: [...branch.checkpoints],
     manifest: { ...branch.manifest },
     historyTopics: '',

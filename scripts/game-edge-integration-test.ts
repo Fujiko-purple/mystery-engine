@@ -55,6 +55,7 @@ interface MockSpec {
   turn?: (index: number, call: MockCall) => ChatResult
   stateSync?: (index: number, call: MockCall) => ChatResult
   accuse?: (index: number, call: MockCall) => ChatResult
+  rebound?: (index: number, call: MockCall) => ChatResult
   epilogue?: (index: number, call: MockCall) => ChatResult
   sceneOptions?: Array<Record<string, string>>
 }
@@ -102,6 +103,7 @@ function installMock(spec: MockSpec): MockHandle {
   const turnCalls: number[] = []
   const syncCalls: number[] = []
   const accuseCalls: number[] = []
+  const reboundCalls: number[] = []
   const epilogueCalls: number[] = []
 
   const transport: ChatTransport = async (_messages, _tools, opts) => {
@@ -139,6 +141,12 @@ function installMock(spec: MockSpec): MockHandle {
         const index = accuseCalls.length
         accuseCalls.push(index)
         return spec.accuse(index, call)
+      }
+      case 'accusation_rebound': {
+        if (!spec.rebound) throw new Error('mock 未提供 accusation_rebound 响应')
+        const index = reboundCalls.length
+        reboundCalls.push(index)
+        return spec.rebound(index, call)
       }
       case 'epilogue': {
         if (!spec.epilogue) throw new Error('mock 未提供 epilogue 响应')
@@ -767,6 +775,118 @@ async function testEpilogueFallback(): Promise<void> {
   checkEqual('后日谈只调用两次模型', mock.counts.epilogue, 2)
 }
 
+
+// ---------------------------------------------------------------------
+// 8. 指认失败回弹：0 NPC daily（自我复核，不造人、不补状态）
+// ---------------------------------------------------------------------
+
+async function testReboundDailyZeroNpc(): Promise<void> {
+  console.log('\n=== 8. 0 NPC daily 回弹 ===')
+  const blueprint = dailyZeroNpcBlueprint()
+  const { session, mock } = await boot({
+    blueprint,
+    opening: openingFor(blueprint),
+    turn: (index) => index === 0
+      ? toolResult('submit_turn', turnArgs(
+        '你蹲下检查陶罐碎片，发现底座内侧有一圈干涸的旧裂纹，边缘没有新鲜碰撞痕。',
+        { unlockedEvidenceIds: ['ev-1'] },
+      ))
+      : toolResult('submit_turn', turnArgs(
+        '你走进社区仓库，在清洁车下翻出温湿度记录本，周三上午的湿度曲线高得反常。',
+        { unlockedEvidenceIds: ['ev-2'], sceneLocationId: 'loc-storage' },
+      )),
+    accuse: () => toolResult('submit_verdict', {
+      targetText: '清洁工',
+      conclusionText: '是清洁工打碎了陶罐。',
+      citedEvidenceIds: ['ev-1', 'ev-2'],
+      unmappedQuotes: [],
+      verdict: 'lose',
+      loseReasonType: 'wrong_target',
+      reason: '真相不是人为破坏，而是支架老化与温湿度变化。',
+      missingEvidenceIds: [],
+    }),
+    rebound: () => toolResult('submit_turn', {
+      body: '你把结论说出口，仓库里安静了一瞬。你把温湿度记录重新摊开，数字对得上，可它们指向的不是清洁工。',
+      options: ['回到展厅再看一眼底座', '把两条记录按时间排一遍'],
+      consequenceType: 'reaction',
+      riskDelta: { delta: 1, reason: '把自然老化说成人為破坏，自己也开始不踏实' },
+      npcDeltas: [],
+    }),
+  })
+  await act(session, '检查陶罐碎片和展柜底座')
+  await act(session, '去仓库查看温湿度记录')
+  const syncBefore = mock.counts.state_sync ?? 0
+  const epilogueBefore = mock.counts.epilogue ?? 0
+  const riskBefore = session.state.risk
+  await prepareVerdict(session, '是清洁工打碎了陶罐。', ['ev-1', 'ev-2'])
+  await confirmVerdict(session)
+
+  checkEqual('daily 回弹后 phase', session.state.phase, 'playing')
+  check('daily 回弹后没有结局', session.state.ending === null)
+  checkEqual('daily 回弹 Risk 按 AI 增量', session.state.risk, riskBefore + 1)
+  checkEqual('daily 回弹失败次数', session.state.failedAccusationCount, 1)
+  check('daily 回弹仍然 0 NPC', Object.keys(session.state.npcStates).length === 0)
+  check('daily 回弹不凭空造人', playerView(session)?.npcs.length === 0)
+  check('daily 回弹选项非空', session.state.options.length > 0)
+  checkEqual('daily 回弹不调用后日谈', mock.counts.epilogue ?? 0, epilogueBefore)
+  checkEqual('daily 回弹不触发 State-Sync', mock.counts.state_sync ?? 0, syncBefore)
+  checkEqual('daily 只调用一次回弹', mock.counts.accusation_rebound, 1)
+  check('daily 回弹写 transcript', session.transcript.some((entry) => entry.stepType === 'failed_accusation'))
+  check('daily 回弹写 checkpoint', session.checkpoints.some((cp) => cp.stepType === 'failed_accusation'))
+  check('daily 回弹正文进入 lastText', session.state.lastText.includes('温湿度记录'))
+  checkNoLegacy('daily 回弹', session.state, playerView(session))
+}
+
+// ---------------------------------------------------------------------
+// 9. 回弹：被指认对象不在场时不得改其态度
+// ---------------------------------------------------------------------
+
+async function testReboundDropsAbsentNpc(): Promise<void> {
+  console.log('\n=== 9. 回弹丢弃不在场 NPC 的 delta ===')
+  const blueprint = singleNpcBlueprint(5)
+  const { session } = await boot({
+    blueprint,
+    opening: openingFor(blueprint),
+    turn: (index) => index === 0
+      ? toolResult('submit_turn', turnArgs(
+        '你向老周出示车票，追问借书登记，第七行与第八行果然写反了。',
+        { unlockedEvidenceIds: ['ev-1'] },
+      ))
+      : toolResult('submit_turn', turnArgs(
+        '你穿过侧门走进后巷，在垃圾桶里翻出撕碎的收据，日期与借书日期相同。',
+        { unlockedEvidenceIds: ['ev-2'], sceneLocationId: 'loc-2' },
+      )),
+    accuse: () => toolResult('submit_verdict', {
+      targetText: '常客',
+      conclusionText: '是常客偷走了书。',
+      citedEvidenceIds: ['ev-1', 'ev-2'],
+      unmappedQuotes: [],
+      verdict: 'lose',
+      loseReasonType: 'wrong_target',
+      reason: '没有偷书，只是登记写错行。',
+      missingEvidenceIds: [],
+    }),
+    rebound: () => toolResult('submit_turn', {
+      body: '后巷的雨声盖住了你的话。没有人接话，只有铁皮棚上的水一滴一滴落下来。',
+      options: ['回到店里再问一次', '把收据收好'],
+      consequenceType: 'reaction',
+      riskDelta: { delta: 1, reason: '在无人的后巷把结论说给空气听，自己也觉得站不住' },
+      // 老周人在 loc-1，不在当前地点：controller 必须丢弃，不得隔空改态度。
+      npcDeltas: [{ npcId: 'npc-1', attitude: 'hostile', reason: '被隔空指认' }],
+    }),
+  })
+  await act(session, '向老周出示车票并追问登记')
+  await act(session, '去后巷检查垃圾桶里的收据')
+  const attitudeBefore = session.state.npcStates['npc-1']?.attitude
+  await prepareVerdict(session, '是常客偷走了书。', ['ev-1', 'ev-2'])
+  await confirmVerdict(session)
+  checkEqual('回弹后仍在后巷', session.state.currentLocationId, 'loc-2')
+  checkEqual('不在场 NPC 态度不被隔空修改', session.state.npcStates['npc-1']?.attitude, attitudeBefore)
+  checkEqual('在场无人时不硬造 NPC delta', session.state.npcStates['npc-1']?.recentNotes.length, 0)
+  checkEqual('回弹后仍 playing', session.state.phase, 'playing')
+  checkEqual('回弹失败次数 1', session.state.failedAccusationCount, 1)
+}
+
 // ---------------------------------------------------------------------
 // run
 // ---------------------------------------------------------------------
@@ -780,6 +900,8 @@ async function main(): Promise<void> {
     await testStateSync()
     await testBlindGuessBlocked()
     await testEpilogueFallback()
+    await testReboundDailyZeroNpc()
+    await testReboundDropsAbsentNpc()
   } finally {
     __setChatTransportForTest(null)
   }
