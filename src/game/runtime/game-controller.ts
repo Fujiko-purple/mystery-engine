@@ -2098,7 +2098,8 @@ export function branchFromOpening(session: GameSession, title = '开场重写'):
     accusationSeq: 0,
     checkpoints: [],
     manifest: { ...branch.manifest },
-    journal: inheritJournal(session.journal, nowIso()),
+    // 重写开场是干净的新分支：只保留该分支自己的新调用，不继承父分支的回合过程。
+    journal: { calls: [], turns: [], events: [] },
   }
   recordJournalEvent(branched, 'branch', title, {
     fromOpening: true,

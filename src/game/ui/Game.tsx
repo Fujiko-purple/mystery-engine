@@ -220,8 +220,13 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   // 终局结算/回弹阶段不允许中途停止，和 HUD 的取消边界保持一致。
   const cancelLocked = streamStage === 'epilogue' || streamStage === 'accusation_rebound'
   const pendingAppearance = pendingTurn ? PROCESS_STATUS[pendingTurn.status] : null
+  // transcript 的 turnSeq 从开场开始计数（开场=1，第一条行动=2），分支标题要显示玩家回合数。
   const branchTitleFor = (action: PendingAction): string =>
-    action.stepType === 'opening' ? '开场分支' : action.stepType === 'reasoning' ? '第' + action.turnSeq + '轮推理分支' : '第' + action.turnSeq + '轮分支'
+    action.stepType === 'opening'
+      ? '开场分支'
+      : action.stepType === 'reasoning'
+        ? '第 ' + Math.max(1, action.turnSeq - 2) + ' 轮推理分支'
+        : '第 ' + Math.max(1, action.turnSeq - 1) + ' 轮分支'
   const pendingTitle = !pendingAction ? '' : pendingAction.kind === 'branch' ? '从这里新建分支？' : pendingAction.stepType === 'opening' ? '重新生成开场？' : pendingAction.stepType === 'reasoning' ? '重新生成这次复盘？' : '重新生成这条回复？'
   const pendingMessage = !pendingAction ? '' : pendingAction.kind === 'branch'
     ? '会从这条回复新建分支，当前分支完整保留；创建成功后会提示新分支名称。'
@@ -280,7 +285,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
             >
               <span className={cx('absolute left-0 top-1.5 h-2 w-2 rounded-full ring-2 ring-slate-950', entry.stepType === 'opening' ? 'bg-violet-400/80' : entry.stepType === 'reasoning' ? 'bg-sky-400/70' : 'bg-amber-400/70')} />
               <div className="mb-1.5 flex min-w-0 items-center gap-2 text-[10px] text-slate-500">
-                <span className={cx('shrink-0 font-semibold', entry.stepType === 'opening' ? 'text-violet-300/80' : 'text-amber-300/70')}>{STEP_LABEL[entry.stepType] ?? entry.stepType}{entry.stepType === 'action' ? ' · 第 ' + entry.turnSeq + ' 回合' : ''}</span>
+                <span className={cx('shrink-0 font-semibold', entry.stepType === 'opening' ? 'text-violet-300/80' : 'text-amber-300/70')}>{STEP_LABEL[entry.stepType] ?? entry.stepType}{entry.stepType === 'action' ? ' · 第 ' + Math.max(1, entry.turnSeq - 1) + ' 回合' : ''}</span>
                 <TurnElapsed turnId={entry.turnId} />
                 <TurnModel turnId={entry.turnId} />
               </div>
