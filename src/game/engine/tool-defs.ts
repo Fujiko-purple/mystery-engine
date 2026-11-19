@@ -473,13 +473,13 @@ const submitTurnTool: GameToolDef = {
 }
 
 const reboundNpcDeltaSchema = objectSchema(
-  '回弹现场 NPC 的态度变化（不允许移动地点，不允许 fled）',
+  '回弹现场 NPC 的态度变化（不允许移动地点，不允许 fled；填写即要求态度与原因齐全）',
   {
     npcId: stringSchema('当前地点在场的 NPC ID', { minLength: 1 }),
-    attitude: stringSchema('新态度（可选；回弹阶段不允许 fled）', { enum: ['cooperative', 'guarded', 'hostile'] }),
-    reason: stringSchema('变化原因（可选）'),
+    attitude: stringSchema('新态度（回弹阶段不允许 fled）', { enum: ['cooperative', 'guarded', 'hostile'] }),
+    reason: stringSchema('变化原因'),
   },
-  ['npcId'],
+  ['npcId', 'attitude', 'reason'],
 )
 
 const reboundRiskDeltaSchema = objectSchema(

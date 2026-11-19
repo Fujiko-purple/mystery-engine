@@ -696,6 +696,19 @@ export function validateReboundOutput(
         message: '回弹阶段不允许让 NPC fled（会让关键 NPC 消失、造成软锁）',
         hint: '最坏只能写 hostile',
       })
+    } else if (record.attitude !== 'cooperative' && record.attitude !== 'guarded' && record.attitude !== 'hostile') {
+      issues.push({
+        code: 'rebound.incomplete_npc_delta',
+        field: 'npcDeltas[' + index + '].attitude',
+        message: 'npcDeltas 填写时必须给出合法态度：cooperative / guarded / hostile',
+      })
+    }
+    if (String(record.reason ?? '').trim().length === 0) {
+      issues.push({
+        code: 'rebound.incomplete_npc_delta',
+        field: 'npcDeltas[' + index + '].reason',
+        message: 'npcDeltas 填写时必须说明态度变化原因',
+      })
     }
     if (record.locationId !== undefined && String(record.locationId).trim().length > 0) {
       issues.push({
