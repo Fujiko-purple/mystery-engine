@@ -912,8 +912,8 @@ const FLOW_NODES: FlowNodeDef[] = [
   { id: 'format_repair', label: '格式修复 AI', desc: '独立调用 · promptId=format-repair · 沿用原阶段工具 · 只改结构。', phase: '', tone: 'truth', kind: 'ai', stage: 'format_repair', x: 960, y: 355, w: 220, h: 100 },
   { id: 'revalidate', label: '再校验', desc: '同一套 validator 再跑一次；仍失败才交给玩家。', phase: '', tone: 'side', kind: 'revalidate', x: 1230, y: 360, w: 180, h: 90 },
   { id: 'repair-pass', label: '通过 → 继续', desc: '进入原阶段后续：审查 / reducer / 锁定 / 下一阶段。', phase: '', tone: 'play', kind: 'pass', x: 960, y: 260, w: 220, h: 80 },
-  { id: 'repair-choice', label: '玩家选择', desc: '再修复一次\n重新生成这一阶段\n取消 / 返回', phase: '', tone: 'end', kind: 'choice', x: 1450, y: 380, w: 220, h: 150 },
-  { id: 'repair-outcome', label: '重新生成 / 取消', desc: '换一批 / 重跑本回合（新分支）/ 返回上一阶段。', phase: '', tone: 'side', kind: 'outcome', x: 1450, y: 620, w: 220, h: 64 },
+  { id: 'repair-choice', label: '玩家选择', desc: '再修复一次\n重新生成这一阶段\n取消 / 返回', phase: '', tone: 'end', kind: 'choice', x: 1510, y: 380, w: 220, h: 150 },
+  { id: 'repair-outcome', label: '重新生成 / 取消', desc: '换一批 / 重跑本回合（新分支）/ 返回上一阶段。', phase: '', tone: 'side', kind: 'outcome', x: 1510, y: 620, w: 220, h: 64 },
 ]
 
 const FLOW_EDGES: FlowEdgeDef[] = [
@@ -935,12 +935,12 @@ const FLOW_EDGES: FlowEdgeDef[] = [
   { from: 'format_repair', to: 'revalidate', label: '结果', labelX: 1205, labelY: 393, tone: 'ai' },
   { from: 'validator', to: 'repair-pass', points: [[800, 360], [800, 300], [960, 300]], label: '通过', labelX: 880, labelY: 288, tone: 'pass' },
   { from: 'revalidate', to: 'repair-pass', points: [[1320, 360], [1320, 300], [1180, 300]], label: '通过', labelX: 1250, labelY: 288, tone: 'pass' },
-  { from: 'revalidate', to: 'repair-choice', points: [[1410, 405], [1450, 405]], label: '仍失败', labelX: 1430, labelY: 393, tone: 'amber' },
-  { from: 'repair-choice', to: 'format_repair', points: [[1450, 470], [1420, 470], [1420, 560], [1070, 560], [1070, 455]], label: '再修复一次（不限次数）', labelX: 1245, labelY: 548, dashed: true, tone: 'violet' },
-  { from: 'repair-choice', to: 'repair-outcome', label: '重新生成 / 取消', labelX: 1560, labelY: 575, tone: 'amber' },
+  { from: 'revalidate', to: 'repair-choice', points: [[1410, 405], [1510, 405]], label: '仍失败', labelX: 1460, labelY: 393, tone: 'amber' },
+  { from: 'repair-choice', to: 'format_repair', points: [[1510, 470], [1470, 470], [1470, 560], [1070, 560], [1070, 455]], label: '再修复一次（不限次数）', labelX: 1245, labelY: 548, dashed: true, tone: 'violet' },
+  { from: 'repair-choice', to: 'repair-outcome', label: '重新生成 / 取消', labelX: 1620, labelY: 575, tone: 'amber' },
 ]
 
-const FLOW_WIDTH = 1700
+const FLOW_WIDTH = 1770
 const FLOW_HEIGHT = 1050
 
 const FLOW_EDGE_COLOR: Record<string, string> = {
@@ -1027,7 +1027,7 @@ function edgePath(from: FlowNodeDef, to: FlowNodeDef): string {
 /** 只读流程拓扑：可平移/缩放；点击节点在节点旁打开详情卡片。 */
 export function SettingsFlow() {
   const phase = useGameStore((s) => s.session.state.phase)
-  const [zoom, setZoom] = useState(0.55)
+  const [zoom, setZoom] = useState(0.54)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [promptDraft, setPromptDraft] = useState('')
@@ -1087,7 +1087,7 @@ export function SettingsFlow() {
   }
 
   function resetView(): void {
-    setZoom(0.55)
+    setZoom(0.54)
     setPan({ x: 0, y: 0 })
   }
 
@@ -1188,7 +1188,7 @@ export function SettingsFlow() {
                 const width = viewportRef.current?.clientWidth ?? 960
                 const next = Math.max(0.4, Math.min((width - 24) / FLOW_WIDTH, (620 - 24) / FLOW_HEIGHT, 1))
                 setZoom(next)
-                setPan({ x: Math.max(0, Math.round(width / 2 - 845 * next)), y: 0 })
+                setPan({ x: Math.max(0, Math.round(width / 2 - 895 * next)), y: 0 })
               }}
               className="rounded px-2 py-1 text-[10px] text-slate-500 hover:bg-slate-800"
             >适应</button>
