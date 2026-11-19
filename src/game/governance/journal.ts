@@ -74,6 +74,14 @@ export interface JournalCall {
   response?: JournalResponse
   /** 1 = 首次调用；>1 = 重试 */
   attempt?: number
+  /** 调用类型：主调用 / 格式修复 / 工具补调（开场漏调 start_game）。 */
+  kind?: 'primary' | 'format-repair' | 'tool-repair'
+  /** 格式修复针对的原调用 turnId；主调用缺省。 */
+  repairOfTurnId?: string
+  /** 第几次修复（从 1 开始）；只对修复调用有值。 */
+  repairAttempt?: number
+  /** 触发本次修复的校验错误码。 */
+  validationCodes?: string[]
 }
 
 export interface JournalStateDiffEntry {

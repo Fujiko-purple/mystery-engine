@@ -26,6 +26,7 @@ export type PromptStage =
   | 'reasoning'
   | 'accuse'
   | 'epilogue'
+  | 'format_repair'
 
 export interface PromptDef {
   /** 稳定 id，也是 Markdown 文件名。 */
@@ -134,6 +135,13 @@ const PROMPT_META: readonly PromptMeta[] = [
     title: '结局后日谈',
     description: '按 win/lose_wrong_target/lose_insufficient/social_fail 写纯正文后日谈，有余韵，不输出工具。',
     variables: ['{{outcome}}', '{{endingSummary}}'],
+  },
+  {
+    id: 'format-repair',
+    stage: 'format_repair',
+    title: '格式修复（共享）',
+    description: '所有阶段的格式修复调用共用这一份 system：只修结构、字段类型、缺失必填项与输出格式；不改正文、不改真相、不新增事实、只调用当前阶段原工具一次。',
+    variables: [],
   },
 ]
 

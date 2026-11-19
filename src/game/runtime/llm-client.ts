@@ -45,6 +45,11 @@ export interface CallOptions {
   /** 显式取消信号；未传时回退到 callbacks.signal。 */
   signal?: AbortSignal
   callbacks?: CallHooks
+  /** 调用类型与修复归因；主调用缺省为 primary。 */
+  kind?: 'primary' | 'format-repair' | 'tool-repair'
+  repairOfTurnId?: string
+  repairAttempt?: number
+  validationCodes?: string[]
 }
 
 export function toLlmMessages(messages: readonly PromptMessage[]): LlmMessage[] {
@@ -112,7 +117,10 @@ export async function callStage(
   tools: readonly GameToolDef[],
   options: CallOptions,
 ): Promise<ChatResult> {
-  ;(options.callbacks as { onStage?: (stage: string) => void } | undefined)?.onStage?.(options.stage)
+  // 修复调用不触发 onStage：它和主调用同 stage，但过程面板必须显示为独立「格式修复」条目。
+  if ((options.kind ?? 'primary') === 'primary') {
+    ;(options.callbacks as { onStage?: (stage: string) => void } | undefined)?.onStage?.(options.stage)
+  }
   const debug = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GAME_DEBUG_CALLS
   const startedAt = nowIso()
   const startMs = Date.now()
@@ -122,6 +130,12 @@ export async function callStage(
     ? 'required' as const
     : undefined
   const request = buildRequest(messages, tools, options)
+  const repairMeta = {
+    kind: options.kind ?? 'primary',
+    ...(options.repairOfTurnId ? { repairOfTurnId: options.repairOfTurnId } : {}),
+    ...(options.repairAttempt !== undefined ? { repairAttempt: options.repairAttempt } : {}),
+    ...(options.validationCodes?.length ? { validationCodes: [...options.validationCodes] } : {}),
+  }
   emitCallStart(options, {
     runId: options.runId,
     turnId,
@@ -135,6 +149,7 @@ export async function callStage(
     request,
     response: { content: null, reasoning: null, toolCalls: [] },
     attempt: 1,
+    ...repairMeta,
   })
   if (debug) console.error('[call] -> ' + options.stage + ' ' + options.promptId + ' ' + turnId)
   try {
@@ -177,6 +192,7 @@ export async function callStage(
         toolCalls: result.toolCalls.map((call) => ({ name: call.name, args: call.args })),
       },
       attempt: 1,
+      ...repairMeta,
     })
     return result
   } catch (error) {
@@ -197,6 +213,7 @@ export async function callStage(
       request,
       response: { content: null, reasoning: null, toolCalls: [], error: message },
       attempt: 1,
+      ...repairMeta,
     })
     throw error
   }

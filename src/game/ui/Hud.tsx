@@ -5,6 +5,7 @@ import { ModelSwitcher } from './ModelSwitcher'
 import { Icon } from '../../ui/Icon'
 import { loadSettingsModal } from './lazy-ui'
 import { ConfirmDialog } from './ConfirmDialog'
+import { RepairFailureDialog } from './RepairFailureDialog'
 import type { SettingsTab } from './SettingsModal'
 
 const SettingsModal = lazy(() => loadSettingsModal().then((module) => ({ default: module.SettingsModal })))
@@ -98,11 +99,12 @@ export function ErrorBanner() {
   const replayLastOperation = useGameStore((s) => s.replayLastOperation)
   const clear = useGameStore((s) => s.clearError)
   const clearNotice = useGameStore((s) => s.clearNotice)
+  const pendingRepair = useGameStore((s) => s.pendingRepair)
   const processRetry = [...process].reverse().find((entry) => entry.status === 'failed' && entry.retry)?.retry
   // 有些失败发生在工具已返回、程序校验阶段（例如场景候选数量不对），
   // 此时 process 里没有带 retry 的 failed entry；回退到 lastOperation.retry。
   const retry = processRetry ?? (lastOperation?.retry ? () => replayLastOperation('retry') : undefined)
-  if (!error && !notice) return null
+  if (!error && !notice && !pendingRepair) return null
   return (
     <>
       {notice && (
@@ -111,7 +113,9 @@ export function ErrorBanner() {
           <button type="button" onClick={clearNotice} className="shrink-0 text-xs text-amber-300 underline">关闭</button>
         </div>
       )}
-      {error && (
+      {pendingRepair ? (
+        <RepairFailureDialog />
+      ) : error && (
         <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300">
           <span className="inline-flex min-w-0 items-start gap-1.5"><Icon name="alert" size={15} className="mt-0.5 shrink-0" /><span className="min-w-0 break-words">{error}</span></span>
           <div className="flex shrink-0 items-center gap-2">

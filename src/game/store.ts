@@ -40,6 +40,8 @@ import type { JournalCall } from './governance/journal'
 import { getJournalStorageError, saveGameJournal } from './runtime/journal-store'
 import { extractStringField } from './runtime/stream-extract'
 import { createAiOperation, type AiOperation } from './runtime/ai-operation'
+import { FormatRepairNeededError, type FailureOption, type FormatIssue } from './engine/format-repair'
+import { contractOf } from './engine/format-contracts'
 
 export interface ProcessEntry {
   id: string
@@ -57,10 +59,27 @@ export interface ProcessEntry {
   error?: string
   /** 重新执行产生该失败的操作；持久化恢复的旧记录没有这个函数。 */
   retry?: () => Promise<void>
-  /** 条目类型：模型调用 / 程序校验 / 分支标记。 */
-  kind?: 'call' | 'validation' | 'branch'
+  /** 条目类型：模型主调用 / 格式修复调用 / 程序校验 / 分支标记。 */
+  kind?: 'call' | 'repair' | 'validation' | 'branch'
   /** 程序校验详情；只有校验条目有。 */
   validation?: ValidationReport
+}
+
+/** 格式修复失败后等待玩家选择的状态；只存在于内存，不进存档。 */
+export interface PendingFormatRepair {
+  stage: string
+  /** 人话校验名，例如「修正蓝图结构校验」。 */
+  label: string
+  issues: FormatIssue[]
+  /** 已经用掉的自动修复次数。 */
+  attempts: number
+  options: FailureOption[]
+  regenerateLabel: string
+  cancelLabel: string
+  /** 再修复一次：会再调用一次模型，仍失败会更新本卡片。 */
+  retry: () => Promise<void>
+  regenerate: (() => Promise<void>) | null
+  cancel: () => void
 }
 
 export interface PendingUnderstanding {
@@ -99,6 +118,8 @@ interface StoreState {
   process: ProcessEntry[]
   /** 最近一次 AI 操作；用于统一重试 / 重新生成入口。 */
   lastOperation: AiOperation | null
+  /** 格式修复失败卡：再修复 / 重新生成 / 取消。 */
+  pendingRepair: PendingFormatRepair | null
 
   init(): void
   restoreLatest(): boolean
@@ -132,6 +153,12 @@ interface StoreState {
   switchBranch(branchId: string): void
   /** 记录归档事件并刷新 snapshot.journal（不改变游戏状态）。 */
   recordArchive(label: string, detail?: Record<string, unknown>): void
+  /** 格式修复失败后：再修复一次。 */
+  retryFormatRepair(): Promise<void>
+  /** 格式修复失败后：重新生成这一阶段。 */
+  regenerateFormatRepair(): Promise<void>
+  /** 格式修复失败后：取消/返回（后日谈则接受结局摘要）。 */
+  cancelFormatRepair(): void
   /** 中止当前 AI 请求；已提交的状态保持不变，失败会作为可重试记录保留。 */
   cancelCurrentRequest(): void
   clearError(): void
@@ -153,6 +180,14 @@ function stageLabelOf(stage: string): string {
     state_sync: '正在同步状态…',
   }
   return labels[stage] ?? '正在处理…'
+}
+
+/** 过程面板标题：修复调用必须一眼看出不是主调用。 */
+function callLabelOf(call: Pick<JournalCall, 'stage' | 'kind'>): string {
+  const title = contractOf(call.stage)?.title ?? call.stage
+  if (call.kind === 'format-repair') return '格式修复 · ' + title
+  if (call.kind === 'tool-repair') return '工具补调 · ' + title
+  return stageLabelOf(call.stage)
 }
 
 function understandingOf(pending: PendingVerdict | null): PendingUnderstanding | null {
@@ -182,7 +217,8 @@ function processFromJournal(journal: GameJournal): ProcessEntry[] {
     return {
       id: 'journal-' + call.turnId + '-' + call.stage + '-' + index,
       stage: call.stage,
-      label: stageLabelOf(call.stage),
+      label: callLabelOf(call),
+      kind: call.kind === 'format-repair' || call.kind === 'tool-repair' ? 'repair' as const : 'call' as const,
       status: call.ok ? 'done' : 'failed',
       startedAt: started,
       endedAt: started + (call.durationMs ?? 0),
@@ -282,6 +318,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       error: null,
       notice: null,
       lastOperation: operation ?? state.lastOperation,
+      pendingRepair: null,
       thinkingStream: '',
       streamText: '',
       toolStream: '',
@@ -370,8 +407,12 @@ export const useGameStore = create<StoreState>((set, get) => {
       onCallStart: (call) => set((state) => {
         const entries = [...state.process]
         let index = -1
+        const kind = call.kind ?? 'primary'
         for (let i = entries.length - 1; i >= 0; i--) {
-          if (entries[i].status === 'running' && entries[i].stage === call.stage) { index = i; break }
+          if (entries[i].status !== 'running' || entries[i].stage !== call.stage) continue
+          if ((entries[i].call?.kind ?? 'primary') !== kind) continue
+          index = i
+          break
         }
         if (index >= 0) {
           entries[index] = {
@@ -381,9 +422,10 @@ export const useGameStore = create<StoreState>((set, get) => {
           }
         } else {
           entries.push({
-            id: 'call-start-' + call.turnId + '-' + call.stage + '-' + entries.length,
+            id: 'call-start-' + call.turnId + '-' + call.stage + '-' + kind + '-' + entries.length,
             stage: call.stage,
-            label: stageLabelOf(call.stage),
+            label: callLabelOf(call),
+            kind: kind === 'primary' ? 'call' : 'repair',
             status: 'running',
             startedAt: Date.parse(call.startedAt) || Date.now(),
             tools: call.tools,
@@ -396,15 +438,20 @@ export const useGameStore = create<StoreState>((set, get) => {
         appendJournalCall(session, call)
         set((state) => {
           const entries = [...state.process]
+          const kind = call.kind ?? 'primary'
           let index = -1
           for (let i = entries.length - 1; i >= 0; i--) {
-            if (entries[i].status === 'running' && entries[i].stage === call.stage) { index = i; break }
+            if (entries[i].status !== 'running' || entries[i].stage !== call.stage) continue
+            if ((entries[i].call?.kind ?? 'primary') !== kind) continue
+            index = i
+            break
           }
           const endedAt = Date.parse(call.startedAt) + (call.durationMs ?? 0)
           const completed: ProcessEntry = {
-            id: index >= 0 ? entries[index].id : 'call-' + call.turnId + '-' + call.stage + '-' + entries.length,
+            id: index >= 0 ? entries[index].id : 'call-' + call.turnId + '-' + call.stage + '-' + kind + '-' + entries.length,
             stage: call.stage,
-            label: stageLabelOf(call.stage),
+            label: callLabelOf(call),
+            kind: kind === 'primary' ? 'call' : 'repair',
             status: call.ok ? 'done' : 'failed',
             startedAt: index >= 0 ? entries[index].startedAt : Date.parse(call.startedAt) || Date.now(),
             endedAt: Number.isFinite(endedAt) ? endedAt : Date.now(),
@@ -427,6 +474,44 @@ export const useGameStore = create<StoreState>((set, get) => {
       const journalError = persistJournal(session)
       const storageError = session.store.lastStorageError ?? journalError
       const message = error instanceof Error ? error.message : String(error)
+      const repair = error instanceof FormatRepairNeededError ? error : null
+      const contract = repair ? contractOf(repair.stage) : null
+      const regenerateOperation = operation?.regenerate ?? operation?.retry
+      const pending: PendingFormatRepair | null = repair ? {
+        stage: repair.stage,
+        label: repair.label,
+        issues: repair.issues,
+        attempts: repair.attempts,
+        options: repair.failureOptions,
+        regenerateLabel: contract?.regenerateLabel ?? '重新生成这一阶段',
+        cancelLabel: contract?.cancelLabel ?? '取消 / 返回',
+        retry: async () => {
+          if (get().busy) return
+          await run(async (_session, callbacks) => {
+            repair.bindCallbacks?.(callbacks)
+            if (!repair.resume) throw new Error('该阶段没有可续跑的修复入口，请选择重新生成这一阶段')
+            await repair.resume(callbacks)
+          }, operation)
+        },
+        regenerate: regenerateOperation ? async () => {
+          set({ pendingRepair: null })
+          await regenerateOperation()
+        } : null,
+        cancel: () => {
+          const current = get()
+          set({ pendingRepair: null, error: null })
+          // 后日谈的「取消」语义是接受结局摘要，沿用现有出口，不调用模型。
+          if (repair.stage === 'epilogue' && current.session.state.ending) {
+            try {
+              acceptEndingSummaryController(current.session)
+              persistJournal(current.session)
+              set({ ...snapshot(current.session), error: null })
+            } catch (err) {
+              set({ error: err instanceof Error ? err.message : String(err) })
+            }
+          }
+        },
+      } : null
       set((state) => {
         const process = [...state.process]
         // 失败可能发生在「模型调用已成功、程序校验才发现不合法」的阶段。
@@ -441,13 +526,14 @@ export const useGameStore = create<StoreState>((set, get) => {
             status: 'failed',
             endedAt: process[index].endedAt ?? Date.now(),
             error: message,
-            retry: operation?.retry,
+            retry: pending?.retry ?? operation?.retry,
           }
         }
         return {
           ...safeSnapshot(session),
           process,
           busy: false,
+          pendingRepair: pending,
           error: storageError ? message + '；' + storageError : message,
           thinkingStream: '',
           streamText: '',
@@ -485,6 +571,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     busyStartedAt: null,
     process: [],
     lastOperation: null,
+    pendingRepair: null,
     pendingUnderstanding: null,
     truthView: null,
     checkpoints: [],
@@ -492,7 +579,7 @@ export const useGameStore = create<StoreState>((set, get) => {
 
     init() {
       const session = newGameSession()
-      set({ ...snapshot(session), process: [], lastOperation: null, busy: false, error: null, notice: null, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '', busyStartedAt: null })
+      set({ ...snapshot(session), process: [], lastOperation: null, pendingRepair: null, busy: false, error: null, notice: null, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '', busyStartedAt: null })
     },
 
     restoreLatest() {
@@ -546,6 +633,14 @@ export const useGameStore = create<StoreState>((set, get) => {
         label: '生成案件真相并开局',
         stage: 'truth_generate',
         retry: () => get().chooseDifficulty(difficulty),
+        // 真相已锁定、开场失败时，只重写开场，不重新生成案件。
+        regenerate: () => {
+          const current = get().session
+          if (current.blueprint && current.caseInstanceId && current.transcript.length === 0 && current.state.phase === 'difficulty-select') {
+            return startOpeningRun()
+          }
+          return get().chooseDifficulty(difficulty)
+        },
       }))
     },
 
@@ -781,6 +876,23 @@ export const useGameStore = create<StoreState>((set, get) => {
       set({ journal: journalOf(session) })
     },
 
+    async retryFormatRepair() {
+      await get().pendingRepair?.retry()
+    },
+
+    async regenerateFormatRepair() {
+      const pending = get().pendingRepair
+      if (!pending?.regenerate) {
+        set({ error: '当前失败不支持重新生成；可以再修复一次或取消' })
+        return
+      }
+      await pending.regenerate()
+    },
+
+    cancelFormatRepair() {
+      get().pendingRepair?.cancel()
+    },
+
     cancelCurrentRequest() {
       const controller = activeAbort
       if (!controller || controller.signal.aborted) return
@@ -788,6 +900,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     clearError() {
+      // 关闭错误提示不丢弃修复入口：修复卡仍在，玩家可以再修或重新生成。
       set({ error: null })
     },
 

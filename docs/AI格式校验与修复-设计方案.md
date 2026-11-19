@@ -1,6 +1,6 @@
-# AI 格式校验与修复层：设计方案（核心已确认，三项边界待确认，未实施）
+# AI 格式校验与修复层：设计方案（已实施）
 
-> - 状态：**核心方案与提示词版本化已确认；State-Sync 去留、全局 System 边界、过程面板附随修复待确认；本轮只写方案，不改代码。**
+> - 状态：**已实施（2026-11-19）。** 核心方案、提示词版本化、State-Sync 保留、全局 System 边界、过程面板附随修复均已确认并落地；实施记录见 §16。
 > - 日期：2026-11-19
 > - 范围：所有会产生模型输出的阶段（场景、真相、审查、修正、开场、回合、State-Sync、推理、裁决、后日谈）的格式契约、校验、修复、失败交互、过程记录与拓扑展示。
 
@@ -655,12 +655,12 @@ interface RepairOutcome<Output> {
 | 默认自动修复 1 次，之后交给玩家 | **已确认** |
 | 拓扑在现有「流程拓扑」内切换「主流程 / 校验与修复」 | **已确认** |
 | 玩家手动修复不设硬性次数上限，想修就继续修 | **已确认** |
-| format-repair 只作为所有修复调用共用的 system，不塞进正常叙事 system | 待确认（推荐） |
-| State-Sync 保留为独立字段补全契约，不并入 format-repair | 待确认（推荐） |
+| format-repair 只作为所有修复调用共用的 system，不塞进正常叙事 system | **已确认（2026-11-19）** |
+| State-Sync 保留为独立字段补全契约，不并入 format-repair | **已确认（2026-11-19）** |
 | format-repair 提示词允许设置页版本化覆盖 | **已确认** |
-| 过程面板「工具调用」补字数并标注为模型输出 | 待确认（推荐，附随修复） |
+| 过程面板「工具调用」补字数并标注为模型输出 | **已确认并实施（2026-11-19）** |
 
-确认 State-Sync 是否保留、「全局 System」的边界，以及过程面板附随修复后，再按第 12 节顺序开工。
+三项边界已确认，按第 12 节顺序一次性实施完成；实测与偏差见 §16。
 
 ---
 
@@ -718,3 +718,85 @@ interface RepairOutcome<Output> {
 - body 来自工具参数时有明确标注；
 - 过程面板/复盘/生成进度卡三处共用同一套展示；
 - 移动端不溢出。
+
+---
+
+## 16. 实施记录（2026-11-19）
+
+### 16.1 落地文件
+
+- `src/game/engine/format-repair.ts`
+  - `FormatIssue / FormatValidation / StageOutput / FormatRepairRequest / FormatRepairNeededError`；
+  - `runWithFormatRepair`：主调用 → 校验 → 自动修复 → 再校验；
+  - `buildFormatRepairMessages`：原阶段消息 + 共享修复 system + 非法输出 + 错误/保留字段；
+  - `REPAIR_IMPOSSIBLE` 识别。
+- `src/game/engine/format-contracts.ts`
+  - 10 个阶段的 validator 与契约元数据；
+  - 失败选项、自动修复次数、保留字段、重生成/取消文案；
+  - 场景、蓝图、审查、开场、回合、State-Sync、复盘、裁决、后日谈。
+- `src/game/prompts/format-repair.md` + `content/prompts/format-repair/default.md`
+  - 共享修复 system；已进入提示词注册表、版本化覆盖与镜像校验。
+- `src/game/ui/RepairFailureDialog.tsx`
+  - 统一失败卡：错误列表、自动修复次数、三选项、再修复次数与代价提示。
+- `src/game/ui/ProcessTraceDetails.tsx`
+  - 「工具调用（模型输出）」补字数与说明；
+  - 正文来自工具参数 body 时标注来源；
+  - 分项字数不要求相加等于头部输出总数。
+- `src/game/ui/SettingsPanels.tsx`
+  - 流程拓扑增加「主流程 / 校验与修复」切换；
+  - 修复视图展示每阶段工具、校验器、保留字段、失败出口；
+  - 共享 format-repair 提示词的版本选择、编辑、保存并启用。
+- `src/game/runtime/game-controller.ts`
+  - 所有阶段接入 `runStageValidation`；
+  - 手动再修复通过 `attachStageResume` 挂回原阶段续跑；
+  - 修复仍用原阶段工具与 `promptId=format-repair`，不新增第七个工具。
+- `src/game/store.ts`
+  - `pendingRepair` 失败卡状态与 `retryFormatRepair / regenerateFormatRepair / cancelFormatRepair`；
+  - 过程面板把修复调用记为独立「格式修复」条目；
+  - 后日谈的取消映射为「使用结局摘要」。
+- `src/game/governance/journal.ts` / `runtime/llm-client.ts`
+  - JournalCall 增加 `kind / repairOfTurnId / repairAttempt / validationCodes`；
+  - 修复调用与主调用分开归因，供过程面板与后续 AI 使用统计筛选。
+
+### 16.2 阶段行为
+
+| 阶段 | 主调用后校验 | 自动修复 | 修复失败 |
+|---|---|---|---|
+| scene_generate | 3 候选 / 五字段 / playerHook | 1 次 | 失败卡：再修 / 换一批 / 返回大厅 |
+| truth_generate | validateCaseBlueprint + 风险带 | 1 次 | 失败卡：再修 / 重新生成真相 / 返回难度 |
+| truth_review | 两行结论解析 | 1 次（只重排，不重判） | 失败卡：再修 / 重新审查 / 返回难度 |
+| truth_revise | validateCaseBlueprint + 风险带 | 1 次 | 失败卡；修完必须重新审查，不直接锁定 |
+| opening | start_game / body / options | 先工具补调，再格式修复 1 次 | 失败卡：再修 / 重写开场 / 返回难度 |
+| turn | submit_turn / body | 1 次；正文强制保留原样 | 失败卡：再修 / 新分支重跑 / 取消本回合 |
+| state_sync | 补丁 JSON / 白名单 / ID | 1 次 | fail-open：保留正文与中性选项，写警告与过程记录 |
+| reasoning | mode 枚举 / feedback | 1 次 | 失败卡：再修 / 重新复盘 / 关闭 |
+| accuse | 必填字段 / 枚举 / 证据数组 | 1 次 | 失败卡：再修 / 重新裁决 / 返回修改主张 |
+| epilogue | 非空纯正文 | 1 次 | 失败卡：再修 / 重新生成后日谈 / 使用结局摘要 |
+
+### 16.3 与原方案的实现偏差（均为边界内调整）
+
+1. **执行器放进 engine，但不 import runtime**：`format-repair.ts` 通过注入的 `primary / callRepair` 调模型，保持 engine 纯逻辑；真正的 `callStage` 仍在 controller 接线。
+2. **共享提示词只放不变量，错误列表由代码生成**：`format-repair.md` 是可版本化的共享 system；阶段、错误码、保留字段、第几次修复由 `buildFormatRepairMessages` 组成一条 repair user 消息。这样错误是数据，不是第二份提示词。
+3. **truth_review 的「程序校验」只判格式**：能解析出 PASS/FAIL 即格式通过；PASS/FAIL 本身是语义结论，写在阶段结果 note 里，不再用红色失败伪装成格式错误。
+4. **State-Sync 不弹失败卡**：按 §5.8 保留 fail-open；补丁 JSON 不合法才走格式修复，仍失败则警告 + 中性选项，绝不解锁证据。
+5. **开场漏调工具先进「工具补调」**：Journal `kind=tool-repair`；补调仍不合法再进入共享格式修复；已有正文在提交时强制保留，修复模型不能改写。
+6. **手动再修复不限次数**：每次点「再修复一次」都是一次新的、带 `repairAttempt` 的调用；若仍失败，新错误继承同一个续跑入口，不会把玩家卡死在一次失败上。
+7. **审查修复不能改判**：审查输出的格式修复会记录第一次可解析的 PASS/FAIL 基线；修复后结论变化会被拒绝并生成 `truth_review.verdict_changed`，不允许借格式修复重新判案。
+8. **失败卡是内存态**：刷新后失败卡与服务端已扣的调用不恢复；已发生的调用、校验、错误仍保留在 Journal / 过程面板，玩家可从最近操作重试或重新生成。
+
+### 16.4 验证
+
+- `npx tsx scripts/game-format-repair-test.ts`：68 条断言，覆盖 10 个 validator、执行器、9 个阶段的真实 controller 接线、手动再修复、失败不写 checkpoint、修复后仍走审查 / reducer、审查修复不能把 FAIL 改成 PASS。
+- `npx tsx scripts/game-format-repair-store-test.ts`：19 条断言，覆盖自动修复成功不弹卡、自动修复失败弹卡、再修复成功、取消清空、过程面板修复条目。
+- `npm run typecheck` / `npm run typecheck:all` / `npm test`（18 个脚本）/ `npm run build` 全部通过。
+- 未做：真实模型下“故意返回非法结构 → 修复成功”的稳定样本；需要模型侧配合或故障注入，当前用测试替身覆盖。
+
+### 16.5 §15 附随修复
+
+已按 §15.2 落地：
+
+- 「工具调用（模型输出）」+ `submit_turn · N 字符`；
+- 条目内说明「这是模型本轮输出的一部分，不是程序另起一次模型调用」；
+- 正文来自工具参数 body 时标题为「模型回复（正文，来自工具参数 body）」；
+- 头部输出总数与分项字数分开，不要求相加。
+

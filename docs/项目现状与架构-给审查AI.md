@@ -125,10 +125,10 @@ Zustand store（src/game/store.ts）
    ▼
 GameController（src/game/runtime/game-controller.ts）
    │  场景 → 蓝图 → 审查/修正 → 开局 → 回合 → 推理 → 裁决 → 后日谈
-   ├── engine/      投影、状态归约、六工具 Schema、Prompt Builder、State-Sync、蓝图校验
+   ├── engine/      投影、状态归约、六工具 Schema、Prompt Builder、State-Sync、蓝图校验、格式契约与修复
    ├── domain/      纯类型、纯函数、CaseBlueprint / GameState / views / transcript / checkpoint
    ├── runtime/     LLM 网关、事务、checkpoint、Journal、内容文件 API 客户端
-   └── prompts/     12 份默认提示词 + Markdown/代码镜像
+   └── prompts/     13 份默认提示词 + Markdown/代码镜像
    ▼
 LLM / 内容文件 / 本地存储
 ~~~
@@ -136,7 +136,7 @@ LLM / 内容文件 / 本地存储
 ### 3.2 依赖铁律
 
 - **domain**：零 React、零网络、零 I/O，只放类型和纯函数。
-- **engine**：投影、归约、Schema、Prompt Builder、State-Sync；不依赖 React。
+- **engine**：投影、归约、Schema、Prompt Builder、State-Sync、格式契约与修复执行器；不依赖 React，也不直接调网络（修复调用由 runtime 注入）。
 - **runtime**：唯一允许做网络、localStorage、IndexedDB、文件 API 的层。
 - **store**：UI 的唯一桥；UI 不直接改 GameState。
 - **ui**：游戏区只读 PlayerView；档案/时间线只通过 store 暴露的仓库查询案件/分支元数据，不直接改 GameState；设置页通过 content-client 读写文件。
@@ -161,6 +161,8 @@ src/game/
     blueprint-validation.ts 结构、引用、可达性、零剧透校验
     prompt-builder.ts   稳定 system + 干净历史 + 当前盘面 + 围栏 + 自审
     state-sync.ts       漏调/漏填审计、补丁请求、补丁解析
+    format-contracts.ts 10 个阶段的格式契约、校验器、失败选项
+    format-repair.ts    主调用 -> 校验 -> 自动修复 -> 再校验的通用执行器
     truth-reveal.ts     失败后主动授权才可看的完整真相
   runtime/
     game-controller.ts  全链路编排
@@ -179,10 +181,10 @@ src/game/
   governance/
     journal.ts          人话 RunJournal / stateDiff / 时间线
   prompts/
-    12 份默认 Markdown + prompts.generated.ts 镜像 + ids/overrides
+    13 份默认 Markdown + prompts.generated.ts 镜像 + ids/overrides
   store.ts              Zustand 唯一桥
   ui/
-    App.tsx / Hud.tsx / Game.tsx / Screens.tsx / Modals.tsx
+    App.tsx / Hud.tsx / Game.tsx / Screens.tsx / Modals.tsx / RepairFailureDialog.tsx
     TimelineParts.tsx（案件栏/分支树/快照轴） / branch-display.ts / step-display.ts
     ProcessPanel.tsx / SettingsModal.tsx / SettingsPanels.tsx
     ConstraintPackPanel.tsx / ConfirmDialog.tsx / shell-store.ts
@@ -194,6 +196,7 @@ src/game/
 - 内容文件化、提示词版本、约束包管理已完成。
 - 真实模型完整链路已跑通。
 - 玩家身份两阶段生成（场景 playerHook + 蓝图 protagonist）与时间线案件栏/分支树已落地；旧档只读兼容，不补写身份。
+- 统一格式校验与修复层已落地：10 个阶段共享 format-repair system，自动修复 1 次，失败后玩家可再修 / 重新生成 / 取消；State-Sync 保留独立语义契约。
 - 当前重点不是继续加机制，而是验收、提示词质量、失败恢复和文档对齐。
 
 ---
@@ -571,10 +574,10 @@ content/constraint-packs/
 
 ### 9.4 Journal
 
-- 每个 LLM 调用记录 JournalCall：turnId、stage、promptId、model、startedAt、durationMs、ok、tools、tokenUsage、request/response、attempt。
+- 每个 LLM 调用记录 JournalCall：turnId、stage、promptId、model、startedAt、durationMs、ok、tools、tokenUsage、request/response、attempt，以及格式修复归因 kind / repairOfTurnId / repairAttempt / validationCodes。
 - 每个可复盘步骤记录 JournalTurn：turnId、turnNumber、stepType、action、body、options、stateDiff、ending。
 - 非 LLM 事件记录 JournalEvent：scene_select、difficulty_select、confirm_claim、branch、validation、archive。
-- 过程面板按发生顺序展示阶段；阶段在调用开始时实时落条目，完成/失败保留，点节点图标或标题可收起整轮；展开后按「发送给模型 / 工具 Schema / 模型思考 / 工具参数 / 工具调用 / 模型回复」拆分，运行中正文从工具参数 body 流式解码。程序校验是独立条目（场景候选数量、蓝图结构/风险带、行动字段完整性、补丁解析、开场结构、后日谈正文），通过/失败都记录并持久化到 Journal。生成进度卡的阶段节点、复盘运行记录也能展开同一份详情；过程抽屉/进度卡/复盘三处共用 `ProcessTraceDetails`。没有 Journal 时回退 transcript 时间线。
+- 过程面板按发生顺序展示阶段；阶段在调用开始时实时落条目，完成/失败保留，点节点图标或标题可收起整轮；展开后按「发送给模型 / 工具 Schema / 模型思考 / 工具参数 / 工具调用（模型输出）/ 模型回复」拆分，运行中正文从工具参数 body 流式解码；工具调用条目显示字数，并说明它是同一次模型输出的一部分。程序校验与格式修复都是独立条目（场景候选、蓝图结构/风险带、审查解析、开场结构、行动格式、补丁解析、复盘、裁决、后日谈正文），通过/失败都记录并持久化到 Journal。生成进度卡的阶段节点、复盘运行记录也能展开同一份详情；过程抽屉/进度卡/复盘三处共用 `ProcessTraceDetails`。没有 Journal 时回退 transcript 时间线。
 
 ---
 

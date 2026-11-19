@@ -1,0 +1,556 @@
+/**
+ * 阶段格式契约：每个阶段自己的校验器、工具、保留字段、失败选项。
+ *
+ * 共享的是 format-repair 提示词；这里只放「这一阶段合法长什么样」，
+ * 不复制提示词，也不改现有 validator 的归属：
+ * - validateCaseBlueprint 仍在 blueprint-validation.ts；
+ * - parseStateSyncResult 仍在 state-sync.ts；
+ * - 本文件只做薄适配，把错误统一成 FormatIssue。
+ */
+
+import type { CaseBlueprint, Difficulty } from '../domain/blueprint'
+import { isRiskInBand, riskBandForDifficulty, riskBandText } from '../domain/blueprint'
+import { containsLikelySpoiler, validateCaseBlueprint } from './blueprint-validation'
+import { parseStateSyncResult, type StateSyncAllowed, type StateSyncPatch } from './state-sync'
+import { singleToolArgs, toolCallIssue, type FailureOption, type FormatIssue, type FormatValidation, type StageOutput } from './format-repair'
+import type { ToolName } from './tool-defs'
+
+export type FormatStage =
+  | 'scene_generate'
+  | 'truth_generate'
+  | 'truth_review'
+  | 'truth_revise'
+  | 'opening'
+  | 'turn'
+  | 'state_sync'
+  | 'reasoning'
+  | 'accuse'
+  | 'epilogue'
+
+export interface StageFormatContract {
+  stage: FormatStage
+  /** 拓扑/失败卡上的人话标题。 */
+  title: string
+  /** 该阶段允许的工具；纯文本阶段没有。 */
+  tool?: ToolName
+  /** 校验器名称（拓扑图上展示）。 */
+  validator: string
+  /** 修复时不允许改写的字段/内容。 */
+  preserveFields: string[]
+  /** 自动修复次数；State-Sync 等 fail-open 阶段仍只 1 次。 */
+  autoRepairLimit: number
+  /** 失败后给玩家的选项。 */
+  failureOptions: FailureOption[]
+  /** 「重新生成这一阶段」在 UI 上的具体说法。 */
+  regenerateLabel: string
+  /** 「取消 / 返回」在 UI 上的具体说法。 */
+  cancelLabel: string
+  /** 失败时是否 fail-open（只有 State-Sync）。 */
+  failOpen?: boolean
+}
+
+export const FORMAT_CONTRACTS: Readonly<Record<FormatStage, StageFormatContract>> = {
+  scene_generate: {
+    stage: 'scene_generate',
+    title: '场景候选',
+    tool: 'set_scene_options',
+    validator: '场景候选校验',
+    preserveFields: ['caseName', 'sceneName', 'sceneDesc', 'genreHint', '已有的 playerHook'],
+    autoRepairLimit: 1,
+    failureOptions: ['retry_repair', 'regenerate', 'cancel'],
+    regenerateLabel: '换一批场景候选',
+    cancelLabel: '返回大厅',
+  },
+  truth_generate: {
+    stage: 'truth_generate',
+    title: '真相生成',
+    tool: 'save_case_outline',
+    validator: '蓝图结构校验',
+    preserveFields: ['场景', 'caseName', '已定核心设定'],
+    autoRepairLimit: 1,
+    failureOptions: ['retry_repair', 'regenerate', 'cancel'],
+    regenerateLabel: '重新生成真相',
+    cancelLabel: '返回难度选择',
+  },
+  truth_review: {
+    stage: 'truth_review',
+    title: '真相审查',
+    validator: '审查输出解析',
+    preserveFields: ['原审查结论（PASS/FAIL）', '原修改意见'],
+    autoRepairLimit: 1,
+    failureOptions: ['retry_repair', 'regenerate', 'cancel'],
+    regenerateLabel: '重新审查这份蓝图',
+    cancelLabel: '返回难度选择',
+  },
+  truth_revise: {
+    stage: 'truth_revise',
+    title: '真相修正',
+    tool: 'save_case_outline',
+    validator: '修正蓝图结构校验',
+    preserveFields: ['原蓝图', '审查意见', '场景入口'],
+    autoRepairLimit: 1,
+    failureOptions: ['retry_repair', 'regenerate', 'cancel'],
+    regenerateLabel: '重新生成真相',
+    cancelLabel: '返回难度选择',
+  },
+  opening: {
+    stage: 'opening',
+    title: '开场',
+    tool: 'start_game',
+    validator: '开场结构校验',
+    preserveFields: ['已写好的开场正文 body', '玩家身份'],
+    autoRepairLimit: 1,
+    failureOptions: ['retry_repair', 'regenerate', 'cancel'],
+    regenerateLabel: '重写开场（新分支）',
+    cancelLabel: '返回难度选择',
+  },
+  turn: {
+    stage: 'turn',
+    title: '行动回合',
+    tool: 'submit_turn',
+    validator: '行动输出格式校验',
+    preserveFields: ['正文 body', '玩家输入'],
+    autoRepairLimit: 1,
+    failureOptions: ['retry_repair', 'regenerate', 'cancel'],
+    regenerateLabel: '从上一检查点重跑本回合（新分支）',
+    cancelLabel: '取消本回合',
+  },
+  state_sync: {
+    stage: 'state_sync',
+    title: '状态补全',
+    validator: '补丁解析与字段校验',
+    preserveFields: ['原正文', '玩家输入 playerInput'],
+    autoRepairLimit: 1,
+    failureOptions: [],
+    regenerateLabel: '重新补全本回合状态',
+    cancelLabel: '保留中性选项继续',
+    failOpen: true,
+  },
+  reasoning: {
+    stage: 'reasoning',
+    title: '思维殿堂',
+    tool: 'feedback_mind_palace',
+    validator: '复盘字段校验',
+    preserveFields: ['原 feedback 复盘文本'],
+    autoRepairLimit: 1,
+    failureOptions: ['retry_repair', 'regenerate', 'cancel'],
+    regenerateLabel: '重新执行这次复盘',
+    cancelLabel: '关闭复盘',
+  },
+  accuse: {
+    stage: 'accuse',
+    title: '终局裁决',
+    tool: 'submit_verdict',
+    validator: '裁决字段校验',
+    preserveFields: ['玩家主张', '已发现证据'],
+    autoRepairLimit: 1,
+    failureOptions: ['retry_repair', 'regenerate', 'cancel'],
+    regenerateLabel: '重新执行裁决',
+    cancelLabel: '返回修改主张',
+  },
+  epilogue: {
+    stage: 'epilogue',
+    title: '后日谈',
+    validator: '后日谈正文校验',
+    preserveFields: ['结局摘要允许披露的事实'],
+    autoRepairLimit: 1,
+    failureOptions: ['retry_repair', 'regenerate', 'cancel'],
+    regenerateLabel: '重新生成后日谈',
+    cancelLabel: '使用结局摘要结束',
+  },
+}
+
+export const FORMAT_CONTRACT_LIST: readonly StageFormatContract[] = Object.values(FORMAT_CONTRACTS)
+
+export function contractOf(stage: string): StageFormatContract | null {
+  return (FORMAT_CONTRACTS as Record<string, StageFormatContract>)[stage] ?? null
+}
+
+/* ------------------------------------------------------------------ */
+/* 场景候选                                                            */
+/* ------------------------------------------------------------------ */
+
+export const PLAYER_HOOK_MIN_LENGTH = 10
+export const PLAYER_HOOK_MAX_LENGTH = 80
+
+export interface SceneOptionDraft {
+  caseName: string
+  sceneName: string
+  sceneDesc: string
+  genreHint: string
+  playerHook: string
+}
+
+export interface SceneOutputValue {
+  intro: string
+  scenes: SceneOptionDraft[]
+  warnings: string[]
+}
+
+/** 场景候选：恰好 3 份、五个字段、playerHook 必填；长度/剧透只 warning。 */
+export function validateSceneOutput(output: StageOutput): FormatValidation<SceneOutputValue> {
+  const toolIssue = toolCallIssue(output, 'set_scene_options', 'scene_generate')
+  if (toolIssue) return { ok: false, issues: [toolIssue] }
+  const args = singleToolArgs(output, 'set_scene_options')!
+  const issues: FormatIssue[] = []
+  if (!Array.isArray(args.options)) {
+    return {
+      ok: false,
+      issues: [{ code: 'scene.invalid_options', field: 'options', message: 'set_scene_options.options 必须是数组', hint: '返回 3 个候选对象' }],
+    }
+  }
+  const scenes: SceneOptionDraft[] = []
+  args.options.forEach((item, index) => {
+    const raw = item && typeof item === 'object' ? item as Record<string, unknown> : null
+    if (!raw) {
+      issues.push({ code: 'scene.invalid_candidate', field: 'options[' + index + ']', message: '第 ' + (index + 1) + ' 个候选不是对象' })
+      return
+    }
+    const scene = {
+      caseName: String(raw.caseName ?? '').trim(),
+      sceneName: String(raw.sceneName ?? '').trim(),
+      sceneDesc: String(raw.sceneDesc ?? '').trim(),
+      genreHint: String(raw.genreHint ?? '').trim(),
+      playerHook: String(raw.playerHook ?? '').trim(),
+    }
+    if (!scene.caseName || !scene.sceneName || !scene.sceneDesc) {
+      issues.push({ code: 'scene.incomplete_candidate', field: 'options[' + index + ']', message: '第 ' + (index + 1) + ' 个候选缺少 caseName / sceneName / sceneDesc' })
+      return
+    }
+    scenes.push(scene)
+  })
+  if (scenes.length !== 3) {
+    issues.push({
+      code: 'scene.candidate_count',
+      field: 'options',
+      message: '场景生成必须恰好返回 3 个有效候选（实际 ' + scenes.length + ' 份）',
+      hint: '补齐或合并成 3 个完整候选',
+    })
+  }
+  const missingHook = scenes.filter((item) => !item.playerHook).length
+  if (missingHook > 0) {
+    issues.push({ code: 'scene.missing_player_hook', field: 'playerHook', message: '每个候选都必须提供 playerHook（玩家入口），缺少 ' + missingHook + ' 份' })
+  }
+  if (issues.length > 0) return { ok: false, issues }
+  const warnings = scenes.flatMap((scene, index) => {
+    const label = '候选 ' + (index + 1) + ' 的 playerHook'
+    const length = [...scene.playerHook].length
+    const list: string[] = []
+    if (length < PLAYER_HOOK_MIN_LENGTH || length > PLAYER_HOOK_MAX_LENGTH) {
+      list.push(label + ' 建议 ' + PLAYER_HOOK_MIN_LENGTH + '-' + PLAYER_HOOK_MAX_LENGTH + ' 字（当前 ' + length + ' 字）')
+    }
+    if (containsLikelySpoiler(scene.playerHook)) list.push(label + ' 可能剧透: ' + scene.playerHook)
+    return list
+  })
+  return { ok: true, value: { intro: String(args.intro ?? '').trim(), scenes, warnings }, issues: [], warnings }
+}
+
+/* ------------------------------------------------------------------ */
+/* 案件蓝图                                                            */
+/* ------------------------------------------------------------------ */
+
+export function difficultyRiskMax(difficulty: Difficulty): number {
+  return riskBandForDifficulty(difficulty).min
+}
+
+export function normalizeBlueprintForDifficulty(raw: CaseBlueprint, difficulty: Difficulty): CaseBlueprint {
+  return {
+    ...raw,
+    riskRules: { ...raw.riskRules, maxRisk: raw.riskRules.maxRisk || difficultyRiskMax(difficulty) },
+  }
+}
+
+/** 蓝图结构 + 难度风险带；truth_generate / truth_revise 共用。 */
+export function validateBlueprintOutput(
+  output: StageOutput,
+  difficulty: Difficulty,
+  stage: 'truth_generate' | 'truth_revise',
+): FormatValidation<CaseBlueprint> {
+  const args = singleToolArgs(output, 'save_case_outline') ?? parseJsonObject(output.content)
+  if (!args) {
+    return {
+      ok: false,
+      issues: [{
+        code: stage + '.missing_outline',
+        message: stage + (stage === 'truth_revise' ? ' 没有提交修正后的 CaseBlueprint' : ' 没有提交 CaseBlueprint') + '（既没有调用 save_case_outline，也没有可解析的 JSON）',
+        hint: '只调用一次 save_case_outline，提交完整蓝图对象',
+      }],
+    }
+  }
+  const checked = validateCaseBlueprint(args)
+  if (!checked.ok || !checked.blueprint) {
+    const issues: FormatIssue[] = checked.errors.slice(0, 12).map((error) => ({
+      code: stage + '.invalid_blueprint',
+      message: error,
+    }))
+    if (checked.errors.length > 12) {
+      issues.push({ code: stage + '.invalid_blueprint', message: '另有 ' + (checked.errors.length - 12) + ' 条结构错误未列出' })
+    }
+    return { ok: false, issues, warnings: checked.warnings }
+  }
+  const normalized = normalizeBlueprintForDifficulty(checked.blueprint, difficulty)
+  if (!isRiskInBand(normalized.riskRules.maxRisk, difficulty)) {
+    return {
+      ok: false,
+      issues: [{
+        code: stage + '.risk_band',
+        field: 'riskRules.maxRisk',
+        message: (stage === 'truth_revise' ? '修正后的 ' : '') + 'riskRules.maxRisk=' + normalized.riskRules.maxRisk + ' 不在本局难度风险带 ' + riskBandText(difficulty) + ' 内',
+        hint: '把 maxRisk 调整到风险带内，不要改案件规模',
+      }],
+    }
+  }
+  return { ok: true, value: normalized, issues: [], warnings: checked.warnings }
+}
+
+/** 旧路径兼容：save_case_outline 参数或 content 里的 JSON。 */
+export function parseJsonObject(text: string): Record<string, unknown> | null {
+  const raw = String(text ?? '').trim()
+  if (!raw) return null
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const candidate = fenced ? fenced[1].trim() : raw
+  const start = candidate.indexOf('{')
+  const end = candidate.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try {
+    const parsed = JSON.parse(candidate.slice(start, end + 1))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null
+  } catch {
+    return null
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 真相审查                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface ReviewOutputValue {
+  pass: boolean
+  advice: string
+}
+
+const REVIEW_ADVICE_FALLBACK = '审查未通过，请按八条契约逐项修正。'
+
+export function normalizeReviewOutput(raw: string): string {
+  return String(raw ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\*\*/g, '')
+    .replace(/\uFF1A/g, ':')
+    .replace(/\uFF1B/g, ';')
+}
+
+/** 审查只允许两行：审查结论:PASS|FAIL + 修改意见:；修复只能重排，不能重新判案。 */
+export function validateReviewOutput(output: StageOutput): FormatValidation<ReviewOutputValue> {
+  const content = normalizeReviewOutput(output.content)
+  const verdict = content.match(/审查结论\s*:\s*(PASS|FAIL)/i)
+  if (!verdict) {
+    return {
+      ok: false,
+      issues: [{
+        code: 'truth_review.missing_verdict',
+        message: '审查输出里找不到「审查结论:PASS|FAIL」',
+        hint: '只重排成两行，保持原结论不变；不要重新判案',
+      }],
+    }
+  }
+  const pass = verdict[1].toUpperCase() === 'PASS'
+  const adviceMatch = content.match(/修改意见\s*:\s*([\s\S]*)/)
+  const advice = String(adviceMatch?.[1] ?? '').trim()
+  if (!pass && !advice) {
+    return {
+      ok: false,
+      issues: [{
+        code: 'truth_review.missing_advice',
+        message: '审查结论是 FAIL，但没有给出修改意见',
+        hint: '只补一行「修改意见:」，写清字段路径与修正方向；不要改结论',
+      }],
+    }
+  }
+  return { ok: true, value: { pass, advice: advice || (pass ? '' : REVIEW_ADVICE_FALLBACK) }, issues: [] }
+}
+
+/* ------------------------------------------------------------------ */
+/* 开场                                                                */
+/* ------------------------------------------------------------------ */
+
+export interface StartGameValue {
+  body: string
+  options: string[]
+  args: Record<string, unknown>
+}
+
+export function validateStartGameOutput(output: StageOutput): FormatValidation<StartGameValue> {
+  const args = singleToolArgs(output, 'start_game')
+  if (!args) {
+    return { ok: false, issues: [toolCallIssue(output, 'start_game', 'opening')!] }
+  }
+  const body = String(args.body ?? '').trim()
+  const issues: FormatIssue[] = []
+  if (!body) {
+    issues.push({ code: 'opening.missing_body', field: 'body', message: 'start_game.body 不能为空；正文必须原样放进 body' })
+  }
+  const options = Array.isArray(args.options)
+    ? args.options.map((item) => String(item ?? '').trim()).filter(Boolean)
+    : []
+  if (options.length === 0) {
+    issues.push({ code: 'opening.missing_options', field: 'options', message: 'start_game.options 至少要有 1 条可执行选项' })
+  }
+  if (issues.length > 0) return { ok: false, issues }
+  return { ok: true, value: { body, options, args }, issues: [] }
+}
+
+/* ------------------------------------------------------------------ */
+/* 行动回合                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface SubmitTurnValue {
+  args: Record<string, unknown>
+  body: string
+  /** false = 正文来自 content，没有 submit_turn；结构化字段交给 State-Sync。 */
+  usedTool: boolean
+  warnings: string[]
+}
+
+export function validateSubmitTurnOutput(output: StageOutput): FormatValidation<SubmitTurnValue> {
+  const toolCalls = output.toolCalls.filter((call) => call.name === 'submit_turn')
+  const args = toolCalls.length === 1 ? toolCalls[0].args : null
+  const contentBody = String(output.content ?? '').trim()
+  const toolBody = args ? String(args.body ?? '').trim() : ''
+  const body = toolBody || contentBody
+  const issues: FormatIssue[] = []
+  const warnings: string[] = []
+  if (toolCalls.length > 1) {
+    issues.push({ code: 'turn.multiple_tool_calls', message: '返回了多个 submit_turn 调用，期望恰好一个', hint: '只调用一次 submit_turn' })
+  }
+  if (!body) {
+    issues.push({
+      code: 'turn.missing_body',
+      field: 'body',
+      message: '本回合没有正文：submit_turn.body 与 content 都为空',
+      hint: '如果正文已经写过，原样放进 submit_turn.body；不要新写正文',
+    })
+  }
+  if (issues.length > 0) return { ok: false, issues }
+  if (!args) {
+    warnings.push('没有 submit_turn，正文来自 content；结构化字段由 State-Sync 补全')
+    return { ok: true, value: { args: { body, options: [] }, body, usedTool: false, warnings }, issues: [], warnings }
+  }
+  return { ok: true, value: { args: { ...args, body }, body, usedTool: true, warnings }, issues: [], warnings: warnings.length ? warnings : undefined }
+}
+
+/* ------------------------------------------------------------------ */
+/* State-Sync                                                          */
+/* ------------------------------------------------------------------ */
+
+export function validateStateSyncOutput(output: StageOutput, allowed: StateSyncAllowed): FormatValidation<StateSyncPatch> {
+  const patch = parseStateSyncResult(output.content, allowed)
+  if (!patch) {
+    return {
+      ok: false,
+      issues: [{
+        code: 'state_sync.invalid_patch',
+        message: '模型没有返回可解析的有效补丁（需要 JSON 对象，且至少包含 unlockedEvidenceIds / options / npcDeltas / riskDelta / sceneLocationId 之一）',
+        hint: '只补 JSON 结构；不要重新读正文，不要新增事实',
+      }],
+    }
+  }
+  return { ok: true, value: patch, issues: [] }
+}
+
+/* ------------------------------------------------------------------ */
+/* 推理复盘                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface ReasoningValue {
+  mode: 'guide' | 'correct' | 'complete'
+  feedback: string
+}
+
+export function validateReasoningOutput(output: StageOutput): FormatValidation<ReasoningValue> {
+  const args = singleToolArgs(output, 'feedback_mind_palace')
+  if (!args) return { ok: false, issues: [toolCallIssue(output, 'feedback_mind_palace', 'reasoning')!] }
+  const issues: FormatIssue[] = []
+  const mode = String(args.mode ?? '')
+  if (mode !== 'guide' && mode !== 'correct' && mode !== 'complete') {
+    issues.push({ code: 'reasoning.invalid_mode', field: 'mode', message: 'feedback_mind_palace.mode 只能是 guide / correct / complete（当前：' + (mode || '空') + '）' })
+  }
+  const feedback = String(args.feedback ?? '').trim()
+  if (!feedback) {
+    issues.push({ code: 'reasoning.missing_feedback', field: 'feedback', message: 'feedback_mind_palace.feedback 不能为空；保留原来的复盘文本' })
+  }
+  if (issues.length > 0) return { ok: false, issues }
+  return { ok: true, value: { mode: mode as ReasoningValue['mode'], feedback }, issues: [] }
+}
+
+/* ------------------------------------------------------------------ */
+/* 终局裁决                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface VerdictValue {
+  args: Record<string, unknown>
+  targetText: string
+  conclusionText: string
+  verdict: 'win' | 'lose'
+  loseReasonType?: 'wrong_target' | 'wrong_mechanism' | 'insufficient_evidence'
+  reason: string
+}
+
+const LOSE_REASONS = ['wrong_target', 'wrong_mechanism', 'insufficient_evidence'] as const
+
+export function validateVerdictOutput(output: StageOutput): FormatValidation<VerdictValue> {
+  const args = singleToolArgs(output, 'submit_verdict')
+  if (!args) return { ok: false, issues: [toolCallIssue(output, 'submit_verdict', 'accuse')!] }
+  const issues: FormatIssue[] = []
+  const targetText = String(args.targetText ?? '').trim()
+  const conclusionText = String(args.conclusionText ?? '').trim()
+  const reason = String(args.reason ?? '').trim()
+  const verdict = args.verdict === 'win' || args.verdict === 'lose' ? args.verdict : null
+  if (!targetText) issues.push({ code: 'accuse.missing_target', field: 'targetText', message: 'submit_verdict.targetText 不能为空；这是玩家指认的对象或核心症结' })
+  if (!conclusionText) issues.push({ code: 'accuse.missing_conclusion', field: 'conclusionText', message: 'submit_verdict.conclusionText 不能为空；这是玩家给出的核心机制/真相阐述' })
+  if (!verdict) issues.push({ code: 'accuse.invalid_verdict', field: 'verdict', message: 'submit_verdict.verdict 只能是 win 或 lose' })
+  if (!reason) issues.push({ code: 'accuse.missing_reason', field: 'reason', message: 'submit_verdict.reason 不能为空；写明对照 verdictSpec 的判定说明' })
+  const loseReasonType = args.loseReasonType
+  const normalizedLose = typeof loseReasonType === 'string' && (LOSE_REASONS as readonly string[]).includes(loseReasonType)
+    ? loseReasonType as VerdictValue['loseReasonType']
+    : undefined
+  if (verdict === 'lose' && !normalizedLose) {
+    issues.push({ code: 'accuse.missing_lose_reason', field: 'loseReasonType', message: '判 lose 时 loseReasonType 必须是 wrong_target / wrong_mechanism / insufficient_evidence 之一' })
+  }
+  if (args.citedEvidenceIds !== undefined && !Array.isArray(args.citedEvidenceIds)) {
+    issues.push({ code: 'accuse.invalid_cited', field: 'citedEvidenceIds', message: 'submit_verdict.citedEvidenceIds 必须是数组' })
+  }
+  if (issues.length > 0) return { ok: false, issues }
+  return {
+    ok: true,
+    value: {
+      args,
+      targetText,
+      conclusionText,
+      verdict: verdict!,
+      ...(normalizedLose ? { loseReasonType: normalizedLose } : {}),
+      reason,
+    },
+    issues: [],
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 后日谈                                                              */
+/* ------------------------------------------------------------------ */
+
+export function validateEpilogueOutput(output: StageOutput): FormatValidation<string> {
+  const text = String(output.content ?? '').trim()
+  if (!text) {
+    return {
+      ok: false,
+      issues: [{ code: 'epilogue.empty_text', message: '后日谈正文为空', hint: '只输出纯正文；不要工具调用、Markdown 或状态栏' }],
+    }
+  }
+  if ((text.startsWith('{') || text.startsWith('[')) && (() => { try { JSON.parse(text); return true } catch { return false } })()) {
+    return {
+      ok: false,
+      issues: [{ code: 'epilogue.json_instead_of_text', message: '后日谈输出了 JSON，不是纯正文', hint: '只输出纯正文' }],
+    }
+  }
+  return { ok: true, value: text, issues: [] }
+}

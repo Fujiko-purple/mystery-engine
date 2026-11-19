@@ -22,13 +22,14 @@ export function processEntryFromCall(call: JournalCall): ProcessEntry {
 }
 
 /** 一条可折叠的"输入/思考/工具调用/输出"记录；每条独立，不混在一起。 */
-export function TraceItem({ title, meta, text, defaultOpen = false }: { title: string; meta?: string; text: string; defaultOpen?: boolean }) {
+export function TraceItem({ title, meta, note, text, defaultOpen = false }: { title: string; meta?: string; note?: string; text: string; defaultOpen?: boolean }) {
   return (
     <details className="rounded-lg border border-slate-800 bg-slate-950/60" open={defaultOpen || undefined}>
       <summary className="cursor-pointer list-none px-2.5 py-2 text-[10px] text-slate-400 transition hover:text-violet-200">
         <span className="font-semibold text-slate-300">{title}</span>
         {meta ? <span className="ml-2 text-[9px] text-slate-600">{meta}</span> : null}
       </summary>
+      {note ? <p className="border-t border-slate-800/70 px-2.5 py-1.5 text-[9px] leading-4 text-slate-500">{note}</p> : null}
       <pre className="max-h-64 overflow-auto whitespace-pre-wrap border-t border-slate-800/70 px-2.5 py-2 font-mono text-[10px] leading-5 text-slate-400">{text}</pre>
     </details>
   )
@@ -106,10 +107,12 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
   const toolBody = call?.response?.toolCalls
     ?.map((tool) => (tool.args && typeof tool.args.body === 'string' ? tool.args.body : ''))
     .find((body) => body.trim().length > 0) ?? ''
+  const replyFromToolBody = !outputText.trim() && !!toolBody.trim()
   const replyText = outputText.trim() ? outputText : toolBody
   const toolCallsText = call ? formatToolCallsForDisplay(call) : ''
   const metadata = call ? callMetaLabel(call) : ''
   const isRunning = entry.status === 'running'
+  const toolNames = entry.tools?.join(' / ') || '工具调用'
 
   return (
     <div className="space-y-2">
@@ -147,8 +150,21 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
           ) : (
             <>
               {reasoningText.trim() ? <TraceItem title="模型思考" meta={reasoningText.length + ' 字符'} text={reasoningText} /> : null}
-              {replyText.trim() ? <TraceItem title="模型回复" meta={replyText.length + ' 字符'} text={replyText} /> : null}
-              {toolCallsText.trim() ? <TraceItem title="工具调用" meta={entry.tools?.join(' / ') || ''} text={toolCallsText} /> : null}
+              {replyText.trim() ? (
+                <TraceItem
+                  title={replyFromToolBody ? '模型回复（正文，来自工具参数 body）' : '模型回复'}
+                  meta={replyText.length + ' 字符'}
+                  text={replyText}
+                />
+              ) : null}
+              {toolCallsText.trim() ? (
+                <TraceItem
+                  title="工具调用（模型输出）"
+                  meta={toolNames + ' · ' + toolCallsText.length + ' 字符'}
+                  note={'这是模型本轮输出的一部分：模型选择了 ' + toolNames + '，并给出结构化参数；不是程序另起一次模型调用。各条目字数为分项展示，不要求相加等于头部输出总数。'}
+                  text={toolCallsText}
+                />
+              ) : null}
               {!replyText.trim() && !toolCallsText.trim() && !reasoningText.trim() && call.ok ? <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-2 text-[10px] text-slate-500">模型没有返回正文、思考或工具调用。</div> : null}
             </>
           )}

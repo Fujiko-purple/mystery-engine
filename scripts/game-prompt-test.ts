@@ -91,7 +91,7 @@ function mdFiles(): string[] {
 }
 
 console.log('\n=== 提示词注册表 ===')
-check('提示词总数 = 12', PROMPT_DEFS.length === 12, String(PROMPT_DEFS.length))
+check('提示词总数 = 13', PROMPT_DEFS.length === 13, String(PROMPT_DEFS.length))
 check('ID 顺序与 ids.ts 一致', JSON.stringify(PROMPT_DEFS.map((d) => d.id)) === JSON.stringify([...PROMPT_IDS]))
 check('ID 无重复', new Set(PROMPT_DEFS.map((d) => d.id)).size === PROMPT_DEFS.length)
 check('ID 清单无重复', new Set(PROMPT_IDS).size === PROMPT_IDS.length)
@@ -112,6 +112,7 @@ const EXPECTED_STAGES: Record<string, string> = {
   'reasoning-prompt': 'reasoning',
   'verdict-judge-prompt': 'accuse',
   'epilogue-prompt': 'epilogue',
+  'format-repair': 'format_repair',
 }
 
 for (const def of PROMPT_DEFS) {

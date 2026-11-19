@@ -15,6 +15,7 @@ export const PROMPT_IDS = [
   'reasoning-prompt',
   'verdict-judge-prompt',
   'epilogue-prompt',
+  'format-repair',
 ] as const
 
 export type PromptId = (typeof PROMPT_IDS)[number]

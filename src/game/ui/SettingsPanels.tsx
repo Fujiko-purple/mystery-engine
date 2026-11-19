@@ -15,6 +15,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { deletePromptVersion, listPromptVersions, readPromptActive, readPromptVersion, writePromptActive, writePromptVersion } from '../runtime/content-client'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
+import { FORMAT_CONTRACT_LIST } from '../engine/format-contracts'
 import { stepLabel } from './step-display'
 
 function PanelHeader({ title, desc, icon }: { title: string; desc?: string; icon: IconName }) {
@@ -917,9 +918,131 @@ function edgePath(from: FlowNodeDef, to: FlowNodeDef): string {
   return 'M ' + x1 + ' ' + y1 + ' C ' + mid + ' ' + y1 + ', ' + mid + ' ' + y2 + ', ' + x2 + ' ' + y2
 }
 
+const FLOW_MODE_LABEL: Record<'main' | 'repair', string> = { main: '主流程', repair: '校验与修复' }
+
+function FlowModeToggle({ value, onChange }: { value: 'main' | 'repair'; onChange: (next: 'main' | 'repair') => void }) {
+  return (
+    <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1">
+      {(['main', 'repair'] as const).map((mode) => (
+        <button
+          key={mode}
+          type="button"
+          data-flow-mode={mode}
+          onClick={() => onChange(mode)}
+          className={'rounded px-2.5 py-1 text-[11px] transition ' + (value === mode ? 'bg-violet-500/20 text-violet-200' : 'text-slate-400 hover:bg-slate-800')}
+        >
+          {FLOW_MODE_LABEL[mode]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** 校验与修复视图：同一批阶段的静态架构 + 共享修复提示词版本化入口。 */
+function FormatRepairView() {
+  const prompt = PROMPT_DEFS.find((item) => item.id === 'format-repair')
+  const [versions, setVersions] = useState<Array<{ id: string }>>([])
+  const [versionId, setVersionId] = useState('default')
+  const [draft, setDraft] = useState('')
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      if (!prompt) return
+      const files = await listPromptVersions(prompt.id)
+      const active = (await readPromptActive(prompt.id)) || 'default'
+      const text = await readPromptVersion(prompt.id, active)
+      if (cancelled) return
+      setVersions(files)
+      setVersionId(active)
+      setDraft(text ?? getContentPromptDefault(prompt.id) ?? prompt.defaultText)
+    })()
+    return () => { cancelled = true }
+  }, [prompt])
+
+  async function switchVersion(value: string): Promise<void> {
+    if (!prompt) return
+    const text = await readPromptVersion(prompt.id, value)
+    if (text === null) { setMessage('✗ 版本文件不存在'); return }
+    const ok = await writePromptActive(prompt.id, value)
+    if (!ok) { setMessage('✗ 写入 active.txt 失败'); return }
+    setContentPromptDefault(prompt.id, text)
+    setVersionId(value)
+    setDraft(text)
+    setMessage('✓ 已启用版本「' + value + '」')
+  }
+
+  async function save(): Promise<void> {
+    if (!prompt) return
+    const version = versionId || 'default'
+    const ok = await writePromptVersion(prompt.id, version, draft)
+    if (!ok) { setMessage('✗ 保存提示词文件失败'); return }
+    await writePromptActive(prompt.id, version)
+    setContentPromptDefault(prompt.id, draft)
+    const files = await listPromptVersions(prompt.id)
+    setVersions(files)
+    setMessage('✓ 已写入 content/prompts/' + prompt.id + '/' + version + '.md')
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+        这是静态架构图：每个阶段都有「程序校验 → 失败 → 格式修复 AI → 再校验 → 失败后玩家选择」。
+        具体这次运行修了几次、错在哪，只记在过程面板与运行记录里，不会画进这张图。
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {FORMAT_CONTRACT_LIST.map((contract) => (
+          <div key={contract.stage} data-repair-contract={contract.stage} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold text-slate-200">{contract.title}</div>
+                <code className="text-[9px] text-slate-600">{contract.stage}</code>
+              </div>
+              <span className="rounded bg-violet-500/10 px-1.5 py-0.5 text-[9px] text-violet-200">{contract.tool ?? '纯文本'}</span>
+            </div>
+            <dl className="mt-2 space-y-1 text-[10px] leading-4 text-slate-500">
+              <div><dt className="inline text-slate-600">校验器：</dt><dd className="inline">{contract.validator}</dd></div>
+              <div><dt className="inline text-slate-600">自动修复：</dt><dd className="inline">{contract.autoRepairLimit} 次，之后交给玩家</dd></div>
+              <div><dt className="inline text-slate-600">必须保留：</dt><dd className="inline">{contract.preserveFields.join('、')}</dd></div>
+              <div><dt className="inline text-slate-600">失败后：</dt><dd className="inline">{contract.failOpen ? 'fail-open，保留正文与中性选项' : '再修复 / ' + contract.regenerateLabel + ' / ' + contract.cancelLabel}</dd></div>
+            </dl>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-semibold text-slate-200">共享修复提示词 · format-repair</div>
+            <p className="mt-0.5 text-[10px] leading-4 text-slate-500">所有阶段的修复调用共用这一份 system；阶段差异由工具 Schema、校验错误与保留字段注入。</p>
+          </div>
+          <div className="flex items-center gap-1">
+            <select
+              value={versionId}
+              onChange={(event) => { void switchVersion(event.target.value) }}
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] text-slate-300"
+            >
+              {versions.length === 0 ? <option value="default">default</option> : versions.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+            </select>
+            <button type="button" onClick={() => { void save() }} className="rounded border border-violet-400/40 px-2 py-1 text-[10px] text-violet-200 hover:bg-violet-500/15">保存并启用</button>
+          </div>
+        </div>
+        <textarea
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          rows={10}
+          className="mt-2 w-full resize-y rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2 font-mono text-[10px] leading-5 text-slate-300 outline-none focus:border-violet-400/50"
+        />
+        {message && <div className="mt-1 text-[10px] text-slate-400">{message}</div>}
+      </div>
+    </div>
+  )
+}
+
 /** 只读流程拓扑：可平移/缩放；点击节点在节点旁打开详情卡片。 */
 export function SettingsFlow() {
   const phase = useGameStore((s) => s.session.state.phase)
+  const [flowView, setFlowView] = useState<'main' | 'repair'>('main')
   const [zoom, setZoom] = useState(0.62)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -958,7 +1081,7 @@ export function SettingsFlow() {
     }
     element.addEventListener('wheel', onWheel, { passive: false })
     return () => element.removeEventListener('wheel', onWheel)
-  }, [])
+  }, [flowView])
   const profiles = loadLlmProfiles().profiles
   const selectedNode = selectedId ? nodeById(selectedId) : null
   const selectedPrompt = selectedNode ? PROMPT_DEFS.find((item) => item.stage === selectedNode.id) ?? null : null
@@ -1044,6 +1167,21 @@ export function SettingsFlow() {
     : 0
   const cardTop = selectedNode ? Math.max(8, selectedNode.y * scale + pan.y) : 0
 
+  if (flowView === 'repair') {
+    return (
+      <div>
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="network" size={17} className="text-violet-300" />流程拓扑</h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">同一批阶段的校验与修复路径；只读静态架构，具体运行记录在过程面板与运行记录里。</p>
+          </div>
+          <FlowModeToggle value={flowView} onChange={setFlowView} />
+        </div>
+        <FormatRepairView />
+      </div>
+    )
+  }
+
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
@@ -1051,11 +1189,14 @@ export function SettingsFlow() {
           <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="network" size={17} className="text-violet-300" />流程拓扑</h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">拖动空白处平移，滚轮缩放，点击节点在节点旁打开详情卡片。只读拓扑；提示词和模型改动会同步到提示词版本 / 模型路由。</p>
         </div>
-        <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1">
-          <button type="button" onClick={() => setZoom(clampZoom(scale - 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">−</button>
-          <span className="w-10 text-center text-[10px] tabular-nums text-slate-500">{Math.round(scale * 100)}%</span>
-          <button type="button" onClick={() => setZoom(clampZoom(scale + 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">＋</button>
-          <button type="button" onClick={resetView} className="rounded px-2 py-1 text-[10px] text-slate-500 hover:bg-slate-800">重置</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <FlowModeToggle value={flowView} onChange={setFlowView} />
+          <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1">
+            <button type="button" onClick={() => setZoom(clampZoom(scale - 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">−</button>
+            <span className="w-10 text-center text-[10px] tabular-nums text-slate-500">{Math.round(scale * 100)}%</span>
+            <button type="button" onClick={() => setZoom(clampZoom(scale + 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">＋</button>
+            <button type="button" onClick={resetView} className="rounded px-2 py-1 text-[10px] text-slate-500 hover:bg-slate-800">重置</button>
+          </div>
         </div>
       </div>
       <div className="mb-1 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">

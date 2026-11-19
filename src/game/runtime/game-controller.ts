@@ -6,7 +6,7 @@
  */
 
 import type { CaseBlueprint, Difficulty } from '../domain/blueprint'
-import { isRiskInBand, riskBandForDifficulty, riskBandText } from '../domain/blueprint'
+import { riskBandText } from '../domain/blueprint'
 import { createInitialGameState } from '../domain/state'
 import type { GameState, EndingOutcome } from '../domain/state'
 import type { RunManifest, TurnCheckpoint } from '../domain/checkpoint'
@@ -22,13 +22,42 @@ import { toJudgeView, toNarratorStaticView, toNarratorTurnView, toPlayerView } f
 import { toTruthRevealView } from '../engine/truth-reveal'
 import { applyMindPalace, applyStartGame, applyTurnPatch, applyVerdict, clearTurnFlags, isEvidenceUnlockable, StateReducerError } from '../engine/state-reducer'
 import type { NpcDeltaInput, RiskDeltaInput, TurnPatch } from '../engine/state-reducer'
-import { containsLikelySpoiler, validateCaseBlueprint } from '../engine/blueprint-validation'
 import { buildJudgeMessages, buildNarratorMessages, buildReasoningMessages, DEFAULT_JUDGE_PROTOCOL, DEFAULT_REASONING_PROTOCOL, fillPromptVariables, renderNarratorStatic } from '../engine/prompt-builder'
-import { auditTurnSubmission, buildStateSyncMessages, parseStateSyncResult } from '../engine/state-sync'
+import type { PromptMessage } from '../engine/prompt-builder'
+import { auditTurnSubmission, buildStateSyncMessages, type StateSyncPatch } from '../engine/state-sync'
+import {
+  FormatRepairNeededError,
+  runWithFormatRepair,
+  singleToolArgs,
+  stageOutputOf,
+  type FormatIssue,
+  type FormatRepairRequest,
+  type FormatValidation,
+  type StageOutput,
+} from '../engine/format-repair'
+import {
+  contractOf,
+  normalizeReviewOutput,
+  validateBlueprintOutput,
+  validateEpilogueOutput,
+  validateReasoningOutput,
+  validateReviewOutput,
+  validateSceneOutput,
+  validateStartGameOutput,
+  validateStateSyncOutput,
+  validateSubmitTurnOutput,
+  validateVerdictOutput,
+  type ReasoningValue,
+  type ReviewOutputValue,
+  type SceneOutputValue,
+  type StartGameValue,
+  type SubmitTurnValue,
+  type VerdictValue,
+} from '../engine/format-contracts'
 import { getPromptText } from '../prompts/overrides'
 import { getStageTools, TOOL_DEFS } from '../engine/tool-defs'
-import type { ToolName, GameToolDef } from '../engine/tool-defs'
-import { callStage, findToolCall, type CallHooks } from './llm-client'
+import type { GameToolDef } from '../engine/tool-defs'
+import { callStage, type CallHooks } from './llm-client'
 import type { JournalCall, JournalEvent, JournalEventKind, JournalStepType, JournalTurn } from '../governance/journal'
 import { diffJson } from '../governance/journal'
 import { flowAppend, turnAppend } from '../../log'
@@ -55,10 +84,6 @@ export interface GameJournal {
   turns: JournalTurn[]
   events: JournalEvent[]
 }
-
-/** 场景入口的一句话长度：与 scene-protocol 的「10-80 字」保持一致；只提醒，不阻塞生成。 */
-const PLAYER_HOOK_MIN_LENGTH = 10
-const PLAYER_HOOK_MAX_LENGTH = 80
 
 export interface GameSession {
   runId: string
@@ -324,31 +349,125 @@ function suspicionInputs(value: unknown): Array<{ text: string }> {
 }
 
 
-function parseJsonObject(text: string): Record<string, unknown> | null {
-  const raw = String(text ?? '').trim()
-  if (!raw) return null
-  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
-  const candidate = fenced ? fenced[1].trim() : raw
-  const start = candidate.indexOf('{')
-  const end = candidate.lastIndexOf('}')
-  if (start < 0 || end <= start) return null
+interface StageValidationRun<T> {
+  status: 'valid' | 'repaired'
+  value: T
+  attempts: number
+}
+
+interface RunStageInput<T> {
+  session: GameSession
+  stage: string
+  promptId: string
+  turnId: string
+  messages: PromptMessage[]
+  tools: GameToolDef[]
+  callbacks: GameCallbacks
+  validate: (output: StageOutput) => FormatValidation<T>
+  /** 主调用已提前完成时传入，避免重复请求模型。 */
+  primary?: () => Promise<StageOutput>
+  /** 覆盖契约里的保留字段（可选）。 */
+  preserveFields?: string[]
+}
+
+/**
+ * 阶段格式契约的执行入口：主调用 -> 校验 -> 自动修复 1 次 -> 再校验。
+ * 修复调用仍使用原阶段工具与 promptId=format-repair，不新增第七个工具。
+ * 自动修复用尽仍非法时抛 FormatRepairNeededError，由阶段接线补 resume（手动再修复）。
+ */
+async function runStageValidation<T>(input: RunStageInput<T>): Promise<StageValidationRun<T>> {
+  const contract = contractOf(input.stage)
+  const active: { callbacks: GameCallbacks } = { callbacks: input.callbacks }
+  const request: FormatRepairRequest<T> = {
+    stage: input.stage,
+    label: contract?.validator ?? input.stage + ' 格式校验',
+    tools: input.tools,
+    messages: input.messages,
+    systemPrompt: promptText('format-repair'),
+    preserveFields: input.preserveFields ?? contract?.preserveFields ?? [],
+    autoRepairLimit: contract?.autoRepairLimit ?? 1,
+    failureOptions: contract?.failureOptions ?? ['retry_repair', 'regenerate', 'cancel'],
+    primary: input.primary ?? (async () => stageOutputOf(await callStage(input.messages, input.tools, {
+      stage: input.stage,
+      promptId: input.promptId,
+      runId: input.session.runId,
+      turnId: input.turnId,
+      callbacks: active.callbacks,
+    }))),
+    callRepair: async (messages, tools, attempt, issues) => stageOutputOf(await callStage(messages, tools, {
+      stage: input.stage,
+      promptId: 'format-repair',
+      runId: input.session.runId,
+      turnId: input.turnId,
+      callbacks: active.callbacks,
+      kind: 'format-repair',
+      repairOfTurnId: input.turnId,
+      repairAttempt: attempt,
+      validationCodes: issues.map((issue: FormatIssue) => issue.code),
+    })),
+    validate: input.validate,
+    onValidation: (report) => reportValidation(active.callbacks, {
+      stage: input.stage,
+      label: report.label,
+      ok: report.ok,
+      errors: report.errors,
+      warnings: report.warnings,
+      detail: report.detail,
+    }),
+    signal: input.callbacks.signal,
+  }
   try {
-    const parsed = JSON.parse(candidate.slice(start, end + 1))
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null
-  } catch {
-    return null
+    const run = await runWithFormatRepair(request)
+    return { status: run.status, value: run.value, attempts: run.repairAttempts }
+  } catch (error) {
+    if (error instanceof FormatRepairNeededError) {
+      // 手动再修复发生在下一轮 run 里：把过程记录与取消信号切到新的 callbacks。
+      error.bindCallbacks = (callbacks) => {
+        if (!callbacks) return
+        active.callbacks = callbacks as GameCallbacks
+        request.signal = active.callbacks.signal
+      }
+    }
+    throw error
   }
 }
 
-function saveOutlineArgs(result: Awaited<ReturnType<typeof callStage>>): Record<string, unknown> | null {
-  return findToolCall(result, 'save_case_outline') ?? parseJsonObject(String(result.content ?? ''))
+
+/**
+ * 把「玩家再修复一次」的续跑入口挂到错误上。
+ * 手动再修复仍失败时，新错误会继承同一个入口，玩家可以不限次数继续点。
+ */
+function attachStageResume<T>(
+  error: FormatRepairNeededError,
+  fallbackCallbacks: GameCallbacks,
+  apply: (value: T, callbacks: GameCallbacks) => unknown | Promise<unknown>,
+): void {
+  const make = (target: FormatRepairNeededError): ((next?: unknown) => Promise<void>) => async (next) => {
+    const active = (next as GameCallbacks | undefined) ?? fallbackCallbacks
+    target.bindCallbacks?.(active)
+    try {
+      const value = await target.retry!() as T
+      await apply(value, active)
+    } catch (retryError) {
+      if (retryError instanceof FormatRepairNeededError) {
+        retryError.bindCallbacks = target.bindCallbacks
+        retryError.resume = make(retryError)
+      }
+      throw retryError
+    }
+  }
+  error.resume = make(error)
 }
 
-function mustTool<T extends Record<string, unknown>>(result: Awaited<ReturnType<typeof callStage>>, name: ToolName, stage: string): T {
-  const call = findToolCall(result, name)
-  if (call) return call as T
-  if (result.toolCalls.length > 1) throw new Error(stage + ' 返回了多个工具调用，期望恰好一个 ' + name)
-  throw new Error(stage + ' 没有调用 ' + name)
+/** State-Sync 是 fail-open：修复用尽也不阻塞回合，只把错误交给调用方记警告。 */
+async function runStageValidationSafe<T>(input: RunStageInput<T>): Promise<{ ok: true; value: T } | { ok: false; issues: FormatIssue[] }> {
+  try {
+    const run = await runStageValidation(input)
+    return { ok: true, value: run.value }
+  } catch (error) {
+    if (error instanceof FormatRepairNeededError) return { ok: false, issues: error.issues }
+    throw error
+  }
 }
 
 function emptyLobbyBlueprint(): CaseBlueprint {
@@ -499,65 +618,45 @@ export async function requestSceneOptions(
     { role: 'system' as const, content: system },
     { role: 'user' as const, content: userParts.join('\n\n') },
   ]
-  const result = await callStage(messages, stageTools('scene_generate'), {
-    stage: 'scene_generate',
-    promptId: 'scene-protocol',
-    runId: session.runId,
-    turnId: session.runId + ':scene_generate',
-    callbacks,
-  })
-  const args = mustTool<{ intro?: unknown; options?: unknown }>(result, 'set_scene_options', 'scene_generate')
-  const options = Array.isArray(args.options) ? args.options : []
-  const scenes = options.map((item) => {
-    const raw = item && typeof item === 'object' ? item as Record<string, unknown> : {}
-    return {
-      caseName: String(raw.caseName ?? '').trim(),
-      sceneName: String(raw.sceneName ?? '').trim(),
-      sceneDesc: String(raw.sceneDesc ?? '').trim(),
-      genreHint: String(raw.genreHint ?? '').trim(),
-      playerHook: String(raw.playerHook ?? '').trim(),
+  const tools = stageTools('scene_generate')
+  const turnId = session.runId + ':scene_generate'
+  const applyScenes = (value: SceneOutputValue, active: GameCallbacks): void => {
+    reportValidation(active, { stage: 'scene_generate', label: '场景候选数量', ok: true, detail: '3 份' })
+    reportValidation(active, {
+      stage: 'scene_generate',
+      label: '场景候选玩家入口',
+      ok: true,
+      detail: '3 份',
+      ...(value.warnings.length > 0 ? { warnings: value.warnings } : {}),
+    })
+    reportStage(active, 'scene_generate', { status: 'done', note: '候选 ' + value.scenes.length + ' 份' })
+    logFlow(session, 'scene_generate', 'done', { count: value.scenes.length })
+    session.state = {
+      ...session.state,
+      phase: 'scene-select',
+      sceneOptions: value.scenes,
+      lastText: value.intro,
+      lastAction: '',
     }
-  }).filter((item) => item.caseName && item.sceneName && item.sceneDesc)
-  if (scenes.length !== 3) {
-    const message = '场景生成必须恰好返回 3 个有效候选'
-    reportValidation(callbacks, { stage: 'scene_generate', label: '场景候选数量', ok: false, errors: [message + '（实际 ' + scenes.length + ' 份）'] })
-    reportStage(callbacks, 'scene_generate', { status: 'failed', error: message })
-    throw new Error(message)
   }
-  reportValidation(callbacks, { stage: 'scene_generate', label: '场景候选数量', ok: true, detail: '3 份' })
-  const missingHook = scenes.filter((item) => !item.playerHook).length
-  if (missingHook > 0) {
-    const message = '每个场景候选都必须提供 playerHook（玩家入口），缺少 ' + missingHook + ' 份'
-    reportValidation(callbacks, { stage: 'scene_generate', label: '场景候选玩家入口', ok: false, errors: [message] })
-    reportStage(callbacks, 'scene_generate', { status: 'failed', error: message })
-    throw new Error(message)
-  }
-  // 入口只是提示，长度与剧透词不硬失败；把风险留在过程面板，交给人或审查判断。
-  const hookWarnings = scenes.flatMap((scene, index) => {
-    const label = '候选 ' + (index + 1) + ' 的 playerHook'
-    const length = [...scene.playerHook].length
-    const warnings: string[] = []
-    if (length < PLAYER_HOOK_MIN_LENGTH || length > PLAYER_HOOK_MAX_LENGTH) {
-      warnings.push(label + ' 建议 ' + PLAYER_HOOK_MIN_LENGTH + '-' + PLAYER_HOOK_MAX_LENGTH + ' 字（当前 ' + length + ' 字）')
+  try {
+    const run = await runStageValidation<SceneOutputValue>({
+      session,
+      stage: 'scene_generate',
+      promptId: 'scene-protocol',
+      turnId,
+      messages,
+      tools,
+      callbacks,
+      validate: validateSceneOutput,
+    })
+    applyScenes(run.value, callbacks)
+  } catch (error) {
+    if (error instanceof FormatRepairNeededError) {
+      reportStage(callbacks, 'scene_generate', { status: 'failed', error: error.message })
+      attachStageResume<SceneOutputValue>(error, callbacks, applyScenes)
     }
-    if (containsLikelySpoiler(scene.playerHook)) warnings.push(label + ' 可能剧透: ' + scene.playerHook)
-    return warnings
-  })
-  reportValidation(callbacks, {
-    stage: 'scene_generate',
-    label: '场景候选玩家入口',
-    ok: true,
-    detail: '3 份',
-    ...(hookWarnings.length > 0 ? { warnings: hookWarnings } : {}),
-  })
-  reportStage(callbacks, 'scene_generate', { status: 'done', note: '候选 ' + scenes.length + ' 份' })
-  logFlow(session, 'scene_generate', 'done', { count: scenes.length })
-  session.state = {
-    ...session.state,
-    phase: 'scene-select',
-    sceneOptions: scenes,
-    lastText: String(args.intro ?? '').trim(),
-    lastAction: '',
+    throw error
   }
   return session.state
 }
@@ -588,17 +687,6 @@ export function chooseScene(session: GameSession, index: number): GameState {
 /* ------------------------------------------------------------------ */
 /* 真相生成 / 审查 / 修正                                              */
 /* ------------------------------------------------------------------ */
-
-function difficultyRiskMax(difficulty: Difficulty): number {
-  return riskBandForDifficulty(difficulty).min
-}
-
-function normalizeBlueprintForDifficulty(raw: CaseBlueprint, difficulty: Difficulty): CaseBlueprint {
-  return {
-    ...raw,
-    riskRules: { ...raw.riskRules, maxRisk: raw.riskRules.maxRisk || difficultyRiskMax(difficulty) },
-  }
-}
 
 function buildGenerationMessages(session: GameSession, difficulty: Difficulty, extraError = ''): { role: 'system' | 'user'; content: string }[] {
   refreshArchiveHistory(session)
@@ -632,42 +720,18 @@ async function generateBlueprintOnce(
   callbacks: GameCallbacks,
   extraError = '',
 ): Promise<CaseBlueprint> {
-  const result = await callStage(buildGenerationMessages(session, difficulty, extraError), stageTools('truth_generate'), {
+  const messages = buildGenerationMessages(session, difficulty, extraError)
+  const run = await runStageValidation<CaseBlueprint>({
+    session,
     stage: 'truth_generate',
     promptId: 'truth-protocol',
-    runId: session.runId,
     turnId: session.runId + ':truth_generate',
+    messages,
+    tools: stageTools('truth_generate'),
     callbacks,
+    validate: (output) => validateBlueprintOutput(output, difficulty, 'truth_generate'),
   })
-  const args = saveOutlineArgs(result)
-  if (!args) {
-    const message = 'truth_generate 没有提交 CaseBlueprint（既没有调用 save_case_outline，也没有可解析的 JSON）'
-    reportValidation(callbacks, { stage: 'truth_generate', label: '蓝图工具调用', ok: false, errors: [message] })
-    throw new Error(message)
-  }
-  const checked = validateCaseBlueprint(args)
-  if (!checked.ok || !checked.blueprint) {
-    const message = '案件蓝图结构不合法：' + checked.errors.slice(0, 8).join('；')
-    reportValidation(callbacks, { stage: 'truth_generate', label: '蓝图结构校验', ok: false, errors: checked.errors })
-    throw new Error(message)
-  }
-  const normalized = normalizeBlueprintForDifficulty(checked.blueprint, difficulty)
-  if (!isRiskInBand(normalized.riskRules.maxRisk, difficulty)) {
-    const message = 'riskRules.maxRisk=' + normalized.riskRules.maxRisk + ' 不在本局难度风险带 ' + riskBandText(difficulty) + ' 内'
-    reportValidation(callbacks, { stage: 'truth_generate', label: '难度风险带校验', ok: false, errors: [message] })
-    throw new Error(message)
-  }
-  reportValidation(callbacks, { stage: 'truth_generate', label: '蓝图结构校验', ok: true, detail: '通过结构 / 难度风险带' })
-  return normalized
-}
-
-/** 审查输出归一化：模型即使加粗/用全角冒号，也尽量不误判 PASS/FAIL。 */
-function normalizeReviewOutput(raw: string): string {
-  return String(raw ?? '')
-    .replace(/\r\n?/g, '\n')
-    .replace(/\*\*/g, '')
-    .replace(/\uFF1A/g, ':') // ：
-    .replace(/\uFF1B/g, ';') // ；
+  return run.value
 }
 
 async function reviewBlueprint(
@@ -675,7 +739,7 @@ async function reviewBlueprint(
   blueprint: CaseBlueprint,
   difficulty: Difficulty,
   callbacks: GameCallbacks,
-): Promise<{ pass: boolean; advice: string }> {
+): Promise<ReviewOutputValue> {
   const protocol = fillPromptVariables(promptText('truth-review'), {
     '{{blueprintJson}}': JSON.stringify(blueprint, null, 2),
     '{{playerHook}}': session.selectedPlayerHook || '（未记录）',
@@ -686,26 +750,38 @@ async function reviewBlueprint(
     { role: 'system' as const, content: protocol },
     { role: 'user' as const, content: '请按八条契约审查这份蓝图。' },
   ]
-  const result = await callStage(messages, [], {
+  // 修复只能重排格式，不能把 PASS 改成 FAIL（或反过来）；用第一次能解析出的结论做基线。
+  let baseline: boolean | null = null
+  const validateReview = (output: StageOutput): FormatValidation<ReviewOutputValue> => {
+    if (baseline === null) {
+      const match = normalizeReviewOutput(output.content).match(/审查结论\s*:\s*(PASS|FAIL)/i)
+      if (match) baseline = match[1].toUpperCase() === 'PASS'
+    }
+    const result = validateReviewOutput(output)
+    if (!result.ok || !result.value) return result
+    if (result.value.pass !== baseline) {
+      return {
+        ok: false,
+        issues: [{
+          code: 'truth_review.verdict_changed',
+          message: '修复后的审查结论与原文不一致：原文 ' + (baseline ? 'PASS' : 'FAIL') + '，修复后 ' + (result.value.pass ? 'PASS' : 'FAIL') + '；修复只能重排格式，不能重新判案',
+          hint: '保持原审查结论，只补齐两行格式与修改意见',
+        }],
+      }
+    }
+    return result
+  }
+  const run = await runStageValidation<ReviewOutputValue>({
+    session,
     stage: 'truth_review',
     promptId: 'truth-review',
-    runId: session.runId,
     turnId: session.runId + ':truth_review',
+    messages,
+    tools: [],
     callbacks,
+    validate: validateReview,
   })
-  const content = normalizeReviewOutput(String(result.content ?? ''))
-  const pass = /审查结论\s*:\s*PASS/i.test(content)
-  const adviceMatch = content.match(/修改意见\s*:\s*([\s\S]*)/)
-  const advice = String(adviceMatch?.[1] ?? '').trim()
-  const finalAdvice = advice || (pass ? '' : '审查未通过，请按八条契约逐项修正。')
-  reportValidation(callbacks, {
-    stage: 'truth_review',
-    label: '审查输出解析',
-    ok: pass,
-    detail: pass ? 'PASS' : 'FAIL',
-    ...(pass ? {} : { errors: [finalAdvice] }),
-  })
-  return { pass, advice: finalAdvice }
+  return run.value
 }
 
 async function reviseBlueprint(
@@ -725,75 +801,21 @@ async function reviseBlueprint(
     { role: 'system' as const, content: protocol },
     { role: 'user' as const, content: '请提交完整修正版蓝图。' },
   ]
-  const result = await callStage(messages, stageTools('truth_revise'), {
+  const run = await runStageValidation<CaseBlueprint>({
+    session,
     stage: 'truth_revise',
     promptId: 'truth-revise',
-    runId: session.runId,
     turnId: session.runId + ':truth_revise',
+    messages,
+    tools: stageTools('truth_revise'),
     callbacks,
+    validate: (output) => validateBlueprintOutput(output, difficulty, 'truth_revise'),
   })
-  const args = saveOutlineArgs(result)
-  if (!args) {
-    const message = 'truth_revise 没有提交 CaseBlueprint（既没有调用 save_case_outline，也没有可解析的 JSON）'
-    reportValidation(callbacks, { stage: 'truth_revise', label: '修正蓝图工具调用', ok: false, errors: [message] })
-    throw new Error(message)
-  }
-  const checked = validateCaseBlueprint(args)
-  if (!checked.ok || !checked.blueprint) {
-    const message = '修正后的蓝图结构不合法：' + checked.errors.slice(0, 8).join('；')
-    reportValidation(callbacks, { stage: 'truth_revise', label: '修正蓝图结构校验', ok: false, errors: checked.errors })
-    throw new Error(message)
-  }
-  const normalized = normalizeBlueprintForDifficulty(checked.blueprint, difficulty)
-  if (!isRiskInBand(normalized.riskRules.maxRisk, difficulty)) {
-    const message = '修正后的 riskRules.maxRisk=' + normalized.riskRules.maxRisk + ' 不在本局难度风险带 ' + riskBandText(difficulty) + ' 内'
-    reportValidation(callbacks, { stage: 'truth_revise', label: '修正蓝图风险带校验', ok: false, errors: [message] })
-    throw new Error(message)
-  }
-  reportValidation(callbacks, { stage: 'truth_revise', label: '修正蓝图结构校验', ok: true, detail: '通过结构 / 难度风险带' })
-  return normalized
+  return run.value
 }
 
-/** 生成并审查一份完整蓝图；最多 3 次生成、2 次定向修正。 */
-export async function generateBlueprint(
-  session: GameSession,
-  difficulty: Difficulty,
-  callbacks: GameCallbacks = {},
-): Promise<CaseBlueprint> {
-  let errors = ''
-  let blueprint: CaseBlueprint | null = null
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      blueprint = await generateBlueprintOnce(session, difficulty, callbacks, errors)
-      reportStage(callbacks, 'truth_generate', { status: 'done', note: '第 ' + (attempt + 1) + ' 次提交通过结构校验' })
-      break
-    } catch (error) {
-      // 玩家主动取消不能被“重试 3 次”吞掉；否则点了取消还会继续烧三次生成。
-      if (callbacks.signal?.aborted) throw error
-      errors = error instanceof Error ? error.message : String(error)
-      reportStage(callbacks, 'truth_generate', { status: 'failed', error: errors })
-    }
-  }
-  if (!blueprint) throw new Error('真相生成连续失败：' + errors)
-  // 蓝图允许最多 2 次定向修正；旧实现只给了 1 次，真实模型第一次改不干净时
-  // 会把本来可救的案件直接判死。这里改为 review + revise 最多两轮（共 3 次审查）。
-  for (let revise = 0; revise < 3; revise++) {
-    const review = await reviewBlueprint(session, blueprint, difficulty, callbacks)
-    reportStage(callbacks, 'truth_review', {
-      status: 'done',
-      note: review.pass ? '审查通过' : '审查未通过，进入修正',
-    })
-    if (review.pass) break
-    if (revise === 2) throw new Error('真相审查连续未通过：' + review.advice.slice(0, 500))
-    try {
-      blueprint = await reviseBlueprint(session, blueprint, review.advice, difficulty, callbacks)
-      reportStage(callbacks, 'truth_revise', { status: 'done', note: '第 ' + (revise + 1) + ' 次修正完成' })
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      reportStage(callbacks, 'truth_revise', { status: 'failed', error: message })
-      throw error
-    }
-  }
+/** 把审查通过的蓝图锁定成案件实例；只在真相锁定前调用。 */
+function lockTruthBlueprint(session: GameSession, blueprint: CaseBlueprint, difficulty: Difficulty): CaseBlueprint {
   session.blueprint = blueprint
   const caseInstanceId = id('case')
   const branchId = id('branch')
@@ -825,6 +847,81 @@ export async function generateBlueprint(
   return blueprint
 }
 
+/**
+ * 审查 -> 修正 -> 再审 的闭环；蓝图锁定前共用。
+ * pendingReview 用于「审查输出格式修复后」从原结论继续，不重复调用审查模型。
+ */
+async function continueTruthPipeline(
+  session: GameSession,
+  blueprint: CaseBlueprint,
+  difficulty: Difficulty,
+  callbacks: GameCallbacks,
+  pendingReview: ReviewOutputValue | null = null,
+): Promise<CaseBlueprint> {
+  let current = blueprint
+  let review = pendingReview
+  for (let revise = 0; revise < 3; revise++) {
+    if (!review) {
+      try {
+        review = await reviewBlueprint(session, current, difficulty, callbacks)
+      } catch (error) {
+        if (error instanceof FormatRepairNeededError) {
+          attachStageResume<ReviewOutputValue>(error, callbacks, (value, active) => continueTruthPipeline(session, current, difficulty, active, value))
+        }
+        throw error
+      }
+    }
+    reportStage(callbacks, 'truth_review', {
+      status: 'done',
+      note: review.pass ? '审查通过' : '审查未通过，进入修正',
+    })
+    if (review.pass) return lockTruthBlueprint(session, current, difficulty)
+    if (revise === 2) throw new Error('真相审查连续未通过：' + review.advice.slice(0, 500))
+    try {
+      current = await reviseBlueprint(session, current, review.advice, difficulty, callbacks)
+      reportStage(callbacks, 'truth_revise', { status: 'done', note: '第 ' + (revise + 1) + ' 次修正完成' })
+    } catch (error) {
+      if (error instanceof FormatRepairNeededError) {
+        // 修完蓝图必须重新走审查，不能直接锁定。
+        attachStageResume<CaseBlueprint>(error, callbacks, (value, active) => continueTruthPipeline(session, value, difficulty, active))
+      }
+      throw error
+    }
+    review = null
+  }
+  return lockTruthBlueprint(session, current, difficulty)
+}
+
+/** 生成并审查一份完整蓝图；最多 3 次生成调用重试、2 次定向修正。 */
+export async function generateBlueprint(
+  session: GameSession,
+  difficulty: Difficulty,
+  callbacks: GameCallbacks = {},
+): Promise<CaseBlueprint> {
+  let errors = ''
+  let blueprint: CaseBlueprint | null = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      blueprint = await generateBlueprintOnce(session, difficulty, callbacks, errors)
+      reportStage(callbacks, 'truth_generate', { status: 'done', note: '第 ' + (attempt + 1) + ' 次提交通过结构校验' })
+      break
+    } catch (error) {
+      // 格式修复失败必须交给玩家选择，不能被「重试 3 次」静默吞掉。
+      if (error instanceof FormatRepairNeededError) {
+        attachStageResume<CaseBlueprint>(error, callbacks, (value, active) => continueTruthPipeline(session, value, difficulty, active))
+        reportStage(callbacks, 'truth_generate', { status: 'failed', error: error.message })
+        throw error
+      }
+      // 玩家主动取消不能被“重试 3 次”吞掉；否则点了取消还会继续烧三次生成。
+      if (callbacks.signal?.aborted) throw error
+      errors = error instanceof Error ? error.message : String(error)
+      reportStage(callbacks, 'truth_generate', { status: 'failed', error: errors })
+    }
+  }
+  if (!blueprint) throw new Error('真相生成连续失败：' + errors)
+  return continueTruthPipeline(session, blueprint, difficulty, callbacks)
+}
+
 /* ------------------------------------------------------------------ */
 /* 开场                                                                */
 /* ------------------------------------------------------------------ */
@@ -846,93 +943,114 @@ export async function startGame(
     { role: 'user' as const, content: prompt },
   ]
   const openingTurnId = session.runId + ':opening:1'
-  let result = await callStage(messages, stageTools('opening'), {
+  const tools = stageTools('opening')
+  let output = stageOutputOf(await callStage(messages, tools, {
     stage: 'opening',
     promptId: 'start-game-prompt',
     runId: session.runId,
     turnId: openingTurnId,
     callbacks,
-  })
-  let args = findToolCall(result, 'start_game')
-  if (!args) {
+  }))
+  if (!singleToolArgs(output, 'start_game')) {
     reportValidation(callbacks, { stage: 'opening', label: '开场工具调用', ok: false, errors: ['第一次开场没有调用 start_game，已请求补调'] })
-    // 正文已写但漏调工具：不丢正文，补一次只要求调用工具的回合
-    const fallbackBody = String(result.content ?? '').trim()
-    result = await callStage([
+    // 正文已写但漏调工具：不丢正文，补一次只要求调用工具的回合；补调仍失败再进共享格式修复。
+    const fallbackBody = String(output.content ?? '').trim()
+    output = stageOutputOf(await callStage([
       ...messages,
       { role: 'assistant' as const, content: fallbackBody },
       { role: 'user' as const, content: '你还没有调用 start_game。请立即调用 start_game，把刚才的完整正文放进 body，并补全 options/首批证据/笔记/疑点。' },
-    ], stageTools('opening'), {
-      stage: 'opening', promptId: 'start-game-prompt', runId: session.runId,
-      turnId: openingTurnId, callbacks,
-    })
-    args = findToolCall(result, 'start_game')
-    if (!args) {
-      if (!fallbackBody) {
-        reportValidation(callbacks, { stage: 'opening', label: '开场正文', ok: false, errors: ['补调后仍没有 start_game，也没有正文'] })
-        throw new Error('开场没有返回任何正文')
-      }
-      reportValidation(callbacks, { stage: 'opening', label: '开场结构化字段', ok: false, warnings: ['补调后仍未调用 start_game，使用正文兜底选项'] })
-      args = { body: fallbackBody, options: ['观察四周', '询问在场的人', '检查最近异常的地方'], unlockedEvidenceIds: [], notes: [], suspicions: [] }
+    ], tools, {
+      stage: 'opening',
+      promptId: 'start-game-prompt',
+      runId: session.runId,
+      turnId: openingTurnId,
+      callbacks,
+      kind: 'tool-repair',
+      repairOfTurnId: openingTurnId,
+      repairAttempt: 1,
+      validationCodes: ['opening.missing_tool'],
+    }))
+    if (!singleToolArgs(output, 'start_game')) {
+      reportValidation(callbacks, { stage: 'opening', label: '开场工具补调', ok: false, errors: ['补调后仍没有调用 start_game；转入格式修复'] })
     }
   }
-  const body = String(args.body ?? '').trim()
-  if (!body) {
-    reportValidation(callbacks, { stage: 'opening', label: '开场正文', ok: false, errors: ['start_game.body 为空'] })
-    reportStage(callbacks, 'opening', { status: 'failed', error: 'start_game.body 不能为空' })
-    throw new Error('start_game.body 不能为空')
-  }
-  const options = Array.isArray(args.options) ? args.options.map((item) => String(item ?? '').trim()).filter(Boolean) : []
-  if (options.length === 0) options.push('观察四周', '询问在场的人', '检查最近异常的地方')
-  reportValidation(callbacks, { stage: 'opening', label: '开场结构校验', ok: true, detail: '正文 / 选项通过' })
-  const beforeOpening = cloneState(session.state)
-  const openingTurnSeq = session.turnSeq + 1
-  const draft = {
-    state: session.state,
-    transcript: session.transcript,
-    checkpoint: null,
-    turnId: openingTurnId,
-    callCount: 0,
-  }
-  const committedOpening = await runInTransaction(draft, openingTurnId, () => {
-    draft.state = applyStartGame(draft.state, session.blueprint!, {
-      body,
-      options,
-      unlockedEvidenceIds: (Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id)),
-      notes: noteInputs(args.notes),
-      suspicions: suspicionInputs(args.suspicions),
-      sceneLocationId: args.sceneLocationId && session.blueprint!.locations.some((item) => item.id === String(args.sceneLocationId)) ? String(args.sceneLocationId) : undefined,
-      sceneImage: args.sceneImage ? String(args.sceneImage) : undefined,
-    })
-    draft.state = { ...draft.state, lastAction: '' }
-    draft.transcript = [...draft.transcript, {
+  // 修复不允许改写已经写好的开场正文：只要原输出里有正文，就强制沿用。
+  const originalBody = (() => {
+    const args = singleToolArgs(output, 'start_game')
+    return String(args?.body ?? output.content ?? '').trim()
+  })()
+  const applyOpening = async (value: StartGameValue, active: GameCallbacks): Promise<void> => {
+    const body = originalBody || value.body
+    const options = [...value.options]
+    const beforeOpening = cloneState(session.state)
+    const openingTurnSeq = session.turnSeq + 1
+    const draft = {
+      state: session.state,
+      transcript: session.transcript,
+      checkpoint: null,
       turnId: openingTurnId,
+      callCount: 0,
+    }
+    const committedOpening = await runInTransaction(draft, openingTurnId, () => {
+      draft.state = applyStartGame(draft.state, session.blueprint!, {
+        body,
+        options,
+        unlockedEvidenceIds: (Array.isArray(value.args.unlockedEvidenceIds) ? value.args.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id)),
+        notes: noteInputs(value.args.notes),
+        suspicions: suspicionInputs(value.args.suspicions),
+        sceneLocationId: value.args.sceneLocationId && session.blueprint!.locations.some((item) => item.id === String(value.args.sceneLocationId)) ? String(value.args.sceneLocationId) : undefined,
+        sceneImage: value.args.sceneImage ? String(value.args.sceneImage) : undefined,
+      })
+      draft.state = { ...draft.state, lastAction: '' }
+      draft.transcript = [...draft.transcript, {
+        turnId: openingTurnId,
+        stepType: 'opening',
+        turnSeq: openingTurnSeq,
+        playerInput: '',
+        narratorBody: body,
+        timestamp: nowIso(),
+      }]
+      return { state: draft.state, transcript: draft.transcript }
+    })
+    session.state = committedOpening.state
+    session.transcript = committedOpening.transcript
+    session.turnSeq = openingTurnSeq
+    const openingEntry = session.transcript[session.transcript.length - 1]
+    persistStep(session, openingEntry, checkpoint(session, 'opening', 0, '开场', openingTurnId))
+    logTurn(session, beforeOpening, session.state, '开场', session.state.options)
+    logFlow(session, 'opening', 'done')
+    recordJournalTurn(session, {
+      turnId: openingTurnId,
+      turnNumber: 0,
       stepType: 'opening',
-      turnSeq: openingTurnSeq,
-      playerInput: '',
-      narratorBody: body,
-      timestamp: nowIso(),
-    }]
-    return { state: draft.state, transcript: draft.transcript }
-  })
-  session.state = committedOpening.state
-  session.transcript = committedOpening.transcript
-  session.turnSeq = openingTurnSeq
-  const openingEntry = session.transcript[session.transcript.length - 1]
-  persistStep(session, openingEntry, checkpoint(session, 'opening', 0, '开场', openingTurnId))
-  logTurn(session, beforeOpening, session.state, '开场', session.state.options)
-  logFlow(session, 'opening', 'done')
-  recordJournalTurn(session, {
-    turnId: openingTurnId,
-    turnNumber: 0,
-    stepType: 'opening',
-    action: '开场',
-    body,
-    options: session.state.options,
-    stateBefore: beforeOpening,
-    stateAfter: session.state,
-  })
-  reportStage(callbacks, 'opening', { status: 'done' })
+      action: '开场',
+      body,
+      options: session.state.options,
+      stateBefore: beforeOpening,
+      stateAfter: session.state,
+    })
+    reportStage(active, 'opening', { status: 'done' })
+  }
+  try {
+    const run = await runStageValidation<StartGameValue>({
+      session,
+      stage: 'opening',
+      promptId: 'start-game-prompt',
+      turnId: openingTurnId,
+      messages,
+      tools,
+      callbacks,
+      validate: validateStartGameOutput,
+      primary: async () => output,
+    })
+    await applyOpening(run.value, callbacks)
+  } catch (error) {
+    if (error instanceof FormatRepairNeededError) {
+      reportStage(callbacks, 'opening', { status: 'failed', error: error.message })
+      attachStageResume<StartGameValue>(error, callbacks, applyOpening)
+    }
+    throw error
+  }
   return session.state
 }
 
@@ -980,7 +1098,7 @@ function normalizeRiskDelta(value: unknown): RiskDeltaInput | undefined {
 
 function mergeSyncPatch(
   args: Record<string, unknown>,
-  patch: ReturnType<typeof parseStateSyncResult>,
+  patch: StateSyncPatch,
   hasSubmitTurn: boolean,
 ): Record<string, unknown> {
   const next = { ...args }
@@ -1076,20 +1194,26 @@ async function syncTurnPatch(
     locations,
   })
   try {
-    const result = await callStage(messages.map((m) => ({ role: m.role, content: m.content })), [], {
-      stage: 'state_sync', promptId: 'state-sync', runId: session.runId,
-      turnId: session.runId + ':state_sync', callbacks,
-    })
-    const patch = parseStateSyncResult(String(result.content ?? ''), {
+    // State-Sync 保留为独立的语义字段补全契约；这里只对「补丁 JSON 本身不合法」做结构修复。
+    const allowed = {
       evidenceIds: session.blueprint.keyEvidence.map((item) => item.id),
       npcIds: session.blueprint.npcs.map((item) => item.id),
       locationIds: session.blueprint.locations.map((item) => item.id),
-    })
-    if (patch) {
-      reportValidation(callbacks, { stage: 'state_sync', label: '补丁解析与字段校验', ok: true, detail: '补丁已合并' })
-      return mergeSyncPatch(args, patch, hasSubmitTurn)
     }
-    reportValidation(callbacks, { stage: 'state_sync', label: '补丁解析与字段校验', ok: false, errors: ['模型没有返回可解析的有效补丁'] })
+    const outcome = await runStageValidationSafe<StateSyncPatch>({
+      session,
+      stage: 'state_sync',
+      promptId: 'state-sync',
+      turnId: session.runId + ':state_sync',
+      messages: messages.map((m) => ({ role: m.role, content: m.content })),
+      tools: [],
+      callbacks,
+      validate: (output) => validateStateSyncOutput(output, allowed),
+    })
+    if (outcome.ok) {
+      return mergeSyncPatch(args, outcome.value, hasSubmitTurn)
+    }
+    callbacks.onWarning?.('状态补全失败，本回合已使用中性兜底选项；正文与已发现证据不受影响。')
   } catch (error) {
     // 用户取消时不得退化成“State-Sync 失败但照样提交”；那会让取消按钮看起来无效。
     if (callbacks.signal?.aborted) throw error
@@ -1127,115 +1251,135 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
     transcript: session.transcript,
     playerInput: clean,
   })
-  const result = await callStage(messages, stageTools('turn'), {
+  const tools = stageTools('turn')
+  const output = stageOutputOf(await callStage(messages, tools, {
     stage: 'turn', promptId: 'action-protocol', runId: session.runId,
     turn: turnNumber, turnId, callbacks,
-  })
-  const rawArgs = findToolCall(result, 'submit_turn')
-  const contentBody = String(result.content ?? '').trim()
-  const hasSubmitTurn = !!rawArgs
-  const toolBody = rawArgs ? String(rawArgs.body ?? '').trim() : ''
-  const body = toolBody || contentBody
-  if (!body) throw new Error('本回合没有正文，无法提交')
-  let args: Record<string, unknown> = rawArgs ? { ...rawArgs } : { body, options: [] }
-  args.body = body
-  args = await syncTurnPatch(session, args, body, clean, hasSubmitTurn, callbacks)
-  const options = Array.isArray(args.options) ? args.options.map(String).map((item) => item.trim()).filter(Boolean) : []
-  if (options.length === 0) options.push('继续观察四周', '与在场人物交谈', '整理已有线索')
-  const requestedEvidenceIds = (Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id))
-  const gateLocationId = args.sceneLocationId ? String(args.sceneLocationId) : session.state.currentLocationId
-  const unlockedEvidenceIds = requestedEvidenceIds.filter((id) => isEvidenceUnlockable(session.state, session.blueprint!, id, gateLocationId))
-  if (unlockedEvidenceIds.length !== requestedEvidenceIds.length) {
-    console.warn('[game] 丢弃 ' + (requestedEvidenceIds.length - unlockedEvidenceIds.length) + ' 个当前 gate 不满足的 evidence ID')
-  }
-  // links 是风味补充：模型偶尔会链到 NPC/地点等非证据 ID，直接在 controller 丢弃，
-  // 不因此毁掉整回合正文。真正的 schema 校验仍在 reducer。
-  const visibleLinkIds = new Set<string>([
-    ...Object.keys(session.state.discoveredEvidence),
-    ...session.state.notes.map((note) => note.id),
-    ...unlockedEvidenceIds,
-  ])
-  const links = (Array.isArray(args.links) ? args.links as Array<Record<string, unknown> | null> : [])
-    .filter((link): link is Record<string, unknown> => !!link && typeof link === 'object')
-    .filter((link) => visibleLinkIds.has(String(link.fromId)) && visibleLinkIds.has(String(link.toId)))
-  if (Array.isArray(args.links) && links.length !== args.links.length) {
-    console.warn('[game] 丢弃 ' + (args.links.length - links.length) + ' 条指向非证据/非笔记的 links')
-  }
-  const normalizeSuspicionKey = (value: unknown): string => String(value ?? '').replace(/\s+/g, ' ').trim()
-  const visibleSuspicionKeys = new Set<string>([
-    ...session.state.suspicions.flatMap((item) => [item.id, normalizeSuspicionKey(item.text)]),
-    ...(suspicionInputs(args.suspicions) as Array<{ text: string }>).map((item) => normalizeSuspicionKey(item.text)),
-  ])
-  const resolvedSuspicions = (Array.isArray(args.resolvedSuspicions) ? args.resolvedSuspicions as Array<Record<string, unknown> | null> : [])
-    .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-    .filter((item) => visibleSuspicionKeys.has(normalizeSuspicionKey(item.idOrText)))
-  if (Array.isArray(args.resolvedSuspicions) && resolvedSuspicions.length !== args.resolvedSuspicions.length) {
-    console.warn('[game] 丢弃 ' + (args.resolvedSuspicions.length - resolvedSuspicions.length) + ' 条找不到目标的 resolvedSuspicions')
-  }
-  const patch: TurnPatch = {
-    body,
-    options,
-    unlockedEvidenceIds,
-    notes: noteInputs(args.notes) as TurnPatch['notes'],
-    suspicions: suspicionInputs(args.suspicions) as TurnPatch['suspicions'],
-    resolvedSuspicions: resolvedSuspicions as unknown as TurnPatch['resolvedSuspicions'],
-    links: links as unknown as TurnPatch['links'],
-    npcDeltas: normalizeNpcDeltas(args.npcDeltas).filter((item) => session.blueprint!.npcs.some((npc) => npc.id === item.npcId)),
-    riskDelta: normalizeRiskDelta(args.riskDelta),
-    sceneLocationId: args.sceneLocationId ? String(args.sceneLocationId) : undefined,
-    sceneImage: args.sceneImage ? String(args.sceneImage) : undefined,
-  }
-  // 提交段事务：LLM 已返回，apply + transcript 在草稿上完成；失败不碰真实 session。
-  // 不把 LLM 调用包进事务，避免几分钟持锁。
-  const draft = {
-    state: cloneState(session.state),
-    transcript: [...session.transcript],
-    checkpoint: null,
-    turnId,
-    callCount: 0,
-  }
-  let committed: { state: GameState; transcript: TranscriptEntry[] }
-  try {
-    committed = await runInTransaction(draft, turnId, () => {
-      draft.state = applyTurnPatch(clearTurnFlags(draft.state), session.blueprint!, patch, {
-        turnId, turnNumber, playerAction: clean,
-      })
-      draft.transcript = [...draft.transcript, {
-        turnId,
-        stepType: 'action',
-        turnSeq,
-        playerInput: clean,
-        narratorBody: body,
-        timestamp: nowIso(),
-      }]
-      return { state: draft.state, transcript: draft.transcript }
-    })
-  } catch (error) {
-    if (error instanceof StateReducerError) throw new Error('状态归约失败：' + error.message)
-    throw error
-  }
-  session.state = committed.state
-  session.transcript = committed.transcript
-  session.turnSeq = turnSeq
-  const actionEntry = session.transcript[session.transcript.length - 1]
-  persistStep(session, actionEntry, checkpoint(session, 'action', turnNumber, clean, turnId))
-  logTurn(session, beforeTurn, session.state, clean, session.state.options)
-  logFlow(session, 'turn', session.state.phase === 'ended' ? 'ended' : 'done')
-  recordJournalTurn(session, {
-    turnId,
-    turnNumber,
-    stepType: 'turn',
-    action: clean,
-    body,
-    options,
-    stateBefore: beforeTurn,
-    stateAfter: session.state,
-  })
-  if (session.state.phase === 'ended' && session.state.ending?.outcome === 'social_fail') {
-    await writeEpilogue(session, callbacks)
-    if (session.caseInstanceId && session.branchId) {
-      session.store.setBranchStatus(session.caseInstanceId, session.branchId, 'social_fail')
+  }))
+  // 格式修复只能把已有正文搬进 submit_turn.body，绝不能新写正文。
+  const primaryArgs = singleToolArgs(output, 'submit_turn')
+  const originalBody = String(primaryArgs?.body ?? output.content ?? '').trim()
+  const commitTurn = async (value: SubmitTurnValue, active: GameCallbacks): Promise<void> => {
+    const body = originalBody || value.body
+    if (!body) throw new Error('本回合没有正文，无法提交')
+    const synced = await syncTurnPatch(session, { ...value.args, body }, body, clean, value.usedTool, active)
+    const options = Array.isArray(synced.options) ? synced.options.map(String).map((item) => item.trim()).filter(Boolean) : []
+    if (options.length === 0) options.push('继续观察四周', '与在场人物交谈', '整理已有线索')
+    const requestedEvidenceIds = (Array.isArray(synced.unlockedEvidenceIds) ? synced.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id))
+    const gateLocationId = synced.sceneLocationId ? String(synced.sceneLocationId) : session.state.currentLocationId
+    const unlockedEvidenceIds = requestedEvidenceIds.filter((id) => isEvidenceUnlockable(session.state, session.blueprint!, id, gateLocationId))
+    if (unlockedEvidenceIds.length !== requestedEvidenceIds.length) {
+      console.warn('[game] 丢弃 ' + (requestedEvidenceIds.length - unlockedEvidenceIds.length) + ' 个当前 gate 不满足的 evidence ID')
     }
+    // links 是风味补充：模型偶尔会链到 NPC/地点等非证据 ID，直接在 controller 丢弃，
+    // 不因此毁掉整回合正文。真正的 schema 校验仍在 reducer。
+    const visibleLinkIds = new Set<string>([
+      ...Object.keys(session.state.discoveredEvidence),
+      ...session.state.notes.map((note) => note.id),
+      ...unlockedEvidenceIds,
+    ])
+    const links = (Array.isArray(synced.links) ? synced.links as Array<Record<string, unknown> | null> : [])
+      .filter((link): link is Record<string, unknown> => !!link && typeof link === 'object')
+      .filter((link) => visibleLinkIds.has(String(link.fromId)) && visibleLinkIds.has(String(link.toId)))
+    if (Array.isArray(synced.links) && links.length !== synced.links.length) {
+      console.warn('[game] 丢弃 ' + (synced.links.length - links.length) + ' 条指向非证据/非笔记的 links')
+    }
+    const normalizeSuspicionKey = (value: unknown): string => String(value ?? '').replace(/\s+/g, ' ').trim()
+    const visibleSuspicionKeys = new Set<string>([
+      ...session.state.suspicions.flatMap((item) => [item.id, normalizeSuspicionKey(item.text)]),
+      ...(suspicionInputs(synced.suspicions) as Array<{ text: string }>).map((item) => normalizeSuspicionKey(item.text)),
+    ])
+    const resolvedSuspicions = (Array.isArray(synced.resolvedSuspicions) ? synced.resolvedSuspicions as Array<Record<string, unknown> | null> : [])
+      .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+      .filter((item) => visibleSuspicionKeys.has(normalizeSuspicionKey(item.idOrText)))
+    if (Array.isArray(synced.resolvedSuspicions) && resolvedSuspicions.length !== synced.resolvedSuspicions.length) {
+      console.warn('[game] 丢弃 ' + (synced.resolvedSuspicions.length - resolvedSuspicions.length) + ' 条找不到目标的 resolvedSuspicions')
+    }
+    const patch: TurnPatch = {
+      body,
+      options,
+      unlockedEvidenceIds,
+      notes: noteInputs(synced.notes) as TurnPatch['notes'],
+      suspicions: suspicionInputs(synced.suspicions) as TurnPatch['suspicions'],
+      resolvedSuspicions: resolvedSuspicions as unknown as TurnPatch['resolvedSuspicions'],
+      links: links as unknown as TurnPatch['links'],
+      npcDeltas: normalizeNpcDeltas(synced.npcDeltas).filter((item) => session.blueprint!.npcs.some((npc) => npc.id === item.npcId)),
+      riskDelta: normalizeRiskDelta(synced.riskDelta),
+      sceneLocationId: synced.sceneLocationId ? String(synced.sceneLocationId) : undefined,
+      sceneImage: synced.sceneImage ? String(synced.sceneImage) : undefined,
+    }
+    // 提交段事务：LLM 已返回，apply + transcript 在草稿上完成；失败不碰真实 session。
+    // 不把 LLM 调用包进事务，避免几分钟持锁。
+    const draft = {
+      state: cloneState(session.state),
+      transcript: [...session.transcript],
+      checkpoint: null,
+      turnId,
+      callCount: 0,
+    }
+    let committed: { state: GameState; transcript: TranscriptEntry[] }
+    try {
+      committed = await runInTransaction(draft, turnId, () => {
+        draft.state = applyTurnPatch(clearTurnFlags(draft.state), session.blueprint!, patch, {
+          turnId, turnNumber, playerAction: clean,
+        })
+        draft.transcript = [...draft.transcript, {
+          turnId,
+          stepType: 'action',
+          turnSeq,
+          playerInput: clean,
+          narratorBody: body,
+          timestamp: nowIso(),
+        }]
+        return { state: draft.state, transcript: draft.transcript }
+      })
+    } catch (error) {
+      if (error instanceof StateReducerError) throw new Error('状态归约失败：' + error.message)
+      throw error
+    }
+    session.state = committed.state
+    session.transcript = committed.transcript
+    session.turnSeq = turnSeq
+    const actionEntry = session.transcript[session.transcript.length - 1]
+    persistStep(session, actionEntry, checkpoint(session, 'action', turnNumber, clean, turnId))
+    logTurn(session, beforeTurn, session.state, clean, session.state.options)
+    logFlow(session, 'turn', session.state.phase === 'ended' ? 'ended' : 'done')
+    recordJournalTurn(session, {
+      turnId,
+      turnNumber,
+      stepType: 'turn',
+      action: clean,
+      body,
+      options,
+      stateBefore: beforeTurn,
+      stateAfter: session.state,
+    })
+    if (session.state.phase === 'ended' && session.state.ending?.outcome === 'social_fail') {
+      await writeEpilogue(session, active)
+      if (session.caseInstanceId && session.branchId) {
+        session.store.setBranchStatus(session.caseInstanceId, session.branchId, 'social_fail')
+      }
+    }
+  }
+  try {
+    const run = await runStageValidation<SubmitTurnValue>({
+      session,
+      stage: 'turn',
+      promptId: 'action-protocol',
+      turnId,
+      messages,
+      tools,
+      callbacks,
+      validate: validateSubmitTurnOutput,
+      primary: async () => output,
+    })
+    await commitTurn(run.value, callbacks)
+  } catch (error) {
+    if (error instanceof FormatRepairNeededError) {
+      reportStage(callbacks, 'turn', { status: 'failed', error: error.message })
+      attachStageResume<SubmitTurnValue>(error, callbacks, commitTurn)
+    }
+    throw error
   }
   return session.state
 }
@@ -1265,36 +1409,43 @@ export async function submitHypothesis(
     protocol: DEFAULT_REASONING_PROTOCOL,
   })
   const reasoningTurnId = session.runId + ':reasoning:' + (session.turnSeq + 1)
-  const result = await callStage(messages, stageTools('reasoning'), {
-    stage: 'reasoning', promptId: 'reasoning-prompt', runId: session.runId,
-    turn: session.state.turnCount, turnId: reasoningTurnId, callbacks,
-  })
-  const args = mustTool<{ mode?: unknown; feedback?: unknown }>(result, 'feedback_mind_palace', 'reasoning')
-  const mode = String(args.mode ?? '')
-  if (mode !== 'guide' && mode !== 'correct' && mode !== 'complete') {
-    reportValidation(callbacks, { stage: 'reasoning', label: '复盘字段校验', ok: false, errors: ['feedback_mind_palace.mode 非法：' + mode] })
-    throw new Error('feedback_mind_palace.mode 非法：' + mode)
+  const tools = stageTools('reasoning')
+  const applyReasoning = (value: ReasoningValue, active: GameCallbacks): void => {
+    session.state = applyMindPalace(session.state, { mode: value.mode, feedback: value.feedback, turnId: reasoningTurnId, hypothesis: clean })
+    const reasoningEntry = appendTranscript(session, 'reasoning', clean, value.feedback, reasoningTurnId)
+    persistStep(session, reasoningEntry, checkpoint(session, 'reasoning', session.state.turnCount, '推理复盘', reasoningTurnId))
+    logTurn(session, beforeReasoning, session.state, '推理复盘', [])
+    recordJournalTurn(session, {
+      turnId: reasoningTurnId,
+      turnNumber: session.state.turnCount,
+      stepType: 'reasoning',
+      action: clean,
+      body: value.feedback,
+      options: [],
+      stateBefore: beforeReasoning,
+      stateAfter: session.state,
+    })
+    reportStage(active, 'reasoning', { status: 'done' })
   }
-  const feedback = String(args.feedback ?? '').trim()
-  if (!feedback) {
-    reportValidation(callbacks, { stage: 'reasoning', label: '复盘字段校验', ok: false, errors: ['feedback_mind_palace.feedback 不能为空'] })
-    throw new Error('feedback_mind_palace.feedback 不能为空')
+  try {
+    const run = await runStageValidation<ReasoningValue>({
+      session,
+      stage: 'reasoning',
+      promptId: 'reasoning-prompt',
+      turnId: reasoningTurnId,
+      messages,
+      tools,
+      callbacks,
+      validate: validateReasoningOutput,
+    })
+    applyReasoning(run.value, callbacks)
+  } catch (error) {
+    if (error instanceof FormatRepairNeededError) {
+      reportStage(callbacks, 'reasoning', { status: 'failed', error: error.message })
+      attachStageResume<ReasoningValue>(error, callbacks, applyReasoning)
+    }
+    throw error
   }
-  reportValidation(callbacks, { stage: 'reasoning', label: '复盘字段校验', ok: true, detail: mode })
-  session.state = applyMindPalace(session.state, { mode, feedback, turnId: reasoningTurnId, hypothesis: clean })
-  const reasoningEntry = appendTranscript(session, 'reasoning', clean, feedback, reasoningTurnId)
-  persistStep(session, reasoningEntry, checkpoint(session, 'reasoning', session.state.turnCount, '推理复盘', reasoningTurnId))
-  logTurn(session, beforeReasoning, session.state, '推理复盘', [])
-  recordJournalTurn(session, {
-    turnId: reasoningTurnId,
-    turnNumber: session.state.turnCount,
-    stepType: 'reasoning',
-    action: clean,
-    body: feedback,
-    options: [],
-    stateBefore: beforeReasoning,
-    stateAfter: session.state,
-  })
   return session.state
 }
 
@@ -1338,42 +1489,56 @@ export async function prepareVerdict(
     protocol: DEFAULT_JUDGE_PROTOCOL,
   })
   const accuseTurnId = session.runId + ':accuse:' + (session.turnSeq + 1)
-  const result = await callStage(messages, stageTools('accuse'), {
-    stage: 'accuse', promptId: 'verdict-judge-prompt', runId: session.runId,
-    turn: session.state.turnCount, turnId: accuseTurnId, callbacks,
-  })
-  const args = mustTool<Record<string, unknown>>(result, 'submit_verdict', 'accuse')
-  reportValidation(callbacks, { stage: 'accuse', label: '裁决工具调用', ok: true, detail: 'submit_verdict' })
-  const cited = normalizeCited([
-    ...attached,
-    ...(Array.isArray(args.citedEvidenceIds) ? args.citedEvidenceIds : []),
-  ], allowed)
-  const verdict = args.verdict === 'win' ? 'win' : 'lose'
-  const loseReasonType = args.loseReasonType === 'wrong_target' || args.loseReasonType === 'wrong_mechanism' || args.loseReasonType === 'insufficient_evidence'
-    ? args.loseReasonType : undefined
-  const pending: PendingVerdict = {
-    rawText,
-    targetText: String(args.targetText ?? '').trim(),
-    conclusionText: String(args.conclusionText ?? '').trim(),
-    citedEvidenceIds: cited,
-    unmappedQuotes: Array.isArray(args.unmappedQuotes) ? args.unmappedQuotes.map(String).filter(Boolean) : [],
-    verdict,
-    ...(loseReasonType ? { loseReasonType } : {}),
-    reason: String(args.reason ?? '').trim() || (verdict === 'win' ? '指控成立' : '指控不成立'),
-    missingEvidenceIds: Array.isArray(args.missingEvidenceIds) ? args.missingEvidenceIds.map(String) : [],
+  const tools = stageTools('accuse')
+  const applyVerdict = (value: VerdictValue, active: GameCallbacks): PendingVerdict => {
+    const cited = normalizeCited([
+      ...attached,
+      ...(Array.isArray(value.args.citedEvidenceIds) ? value.args.citedEvidenceIds : []),
+    ], allowed)
+    const pending: PendingVerdict = {
+      rawText,
+      targetText: value.targetText,
+      conclusionText: value.conclusionText,
+      citedEvidenceIds: cited,
+      unmappedQuotes: Array.isArray(value.args.unmappedQuotes) ? value.args.unmappedQuotes.map(String).filter(Boolean) : [],
+      verdict: value.verdict,
+      ...(value.loseReasonType ? { loseReasonType: value.loseReasonType } : {}),
+      reason: value.reason,
+      missingEvidenceIds: Array.isArray(value.args.missingEvidenceIds) ? value.args.missingEvidenceIds.map(String) : [],
+    }
+    session.pendingVerdict = pending
+    recordJournalTurn(session, {
+      turnId: accuseTurnId,
+      turnNumber: session.state.turnCount,
+      stepType: 'verdict',
+      action: rawText,
+      body: [pending.targetText, pending.conclusionText].filter(Boolean).join('｜') || pending.reason,
+      options: [],
+      stateBefore: cloneState(session.state),
+      stateAfter: cloneState(session.state),
+    })
+    reportStage(active, 'accuse', { status: 'done' })
+    return pending
   }
-  session.pendingVerdict = pending
-  recordJournalTurn(session, {
-    turnId: accuseTurnId,
-    turnNumber: session.state.turnCount,
-    stepType: 'verdict',
-    action: rawText,
-    body: [pending.targetText, pending.conclusionText].filter(Boolean).join('｜') || pending.reason,
-    options: [],
-    stateBefore: cloneState(session.state),
-    stateAfter: cloneState(session.state),
-  })
-  return pending
+  try {
+    const run = await runStageValidation<VerdictValue>({
+      session,
+      stage: 'accuse',
+      promptId: 'verdict-judge-prompt',
+      turnId: accuseTurnId,
+      messages,
+      tools,
+      callbacks,
+      validate: validateVerdictOutput,
+    })
+    return applyVerdict(run.value, callbacks)
+  } catch (error) {
+    if (error instanceof FormatRepairNeededError) {
+      reportStage(callbacks, 'accuse', { status: 'failed', error: error.message })
+      attachStageResume<VerdictValue>(error, callbacks, applyVerdict)
+    }
+    throw error
+  }
 }
 
 function branchStatusOfOutcome(outcome: EndingOutcome): 'win' | 'lose' | 'social_fail' {
@@ -1440,28 +1605,34 @@ async function writeEpilogue(
     { role: 'system' as const, content: promptText('gm-rules') + '\n\n' + renderNarratorStatic(staticView) },
     { role: 'user' as const, content: prompt + '\n\n' + runtimeSummary },
   ]
-  let text = ''
+  const commit = (text: string, active: GameCallbacks): void => {
+    reportValidation(active, { stage: 'epilogue', label: '后日谈正文', ok: true, detail: '非空纯正文' })
+    commitEpilogue(session, text, epilogueTurnId, beforeEpilogue)
+  }
   try {
-    const result = await callStage(messages, [], {
-      stage: 'epilogue', promptId: 'epilogue-prompt', runId: session.runId,
-      turnId: epilogueTurnId, callbacks,
+    const run = await runStageValidation<string>({
+      session,
+      stage: 'epilogue',
+      promptId: 'epilogue-prompt',
+      turnId: epilogueTurnId,
+      messages,
+      tools: [],
+      callbacks,
+      validate: validateEpilogueOutput,
     })
-    text = String(result.content ?? '').trim()
+    commit(run.value, callbacks)
   } catch (error) {
+    if (error instanceof FormatRepairNeededError) {
+      reportStage(callbacks, 'epilogue', { status: 'failed', note: '后日谈格式未通过，等待玩家选择重试、重新生成或使用摘要' })
+      callbacks.onWarning?.('后日谈格式未通过：可以再修复一次、重新生成后日谈，或使用结局摘要结束。')
+      attachStageResume<string>(error, callbacks, commit)
+      throw error
+    }
     reportValidation(callbacks, { stage: 'epilogue', label: '后日谈生成', ok: false, errors: [error instanceof Error ? error.message : String(error)] })
     reportStage(callbacks, 'epilogue', { status: 'failed', note: '后日谈生成失败，等待玩家选择重试或使用摘要' })
     callbacks.onWarning?.('后日谈生成失败：可以重新生成后日谈，或使用结局摘要结束。')
     throw error
   }
-  if (!text) {
-    const error = new Error('后日谈生成失败：模型返回空正文')
-    reportValidation(callbacks, { stage: 'epilogue', label: '后日谈正文', ok: false, errors: [error.message] })
-    reportStage(callbacks, 'epilogue', { status: 'failed', note: '后日谈生成失败，等待玩家选择重试或使用摘要' })
-    callbacks.onWarning?.('后日谈生成失败：可以重新生成后日谈，或使用结局摘要结束。')
-    throw error
-  }
-  reportValidation(callbacks, { stage: 'epilogue', label: '后日谈正文', ok: true, detail: '非空纯正文' })
-  commitEpilogue(session, text, epilogueTurnId, beforeEpilogue)
 }
 
 /** 把后日谈正文写进结局、transcript、checkpoint 与运行记录；成功/玩家接受摘要共用。 */
