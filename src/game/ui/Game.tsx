@@ -21,23 +21,36 @@ const STEP_LABEL: Record<string, string> = {
   epilogue: '终章',
 }
 
-/** 一个回合从第一条调用开始到最后一条调用结束的墙钟时间；只用于故事流标题。 */
-function turnElapsedMs(turnId: string, process: readonly ProcessEntry[]): number | null {
-  let start = Number.POSITIVE_INFINITY
-  let end = 0
+/**
+ * 一个回合实际花在模型上的时间：同 turnId 的调用 duration 之和。
+ * 不能用「第一条开始到最后一条结束」的墙钟跨度——格式修复失败后玩家可能离开很久再点重试，
+ * 那段等待不是模型耗时，会把 10s 算成 43min。
+ */
+function turnModelMs(turnId: string, process: readonly ProcessEntry[]): number | null {
+  let total = 0
+  let seen = false
   for (const entry of process) {
     if (entry.call?.turnId !== turnId) continue
-    start = Math.min(start, entry.startedAt)
-    end = Math.max(end, entry.endedAt ?? entry.startedAt + (entry.durationMs ?? 0))
+    const duration = Number(entry.durationMs ?? entry.call.durationMs)
+    if (!Number.isFinite(duration) || duration <= 0) continue
+    total += duration
+    seen = true
   }
-  return Number.isFinite(start) && end > start ? end - start : null
+  return seen ? total : null
 }
 
 function TurnElapsed({ turnId }: { turnId: string }) {
   const process = useGameStore((s) => s.process)
-  const elapsed = turnElapsedMs(turnId, process)
+  const elapsed = turnModelMs(turnId, process)
   if (elapsed == null) return null
-  return <span className="text-[9px] tabular-nums text-slate-600">· 总耗时 {formatDuration(elapsed)}</span>
+  return (
+    <span
+      title="同一回合所有模型调用的耗时之和；不含等待玩家操作、阅读校验失败卡的时间"
+      className="text-[9px] tabular-nums text-slate-600"
+    >
+      · 模型总耗时 {formatDuration(elapsed)}
+    </span>
+  )
 }
 
 function Notebook({ view }: { view: PlayerView }) {
