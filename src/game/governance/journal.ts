@@ -64,6 +64,16 @@ export interface JournalResponse {
   error?: string
 }
 
+/** 流式阶段的实际区间（第一条增量到最后一条增量），用于过程面板展示各段耗时。 */
+export interface JournalStreamTiming {
+  /** 思考流式区间；没有思考输出时缺省。 */
+  thinkingMs?: number
+  /** 正文流式区间（content + 工具参数里的 body）。 */
+  textMs?: number
+  /** 工具参数流式区间。 */
+  toolArgsMs?: number
+}
+
 /** 一次 LLM 调用。turnId 是唯一归并键，禁止退回 turnNumber。 */
 export interface JournalCall {
   /** 可选：多 Run 输入时用于过滤；缺省视为属于当前 Run */
@@ -74,6 +84,8 @@ export interface JournalCall {
   model: string
   startedAt: string
   durationMs: number
+  /** 流式分段时间；旧记录没有该字段，UI 需要兼容缺省。 */
+  timing?: JournalStreamTiming
   ok: boolean
   tools?: string[]
   /**

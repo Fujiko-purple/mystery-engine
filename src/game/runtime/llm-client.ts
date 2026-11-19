@@ -19,7 +19,7 @@ import {
   type StreamCallbacks,
 } from './llm-http'
 import { getLlmConfig } from '../../config'
-import type { JournalCall, JournalRequest } from '../governance/journal'
+import type { JournalCall, JournalRequest, JournalStreamTiming } from '../governance/journal'
 import type { PromptMessage } from '../engine/prompt-builder'
 import type { GameToolDef } from '../engine/tool-defs'
 
@@ -113,6 +113,73 @@ function emitCall(options: CallOptions, call: JournalCall): void {
   }
 }
 
+/** 记录各流式通道的第一条/最后一条增量时间，得到「思考 / 正文 / 工具参数」的实际区间。 */
+function createStreamTiming(): {
+  wrap: (callbacks?: CallHooks) => CallHooks | undefined
+  snapshot: () => JournalStreamTiming
+} {
+  let thinkingFirst: number | null = null
+  let thinkingLast = 0
+  let textFirst: number | null = null
+  let textLast = 0
+  let toolFirst: number | null = null
+  let toolLast = 0
+
+  const mark = (channel: 'thinking' | 'text' | 'tool'): void => {
+    const now = Date.now()
+    if (channel === 'thinking') {
+      if (thinkingFirst === null) thinkingFirst = now
+      thinkingLast = now
+      return
+    }
+    if (channel === 'text') {
+      if (textFirst === null) textFirst = now
+      textLast = now
+      return
+    }
+    if (toolFirst === null) toolFirst = now
+    toolLast = now
+  }
+
+  const span = (first: number | null, last: number): number | undefined =>
+    first === null ? undefined : Math.max(0, last - first)
+
+  return {
+    wrap(callbacks) {
+      if (!callbacks) return callbacks
+      return {
+        ...callbacks,
+        onReasoning: (delta) => {
+          if (delta) mark('thinking')
+          callbacks.onReasoning?.(delta)
+        },
+        onText: (delta) => {
+          if (delta) mark('text')
+          callbacks.onText?.(delta)
+        },
+        onToolText: (delta) => {
+          if (delta) mark('text')
+          callbacks.onToolText?.(delta)
+        },
+        onToolArgs: (argsText, toolName) => {
+          mark('tool')
+          callbacks.onToolArgs?.(argsText, toolName)
+        },
+      }
+    },
+    snapshot() {
+      const thinkingMs = span(thinkingFirst, thinkingLast)
+      const textMs = span(textFirst, textLast)
+      const toolArgsMs = span(toolFirst, toolLast)
+      return {
+        ...(thinkingMs !== undefined ? { thinkingMs } : {}),
+        ...(textMs !== undefined ? { textMs } : {}),
+        ...(toolArgsMs !== undefined ? { toolArgsMs } : {}),
+      }
+    },
+  }
+}
+
 /** 调用一次 阶段。callbacks 只用于 UI 流式展示与运行记录，不参与状态。 */
 export async function callStage(
   messages: readonly PromptMessage[],
@@ -126,6 +193,7 @@ export async function callStage(
   const debug = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GAME_DEBUG_CALLS
   const startedAt = nowIso()
   const startMs = Date.now()
+  const streamTiming = createStreamTiming()
   const turnId = String(options.turnId ?? options.runId + ':' + options.stage)
   const routeStage = options.routeStage ?? options.stage
   const forceToolChoice = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GAME_FORCE_TOOL_CHOICE === '1'
@@ -175,7 +243,7 @@ export async function callStage(
         toolChoice: options.toolChoice ?? forceToolChoice,
         signal: options.signal ?? options.callbacks?.signal,
       },
-      options.callbacks ?? {},
+      streamTiming.wrap(options.callbacks) ?? {},
     )
     const durationMs = Math.max(0, Date.now() - startMs)
     if (debug) console.error('[call] <- ' + options.stage + ' ' + durationMs + 'ms tools=' + result.toolCalls.map((call) => call.name).join(','))
@@ -190,6 +258,7 @@ export async function callStage(
       model: modelOf(routeStage),
       startedAt,
       durationMs,
+      timing: streamTiming.snapshot(),
       ok: true,
       tools: result.toolCalls.map((call) => call.name),
       ...(toolSchema ? { toolSchema } : {}),
@@ -216,6 +285,7 @@ export async function callStage(
       model: modelOf(routeStage),
       startedAt,
       durationMs,
+      timing: streamTiming.snapshot(),
       ok: false,
       tools: [],
       ...(toolSchema ? { toolSchema } : {}),

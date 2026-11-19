@@ -1,6 +1,6 @@
 import type { ProcessEntry } from '../store'
 import type { JournalCall } from '../governance/journal'
-import { formatOutputForDisplay, formatReasoningForDisplay, formatRequestForDisplay, formatToolCallsForDisplay } from '../governance/journal'
+import { formatDuration, formatOutputForDisplay, formatReasoningForDisplay, formatRequestForDisplay, formatToolCallsForDisplay } from '../governance/journal'
 import { TOOL_DEFS } from '../engine/tool-defs'
 
 /** 把持久化 JournalCall 转成阶段详情需要的运行时条目；复盘面板也复用这套渲染。 */
@@ -37,6 +37,16 @@ export function TraceItem({ title, meta, note, text, defaultOpen = false }: { ti
 
 function countTextChars(value: unknown): number {
   return typeof value === 'string' ? value.length : 0
+}
+
+/** 流式区间：第一条增量到最后一条增量；0ms 表示只有一个分片，显示为 <0.1s。 */
+function durationShort(ms: number): string {
+  return ms > 0 ? formatDuration(ms) : '<0.1s'
+}
+
+function timingText(ms: number | undefined, label: string): string {
+  if (ms === undefined) return ''
+  return ' · ' + label + ' ' + durationShort(ms)
 }
 
 export interface CallCharStats {
@@ -104,6 +114,12 @@ interface StageTraceDetailsProps {
 export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStream, toolStream, streamStage }: StageTraceDetailsProps) {
   const call = entry.call
   const stats = call ? callCharStats(call) : null
+  const timing = call?.timing
+  const timingSummary = [
+    timing?.thinkingMs !== undefined ? '思考 ' + durationShort(timing.thinkingMs) : '',
+    timing?.textMs !== undefined ? '正文 ' + durationShort(timing.textMs) : '',
+    timing?.toolArgsMs !== undefined ? '参数流 ' + durationShort(timing.toolArgsMs) : '',
+  ].filter(Boolean).join(' · ')
   const requestText = call ? formatRequestForDisplay(call) : ''
   const reasoningText = call ? formatReasoningForDisplay(call) : ''
   const outputText = call ? formatOutputForDisplay(call) : ''
@@ -138,6 +154,14 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
           <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-1.5 text-[9px] leading-5 text-slate-500">
             调用信息（不发给模型）：{metadata}
           </div>
+          {timingSummary && (
+            <div
+              title="各段为第一条到最后一条流式增量的区间，可能互相重叠；总耗时见阶段标题"
+              className="rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-1.5 text-[9px] leading-5 text-slate-500"
+            >
+              本次调用 {durationShort(call.durationMs)} · {timingSummary}
+            </div>
+          )}
           {entry.stage === 'accuse' ? (
             <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5 text-[9px] leading-5 text-amber-200/80">
               {ended ? '本局已结束：这是当时的裁决调用记录。' : '含裁决结果（verdict / reason / missingEvidenceIds），展开即剧透。'}
@@ -160,18 +184,18 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
             )
           ) : (
             <>
-              {reasoningText.trim() ? <TraceItem title="模型思考" meta={reasoningText.length + ' 字符'} text={reasoningText} /> : null}
+              {reasoningText.trim() ? <TraceItem title="模型思考" meta={reasoningText.length + ' 字符' + timingText(timing?.thinkingMs, '思考')} text={reasoningText} /> : null}
               {replyText.trim() ? (
                 <TraceItem
                   title={replyFromToolBody ? '模型回复（正文，来自工具参数 body）' : '模型回复'}
-                  meta={replyText.length + ' 字符'}
+                  meta={replyText.length + ' 字符' + timingText(timing?.textMs, '正文')}
                   text={replyText}
                 />
               ) : null}
               {toolCallsText.trim() ? (
                 <TraceItem
                   title="工具调用（模型输出）"
-                  meta={toolNames + ' · ' + toolCallsText.length + ' 字符'}
+                  meta={toolNames + ' · ' + toolCallsText.length + ' 字符' + timingText(timing?.toolArgsMs, '参数流')}
                   note={'这是模型本轮输出的一部分：模型选择了 ' + toolNames + '，并给出结构化参数；不是程序另起一次模型调用。各条目字数为分项展示，不要求相加等于头部输出总数。'}
                   text={toolCallsText}
                 />
