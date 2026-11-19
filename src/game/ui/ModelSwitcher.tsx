@@ -73,6 +73,7 @@ export function ModelSwitcher({ busy = false }: { busy?: boolean }) {
         <div className="space-y-4">
           {state.profiles.map((profile) => {
             const profileSelected = profile.id === state.selection?.profileId
+            const visibleModels = profile.models.filter((model) => model.enabled !== false)
             return (
               <div key={profile.id}>
                 <div className="mb-1.5 flex items-center gap-2 text-xs">
@@ -83,11 +84,13 @@ export function ModelSwitcher({ busy = false }: { busy?: boolean }) {
                   )}
                   <span className="ml-auto min-w-0 truncate text-slate-600">{profile.baseUrl.replace(/^https?:\/\//, '')}</span>
                 </div>
-                {profile.models.length === 0 ? (
-                  <div className="rounded-lg border border-slate-800 px-2.5 py-2 text-xs text-slate-600">未配置模型</div>
+                {visibleModels.length === 0 ? (
+                  <div className="rounded-lg border border-slate-800 px-2.5 py-2 text-xs text-slate-600">
+                    {profile.models.length === 0 ? '未配置模型' : '该配置没有启用的模型'}
+                  </div>
                 ) : (
                   <div className="space-y-1">
-                    {profile.models.map((model) => {
+                    {visibleModels.map((model) => {
                       const selected = profileSelected && state.selection?.model === model.id
                       return (
                         <button
@@ -117,7 +120,7 @@ export function ModelSwitcher({ busy = false }: { busy?: boolean }) {
         </div>
 
         <p className="mt-4 text-xs leading-relaxed text-slate-500">
-          要增删模型、改名或修改地址 / Key,用顶部「API」面板。
+          要增删模型、改名、临时停用或修改地址 / Key,用顶部「API」面板。停用的模型不会出现在这里。
         </p>
       </ModalFrame>
     </>

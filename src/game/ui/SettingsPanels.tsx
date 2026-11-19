@@ -844,7 +844,7 @@ export function SettingsRouting() {
                   className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none disabled:opacity-40"
                 >
                   <option value="">跟随顶部</option>
-                  {(profile?.models ?? []).map((model) => <option key={model.id} value={model.id}>{model.label || model.id}</option>)}
+                  {(profile?.models ?? []).filter((model) => model.enabled !== false).map((model) => <option key={model.id} value={model.id}>{model.label || model.id}</option>)}
                 </select>
                 <span className="w-16 shrink-0 text-right text-[10px] text-slate-600">{choice ? '已覆盖' : '跟随'}</span>
               </div>
@@ -1353,7 +1353,7 @@ export function SettingsFlow() {
                   className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none disabled:opacity-40"
                 >
                   <option value="">跟随顶部</option>
-                  {(selectedProfile?.models ?? []).map((model) => <option key={model.id} value={model.id}>{model.label || model.id}</option>)}
+                  {(selectedProfile?.models ?? []).filter((model) => model.enabled !== false).map((model) => <option key={model.id} value={model.id}>{model.label || model.id}</option>)}
                 </select>
                 <button type="button" onClick={saveModel} className="rounded border border-emerald-500/30 px-2 py-1 text-[10px] text-emerald-300 hover:bg-emerald-500/10">保存</button>
               </div>

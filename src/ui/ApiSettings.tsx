@@ -13,6 +13,7 @@ import {
   normalizeLlmProfile,
   saveLlmProfiles,
   selectLlmModel,
+  isModelEnabled,
   type LlmModel,
   type LlmProfile,
   type LlmProfilesState,
@@ -126,6 +127,7 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
           <div className="space-y-2">
             {state.profiles.map((p) => {
               const selected = state.selection?.profileId === p.id
+              const enabledModels = p.models.filter((m) => isModelEnabled(m))
               const selectedModel = selected
                 ? p.models.find((m) => m.id === state.selection?.model)?.label || state.selection?.model
                 : ''
@@ -150,10 +152,12 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                         )}
                       </div>
                       <div className="mt-0.5 truncate text-xs text-slate-500">
-                        {p.models.length} 个模型 · {p.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}
+                        {enabledModels.length === p.models.length
+                          ? p.models.length + ' 个模型'
+                          : enabledModels.length + ' / ' + p.models.length + ' 个模型启用'} · {p.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}
                         {selected && selectedModel ? ' · ' + selectedModel : ''}
                       </div>
-                      {p.models.length > 0 && (
+                      {enabledModels.length > 0 && (
                         <select
                           value={selected ? state.selection?.model ?? '' : ''}
                           onChange={(e) => {
@@ -165,7 +169,7 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                           title="直接切换这套配置的模型"
                         >
                           <option value="">切换模型…</option>
-                          {p.models.map((m) => (
+                          {enabledModels.map((m) => (
                             <option key={m.id} value={m.id}>{m.label || m.id}</option>
                           ))}
                         </select>
@@ -378,7 +382,7 @@ function ProfileEditor({
                   if (dragFrom !== null) moveModel(dragFrom, i)
                   setDragFrom(null)
                 }}
-                className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/60 p-1.5"
+                className={'flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/60 p-1.5' + (isModelEnabled(m) ? '' : ' opacity-50')}
               >
                 <span
                   draggable
@@ -404,6 +408,14 @@ function ProfileEditor({
                   className="min-w-0 flex-1 rounded-md border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-300 outline-none focus:border-violet-500"
                 />
                 <button
+                  type="button"
+                  onClick={() => updateModel(i, { enabled: isModelEnabled(m) ? false : undefined })}
+                  title={isModelEnabled(m) ? '临时停用该模型' : '重新启用该模型'}
+                  className={'shrink-0 rounded-md border px-1.5 py-1 text-[10px] transition ' + (isModelEnabled(m) ? 'border-slate-700 text-slate-400 hover:border-amber-500/50 hover:text-amber-300' : 'border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10')}
+                >
+                  {isModelEnabled(m) ? '停用' : '启用'}
+                </button>
+                <button
                   onClick={() => removeModel(i)}
                   title="删除模型"
                   className="shrink-0 rounded-md p-1 text-slate-500 transition hover:bg-red-500/10 hover:text-red-300"
@@ -414,7 +426,7 @@ function ProfileEditor({
             ))}
           </div>
         )}
-        <p className="mt-1 text-xs text-slate-500">模型 ID 发给 API;显示名称只影响界面。</p>
+        <p className="mt-1 text-xs text-slate-500">模型 ID 发给 API;显示名称只影响界面。停用的模型不会出现在顶部「选择模型」和模型路由里，但不会删除配置。</p>
       </div>
 
       {/* 状态提示 */}

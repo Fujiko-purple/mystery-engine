@@ -14,6 +14,8 @@ export interface LlmModel {
   label?: string
   /** 模型上下文窗口(来自 /models 的 context_length;缺省时 UI 只显示估算 tokens) */
   contextWindow?: number
+  /** 临时停用：不出现在模型选择器与模型路由里；缺省/true = 启用。 */
+  enabled?: boolean
 }
 
 /** 一套模型接入配置 */
@@ -125,7 +127,8 @@ export function normalizeLlmProfile(profile: StoredProfile): LlmProfile {
     const contextWindow = typeof item === 'object' && Number.isFinite(Number((item as { contextWindow?: number }).contextWindow)) && Number((item as { contextWindow?: number }).contextWindow) > 0
       ? Number((item as { contextWindow?: number }).contextWindow)
       : undefined
-    models.push({ id, ...(label ? { label } : {}), ...(contextWindow ? { contextWindow } : {}) })
+    const enabled = typeof item === 'object' && (item as { enabled?: boolean }).enabled === false ? false : undefined
+    models.push({ id, ...(label ? { label } : {}), ...(contextWindow ? { contextWindow } : {}), ...(enabled === false ? { enabled: false } : {}) })
   }
   // 旧版档案只有一个 model 字段:补进模型目录
   const legacyModel = String(profile.model ?? '').trim()
@@ -184,9 +187,17 @@ export function loadLlmProfiles(): LlmProfilesState {
           const model = String(rawActive?.model ?? '') || active?.models[0]?.id || ''
           if (active && model) selection = { profileId: active.id, model }
         }
-        // 选中的模型必须仍在该档案的模型目录里,否则视为未选择
+        // 选中的模型必须仍在该档案的模型目录里且处于启用状态；否则回退到第一个启用模型
         const selectedProfile = profiles.find((p) => p.id === selection?.profileId)
-        if (!selectedProfile || !selectedProfile.models.some((m) => m.id === selection?.model)) selection = null
+        if (selection && selectedProfile) {
+          const selectedModel = selectedProfile.models.find((m) => m.id === selection?.model)
+          if (!selectedModel || !isModelEnabled(selectedModel)) {
+            const fallback = selectedProfile.models.find((m) => isModelEnabled(m))
+            selection = fallback ? { profileId: selectedProfile.id, model: fallback.id } : null
+          }
+        } else {
+          selection = null
+        }
         return { profiles, selection }
       }
     } catch {
@@ -248,7 +259,11 @@ export function saveLlmProfiles(state: LlmProfilesState): void {
     let selection = state.selection
     if (selection) {
       const profile = profiles.find((p) => p.id === selection?.profileId)
-      if (!profile || !profile.models.some((m) => m.id === selection?.model)) selection = null
+      const model = profile?.models.find((m) => m.id === selection?.model)
+      if (!profile || !model || !isModelEnabled(model)) {
+        const fallback = profile?.models.find((m) => isModelEnabled(m))
+        selection = profile && fallback ? { profileId: profile.id, model: fallback.id } : null
+      }
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, selection }))
     notifyProfilesChanged()
@@ -261,6 +276,31 @@ export function saveLlmProfiles(state: LlmProfilesState): void {
 export function selectLlmModel(profileId: string, model: string): void {
   const state = loadLlmProfiles()
   saveLlmProfiles({ ...state, selection: { profileId, model } })
+}
+
+/** 模型是否启用（缺省视为启用）。 */
+export function isModelEnabled(model: LlmModel): boolean {
+  return model.enabled !== false
+}
+
+/** 临时启用/停用一个模型；停用当前选中模型时自动回退到同配置第一个启用模型。 */
+export function setLlmModelEnabled(profileId: string, modelId: string, enabled: boolean): LlmProfilesState {
+  const state = loadLlmProfiles()
+  const profiles = state.profiles.map((profile) => {
+    if (profile.id !== profileId) return profile
+    return {
+      ...profile,
+      models: profile.models.map((model) => {
+        if (model.id !== modelId) return model
+        const next: LlmModel = { ...model }
+        if (enabled) delete next.enabled
+        else next.enabled = false
+        return next
+      }),
+    }
+  })
+  saveLlmProfiles({ profiles, selection: state.selection })
+  return loadLlmProfiles()
 }
 
 const ROUTING_KEY = 'mystery-llm-routing'
@@ -324,7 +364,7 @@ export function resolveLlmChoice(stage?: string): LlmModelChoice | null {
   for (const choice of candidates) {
     if (!choice) continue
     const profile = state.profiles.find((p) => p.id === choice.profileId)
-    if (profile && profile.models.some((m) => m.id === choice.model)) {
+    if (profile && profile.models.some((m) => m.id === choice.model && isModelEnabled(m))) {
       return { profileId: choice.profileId, model: choice.model }
     }
   }
