@@ -100,7 +100,7 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
               {editing ? (isNew ? '添加模型提供商' : '编辑模型提供商') : 'AI 接入'}
             </h3>
             <p className="mt-1 text-xs text-slate-500">
-              {editing ? '地址 / Key / 模型目录;游玩时再选具体模型' : '多套配置,随时切换'}
+              {editing ? '地址 / Key / 模型目录;游玩时再选具体模型' : '多套配置,随时切换；点击卡片直接编辑'}
             </p>
           </div>
         </div>
@@ -137,8 +137,10 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
               return (
                 <div
                   key={p.id}
+                  onClick={() => setEditing({ ...p })}
+                  title="点击编辑这套模型接入"
                   className={
-                    'flex items-center gap-1 rounded-xl border px-2.5 py-2 transition ' +
+                    'flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 transition ' +
                     (!profileEnabled ? 'border-slate-800 bg-slate-950/60 opacity-70' : selected ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-700 bg-slate-900/40 hover:border-slate-600')
                   }
                 >
@@ -168,6 +170,7 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                       {profileEnabled && enabledModels.length > 0 && (
                         <select
                           value={selected ? state.selection?.model ?? '' : ''}
+                          onClick={(event) => event.stopPropagation()}
                           onChange={(e) => {
                             if (!e.target.value) return
                             selectLlmModel(p.id, e.target.value)
@@ -185,19 +188,19 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                     </div>
                   </div>
                   <button
-                    onClick={() => setState(setLlmProfileEnabled(p.id, !profileEnabled))}
+                    onClick={(event) => { event.stopPropagation(); setState(setLlmProfileEnabled(p.id, !profileEnabled)) }}
                     className={'shrink-0 rounded-md px-2 py-1 text-xs transition ' + (profileEnabled ? 'text-amber-300 hover:bg-amber-500/10' : 'text-emerald-300 hover:bg-emerald-500/10')}
                   >
                     {profileEnabled ? '停用' : '启用'}
                   </button>
                   <button
-                    onClick={() => setEditing({ ...p })}
+                    onClick={(event) => { event.stopPropagation(); setEditing({ ...p }) }}
                     className="shrink-0 rounded-md px-2 py-1 text-xs text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
                   >
                     编辑
                   </button>
                   <button
-                    onClick={() => remove(p)}
+                    onClick={(event) => { event.stopPropagation(); remove(p) }}
                     title="删除配置"
                     className="shrink-0 rounded-md px-2 py-1 text-xs text-red-400 transition hover:bg-red-500/10 hover:text-red-300"
                   >
