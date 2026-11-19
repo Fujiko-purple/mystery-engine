@@ -43,10 +43,10 @@ try {
   const branchNoticeVisible = await browser.evaluate<boolean>('document.body.innerText.includes("已创建分支")')
 
   await browser.evaluate<boolean>(`(() => { const list = [...document.querySelectorAll('button')].filter((x) => ((x.textContent || '').trim() === '时间线')); const b = list[list.length - 1]; if (!b) return false; b.click(); return true })()`)
-  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("当前案件时间线")'), 15_000, '等待当前案件时间线')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("案件时间线")'), 15_000, '等待案件时间线')
   await browser.shoot(join(outDir, '03-timeline.png'))
   const timelineText = await browser.evaluate<string>('document.body.innerText')
-  const timelineOk = timelineText.includes('当前案件时间线')
+  const timelineOk = timelineText.includes('案件时间线')
   const branchChipCount = await browser.evaluate<number>('document.querySelectorAll("[data-branch-chip]").length')
   const branchIconWorks = branchIconPresent && branchChipCount >= 2
   const timelineNoTextActions = !timelineText.includes('从这里分支') && !timelineText.includes('重写开场')

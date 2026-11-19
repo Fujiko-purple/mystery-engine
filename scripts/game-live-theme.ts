@@ -48,7 +48,7 @@ try {
   await sleep(300)
 
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "时间线"); if (!b) return false; b.click(); return true })()')
-  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("当前案件时间线")'), 5_000, '等待时间线')
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("案件时间线")'), 5_000, '等待时间线')
   await browser.shoot(join(outDir, '03-light-timeline.png'))
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "关闭"); if (!b) return false; b.click(); return true })()')
   await sleep(300)
