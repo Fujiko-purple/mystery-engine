@@ -14,6 +14,8 @@ import {
   saveLlmProfiles,
   selectLlmModel,
   isModelEnabled,
+  isProfileEnabled,
+  setLlmProfileEnabled,
   type LlmModel,
   type LlmProfile,
   type LlmProfilesState,
@@ -127,6 +129,7 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
           <div className="space-y-2">
             {state.profiles.map((p) => {
               const selected = state.selection?.profileId === p.id
+              const profileEnabled = isProfileEnabled(p)
               const enabledModels = p.models.filter((m) => isModelEnabled(m))
               const selectedModel = selected
                 ? p.models.find((m) => m.id === state.selection?.model)?.label || state.selection?.model
@@ -136,7 +139,7 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                   key={p.id}
                   className={
                     'flex items-center gap-1 rounded-xl border px-2.5 py-2 transition ' +
-                    (selected ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-700 bg-slate-900/40 hover:border-slate-600')
+                    (!profileEnabled ? 'border-slate-800 bg-slate-950/60 opacity-70' : selected ? 'border-violet-500/50 bg-violet-500/10' : 'border-slate-700 bg-slate-900/40 hover:border-slate-600')
                   }
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -145,9 +148,14 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                       <div className="flex items-center gap-1.5">
                         <Icon name="cloud" size={13} className="shrink-0 text-slate-500" />
                         <span className="truncate font-medium text-slate-200">{p.name || '未命名配置'}</span>
-                        {selected && (
+                        {selected && profileEnabled && (
                           <span className="shrink-0 rounded bg-emerald-500/15 px-1 py-0.5 text-[10px] text-emerald-300">
                             使用中
+                          </span>
+                        )}
+                        {!profileEnabled && (
+                          <span className="shrink-0 rounded bg-slate-700/50 px-1 py-0.5 text-[10px] text-slate-400">
+                            已停用
                           </span>
                         )}
                       </div>
@@ -157,7 +165,7 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                           : enabledModels.length + ' / ' + p.models.length + ' 个模型启用'} · {p.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}
                         {selected && selectedModel ? ' · ' + selectedModel : ''}
                       </div>
-                      {enabledModels.length > 0 && (
+                      {profileEnabled && enabledModels.length > 0 && (
                         <select
                           value={selected ? state.selection?.model ?? '' : ''}
                           onChange={(e) => {
@@ -176,6 +184,12 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                       )}
                     </div>
                   </div>
+                  <button
+                    onClick={() => setState(setLlmProfileEnabled(p.id, !profileEnabled))}
+                    className={'shrink-0 rounded-md px-2 py-1 text-xs transition ' + (profileEnabled ? 'text-amber-300 hover:bg-amber-500/10' : 'text-emerald-300 hover:bg-emerald-500/10')}
+                  >
+                    {profileEnabled ? '停用' : '启用'}
+                  </button>
                   <button
                     onClick={() => setEditing({ ...p })}
                     className="shrink-0 rounded-md px-2 py-1 text-xs text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"

@@ -835,7 +835,7 @@ export function SettingsRouting() {
                   className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
                 >
                   <option value="">跟随顶部</option>
-                  {profiles.map((item) => <option key={item.id} value={item.id}>{item.name || item.baseUrl}</option>)}
+                  {profiles.filter((item) => item.enabled !== false).map((item) => <option key={item.id} value={item.id}>{item.name || item.baseUrl}</option>)}
                 </select>
                 <select
                   value={choice?.model ?? ''}
@@ -1344,7 +1344,7 @@ export function SettingsFlow() {
                   className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none"
                 >
                   <option value="">跟随顶部</option>
-                  {profiles.map((item) => <option key={item.id} value={item.id}>{item.name || item.baseUrl}</option>)}
+                  {profiles.filter((item) => item.enabled !== false).map((item) => <option key={item.id} value={item.id}>{item.name || item.baseUrl}</option>)}
                 </select>
                 <select
                   value={modelId}

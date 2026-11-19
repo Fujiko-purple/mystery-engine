@@ -9,6 +9,7 @@ import {
   loadLlmProfiles,
   selectLlmModel,
   setLlmModelEnabled,
+  setLlmProfileEnabled,
   resolveLlmChoice,
 } from '../src/config'
 
@@ -76,6 +77,23 @@ check('重新启用后可选中 model-a', loaded.selection?.model === 'model-a')
 saveLlmProfiles({ profiles: state.profiles.map((p) => ({ ...p, models: p.models.map((m) => m.id === 'model-a' ? { ...m, enabled: false } : m) })), selection: { profileId: 'p1', model: 'model-a' } })
 loaded = loadLlmProfiles()
 check('保存时停用选择回退到启用模型', loaded.selection?.model === 'model-b', JSON.stringify(loaded.selection))
+
+
+console.log('\n=== 6. 停用整个站点 ===')
+const second = normalizeLlmProfile({
+  id: 'p2',
+  name: '备用站点',
+  baseUrl: 'https://backup.example.com/v1',
+  apiKey: '',
+  models: [{ id: 'model-c' }],
+})
+saveLlmProfiles({ profiles: [...loadLlmProfiles().profiles, second], selection: { profileId: 'p1', model: 'model-b' } })
+state = setLlmProfileEnabled('p1', false)
+check('停用当前站点后回退到其它站点', state.selection?.profileId === 'p2' && state.selection?.model === 'model-c', JSON.stringify(state.selection))
+check('站点停用标记已持久化', loadLlmProfiles().profiles.find((p) => p.id === 'p1')?.enabled === false)
+state = setLlmProfileEnabled('p2', false)
+check('所有站点停用后 selection 为空', state.selection === null)
+check('所有站点停用后 resolve 为空', resolveLlmChoice() === null)
 
 console.log('\n========================================')
 console.log('结果: ' + pass + ' 通过 / ' + fail + ' 失败（共 ' + (pass + fail) + ' 条断言）')

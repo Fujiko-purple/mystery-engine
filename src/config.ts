@@ -32,6 +32,8 @@ export interface LlmProfile {
   models: LlmModel[]
   /** 接口协议(由 detectProtocol 自动识别) */
   protocol: LlmProtocol
+  /** 临时停用整个站点：不出现在模型选择与路由里；缺省/true = 启用。 */
+  enabled?: boolean
 }
 
 /** 某个阶段/角色使用的模型选择 */
@@ -143,6 +145,7 @@ export function normalizeLlmProfile(profile: StoredProfile): LlmProfile {
     apiKey: String(profile.apiKey ?? ''),
     models,
     protocol: detectProtocol(baseUrl, models[0]?.id ?? ''),
+    ...(profile.enabled === false ? { enabled: false } : {}),
   }
 }
 
@@ -189,14 +192,11 @@ export function loadLlmProfiles(): LlmProfilesState {
         }
         // 选中的模型必须仍在该档案的模型目录里且处于启用状态；否则回退到第一个启用模型
         const selectedProfile = profiles.find((p) => p.id === selection?.profileId)
-        if (selection && selectedProfile) {
+        if (selection && selectedProfile && isProfileEnabled(selectedProfile)) {
           const selectedModel = selectedProfile.models.find((m) => m.id === selection?.model)
-          if (!selectedModel || !isModelEnabled(selectedModel)) {
-            const fallback = selectedProfile.models.find((m) => isModelEnabled(m))
-            selection = fallback ? { profileId: selectedProfile.id, model: fallback.id } : null
-          }
-        } else {
-          selection = null
+          if (!selectedModel || !isModelEnabled(selectedModel)) selection = firstEnabledSelection(profiles, selectedProfile.id)
+        } else if (selection) {
+          selection = firstEnabledSelection(profiles)
         }
         return { profiles, selection }
       }
@@ -260,9 +260,8 @@ export function saveLlmProfiles(state: LlmProfilesState): void {
     if (selection) {
       const profile = profiles.find((p) => p.id === selection?.profileId)
       const model = profile?.models.find((m) => m.id === selection?.model)
-      if (!profile || !model || !isModelEnabled(model)) {
-        const fallback = profile?.models.find((m) => isModelEnabled(m))
-        selection = profile && fallback ? { profileId: profile.id, model: fallback.id } : null
+      if (!profile || !isProfileEnabled(profile) || !model || !isModelEnabled(model)) {
+        selection = firstEnabledSelection(profiles, selection.profileId)
       }
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, selection }))
@@ -275,12 +274,34 @@ export function saveLlmProfiles(state: LlmProfilesState): void {
 /** 游玩时选择「档案 + 模型」;下一回合的请求生效 */
 export function selectLlmModel(profileId: string, model: string): void {
   const state = loadLlmProfiles()
+  const profile = state.profiles.find((item) => item.id === profileId)
+  if (!profile || !isProfileEnabled(profile)) return
+  const target = profile.models.find((item) => item.id === model)
+  if (!target || !isModelEnabled(target)) return
   saveLlmProfiles({ ...state, selection: { profileId, model } })
 }
 
 /** 模型是否启用（缺省视为启用）。 */
 export function isModelEnabled(model: LlmModel): boolean {
   return model.enabled !== false
+}
+
+/** 整个模型站点是否启用（缺省视为启用）。 */
+export function isProfileEnabled(profile: LlmProfile): boolean {
+  return profile.enabled !== false
+}
+
+/** 选一个可用的「站点 + 模型」：优先同站点第一个启用模型，否则第一个启用站点。 */
+function firstEnabledSelection(profiles: LlmProfile[], preferredProfileId = ''): LlmSelection | null {
+  const preferred = profiles.find((profile) => profile.id === preferredProfileId && isProfileEnabled(profile))
+  const preferredModel = preferred?.models.find((model) => isModelEnabled(model))
+  if (preferred && preferredModel) return { profileId: preferred.id, model: preferredModel.id }
+  for (const profile of profiles) {
+    if (!isProfileEnabled(profile)) continue
+    const model = profile.models.find((item) => isModelEnabled(item))
+    if (model) return { profileId: profile.id, model: model.id }
+  }
+  return null
 }
 
 /** 临时启用/停用一个模型；停用当前选中模型时自动回退到同配置第一个启用模型。 */
@@ -298,6 +319,20 @@ export function setLlmModelEnabled(profileId: string, modelId: string, enabled: 
         return next
       }),
     }
+  })
+  saveLlmProfiles({ profiles, selection: state.selection })
+  return loadLlmProfiles()
+}
+
+/** 临时启用/停用一个站点；停用当前站点时自动回退到其它启用站点。 */
+export function setLlmProfileEnabled(profileId: string, enabled: boolean): LlmProfilesState {
+  const state = loadLlmProfiles()
+  const profiles = state.profiles.map((profile) => {
+    if (profile.id !== profileId) return profile
+    const next: LlmProfile = { ...profile }
+    if (enabled) delete next.enabled
+    else next.enabled = false
+    return next
   })
   saveLlmProfiles({ profiles, selection: state.selection })
   return loadLlmProfiles()
@@ -364,7 +399,7 @@ export function resolveLlmChoice(stage?: string): LlmModelChoice | null {
   for (const choice of candidates) {
     if (!choice) continue
     const profile = state.profiles.find((p) => p.id === choice.profileId)
-    if (profile && profile.models.some((m) => m.id === choice.model && isModelEnabled(m))) {
+    if (profile && isProfileEnabled(profile) && profile.models.some((m) => m.id === choice.model && isModelEnabled(m))) {
       return { profileId: choice.profileId, model: choice.model }
     }
   }

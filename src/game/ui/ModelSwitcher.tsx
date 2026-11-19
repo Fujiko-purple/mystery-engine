@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import { loadLlmProfiles, selectLlmModel, type LlmModel, type LlmProfilesState } from '../../config'
+import { isProfileEnabled, loadLlmProfiles, selectLlmModel, type LlmModel, type LlmProfilesState } from '../../config'
 import { Icon } from '../../ui/Icon'
 import { ModalFrame } from '../../ui/ModalFrame'
 
@@ -64,14 +64,14 @@ export function ModelSwitcher({ busy = false }: { busy?: boolean }) {
           </button>
         </div>
 
-        {state.profiles.length === 0 && (
+        {state.profiles.filter((profile) => isProfileEnabled(profile)).length === 0 && (
           <div className="rounded-xl border border-dashed border-slate-700 px-3 py-6 text-center text-xs text-slate-500">
-            还没有模型配置,先点顶部「API」添加。
+            {state.profiles.length === 0 ? '还没有模型配置,先点顶部「API」添加。' : '所有模型站点都已停用，先到「API」面板启用。'}
           </div>
         )}
 
         <div className="space-y-4">
-          {state.profiles.map((profile) => {
+          {state.profiles.filter((profile) => isProfileEnabled(profile)).map((profile) => {
             const profileSelected = profile.id === state.selection?.profileId
             const visibleModels = profile.models.filter((model) => model.enabled !== false)
             return (
