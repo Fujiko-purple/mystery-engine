@@ -8,7 +8,7 @@ import { stepLabel } from './step-display'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 
 
-export function ArchiveModal({ open, onClose, onTimeline }: { open: boolean; onClose: () => void; onTimeline?: () => void }) {
+export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: boolean; onClose: () => void; onTimeline?: () => void; onReview?: (caseId: string, branchId: string) => void }) {
   const session = useGameStore((s) => s.session)
   const loadCase = useGameStore((s) => s.loadCase)
   const recordArchive = useGameStore((s) => s.recordArchive)
@@ -131,6 +131,9 @@ export function ArchiveModal({ open, onClose, onTimeline }: { open: boolean; onC
                               </>
                             ) : (
                               <>
+                                {(branch.status === 'win' || branch.status === 'lose' || branch.status === 'social_fail') && onReview && (
+                                  <button type="button" onClick={() => { onReview(item.caseInstanceId, branch.branchId); onClose() }} className="rounded-md border border-amber-500/30 px-2 py-1 text-[10px] text-amber-200 hover:bg-amber-500/10">剧情回顾</button>
+                                )}
                                 <button type="button" onClick={() => { loadCase(item.caseInstanceId, branch.branchId); onClose() }} className="rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-200 hover:bg-violet-500/10">继续此分支</button>
                                 <button type="button" onClick={() => { loadCase(item.caseInstanceId, branch.branchId); onClose(); onTimeline?.() }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200" title="切换到该分支并查看时间线">时间线</button>
                                 <button type="button" onClick={() => setRenaming({ caseId: item.caseInstanceId, branchId: branch.branchId, value: branch.title || item.caseName })} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">重命名</button>

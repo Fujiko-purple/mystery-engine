@@ -8,7 +8,7 @@ import { loadPromptContentFiles } from '../runtime/prompt-content'
 import { Lobby, SceneSelect, DifficultySelect } from './Screens'
 import { Game } from './Game'
 import { Hud, ErrorBanner } from './Hud'
-import { loadArchiveModal, loadModals, loadProcessPanel } from './lazy-ui'
+import { loadArchiveModal, loadModals, loadProcessPanel, loadStoryReview } from './lazy-ui'
 
 const ArchiveModal = lazy(() => loadArchiveModal().then((module) => ({ default: module.ArchiveModal })))
 const ProcessPanel = lazy(() => loadProcessPanel().then((module) => ({ default: module.ProcessPanel })))
@@ -17,6 +17,7 @@ const ReasoningModal = lazy(() => loadModals().then((module) => ({ default: modu
 const TimelineModal = lazy(() => loadModals().then((module) => ({ default: module.TimelineModal })))
 const EndingModal = lazy(() => loadModals().then((module) => ({ default: module.EndingModal })))
 const RunLogModal = lazy(() => loadModals().then((module) => ({ default: module.RunLogModal })))
+const StoryReviewModal = lazy(() => loadStoryReview().then((module) => ({ default: module.StoryReviewModal })))
 
 // 弹层开关只改 App 的局部状态；Memo 掉游戏主体，避免长 transcript 跟着整页重渲染。
 const MemoHud = memo(Hud)
@@ -33,6 +34,7 @@ export function App() {
   const [logOpen, setLogOpen] = useState(false)
   const [endingOpen, setEndingOpen] = useState(false)
   const [processOpen, setProcessOpen] = useState(false)
+  const [review, setReview] = useState<{ caseId: string; branchId: string } | null>(null)
   const [ready, setReady] = useState(false)
 
   const openProcess = useCallback(() => setProcessOpen(true), [])
@@ -48,6 +50,8 @@ export function App() {
   const openLog = useCallback(() => setLogOpen(true), [])
   const closeLog = useCallback(() => setLogOpen(false), [])
   const openEnding = useCallback(() => setEndingOpen(true), [])
+  const openReview = useCallback((caseId: string, branchId: string) => setReview({ caseId, branchId }), [])
+  const closeReview = useCallback(() => setReview(null), [])
   const closeEnding = useCallback(() => setEndingOpen(false), [])
 
   useEffect(() => {
@@ -91,10 +95,11 @@ export function App() {
       <Suspense fallback={null}><ReasoningModal open={reasoningOpen} onClose={closeReasoning} /></Suspense>
       <Suspense fallback={null}><VerdictModal open={verdictOpen} onClose={closeVerdict} /></Suspense>
       <Suspense fallback={null}><TimelineModal open={timelineOpen} onClose={closeTimeline} /></Suspense>
-      <Suspense fallback={null}><ArchiveModal open={archiveOpen} onClose={closeArchive} onTimeline={openTimeline} /></Suspense>
+      <Suspense fallback={null}><ArchiveModal open={archiveOpen} onClose={closeArchive} onTimeline={openTimeline} onReview={openReview} /></Suspense>
       <Suspense fallback={null}><RunLogModal open={logOpen} onClose={closeLog} /></Suspense>
       <Suspense fallback={null}><ProcessPanel open={processOpen} onClose={closeProcess} /></Suspense>
-      <Suspense fallback={null}><EndingModal open={endingOpen} onClose={closeEnding} onTimeline={openTimeline} /></Suspense>
+      <Suspense fallback={null}><EndingModal open={endingOpen} onClose={closeEnding} onTimeline={openTimeline} onReview={() => { const s = useGameStore.getState().session; if (s.caseInstanceId && s.branchId) openReview(s.caseInstanceId, s.branchId) }} /></Suspense>
+      <Suspense fallback={null}><StoryReviewModal open={!!review} onClose={closeReview} caseId={review?.caseId ?? null} branchId={review?.branchId ?? null} /></Suspense>
     </Background>
   )
 }

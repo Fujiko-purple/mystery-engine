@@ -5,6 +5,7 @@
 let modalsPromise: Promise<typeof import('./Modals')> | null = null
 let archiveModalPromise: Promise<typeof import('./ArchiveModal')> | null = null
 let processPanelPromise: Promise<typeof import('./ProcessPanel')> | null = null
+let storyReviewPromise: Promise<typeof import('./StoryReviewModal')> | null = null
 let settingsModalPromise: Promise<typeof import('./SettingsModal')> | null = null
 
 export function loadModals() {
@@ -19,6 +20,10 @@ export function loadProcessPanel() {
   return (processPanelPromise ??= import('./ProcessPanel'))
 }
 
+export function loadStoryReview() {
+  return (storyReviewPromise ??= import('./StoryReviewModal'))
+}
+
 export function loadSettingsModal() {
   return (settingsModalPromise ??= import('./SettingsModal'))
 }
@@ -27,5 +32,6 @@ export function preloadUiChunks(): void {
   void loadModals().catch(() => undefined)
   void loadArchiveModal().catch(() => undefined)
   void loadProcessPanel().catch(() => undefined)
+  void loadStoryReview().catch(() => undefined)
   void loadSettingsModal().catch(() => undefined)
 }

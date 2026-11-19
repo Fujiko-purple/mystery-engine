@@ -34,6 +34,7 @@ import {
 import type { NpcDeltaInput, RiskDeltaInput, TurnPatch } from '../engine/state-reducer'
 import {
   buildAccusationReboundMessages,
+  buildHistoryMessages,
   buildJudgeMessages,
   buildNarratorMessages,
   buildReasoningMessages,
@@ -1634,9 +1635,12 @@ async function writeEpilogue(
     '{{endingSummary}}': ending.summary,
   })
   const runtimeSummary = buildEpilogueRuntimeSummary(session, ending, verdict)
+  // 后日谈要回收细节，必须拿到完整正文：玩家原文 -> AI 正文，和叙事回合同一份干净历史，不裁剪。
+  const history = buildHistoryMessages(session.transcript)
   const messages = [
-    // 后日谈不需要回合规则；用世界观规则 + 人类可读静态蓝图 + 运行时事实收尾。
+    // 后日谈不需要回合规则；用世界观规则 + 人类可读静态蓝图 + 完整历史 + 运行时事实收尾。
     { role: 'system' as const, content: promptText('gm-rules') + '\n\n' + renderNarratorStatic(staticView) },
+    ...history,
     { role: 'user' as const, content: prompt + '\n\n' + runtimeSummary },
   ]
   const commit = (text: string, active: GameCallbacks): void => {

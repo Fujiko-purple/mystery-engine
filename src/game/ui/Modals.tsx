@@ -263,7 +263,7 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   )
 }
 
-export function EndingModal({ open, onClose, onTimeline }: { open: boolean; onClose: () => void; onTimeline: () => void }) {
+export function EndingModal({ open, onClose, onTimeline, onReview }: { open: boolean; onClose: () => void; onTimeline: () => void; onReview?: () => void }) {
   const view = useGameStore((s) => s.view)
   const truth = useGameStore((s) => s.truthView)
   const reveal = useGameStore((s) => s.revealTruth)
@@ -313,6 +313,7 @@ export function EndingModal({ open, onClose, onTimeline }: { open: boolean; onCl
         {truth && <div className="mt-4 rounded-xl border border-amber-500/25 bg-amber-500/5 p-4"><div className="text-[10px] font-semibold tracking-[0.18em] text-amber-300">完整真相</div><p className="mt-2 text-sm leading-7 text-slate-300">{truth.worldTruth.summary}</p><p className="mt-1 text-xs leading-6 text-slate-500">机制：{truth.worldTruth.coreMechanism}</p><p className="mt-1 text-xs leading-6 text-slate-500">成因：{truth.worldTruth.motiveOrRootCause}</p></div>}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button type="button" disabled={busy} onClick={() => { init(); onClose() }} className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"><Icon name="refresh" size={14} className="mr-1 inline-block" />新游戏</button>
+          {onReview && <button type="button" disabled={busy} onClick={() => { onClose(); onReview() }} className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-300 hover:border-slate-500 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-50"><Icon name="book" size={14} className="mr-1 inline-block" />查看完整记录</button>}
           <button type="button" disabled={busy} onClick={() => { onClose(); onTimeline() }} className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-300 hover:border-slate-500 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-50"><Icon name="network" size={14} className="mr-1 inline-block" />从关键回合分支</button>
         </div>
       </div>
@@ -398,7 +399,7 @@ export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => v
                     </summary>
                     <div className="border-t border-slate-800/70 px-3 py-3">
                       <div className="whitespace-pre-wrap text-xs leading-6 text-slate-400">{turn?.action || '—'}</div>
-                      <div className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-300">{turn?.body || '—'}</div>
+                      <div className="cinema-story mt-2 text-sm leading-7 text-slate-300">{turn?.body ? renderAiText(turn.body) : '—'}</div>
                       {(row?.changes.length ?? 0) > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{row?.changes.map((change) => <span key={change} className="rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300/80">{change}</span>)}</div>}
                       {step.calls.length > 0 && (
                         <div className="mt-4 space-y-2">
@@ -470,7 +471,7 @@ export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => v
                 </summary>
                 <div className="border-t border-slate-800/70 px-3 py-3">
                   <div className="whitespace-pre-wrap text-xs leading-6 text-slate-400">{entry.playerInput}</div>
-                  <div className="mt-2 whitespace-pre-wrap text-sm leading-7 text-slate-300">{entry.narratorBody}</div>
+                  <div className="cinema-story mt-2 text-sm leading-7 text-slate-300">{entry.narratorBody ? renderAiText(entry.narratorBody) : '—'}</div>
                 </div>
               </details>
             ))}
