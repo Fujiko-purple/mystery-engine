@@ -414,6 +414,33 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   )
 }
 
+/**
+ * 结局待收尾条：后日谈没生成时，关掉结局卡也还能看到下一步。
+ * 避免「关掉卡片后整个界面像没有东西可点」。
+ */
+function EpiloguePendingBar({ onEnding }: { onEnding: () => void }) {
+  const busy = useGameStore((s) => s.busy)
+  const regenerateEpilogue = useGameStore((s) => s.regenerateEpilogue)
+  const acceptEndingSummary = useGameStore((s) => s.acceptEndingSummary)
+  return (
+    <div data-epilogue-pending className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">
+      <Icon name="alert" size={13} className="shrink-0 text-amber-300" />
+      <span className="min-w-0 flex-1">
+        {busy ? '正在重新生成后日谈…' : '结局已经确定，但后日谈还没生成。重新生成一次，或直接用结局摘要收尾。'}
+      </span>
+      <button type="button" disabled={busy} onClick={() => { void regenerateEpilogue() }} className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-50">
+        {busy ? '生成中…' : '重新生成后日谈'}
+      </button>
+      <button type="button" disabled={busy} onClick={acceptEndingSummary} className="shrink-0 rounded-lg border border-slate-600 px-2.5 py-1 text-[11px] text-slate-200 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-50">
+        使用结局摘要
+      </button>
+      <button type="button" onClick={onEnding} className="shrink-0 rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 transition hover:text-slate-100">
+        查看结局
+      </button>
+    </div>
+  )
+}
+
 export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onEnding: () => void; onLog: () => void }) {
   const view = useGameStore((s) => s.view)
   const busy = useGameStore((s) => s.busy)
@@ -439,6 +466,7 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
 
   if (!view) return null
   const ended = view.phase === 'ended' || !!view.ending
+  const epilogueMissing = !!view.ending && !view.ending.epilogueText.trim()
   const options = view.options.slice(0, 4)
 
   function submit() {
@@ -461,7 +489,7 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
           {!ended && <DockButton onClick={onVerdict} icon="scale" label={view.uiTerminology.actionLabel} accent />}
           <DockButton onClick={onTimeline} icon="network" label="时间线" />
           <DockButton onClick={onLog} icon="scroll" label="复盘" />
-          {ended && <DockButton onClick={onEnding} icon="trophy" label="查看结局" />}
+          {ended && <DockButton onClick={onEnding} icon="trophy" label={epilogueMissing ? '查看结局 · 待收尾' : '查看结局'} accent={epilogueMissing} />}
         </div>
       </div>
       <div className="px-3 pb-2.5 pt-2">
@@ -591,6 +619,7 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
           </div>
         </aside>
       </div>
+      {view.ending && !view.ending.epilogueText.trim() && <EpiloguePendingBar onEnding={onEnding} />}
       <Dock onReasoning={onReasoning} onVerdict={onVerdict} onTimeline={onTimeline} onEnding={onEnding} onLog={onLog} />
     </div>
   )
