@@ -246,7 +246,7 @@ function ProfileEditor({
 
   const protocol = detectProtocol(cfg.baseUrl, cfg.models[0]?.id ?? '')
   const ready = cfg.baseUrl.trim() !== ''
-  const testModel = cfg.models.find((m) => m.id.trim())?.id ?? ''
+  const testModel = cfg.models.find((m) => m.id.trim() && isModelEnabled(m))?.id ?? ''
 
   /** 改字段:清掉旧测试结果 */
   function update(patch: Partial<LlmProfile>) {
@@ -296,7 +296,7 @@ function ProfileEditor({
         { ...profile, model: testModel },
       )
       const reply = r.content?.trim()
-      setTest({ busy: false, ok: true, msg: '✓ 连接成功' + (reply ? ': ' + reply.slice(0, 30) : '(模型未返回正文)') })
+      setTest({ busy: false, ok: true, msg: '✓ 连接成功（' + testModel + '）' + (reply ? ': ' + reply.slice(0, 30) : '（模型未返回正文）') })
     } catch (e) {
       setTest({ busy: false, ok: false, msg: '✗ ' + (e instanceof Error ? e.message : String(e)) })
     }
@@ -444,6 +444,7 @@ function ProfileEditor({
           </div>
         )}
         <p className="mt-1 text-xs text-slate-500">模型 ID 发给 API;显示名称只影响界面。停用的模型不会出现在顶部「选择模型」和模型路由里，但不会删除配置。</p>
+        {cfg.models.length > 0 && !testModel && <p className="mt-1 text-xs text-amber-300">当前没有启用的模型；测试连接需要至少启用一个模型。</p>}
       </div>
 
       {/* 状态提示 */}
