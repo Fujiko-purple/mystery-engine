@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useGameStore, type ProcessEntry } from '../store'
 import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
-import { LoadingSpinner } from './LoadingSpinner'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { ElapsedTime } from './ElapsedTime'
@@ -166,11 +165,9 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                     onClick={() => toggle(entry.id, isOpen)}
                     aria-expanded={isOpen}
                     title={isOpen ? '收起本轮' : '展开本轮'}
-                    className={cx('absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', isRunning ? 'border-violet-400/60 text-violet-200' : stopped ? 'border-slate-600 text-slate-400' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}
+                    className={cx('absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', isRunning ? 'process-node-spin border-violet-400/60 text-violet-200' : stopped ? 'border-slate-600 text-slate-400' : entry.status === 'failed' ? 'border-red-400/50 text-red-300' : 'border-slate-700 text-slate-400')}
                   >
-                    {isRunning
-                      ? <LoadingSpinner size={13} icon={entryIcon} />
-                      : <Icon name={entryIcon} size={13} />}
+                    <Icon name={entryIcon} size={13} />
                   </button>
                   <div className={cx('rounded-xl border bg-slate-900/50', isRunning ? 'border-violet-500/30' : 'border-slate-800/80')}>
                     <div className="flex items-start gap-2 px-3 pt-2.5">

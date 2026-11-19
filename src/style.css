@@ -322,6 +322,29 @@ body {
   opacity: 1;
 }
 
+/* 过程节点：转圈画在节点外圈上，不在图标周围再套一层小圈 */
+.process-node-spin::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  border-top-color: currentColor;
+  opacity: 0.95;
+  pointer-events: none;
+  animation: process-node-spin 1s linear infinite;
+}
+@keyframes process-node-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .process-node-spin::before {
+    animation: none;
+    border-top-color: currentColor;
+    opacity: 0.5;
+  }
+}
+
 /* 琥珀按钮上的对比文字：暗色用深字，日间用白字 */
 .on-amber {
   color: #0f172a;
