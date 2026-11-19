@@ -79,6 +79,8 @@ interface ChatOptions {
   maxTokens?: number
   /** 治理中心:阶段 id(如 turn / truth_generate) */
   stage?: string
+  /** 模型路由阶段：格式修复可独立路由，但日志/归因仍用 stage。 */
+  routeStage?: string
   /** 治理中心:提示词 id(如 action-protocol) */
   promptId?: string
   /** 治理中心:本局 id / 回合号 / 本轮唯一 id */
@@ -588,8 +590,9 @@ export async function chatCompletion(
   cfgOverride?: LlmConfig,
 ): Promise<ChatResult> {
   if (testTransport) return testTransport(messages, tools, opts, callbacks)
-  const cfg = cfgOverride ?? getLlmConfig(opts.stage)
-  const stageParams = getLlmStageParams(opts.stage)
+  const routeStage = opts.routeStage ?? opts.stage
+  const cfg = cfgOverride ?? getLlmConfig(routeStage)
+  const stageParams = getLlmStageParams(routeStage)
   const effectiveOpts = {
     ...opts,
     temperature: opts.temperature ?? stageParams.temperature,

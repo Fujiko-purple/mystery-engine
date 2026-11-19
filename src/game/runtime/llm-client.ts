@@ -45,6 +45,8 @@ export interface CallOptions {
   /** 显式取消信号；未传时回退到 callbacks.signal。 */
   signal?: AbortSignal
   callbacks?: CallHooks
+  /** 模型路由使用的阶段；格式修复可独立路由，但 Journal 仍记原阶段。 */
+  routeStage?: string
   /** 调用类型与修复归因；主调用缺省为 primary。 */
   kind?: 'primary' | 'format-repair' | 'tool-repair'
   repairOfTurnId?: string
@@ -125,6 +127,7 @@ export async function callStage(
   const startedAt = nowIso()
   const startMs = Date.now()
   const turnId = String(options.turnId ?? options.runId + ':' + options.stage)
+  const routeStage = options.routeStage ?? options.stage
   const forceToolChoice = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GAME_FORCE_TOOL_CHOICE === '1'
     && tools.length === 1
     ? 'required' as const
@@ -141,7 +144,7 @@ export async function callStage(
     turnId,
     stage: options.stage,
     promptId: options.promptId,
-    model: modelOf(options.stage),
+    model: modelOf(routeStage),
     startedAt,
     durationMs: 0,
     ok: true,
@@ -158,6 +161,7 @@ export async function callStage(
       toLlmTools(tools),
       {
         stage: options.stage,
+        routeStage: options.routeStage,
         promptId: options.promptId,
         runId: options.runId,
         turn: options.turn,
@@ -179,7 +183,7 @@ export async function callStage(
       turnId,
       stage: options.stage,
       promptId: options.promptId,
-      model: modelOf(options.stage),
+      model: modelOf(routeStage),
       startedAt,
       durationMs,
       ok: true,
@@ -204,7 +208,7 @@ export async function callStage(
       turnId,
       stage: options.stage,
       promptId: options.promptId,
-      model: modelOf(options.stage),
+      model: modelOf(routeStage),
       startedAt,
       durationMs,
       ok: false,

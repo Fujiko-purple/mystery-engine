@@ -396,6 +396,7 @@ async function runStageValidation<T>(input: RunStageInput<T>): Promise<StageVali
     }))),
     callRepair: async (messages, tools, attempt, issues) => stageOutputOf(await callStage(messages, tools, {
       stage: input.stage,
+      routeStage: 'format_repair',
       promptId: 'format-repair',
       runId: input.session.runId,
       turnId: input.turnId,

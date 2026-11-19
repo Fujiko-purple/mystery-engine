@@ -245,6 +245,7 @@ check('autoRepairLimit=0 时直接交玩家', noAutoError?.attempts === 0)
 const queues = new Map<string, ChatResult[]>()
 let calls: JournalCall[] = []
 let validations: string[] = []
+let lastRouteStage = ''
 function enqueue(key: string, ...results: ChatResult[]): void {
   queues.set(key, [...(queues.get(key) ?? []), ...results])
 }
@@ -252,9 +253,11 @@ function resetQueues(): void {
   queues.clear()
   calls = []
   validations = []
+  lastRouteStage = ''
 }
 __setChatTransportForTest(async (_messages, _tools, opts) => {
   const repair = opts.promptId === 'format-repair'
+  if (repair) lastRouteStage = opts.routeStage ?? ''
   const key = repair ? opts.stage + ':repair' : String(opts.stage)
   const queue = queues.get(key)
   if (!queue || queue.length === 0) throw new Error('测试未准备响应：' + key)
@@ -304,6 +307,7 @@ resetQueues()
   check('场景非法 -> 修复后进入 scene-select', session.state.phase === 'scene-select' && session.state.sceneOptions.length === 3)
   check('场景修复调用记录为 format-repair', calls.some((c) => c.promptId === 'format-repair' && c.kind === 'format-repair'))
   check('场景修复记录原阶段 stage', calls.some((c) => c.promptId === 'format-repair' && c.stage === 'scene_generate'))
+  check('修复调用使用 format_repair 模型路由', lastRouteStage === 'format_repair')
 }
 
 console.log('\n=== 4. 真相生成修复 ===')

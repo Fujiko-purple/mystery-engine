@@ -729,7 +729,7 @@ content/constraint-packs/
 2. 四层视图是否真的没有泄露路径？L0 PlayerView / L1 NarratorStatic / L1 NarratorTurn / L2 审查输入 / L3 JudgeView 的字段是否有交叉污染？玩家身份只有 role 进 UI，五字段进 L1/审查，是否符合「玩家看得简洁、模型看得完整」？
 3. 六工具 Schema 与阶段白名单是否有遗漏、重复或可被模型误解的字段？
 4. Prompt Builder 的 system / history / current user 组装是否真的干净？有没有旧工具 JSON、options、状态快照偷偷进入？
-5. 12 份提示词中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
+5. 13 份提示词（含共享 format-repair）中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
 6. truth-protocol 现有长度下，是否还有具体的字段漏填/引用错误需要定点修？不以“压缩到多少字符”为目标。
 7. truth-review 的 PASS/FAIL 解析是否足够鲁棒？如果模型输出解释、加粗、换行，程序会怎么处理？
 8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 已删除，兜底统一取 prompts.generated；是否还有其他手写 system/协议文本值得收口到单真源？
