@@ -519,6 +519,7 @@ const PROMPT_STAGE_LABELS: Record<string, string> = {
   reasoning: '推理复盘',
   accuse: '终局裁决',
   epilogue: '结局后日谈',
+  format_repair: '共享修复',
 }
 
 /** 提示词：每个阶段一个文件夹，文件夹内是版本文件；active.txt 指向当前版本。 */
@@ -656,7 +657,8 @@ export function SettingsPrompts() {
       <div className="w-56 shrink-0 space-y-1 overflow-y-auto pr-1">
         {[
           { label: '全局 System', items: PROMPT_DEFS.filter((prompt) => prompt.stage === 'system') },
-          { label: '阶段协议 · 按运行顺序', items: PROMPT_DEFS.filter((prompt) => prompt.stage !== 'system') },
+          { label: '阶段协议 · 按运行顺序', items: PROMPT_DEFS.filter((prompt) => prompt.stage !== 'system' && prompt.stage !== 'format_repair') },
+          { label: '共享修复', items: PROMPT_DEFS.filter((prompt) => prompt.stage === 'format_repair') },
         ].map((group) => (
           <div key={group.label} className="pb-1">
             <div className="px-2 pb-1 pt-2 text-[9px] font-semibold tracking-[0.14em] text-slate-600">{group.label}</div>
@@ -685,6 +687,16 @@ export function SettingsPrompts() {
           <div>
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="note" size={14} className="text-violet-300" />{def.title}</div>
             <div className="mt-0.5 text-xs text-slate-500">{def.description}</div>
+            {def.id === 'state-sync' && (
+              <div className="mt-1.5 rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5 text-[10px] leading-4 text-amber-200/80">
+                State-Sync 是「语义字段补全」，不是格式修复：它要读玩家原文与正文，判断证据门控、NPC 态度与 Risk。它的补丁 JSON 不合法时才会调用共享的 format-repair 做结构修复；修复失败仍 fail-open。
+              </div>
+            )}
+            {def.id === 'format-repair' && (
+              <div className="mt-1.5 rounded-lg border border-violet-500/20 bg-violet-500/5 px-2.5 py-1.5 text-[10px] leading-4 text-violet-200/80">
+                所有阶段的「格式修复」调用共用这一份 system。正常叙事、真相生成与 State-Sync 语义补全都不会加载它；它只在格式校验失败后的修复调用里出现。
+              </div>
+            )}
           </div>
           <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">当前：{activeVersion}</span>
         </div>
@@ -845,11 +857,14 @@ export function SettingsRouting() {
   )
 }
 
+type FlowTone = 'setup' | 'truth' | 'play' | 'side' | 'end'
+
 interface FlowNodeDef {
   id: string
   label: string
   desc: string
   phase: string
+  tone: FlowTone
   x: number
   y: number
   w: number
@@ -863,43 +878,65 @@ interface FlowEdgeDef {
   labelX?: number
   labelY?: number
   dashed?: boolean
+  tone?: FlowTone | 'amber' | 'violet' | 'emerald'
+  /** 显式路径：用于回环与绕开节点的长边。 */
+  d?: string
 }
 
 const FLOW_NODES: FlowNodeDef[] = [
-  { id: 'scene_generate', label: '场景生成', desc: '生成 3 份卷宗候选', phase: 'lobby', x: 24, y: 24, w: 190, h: 104 },
-  { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件与场景', phase: 'scene-select', x: 250, y: 24, w: 190, h: 104 },
-  { id: 'difficulty_select', label: '选择难度', desc: '决定风险带与生成取向', phase: 'difficulty-select', x: 476, y: 24, w: 190, h: 104 },
-  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', x: 702, y: 24, w: 190, h: 104 },
-  { id: 'truth_review', label: '真相审查', desc: '独立审查八条契约', phase: 'difficulty-select', x: 928, y: 24, w: 190, h: 104 },
-  { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', x: 702, y: 172, w: 190, h: 104 },
-  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', x: 928, y: 172, w: 190, h: 104 },
-  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', x: 1154, y: 172, w: 190, h: 104 },
-  { id: 'state_sync', label: '状态补全', desc: '漏填字段时补 JSON 补丁；不改正文', phase: 'playing', x: 928, y: 320, w: 190, h: 104 },
-  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing', x: 1154, y: 320, w: 190, h: 104 },
-  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', x: 1154, y: 468, w: 190, h: 104 },
-  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended', x: 1380, y: 320, w: 190, h: 104 },
+  { id: 'scene_generate', label: '场景生成', desc: '生成 3 份卷宗候选', phase: 'lobby', tone: 'setup', x: 40, y: 40, w: 190, h: 104 },
+  { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件与场景', phase: 'scene-select', tone: 'setup', x: 300, y: 40, w: 190, h: 104 },
+  { id: 'difficulty_select', label: '选择难度', desc: '决定风险带与生成取向', phase: 'difficulty-select', tone: 'setup', x: 560, y: 40, w: 190, h: 104 },
+  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', tone: 'truth', x: 820, y: 40, w: 190, h: 104 },
+  { id: 'truth_review', label: '真相审查', desc: '独立审查八条契约', phase: 'difficulty-select', tone: 'truth', x: 1080, y: 40, w: 190, h: 104 },
+  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', tone: 'play', x: 1340, y: 40, w: 190, h: 104 },
+  { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', tone: 'truth', x: 1080, y: 200, w: 190, h: 104 },
+  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', tone: 'play', x: 1340, y: 200, w: 190, h: 104 },
+  { id: 'state_sync', label: '状态补全', desc: '漏填字段补 JSON；格式错也走修复；不改正文', phase: 'playing', tone: 'side', x: 1080, y: 380, w: 190, h: 104 },
+  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing', tone: 'side', x: 1080, y: 560, w: 190, h: 104 },
+  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', tone: 'end', x: 1340, y: 560, w: 190, h: 104 },
+  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended', tone: 'end', x: 1340, y: 740, w: 190, h: 104 },
 ]
 
 const FLOW_EDGES: FlowEdgeDef[] = [
-  { from: 'scene_generate', to: 'scene_select' },
-  { from: 'scene_select', to: 'difficulty_select' },
-  { from: 'difficulty_select', to: 'truth_generate' },
-  { from: 'truth_generate', to: 'truth_review' },
-  { from: 'truth_generate', to: 'truth_revise' },
-  { from: 'truth_revise', to: 'truth_review' },
-  { from: 'truth_review', to: 'opening', label: 'PASS', labelX: 1023, labelY: 150 },
-  { from: 'truth_review', to: 'truth_revise', label: 'FAIL', labelX: 900, labelY: 100 },
-  { from: 'opening', to: 'turn' },
-  { from: 'turn', to: 'state_sync', label: '漏字段时', labelX: 1010, labelY: 300, dashed: true },
-  { from: 'turn', to: 'reasoning' },
-  { from: 'turn', to: 'accuse' },
-  { from: 'reasoning', to: 'turn', dashed: true },
-  { from: 'accuse', to: 'epilogue' },
-  { from: 'turn', to: 'epilogue', label: 'risk 触顶', labelX: 1340, labelY: 300, dashed: true },
+  { from: 'scene_generate', to: 'scene_select', tone: 'setup' },
+  { from: 'scene_select', to: 'difficulty_select', tone: 'setup' },
+  { from: 'difficulty_select', to: 'truth_generate', tone: 'setup' },
+  { from: 'truth_generate', to: 'truth_review', tone: 'truth' },
+  { from: 'truth_review', to: 'opening', label: 'PASS', labelX: 1305, labelY: 80, tone: 'emerald' },
+  { from: 'truth_review', to: 'truth_revise', label: 'FAIL', labelX: 1175, labelY: 172, tone: 'amber' },
+  { from: 'truth_revise', to: 'truth_review', d: 'M 1080 252 L 1040 252 L 1040 92 L 1080 92', label: '修正后重审', labelX: 1010, labelY: 170, dashed: true, tone: 'violet' },
+  { from: 'opening', to: 'turn', tone: 'play' },
+  { from: 'turn', to: 'state_sync', d: 'M 1340 252 C 1300 252, 1300 432, 1270 432', label: '漏字段时', labelX: 1305, labelY: 330, dashed: true, tone: 'amber' },
+  { from: 'turn', to: 'reasoning', d: 'M 1340 280 C 1300 280, 1300 612, 1270 612', label: '随时复盘', labelX: 1305, labelY: 540, dashed: true, tone: 'amber' },
+  { from: 'state_sync', to: 'turn', d: 'M 1270 432 L 1325 432 L 1325 304 L 1340 304', dashed: true, tone: 'violet' },
+  { from: 'reasoning', to: 'turn', d: 'M 1270 612 L 1320 612 L 1320 304 L 1340 304', dashed: true, tone: 'violet' },
+  { from: 'turn', to: 'accuse', d: 'M 1530 252 L 1570 252 L 1570 612 L 1530 612', label: '发起终局', labelX: 1552, labelY: 430, tone: 'play' },
+  { from: 'accuse', to: 'epilogue', tone: 'end' },
+  { from: 'turn', to: 'epilogue', d: 'M 1530 252 L 1592 252 L 1592 792 L 1530 792', label: 'risk 触顶', labelX: 1558, labelY: 700, dashed: true, tone: 'amber' },
 ]
 
 const FLOW_WIDTH = 1600
-const FLOW_HEIGHT = 600
+const FLOW_HEIGHT = 900
+
+const FLOW_EDGE_COLOR: Record<string, string> = {
+  setup: 'rgba(148,163,184,0.55)',
+  truth: 'rgba(167,139,250,0.65)',
+  play: 'rgba(52,211,153,0.65)',
+  side: 'rgba(251,191,36,0.6)',
+  end: 'rgba(251,191,36,0.7)',
+  amber: 'rgba(251,191,36,0.75)',
+  violet: 'rgba(167,139,250,0.75)',
+  emerald: 'rgba(52,211,153,0.75)',
+}
+
+const FLOW_NODE_STYLE: Record<FlowTone, string> = {
+  setup: 'border-slate-700/80 bg-slate-950/90 hover:border-slate-500',
+  truth: 'border-violet-500/35 bg-violet-500/5 hover:border-violet-400/60',
+  play: 'border-emerald-500/30 bg-emerald-500/5 hover:border-emerald-400/60',
+  side: 'border-dashed border-slate-700 bg-slate-950/75 hover:border-slate-500',
+  end: 'border-amber-500/40 bg-amber-500/5 hover:border-amber-400/60',
+}
 
 function nodeById(id: string): FlowNodeDef | null {
   return FLOW_NODES.find((node) => node.id === id) ?? null
@@ -1119,6 +1156,8 @@ function FormatRepairView() {
     const element = viewportRef.current
     if (!element) return
     const onWheel = (event: WheelEvent): void => {
+      // 在节点详情卡里滚动时不能缩放画布，否则卡片内容滚不动。
+      if ((event.target as HTMLElement | null)?.closest('[data-flow-card]')) return
       event.preventDefault()
       event.stopPropagation()
       const rect = element.getBoundingClientRect()
@@ -1302,10 +1341,10 @@ function FormatRepairView() {
         </div>
         {selected && (
           <div
+            data-flow-card
             className="absolute z-20 overflow-auto"
             style={{ left: cardLeft, top: cardTop, width: cardWidth, maxHeight: Math.max(180, 540 - cardTop - 12) }}
             onPointerDown={(event) => event.stopPropagation()}
-            onWheel={(event) => event.stopPropagation()}
           >
             <RepairDetailCard node={selected} onClose={() => setSelectedId(null)} />
           </div>
@@ -1357,7 +1396,7 @@ function FormatRepairView() {
 export function SettingsFlow() {
   const phase = useGameStore((s) => s.session.state.phase)
   const [flowView, setFlowView] = useState<'main' | 'repair'>('main')
-  const [zoom, setZoom] = useState(0.62)
+  const [zoom, setZoom] = useState(0.6)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [promptDraft, setPromptDraft] = useState('')
@@ -1379,6 +1418,8 @@ export function SettingsFlow() {
     const element = viewportRef.current
     if (!element) return
     const onWheel = (event: WheelEvent): void => {
+      // 在节点详情卡里滚动时不能缩放画布，否则卡片内容滚不动。
+      if ((event.target as HTMLElement | null)?.closest('[data-flow-card]')) return
       event.preventDefault()
       event.stopPropagation()
       const rect = element.getBoundingClientRect()
@@ -1409,7 +1450,7 @@ export function SettingsFlow() {
   }
 
   function resetView(): void {
-    setZoom(0.62)
+    setZoom(0.6)
     setPan({ x: 0, y: 0 })
   }
 
@@ -1474,10 +1515,15 @@ export function SettingsFlow() {
     }
   }
 
+  const flowViewportWidth = viewportRef.current?.clientWidth ?? 960
+  const cardWidth = Math.min(380, Math.max(280, flowViewportWidth - 16))
   const cardLeft = selectedNode
-    ? selectedNode.x > 700
-      ? Math.max(8, selectedNode.x * scale + pan.x - 396)
-      : selectedNode.x * scale + pan.x + selectedNode.w * scale + 12
+    ? Math.max(8, Math.min(
+        selectedNode.x > 700
+          ? selectedNode.x * scale + pan.x - cardWidth - 16
+          : selectedNode.x * scale + pan.x + selectedNode.w * scale + 12,
+        flowViewportWidth - cardWidth - 8,
+      ))
     : 0
   const cardTop = selectedNode ? Math.max(8, selectedNode.y * scale + pan.y) : 0
 
@@ -1546,24 +1592,34 @@ export function SettingsFlow() {
         >
           <svg width={FLOW_WIDTH} height={FLOW_HEIGHT} className="pointer-events-none absolute inset-0">
             <defs>
-              <marker id="flow-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-                <path d="M0,0 L8,4 L0,8 Z" fill="rgba(148,163,184,0.55)" />
-              </marker>
+              {Object.keys(FLOW_EDGE_COLOR).map((tone) => (
+                <marker key={tone} id={'flow-arrow-' + tone} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 Z" fill={FLOW_EDGE_COLOR[tone]} />
+                </marker>
+              ))}
             </defs>
             {FLOW_EDGES.map((edge, index) => {
               const from = nodeById(edge.from)
               const to = nodeById(edge.to)
               if (!from || !to) return null
+              const tone = edge.tone ?? 'setup'
               const lx = edge.labelX ?? (from.x + from.w + to.x) / 2
               const ly = edge.labelY ?? (from.y + from.h / 2 + to.y + to.h / 2) / 2 - 6
-              const labelWidth = (edge.label?.length ?? 0) * 11 + 12
+              const labelWidth = (edge.label?.length ?? 0) * 12 + 14
               return (
                 <g key={edge.from + '-' + edge.to + '-' + index}>
-                  <path d={edgePath(from, to)} fill="none" stroke="rgba(148,163,184,0.34)" strokeWidth="1.2" strokeDasharray={edge.dashed ? '5 4' : undefined} markerEnd="url(#flow-arrow)" />
+                  <path
+                    d={edge.d ?? edgePath(from, to)}
+                    fill="none"
+                    stroke={FLOW_EDGE_COLOR[tone] ?? FLOW_EDGE_COLOR.setup}
+                    strokeWidth="1.4"
+                    strokeDasharray={edge.dashed ? '6 5' : undefined}
+                    markerEnd={'url(#flow-arrow-' + tone + ')'}
+                  />
                   {edge.label && (
                     <g>
-                      <rect x={lx - labelWidth / 2} y={ly - 11} width={labelWidth} height={16} rx="4" fill="rgba(2,6,23,0.92)" />
-                      <text x={lx} y={ly} fill="rgba(203,213,225,0.72)" fontSize="10" textAnchor="middle">{edge.label}</text>
+                      <rect x={lx - labelWidth / 2} y={ly - 11} width={labelWidth} height={16} rx="4" fill="rgba(2,6,23,0.94)" />
+                      <text x={lx} y={ly} fill="rgba(203,213,225,0.8)" fontSize="10" textAnchor="middle">{edge.label}</text>
                     </g>
                   )}
                 </g>
@@ -1581,18 +1637,18 @@ export function SettingsFlow() {
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => selectNode(node)}
                 style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
-                className={'absolute cursor-pointer rounded-xl border px-3 py-2.5 text-left shadow-lg transition ' + (selected ? 'border-violet-400/70 bg-slate-900/95 ring-2 ring-violet-400/30' : active ? 'border-amber-400/60 bg-slate-900/95 ring-1 ring-amber-400/30' : 'border-slate-700/80 bg-slate-950/90 hover:border-slate-500')}
+                className={'absolute cursor-pointer rounded-xl border px-3 py-2.5 text-left shadow-lg transition ' + (selected ? 'border-violet-400/70 bg-slate-900/95 ring-2 ring-violet-400/30' : active ? 'border-amber-400/60 bg-slate-900/95 ring-1 ring-amber-400/30' : FLOW_NODE_STYLE[node.tone])}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[9px] tabular-nums text-slate-600">{node.id}</span>
                   {active && <span className="rounded bg-amber-400/15 px-1 py-0.5 text-[9px] text-amber-200">当前</span>}
                 </div>
-                <div className="mt-1 text-sm font-semibold text-slate-100">{node.label}</div>
-                <div className="mt-0.5 line-clamp-2 text-[10px] leading-4 text-slate-500">{node.desc}</div>
+                <div className="mt-1 text-[15px] font-semibold leading-5 text-slate-100">{node.label}</div>
+                <div className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-slate-500">{node.desc}</div>
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {tools.length > 0
-                    ? tools.map((tool) => <code key={tool} className="rounded bg-violet-500/10 px-1 py-0.5 text-[9px] text-violet-200">{tool}</code>)
-                    : <span className="text-[9px] text-slate-600">玩家操作 / 无工具</span>}
+                    ? tools.map((tool) => <code key={tool} className="rounded bg-violet-500/10 px-1 py-0.5 text-[10px] text-violet-200">{tool}</code>)
+                    : <span className="text-[10px] text-slate-600">玩家操作 / 无工具</span>}
                 </div>
               </button>
             )
@@ -1600,10 +1656,10 @@ export function SettingsFlow() {
         </div>
         {selectedNode && (
           <div
-            className="absolute z-30 w-[380px] select-text overflow-y-auto rounded-xl border border-violet-400/40 bg-slate-950/98 p-3 shadow-2xl"
-            style={{ left: cardLeft, top: cardTop, maxHeight: Math.max(180, 540 - cardTop - 12) }}
+            data-flow-card
+            className="absolute z-30 select-text overflow-y-auto rounded-xl border border-violet-400/40 bg-slate-950/98 p-3 shadow-2xl"
+            style={{ left: cardLeft, top: cardTop, width: cardWidth, maxHeight: Math.max(180, 540 - cardTop - 12) }}
             onPointerDown={(event) => event.stopPropagation()}
-            onWheel={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2">
               <div>

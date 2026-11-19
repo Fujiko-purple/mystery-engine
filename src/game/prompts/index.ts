@@ -112,7 +112,7 @@ const PROMPT_META: readonly PromptMeta[] = [
     id: 'state-sync',
     stage: 'state_sync',
     title: '状态补全补丁',
-    description: '主模型漏填 submit_turn 结构化字段时，按玩家原文与候选资料补 JSON 补丁；不改写正文，不发明事实。',
+    description: '主模型漏填 submit_turn 结构化字段时，按玩家原文与候选资料补 JSON 补丁；这是语义字段补全，不是格式修复；不改写正文，不发明事实。',
     variables: [],
   },
   {
