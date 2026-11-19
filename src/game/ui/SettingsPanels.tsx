@@ -938,13 +938,204 @@ function FlowModeToggle({ value, onChange }: { value: 'main' | 'repair'; onChang
   )
 }
 
-/** 校验与修复视图：同一批阶段的静态架构 + 共享修复提示词版本化入口。 */
+/* ------------------------------------------------------------------ */
+/* 校验与修复拓扑（静态架构图，可平移/缩放）                            */
+/* ------------------------------------------------------------------ */
+
+type RepairNodeKind = 'stage' | 'validator' | 'ai' | 'revalidate' | 'pass' | 'choice' | 'outcome'
+
+interface RepairNodeDef {
+  id: string
+  label: string
+  desc: string
+  kind: RepairNodeKind
+  stage?: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+type RepairEdgeTone = 'slate' | 'cyan' | 'violet' | 'amber' | 'emerald'
+
+interface RepairEdgeDef {
+  from: string
+  to: string
+  label?: string
+  labelX?: number
+  labelY?: number
+  dashed?: boolean
+  tone?: RepairEdgeTone
+  /** 显式路径：用于回环、上下分流等否则会重叠的边。 */
+  d?: string
+}
+
+const REPAIR_CANVAS_WIDTH = 1360
+const REPAIR_CANVAS_HEIGHT = 750
+const REPAIR_STAGE_X = 16
+const REPAIR_STAGE_Y = 56
+const REPAIR_STAGE_W = 244
+const REPAIR_STAGE_H = 60
+const REPAIR_STAGE_GAP = 8
+const REPAIR_BUS_X = 280
+
+const REPAIR_STAGE_NODES: RepairNodeDef[] = FORMAT_CONTRACT_LIST.map((contract, index) => ({
+  id: 'stage-' + contract.stage,
+  label: contract.title,
+  desc: (contract.tool ?? '纯文本') + ' · ' + contract.validator,
+  kind: 'stage',
+  stage: contract.stage,
+  x: REPAIR_STAGE_X,
+  y: REPAIR_STAGE_Y + index * (REPAIR_STAGE_H + REPAIR_STAGE_GAP),
+  w: REPAIR_STAGE_W,
+  h: REPAIR_STAGE_H,
+}))
+
+const REPAIR_NODES: RepairNodeDef[] = [
+  ...REPAIR_STAGE_NODES,
+  { id: 'validator', label: '程序格式校验', desc: '当前阶段 validator：字段 / 枚举 / 工具调用 / ID / 正文。', kind: 'validator', x: 320, y: 350, w: 200, h: 96 },
+  { id: 'pass', label: '通过 → 继续', desc: '进入原阶段后续：审查 / reducer / 锁定 / 下一阶段。', kind: 'pass', x: 590, y: 80, w: 260, h: 84 },
+  { id: 'repair-ai', label: '格式修复 AI', desc: '独立调用 · promptId=format-repair · 仍用原阶段工具 · 只改结构。', kind: 'ai', x: 590, y: 345, w: 220, h: 100 },
+  { id: 'revalidate', label: '再校验', desc: '同一套 validator 再跑一次；仍失败才交给玩家。', kind: 'revalidate', x: 860, y: 350, w: 190, h: 92 },
+  { id: 'choice', label: '玩家选择', desc: '再修复一次\n重新生成这一阶段\n取消 / 返回', kind: 'choice', x: 1100, y: 360, w: 210, h: 150 },
+  { id: 'outcome', label: '重新生成 / 取消', desc: '换一批 / 重跑本回合（新分支）/ 返回上一阶段。', kind: 'outcome', x: 1100, y: 600, w: 210, h: 64 },
+]
+
+const REPAIR_EDGES: RepairEdgeDef[] = [
+  { from: 'validator', to: 'repair-ai', label: '失败', labelX: 555, labelY: 384, tone: 'violet' },
+  { from: 'repair-ai', to: 'revalidate', label: '结果', labelX: 835, labelY: 384, tone: 'violet' },
+  { from: 'revalidate', to: 'choice', label: '仍失败', labelX: 1075, labelY: 384, tone: 'amber' },
+  { from: 'validator', to: 'pass', d: 'M 420 350 C 420 260, 590 260, 650 164', label: '通过', labelX: 505, labelY: 270, tone: 'emerald' },
+  { from: 'revalidate', to: 'pass', d: 'M 955 350 C 955 260, 850 260, 810 164', label: '通过', labelX: 900, labelY: 270, tone: 'emerald' },
+  { from: 'choice', to: 'repair-ai', d: 'M 1100 430 L 1060 430 L 1060 585 L 700 585 L 700 445', label: '再修复一次（不限次数）', labelX: 880, labelY: 573, dashed: true, tone: 'violet' },
+  { from: 'choice', to: 'outcome', d: 'M 1205 510 L 1205 600', label: '重新生成 / 取消', labelX: 1213, labelY: 555, tone: 'amber' },
+]
+
+const REPAIR_NODE_STYLE: Record<RepairNodeKind, string> = {
+  stage: 'border-slate-700/80 bg-slate-950/90 hover:border-slate-500',
+  validator: 'border-cyan-500/40 bg-cyan-500/10',
+  ai: 'border-violet-500/50 bg-violet-500/10',
+  revalidate: 'border-cyan-500/40 bg-cyan-500/10',
+  pass: 'border-emerald-500/30 bg-emerald-500/5',
+  choice: 'border-amber-500/50 bg-amber-500/10',
+  outcome: 'border-slate-700 bg-slate-950/80',
+}
+
+const REPAIR_TONE_COLOR: Record<RepairEdgeTone, string> = {
+  slate: 'rgba(148,163,184,0.55)',
+  cyan: 'rgba(34,211,238,0.72)',
+  violet: 'rgba(167,139,250,0.78)',
+  amber: 'rgba(251,191,36,0.78)',
+  emerald: 'rgba(52,211,153,0.72)',
+}
+
+function repairNodeById(id: string | null): RepairNodeDef | null {
+  if (!id) return null
+  return REPAIR_NODES.find((node) => node.id === id) ?? null
+}
+
+function repairEdgePath(edge: RepairEdgeDef): string {
+  if (edge.d) return edge.d
+  const from = repairNodeById(edge.from)
+  const to = repairNodeById(edge.to)
+  if (!from || !to) return ''
+  if (to.x >= from.x + from.w) {
+    const x1 = from.x + from.w
+    const y1 = from.y + from.h / 2
+    const x2 = to.x
+    const y2 = to.y + to.h / 2
+    const mid = (x1 + x2) / 2
+    return 'M ' + x1 + ' ' + y1 + ' C ' + mid + ' ' + y1 + ', ' + mid + ' ' + y2 + ', ' + x2 + ' ' + y2
+  }
+  if (to.y >= from.y + from.h) {
+    const x1 = from.x + from.w / 2
+    const y1 = from.y + from.h
+    const x2 = to.x + to.w / 2
+    const y2 = to.y
+    const mid = (y1 + y2) / 2
+    return 'M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + mid + ', ' + x2 + ' ' + mid + ', ' + x2 + ' ' + y2
+  }
+  const x1 = from.x + from.w / 2
+  const y1 = from.y + from.h / 2
+  const x2 = to.x + to.w / 2
+  const y2 = to.y + to.h / 2
+  return 'M ' + x1 + ' ' + y1 + ' L ' + x2 + ' ' + y2
+}
+
+function RepairDetailCard({ node, onClose }: { node: RepairNodeDef; onClose: () => void }) {
+  const contract = node.stage ? FORMAT_CONTRACT_LIST.find((item) => item.stage === node.stage) ?? null : null
+  return (
+    <div className="rounded-lg border border-slate-700 bg-slate-950/95 p-3 shadow-xl">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="text-sm font-semibold text-slate-100">{node.label}</div>
+          <div className="mt-0.5 text-[9px] text-slate-500"><code>{node.stage ?? node.id}</code></div>
+        </div>
+        <button type="button" onClick={onClose} className="rounded p-1 text-slate-500 hover:text-slate-200"><Icon name="x" size={12} /></button>
+      </div>
+      {contract ? (
+        <dl className="mt-2 grid grid-cols-[62px_1fr] gap-x-2 gap-y-1.5 text-[11px] leading-4">
+          <dt className="text-slate-600">工具</dt><dd className="text-slate-300">{contract.tool ?? '无（纯文本 / JSON）'}</dd>
+          <dt className="text-slate-600">校验器</dt><dd className="text-cyan-200">{contract.validator}</dd>
+          <dt className="text-slate-600">自动修复</dt><dd className="text-slate-300">{contract.autoRepairLimit} 次，之后交给玩家</dd>
+          <dt className="text-slate-600">必须保留</dt><dd className="text-slate-300">{contract.preserveFields.join('、')}</dd>
+          <dt className="text-slate-600">失败后</dt><dd className="text-slate-300">{contract.failOpen ? 'fail-open：保留正文与中性选项' : '再修复 / ' + contract.regenerateLabel + ' / ' + contract.cancelLabel}</dd>
+          <dt className="text-slate-600">修复提示词</dt><dd className="text-violet-200">format-repair（共享）</dd>
+        </dl>
+      ) : (
+        <div className="mt-2 space-y-2 text-[10px] leading-5 text-slate-400">
+          <p>{node.desc}</p>
+          {node.kind === 'ai' && <p className="rounded border border-violet-500/20 bg-violet-500/5 px-2 py-1.5 text-violet-200/80">只修结构；不改正文 / 玩家输入 / 真相；不新增 NPC、地点、证据；不调用第七个工具。</p>}
+          {node.kind === 'choice' && <p className="rounded border border-amber-500/20 bg-amber-500/5 px-2 py-1.5 text-amber-200/80">自动修复只 1 次；再修复不限次数；同一时间只允许一个修复请求，可随时取消。</p>}
+          {node.kind === 'validator' && <p className="rounded border border-cyan-500/20 bg-cyan-500/5 px-2 py-1.5 text-cyan-200/80">错误会变成结构化错误码，同时进入修复 user 消息与过程面板。</p>}
+          {node.kind === 'revalidate' && <p className="rounded border border-cyan-500/20 bg-cyan-500/5 px-2 py-1.5 text-cyan-200/80">不得用「看起来差不多」的旧对象继续；修复失败不写 checkpoint。</p>}
+          {node.kind === 'pass' && <p className="rounded border border-emerald-500/20 bg-emerald-500/5 px-2 py-1.5 text-emerald-200/80">修复后也必须重新走原阶段的硬校验：审查 / State-Sync / reducer。</p>}
+          {node.kind === 'outcome' && <p className="rounded border border-slate-700 bg-slate-900/50 px-2 py-1.5 text-slate-400">重新生成按阶段语义执行；取消 / 返回不回滚已经提交的状态。</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 校验与修复视图：同一批阶段 + 统一的校验/修复/玩家选择数据流。 */
 function FormatRepairView() {
   const prompt = PROMPT_DEFS.find((item) => item.id === 'format-repair')
   const [versions, setVersions] = useState<Array<{ id: string }>>([])
   const [versionId, setVersionId] = useState('default')
   const [draft, setDraft] = useState('')
   const [message, setMessage] = useState('')
+  const [zoom, setZoom] = useState(0.7)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const scale = Math.min(1.5, Math.max(0.4, zoom))
+  const zoomRef = useRef(scale)
+  const panRef = useRef(pan)
+  zoomRef.current = scale
+  panRef.current = pan
+
+  useEffect(() => {
+    const element = viewportRef.current
+    if (!element) return
+    const onWheel = (event: WheelEvent): void => {
+      event.preventDefault()
+      event.stopPropagation()
+      const rect = element.getBoundingClientRect()
+      const mx = event.clientX - rect.left
+      const my = event.clientY - rect.top
+      const currentScale = zoomRef.current
+      const currentPan = panRef.current
+      const next = Math.min(1.5, Math.max(0.4, currentScale + (event.deltaY < 0 ? 0.08 : -0.08)))
+      setPan({
+        x: mx - ((mx - currentPan.x) * next) / currentScale,
+        y: my - ((my - currentPan.y) * next) / currentScale,
+      })
+      setZoom(next)
+    }
+    element.addEventListener('wheel', onWheel, { passive: false })
+    return () => element.removeEventListener('wheel', onWheel)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -960,6 +1151,19 @@ function FormatRepairView() {
     })()
     return () => { cancelled = true }
   }, [prompt])
+
+  const selected = repairNodeById(selectedId)
+  const viewportWidth = viewportRef.current?.clientWidth ?? 960
+  const cardWidth = Math.min(320, Math.max(220, viewportWidth - 16))
+  const cardLeft = selected
+    ? Math.max(8, Math.min(
+        selected.x > 700
+          ? selected.x * scale + pan.x - cardWidth - 12
+          : selected.x * scale + pan.x + selected.w * scale + 12,
+        viewportWidth - cardWidth - 8,
+      ))
+    : 0
+  const cardTop = selected ? Math.max(8, selected.y * scale + pan.y) : 0
 
   async function switchVersion(value: string): Promise<void> {
     if (!prompt) return
@@ -987,54 +1191,164 @@ function FormatRepairView() {
 
   return (
     <div className="space-y-3">
-      <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
-        这是静态架构图：每个阶段都有「程序校验 → 失败 → 格式修复 AI → 再校验 → 失败后玩家选择」。
-        具体这次运行修了几次、错在哪，只记在过程面板与运行记录里，不会画进这张图。
-      </div>
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {FORMAT_CONTRACT_LIST.map((contract) => (
-          <div key={contract.stage} data-repair-contract={contract.stage} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-sm font-semibold text-slate-200">{contract.title}</div>
-                <code className="text-[9px] text-slate-600">{contract.stage}</code>
-              </div>
-              <span className="rounded bg-violet-500/10 px-1.5 py-0.5 text-[9px] text-violet-200">{contract.tool ?? '纯文本'}</span>
-            </div>
-            <dl className="mt-2 space-y-1 text-[10px] leading-4 text-slate-500">
-              <div><dt className="inline text-slate-600">校验器：</dt><dd className="inline">{contract.validator}</dd></div>
-              <div><dt className="inline text-slate-600">自动修复：</dt><dd className="inline">{contract.autoRepairLimit} 次，之后交给玩家</dd></div>
-              <div><dt className="inline text-slate-600">必须保留：</dt><dd className="inline">{contract.preserveFields.join('、')}</dd></div>
-              <div><dt className="inline text-slate-600">失败后：</dt><dd className="inline">{contract.failOpen ? 'fail-open，保留正文与中性选项' : '再修复 / ' + contract.regenerateLabel + ' / ' + contract.cancelLabel}</dd></div>
-            </dl>
-          </div>
-        ))}
-      </div>
-      <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-sm font-semibold text-slate-200">共享修复提示词 · format-repair</div>
-            <p className="mt-0.5 text-[10px] leading-4 text-slate-500">所有阶段的修复调用共用这一份 system；阶段差异由工具 Schema、校验错误与保留字段注入。</p>
-          </div>
-          <div className="flex items-center gap-1">
-            <select
-              value={versionId}
-              onChange={(event) => { void switchVersion(event.target.value) }}
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] text-slate-300"
-            >
-              {versions.length === 0 ? <option value="default">default</option> : versions.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-            </select>
-            <button type="button" onClick={() => { void save() }} className="rounded border border-violet-400/40 px-2 py-1 text-[10px] text-violet-200 hover:bg-violet-500/15">保存并启用</button>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+          所有阶段共用同一条数据流：<span className="text-cyan-200">程序校验</span> → 失败才进 <span className="text-violet-200">格式修复 AI</span> → <span className="text-cyan-200">再校验</span> → 仍失败才交给 <span className="text-amber-200">玩家选择</span>。拖动空白处平移，滚轮缩放，点节点看阶段契约。
         </div>
-        <textarea
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          rows={10}
-          className="mt-2 w-full resize-y rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2 font-mono text-[10px] leading-5 text-slate-300 outline-none focus:border-violet-400/50"
-        />
-        {message && <div className="mt-1 text-[10px] text-slate-400">{message}</div>}
+        <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1">
+          <button type="button" onClick={() => setZoom(Math.max(0.4, scale - 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">−</button>
+          <span className="w-10 text-center text-[10px] tabular-nums text-slate-500">{Math.round(scale * 100)}%</span>
+          <button type="button" onClick={() => setZoom(Math.min(1.5, scale + 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">＋</button>
+          <button type="button" onClick={() => { setZoom(0.7); setPan({ x: 0, y: 0 }); setSelectedId(null) }} className="rounded px-2 py-1 text-[10px] text-slate-500 hover:bg-slate-800">重置</button>
+        </div>
       </div>
+
+      <div
+        ref={viewportRef}
+        className="relative h-[540px] select-none overflow-hidden overscroll-contain rounded-xl border border-slate-800 bg-[radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.14)_1px,transparent_0)] [background-size:24px_24px] active:cursor-grabbing"
+        style={{ touchAction: 'none' }}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return
+          dragRef.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y }
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+        }}
+        onPointerMove={(event) => {
+          const drag = dragRef.current
+          if (!drag) return
+          setPan({ x: drag.panX + event.clientX - drag.x, y: drag.panY + event.clientY - drag.y })
+        }}
+        onPointerUp={() => { dragRef.current = null }}
+        onPointerLeave={() => { dragRef.current = null }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            width: REPAIR_CANVAS_WIDTH,
+            height: REPAIR_CANVAS_HEIGHT,
+            transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px) scale(' + scale + ')',
+            transformOrigin: '0 0',
+          }}
+        >
+          <svg width={REPAIR_CANVAS_WIDTH} height={REPAIR_CANVAS_HEIGHT} className="pointer-events-none absolute inset-0">
+            <defs>
+              {(Object.keys(REPAIR_TONE_COLOR) as RepairEdgeTone[]).map((tone) => (
+                <marker key={tone} id={'repair-arrow-' + tone} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 Z" fill={REPAIR_TONE_COLOR[tone]} />
+                </marker>
+              ))}
+            </defs>
+            {/* 阶段 -> 总线 */}
+            <path d={'M ' + REPAIR_BUS_X + ' ' + (REPAIR_STAGE_Y + REPAIR_STAGE_H / 2) + ' L ' + REPAIR_BUS_X + ' ' + (REPAIR_STAGE_Y + 9 * (REPAIR_STAGE_H + REPAIR_STAGE_GAP) + REPAIR_STAGE_H / 2)} fill="none" stroke={REPAIR_TONE_COLOR.slate} strokeWidth="1.2" />
+            {REPAIR_STAGE_NODES.map((node) => (
+              <path key={node.id} d={'M ' + (node.x + node.w) + ' ' + (node.y + node.h / 2) + ' L ' + REPAIR_BUS_X + ' ' + (node.y + node.h / 2)} fill="none" stroke={REPAIR_TONE_COLOR.slate} strokeWidth="1.2" />
+            ))}
+            <path d={'M ' + REPAIR_BUS_X + ' 396 L 320 396'} fill="none" stroke={REPAIR_TONE_COLOR.cyan} strokeWidth="1.4" markerEnd="url(#repair-arrow-cyan)" />
+            {REPAIR_EDGES.map((edge, index) => {
+              const tone = edge.tone ?? 'slate'
+              const labelWidth = (edge.label?.length ?? 0) * 10 + 14
+              return (
+                <g key={edge.from + '-' + edge.to + '-' + index}>
+                  <path
+                    d={repairEdgePath(edge)}
+                    fill="none"
+                    stroke={REPAIR_TONE_COLOR[tone]}
+                    strokeWidth="1.4"
+                    strokeDasharray={edge.dashed ? '6 5' : undefined}
+                    markerEnd={'url(#repair-arrow-' + tone + ')'}
+                  />
+                  {edge.label && edge.labelX !== undefined && edge.labelY !== undefined && (
+                    <g>
+                      <rect x={edge.labelX - labelWidth / 2} y={edge.labelY - 11} width={labelWidth} height={16} rx="4" fill="rgba(2,6,23,0.94)" />
+                      <text x={edge.labelX} y={edge.labelY} fill="rgba(203,213,225,0.78)" fontSize="10" textAnchor="middle">{edge.label}</text>
+                    </g>
+                  )}
+                </g>
+              )
+            })}
+          </svg>
+          {REPAIR_NODES.map((node) => {
+            const selectedNode = node.id === selected?.id
+            return (
+              <button
+                key={node.id}
+                type="button"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => setSelectedId(node.id)}
+                style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
+                className={'absolute cursor-pointer rounded-xl border px-3 py-2 text-left shadow-lg transition ' + REPAIR_NODE_STYLE[node.kind] + (selectedNode ? ' ring-2 ring-violet-400/40' : '')}
+              >
+                {node.kind === 'stage' ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[15px] font-semibold text-slate-100">{node.label}</span>
+                      <span className="rounded bg-slate-800/70 px-1 py-0.5 text-[8px] text-slate-400">{node.stage}</span>
+                    </div>
+                    <div className="mt-0.5 truncate text-[10px] text-slate-500">{node.desc}</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-[8px] uppercase tracking-[0.14em] text-slate-500">
+                      {node.kind === 'validator' || node.kind === 'revalidate' ? '程序校验' : node.kind === 'ai' ? 'AI 调用' : node.kind === 'choice' ? '玩家决定' : '路径'}
+                    </div>
+                    <div className="mt-1 text-[15px] font-semibold leading-5 text-slate-100">{node.label}</div>
+                    <div className={'mt-1 text-[11px] leading-4 ' + (node.kind === 'choice' ? 'whitespace-pre-line text-amber-100/90' : 'line-clamp-2 text-slate-400')}>{node.desc}</div>
+                  </>
+                )}
+              </button>
+            )
+          })}
+        </div>
+        {selected && (
+          <div
+            className="absolute z-20 overflow-auto"
+            style={{ left: cardLeft, top: cardTop, width: cardWidth, maxHeight: Math.max(180, 540 - cardTop - 12) }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onWheel={(event) => event.stopPropagation()}
+          >
+            <RepairDetailCard node={selected} onClose={() => setSelectedId(null)} />
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 text-[10px] text-slate-500">
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-cyan-400/70" />程序校验</span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-violet-400/70" />AI 修复调用</span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-amber-400/70" />玩家选择</span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-emerald-400/70" />通过</span>
+        <span className="text-slate-600">实线 = 自动路径 · 虚线 = 玩家触发</span>
+      </div>
+
+      <div className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[10px] leading-5 text-slate-500">
+        特例：State-Sync 补丁仍不合法时 fail-open，保留正文与中性选项，不弹失败卡；已锁定真相不再修复蓝图；后日谈只用结局摘要允许披露的事实。
+      </div>
+
+      <details className="rounded-xl border border-slate-800 bg-slate-950/40">
+        <summary className="cursor-pointer px-3 py-2 text-[11px] text-slate-300">共享修复提示词 · format-repair（可版本化）</summary>
+        <div className="border-t border-slate-800 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[10px] leading-4 text-slate-500">所有阶段共用这一份 system；阶段差异由工具 Schema、校验错误与保留字段注入。</p>
+            <div className="flex items-center gap-1">
+              <select
+                value={versionId}
+                onChange={(event) => { void switchVersion(event.target.value) }}
+                className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] text-slate-300"
+              >
+                {versions.length === 0 ? <option value="default">default</option> : versions.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+              </select>
+              <button type="button" onClick={() => { void save() }} className="rounded border border-violet-400/40 px-2 py-1 text-[10px] text-violet-200 hover:bg-violet-500/15">保存并启用</button>
+            </div>
+          </div>
+          <textarea
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            rows={10}
+            className="mt-2 w-full resize-y rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2 font-mono text-[10px] leading-5 text-slate-300 outline-none focus:border-violet-400/50"
+          />
+          {message && <div className="mt-1 text-[10px] text-slate-400">{message}</div>}
+        </div>
+      </details>
     </div>
   )
 }

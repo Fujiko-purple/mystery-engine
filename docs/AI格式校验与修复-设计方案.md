@@ -744,7 +744,7 @@ interface RepairOutcome<Output> {
   - 分项字数不要求相加等于头部输出总数。
 - `src/game/ui/SettingsPanels.tsx`
   - 流程拓扑增加「主流程 / 校验与修复」切换；
-  - 修复视图展示每阶段工具、校验器、保留字段、失败出口；
+  - 修复视图复用主流程的节点/连线/平移缩放：左侧 10 个阶段汇入「程序校验 → 失败 → 格式修复 AI → 再校验 → 仍失败 → 玩家选择」的数据流，点阶段节点查看该阶段工具、校验器、保留字段与失败出口；
   - 共享 format-repair 提示词的版本选择、编辑、保存并启用。
 - `src/game/runtime/game-controller.ts`
   - 所有阶段接入 `runStageValidation`；
