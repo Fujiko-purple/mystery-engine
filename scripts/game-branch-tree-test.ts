@@ -7,6 +7,8 @@ import {
   shortBranchId,
 } from '../src/game/ui/branch-display'
 import { checkpointStepLabel, stepLabel } from '../src/game/ui/step-display'
+import { buildTimelineRows } from '../src/game/ui/timeline-rows'
+import type { TurnCheckpoint } from '../src/game/domain/checkpoint'
 import type { BranchSummary } from '../src/game/runtime/checkpoints'
 
 let pass = 0
@@ -102,6 +104,71 @@ console.log('\n── 4. 展示辅助 ──')
   check('时间线行动带回合', checkpointStepLabel('action', 3) === '第 3 回合')
   check('时间线推理用复盘名', checkpointStepLabel('reasoning', 1) === '推理复盘')
   check('时间线其他步骤用静态名', checkpointStepLabel('truth_locked', 0) === '真相锁定')
+}
+
+
+console.log('\n── 5. 时间线继承 ──')
+{
+  const cp = (turnId: string, turnNumber: number): TurnCheckpoint => ({
+    turnId,
+    parentTurnId: null,
+    stepType: turnNumber === 0 ? 'opening' : 'action',
+    turnNumber,
+    actionSummary: '回合 ' + turnNumber,
+    gameState: { discoveredEvidence: {} } as unknown as TurnCheckpoint['gameState'],
+    transcriptLength: turnNumber,
+    createdAt: '2026-11-20T00:00:0' + (turnNumber % 9) + 'Z',
+  })
+  const rootCps = [cp('root-cp0', 0), cp('root-cp1', 1), cp('root-cp2', 2), cp('root-cp3', 3), cp('root-cp4', 4)]
+  const childCps = [cp('root-cp4', 4), cp('child-cp5', 5), cp('child-cp6', 6)]
+  const grandCps = [cp('child-cp6', 6), cp('grand-cp7', 7)]
+  const store: Record<string, readonly Checkpoint[]> = { root: rootCps, child: childCps, grand: grandCps }
+  const mk = (branchId: string, parentBranchId: string | null, forkFromTurnId: string | null, title: string) => ({
+    branchId,
+    runId: 'run-' + branchId,
+    parentBranchId,
+    forkFromTurnId,
+    status: 'active' as const,
+    title,
+  })
+  const timelineBranches = [
+    mk('root', null, null, '根分支'),
+    mk('child', 'root', 'root-cp4', '第4回合分支'),
+    mk('grand', 'child', 'child-cp6', '第6回合分支'),
+  ]
+  const getCheckpoints = (branchId: string) => store[branchId] ?? []
+
+  const child = buildTimelineRows({ branches: timelineBranches, currentBranchId: 'child', getCheckpoints })
+  check('子分支把父分支更早的快照接在前面', child.rows.map((row) => row.checkpoint.turnId).join(',') === 'root-cp0,root-cp1,root-cp2,root-cp3,root-cp4,child-cp5,child-cp6')
+  check('子分支继承 4 条', child.inheritedCount === 4)
+  check('本分支起点回合号正确', child.ownStartTurnNumber === 4)
+  check('继承行带父分支名', child.rows[0]?.inherited === true && child.rows[0]?.branchTitle === '根分支')
+  check('自有行不带继承标记', child.rows[4]?.inherited === false)
+
+  const grand = buildTimelineRows({ branches: timelineBranches, currentBranchId: 'grand', getCheckpoints })
+  check('多级祖先全部接上', grand.rows.map((row) => row.checkpoint.turnId).join(',') === 'root-cp0,root-cp1,root-cp2,root-cp3,root-cp4,child-cp5,child-cp6,grand-cp7')
+  check('多级继承计数正确', grand.inheritedCount === 6)
+  check('分叉点不重复', new Set(grand.rows.map((row) => row.checkpoint.turnId)).size === grand.rows.length)
+
+  const root = buildTimelineRows({ branches: timelineBranches, currentBranchId: 'root', getCheckpoints })
+  check('根分支没有继承行', root.inheritedCount === 0 && root.rows.length === rootCps.length)
+
+  const orphan = buildTimelineRows({
+    branches: [mk('lonely', 'missing', 'x-cp', '孤儿')],
+    currentBranchId: 'lonely',
+    getCheckpoints: () => [cp('lonely-cp1', 1)],
+  })
+  check('父分支不存在时只显示自有快照', orphan.rows.length === 1 && orphan.inheritedCount === 0)
+
+  const cycle = buildTimelineRows({
+    branches: [mk('a', 'b', null, 'A'), mk('b', 'a', null, 'B')],
+    currentBranchId: 'a',
+    getCheckpoints: (branchId) => (branchId === 'a' ? [cp('a-cp1', 1)] : [cp('b-cp1', 1)]),
+  })
+  check('环状脏数据不会死循环', cycle.rows.length === 2 && new Set(cycle.rows.map((row) => row.checkpoint.turnId)).size === 2)
+
+  const noCurrent = buildTimelineRows({ branches: timelineBranches, currentBranchId: null, getCheckpoints })
+  check('未选分支时返回空时间线', noCurrent.rows.length === 0 && noCurrent.ownStartTurnNumber === null)
 }
 
 console.log('\n========== 结果 ==========')

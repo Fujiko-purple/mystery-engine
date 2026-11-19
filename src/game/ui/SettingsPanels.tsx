@@ -17,6 +17,7 @@ import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { getStageToolDefs, STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 import { FORMAT_CONTRACT_LIST } from '../engine/format-contracts'
 import { stepLabel } from './step-display'
+import { buildTimelineRows } from './timeline-rows'
 
 function PanelHeader({ title, desc, icon }: { title: string; desc?: string; icon: IconName }) {
   return (
@@ -439,6 +440,13 @@ export function SettingsVersions() {
   const instance = caseId ? session.store.getCase(caseId) : null
   const branches = caseId ? session.store.listBranches(caseId) : []
   const currentBranch = instance && session.branchId ? instance.branches[session.branchId] : null
+  const inheritedCount = caseId && session.branchId
+    ? buildTimelineRows({
+        branches,
+        currentBranchId: session.branchId,
+        getCheckpoints: (branchId) => session.store.getCheckpoints(caseId, branchId),
+      }).inheritedCount
+    : 0
   const checkpoints = currentBranch?.checkpoints ?? session.checkpoints
   const [pendingBranch, setPendingBranch] = useState<{ turnId: string; title: string } | null>(null)
   return (
@@ -464,7 +472,7 @@ export function SettingsVersions() {
             ))}
           </div>
           <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40">
-            <div className="border-b border-slate-800 px-3 py-2 text-[10px] text-slate-500">当前分支 · {checkpoints.length} 个快照</div>
+            <div className="border-b border-slate-800 px-3 py-2 text-[10px] text-slate-500">当前分支 · {checkpoints.length} 个快照{inheritedCount > 0 ? ' · 另有 ' + inheritedCount + ' 条继承自父分支（需切到父分支才能从那里分叉）' : ''}</div>
             {checkpoints.length === 0 ? (
               <p className="px-3 py-8 text-center text-xs text-slate-500">当前分支还没有快照。</p>
             ) : (

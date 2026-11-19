@@ -7,6 +7,7 @@ import { renderAiText } from '../../ui/renderText'
 import { buildRunJournal, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
 import { StageTraceDetails, processEntryFromCall } from './ProcessTraceDetails'
 import { CaseRail, BranchTree, SnapshotTimeline } from './TimelineParts'
+import { buildTimelineRows } from './timeline-rows'
 import { buildBranchTree, flattenBranchTree } from './branch-display'
 
 const OUTCOME_META: Record<string, { title: string; icon: 'trophy' | 'moon' | 'door' | 'alert'; color: string; desc: string }> = {
@@ -128,6 +129,13 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
   const journal = caseId ? session.store.getJournal(caseId) : []
   const checkpoints = caseId && session.branchId ? session.store.getCheckpoints(caseId, session.branchId) : session.checkpoints
   const currentCaseName = instance?.caseName || session.blueprint?.caseName || '未命名案件'
+  const timeline = caseId && session.branchId
+    ? buildTimelineRows({
+        branches,
+        currentBranchId: session.branchId,
+        getCheckpoints: (branchId) => session.store.getCheckpoints(caseId, branchId),
+      })
+    : { rows: [], inheritedCount: 0, ownStartTurnNumber: null }
   const tree = buildBranchTree(branches, currentCaseName)
   const flatBranches = flattenBranchTree(tree)
   const branchCounts: Record<string, number> = {}
@@ -172,7 +180,7 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
                   <span className="text-slate-600">·</span>
                   <span>{branches.length} 分支</span>
                   <span className="text-slate-600">·</span>
-                  <span>{checkpoints.length} 快照</span>
+                  <span>{timeline.rows.length} 快照</span>
                   <span className="text-slate-600">·</span>
                   <span className="truncate text-amber-200/70">当前 {activeBranchLabel}</span>
                 </div>
@@ -208,14 +216,14 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
             {!instance ? <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">本局还没有建立案件快照。</p> : (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="text-[10px] text-slate-500">当前分支 · {checkpoints.length} 个快照</div>
+                  <div className="text-[10px] text-slate-500">当前分支 · {checkpoints.length} 个快照{timeline.inheritedCount > 0 ? ' · 另有 ' + timeline.inheritedCount + ' 条继承自父分支' : ''}</div>
                   <button type="button" data-timeline-details-toggle onClick={() => setDetailsOpen((value) => !value)} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">
                     {detailsOpen ? '收起' : '展开'}
                   </button>
                 </div>
                 {detailsOpen && (
                   <SnapshotTimeline
-                    checkpoints={checkpoints}
+                    rows={timeline.rows}
                     journal={journal}
                     selectedTurnId={selected}
                     onToggle={(turnId) => setSelected((current) => current === turnId ? null : turnId)}
