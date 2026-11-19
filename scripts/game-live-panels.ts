@@ -37,7 +37,10 @@ try {
   // 消息结尾的分支图标：点击后应新增一条分支，且不破坏当前正文。
   const branchIconPresent = await browser.evaluate<boolean>(`!!document.querySelector('[data-message-action="branch"]')`)
   await browser.evaluate<boolean>(`(() => { const b = document.querySelector('[data-message-action="branch"]'); if (!b) return false; b.click(); return true })()`)
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("从这里新建分支？")'), 5_000, '等待分支确认')
+  await browser.evaluate<boolean>(`(() => { const dialog = document.querySelector('[aria-label="从这里新建分支？"]'); const b = dialog && [...dialog.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "新建分支"); if (!b) return false; b.click(); return true })()`)
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("已创建分支")'), 5_000, '等待分支成功提示')
+  const branchNoticeVisible = await browser.evaluate<boolean>('document.body.innerText.includes("已创建分支")')
 
   await browser.evaluate<boolean>(`(() => { const list = [...document.querySelectorAll('button')].filter((x) => ((x.textContent || '').trim() === '时间线')); const b = list[list.length - 1]; if (!b) return false; b.click(); return true })()`)
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("当前案件时间线")'), 15_000, '等待当前案件时间线')
@@ -52,7 +55,7 @@ try {
   const timelineDetailInline = await browser.evaluate<boolean>('(() => { const b = document.querySelector("[data-timeline-checkpoint]"); return !!b && !!b.parentElement?.querySelector("[data-timeline-detail]") })()')
   await browser.shoot(join(outDir, '04-timeline-inline.png'))
 
-  const report = { ok: processOk && archiveOk && timelineOk && branchIconWorks && timelineNoTextActions && timelineDetailInline, processOk, archiveOk, timelineOk, branchIconWorks, branchChipCount, timelineNoTextActions, timelineDetailInline, shots: outDir }
+  const report = { ok: processOk && archiveOk && timelineOk && branchIconWorks && branchNoticeVisible && timelineNoTextActions && timelineDetailInline, processOk, archiveOk, timelineOk, branchIconWorks, branchNoticeVisible, branchChipCount, timelineNoTextActions, timelineDetailInline, shots: outDir }
   console.log(JSON.stringify(report, null, 2))
   if (!report.ok) process.exit(1)
 } finally {

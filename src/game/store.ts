@@ -749,9 +749,18 @@ export const useGameStore = create<StoreState>((set, get) => {
       try {
         const branched = branchFromCheckpoint(session, checkpointId, title)
         persistJournal(branched)
-        set({ ...snapshot(branched), process: processFromJournal(branched.journal), lastOperation: null, error: null })
+        const branchTitle = session.caseInstanceId
+          ? branched.store.listBranches(session.caseInstanceId).find((item) => item.branchId === branched.branchId)?.title
+          : ''
+        set({
+          ...snapshot(branched),
+          process: processFromJournal(branched.journal),
+          lastOperation: null,
+          error: null,
+          notice: '已创建分支「' + (branchTitle || title || '新分支') + '」，当前已切换过去；原分支保留。',
+        })
       } catch (error) {
-        set({ error: error instanceof Error ? error.message : String(error) })
+        set({ error: error instanceof Error ? error.message : String(error), notice: null })
       }
     },
 

@@ -5,6 +5,7 @@ import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { ElapsedTime } from './ElapsedTime'
 import { LoadingSpinner } from './LoadingSpinner'
+import { ConfirmDialog } from './ConfirmDialog'
 import type { PlayerView } from '../domain/views'
 
 const STEP_LABEL: Record<string, string> = {
@@ -124,7 +125,26 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   const entryRefs = useRef(new Map<string, HTMLElement>())
   const stickRef = useRef(true)
   const [follow, setFollow] = useState(true)
+  interface PendingAction { kind: 'branch' | 'regenerate'; turnId: string; stepType: string; turnSeq: number }
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
   const actionEntries = history.filter((entry) => entry.stepType === 'action' && entry.playerInput)
+  const branchTitleFor = (action: PendingAction): string =>
+    action.stepType === 'opening' ? '开场分支' : action.stepType === 'reasoning' ? '第' + action.turnSeq + '轮推理分支' : '第' + action.turnSeq + '轮分支'
+  const pendingTitle = !pendingAction ? '' : pendingAction.kind === 'branch' ? '从这里新建分支？' : pendingAction.stepType === 'opening' ? '重新生成开场？' : pendingAction.stepType === 'reasoning' ? '重新生成这次复盘？' : '重新生成这条回复？'
+  const pendingMessage = !pendingAction ? '' : pendingAction.kind === 'branch'
+    ? '会从这条回复新建分支，当前分支完整保留；创建成功后会提示新分支名称。'
+    : pendingAction.stepType === 'opening'
+      ? '会从开场前新建分支并重新生成开场，当前分支和后续回合完整保留。'
+      : '会从这条回复之前的检查点新建分支，并把同一段玩家输入重新发给 AI；当前分支完整保留。'
+  function runPendingAction(): void {
+    const action = pendingAction
+    setPendingAction(null)
+    if (!action) return
+    if (action.kind === 'branch') { branch(action.turnId, branchTitleFor(action)); return }
+    if (action.stepType === 'opening') void regenerateOpening()
+    else if (action.stepType === 'reasoning') void regenerateReasoning(action.turnId)
+    else void regenerateTurn(action.turnId)
+  }
 
   function jumpToTurn(turnId: string): void {
     const container = scrollRef.current
@@ -194,7 +214,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
                     data-message-action="branch"
                     title="从这里新建分支（当前分支保留）"
                     aria-label="从这里新建分支"
-                    onClick={() => branch(entry.turnId, entry.stepType === 'opening' ? '开场分支' : entry.stepType === 'reasoning' ? '第' + entry.turnSeq + '轮推理分支' : '第' + entry.turnSeq + '轮分支')}
+                    onClick={() => setPendingAction({ kind: 'branch', turnId: entry.turnId, stepType: entry.stepType, turnSeq: entry.turnSeq })}
                     className="rounded-md p-1.5 transition hover:bg-slate-800/60 hover:text-slate-300"
                   >
                     <Icon name="branch" size={14} />
@@ -204,11 +224,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
                     data-message-action="regenerate"
                     title={entry.stepType === 'opening' ? '重新生成开场（新分支）' : entry.stepType === 'reasoning' ? '重新生成这次复盘（新分支）' : '重新生成这条回复（新分支）'}
                     aria-label="重新生成这条回复"
-                    onClick={() => {
-                      if (entry.stepType === 'opening') void regenerateOpening()
-                      else if (entry.stepType === 'reasoning') void regenerateReasoning(entry.turnId)
-                      else void regenerateTurn(entry.turnId)
-                    }}
+                    onClick={() => setPendingAction({ kind: 'regenerate', turnId: entry.turnId, stepType: entry.stepType, turnSeq: entry.turnSeq })}
                     className="rounded-md p-1.5 transition hover:bg-slate-800/60 hover:text-slate-300"
                   >
                     <Icon name="refresh" size={14} />
@@ -248,6 +264,15 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
         </nav>
       )}
       {!follow && <button type="button" onClick={() => { stickRef.current = true; setFollow(true); const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight }} className="absolute bottom-3 right-3 z-10 rounded-full border border-amber-400/40 bg-slate-950 px-3 py-1.5 text-[11px] text-amber-200 shadow-lg">↓ 回到最新</button>}
+      <ConfirmDialog
+        open={!!pendingAction}
+        title={pendingTitle}
+        message={pendingMessage}
+        confirmLabel={pendingAction?.kind === 'branch' ? '新建分支' : '重新生成'}
+        tone="primary"
+        onConfirm={runPendingAction}
+        onCancel={() => setPendingAction(null)}
+      />
     </div>
   )
 }

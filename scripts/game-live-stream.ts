@@ -277,6 +277,8 @@ try {
 
   // 用开场回复结尾的「重新生成」图标重写开场（新分支）。
   await browser.evaluate<boolean>(`(() => { const b = document.querySelector('[data-message-action="regenerate"]'); if (!b) return false; b.click(); return true })()`)
+  await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("重新生成开场？")'), 5_000, '等待重新生成确认')
+  await browser.evaluate<boolean>(`(() => { const dialog = document.querySelector('[aria-label="重新生成开场？"]'); const b = dialog && [...dialog.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "重新生成"); if (!b) return false; b.click(); return true })()`)
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")'), 20_000, '等待新开场生成')
   await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]') && document.body.innerText.includes("蓝漆")`), 20_000, '等待新开场提交')
   const openingRewriteVisible = await browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")')
