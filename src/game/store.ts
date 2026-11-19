@@ -97,6 +97,16 @@ export interface PendingUnderstanding {
   missingEvidenceIds: string[]
 }
 
+/**
+ * 同一毫秒内的过程排序：主调用 → 主校验 → 格式修复 → 修复后校验。
+ * journal 的 calls/events 是分开存的，时间戳相同（或被时钟抹平）时不能靠拼接顺序。
+ */
+export function processOrderRank(entry: Pick<ProcessEntry, 'validation' | 'kind' | 'label'>): number {
+  if (entry.validation) return entry.label.includes('（修复后）') ? 3 : 1
+  if (entry.kind === 'repair') return 2
+  return 0
+}
+
 /** 玩家刚发出、尚未写入 transcript 的行动；用于立即回显 + 取消后的就地重试。 */
 /** 过程标签元信息：换一批 / 重新生成，普通调用不传。 */
 export interface ProcessTagMeta {
@@ -286,7 +296,9 @@ function processFromJournal(journal: GameJournal): ProcessEntry[] {
         validation: { stage, label: label.replace(/^程序校验 · /, ''), ok, errors, warnings, detail },
       }
     })
-  return [...calls, ...branches, ...validations].sort((a, b) => a.startedAt - b.startedAt)
+  return [...calls, ...branches, ...validations].sort((a, b) =>
+    a.startedAt - b.startedAt || processOrderRank(a) - processOrderRank(b),
+  )
 }
 
 function journalOf(session: GameSession): GameJournal {

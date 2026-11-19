@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useGameStore, type ProcessEntry } from '../store'
+import { processOrderRank, useGameStore, type ProcessEntry } from '../store'
 import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
 import { PROCESS_STATUS, processStatusOf, processTagClass, processTagIconClass } from './process-appearance'
 import { Icon } from '../../ui/Icon'
@@ -87,7 +87,9 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
   const streamStage = useGameStore((s) => s.streamStage)
   const busy = useGameStore((s) => s.busy)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const entries = useMemo(() => process.slice().sort((a, b) => a.startedAt - b.startedAt), [process])
+  const entries = useMemo(() => process.slice().sort((a, b) =>
+    a.startedAt - b.startedAt || processOrderRank(a) - processOrderRank(b),
+  ), [process])
   const running = entries.find((entry) => entry.status === 'running')
   const ended = !!session.state.ending
   const currentBranch = session.caseInstanceId
