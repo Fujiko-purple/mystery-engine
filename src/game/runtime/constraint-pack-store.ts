@@ -4,7 +4,7 @@ import {
   type SceneConstraintPack,
 } from '../domain/constraint-pack'
 import { listContentFiles, readContentFile, writeContentFile } from './content-client'
-import { loadActiveConstraintPackId } from './constraint-pack-settings'
+import { loadActiveConstraintPackId, notifyConstraintPackChanged } from './constraint-pack-settings'
 
 export const CONSTRAINT_PACK_KEY = 'mystery-scene-constraint-pack-v1'
 
@@ -56,5 +56,7 @@ export async function loadConstraintPackFromContent(packId?: string): Promise<Sc
 /** 把当前包写回 content/constraint-packs/default.json，供玩家直接编辑文件。 */
 export async function saveConstraintPackToContent(pack: SceneConstraintPack, id = 'default'): Promise<boolean> {
   const normalized = saveConstraintPack(pack)
-  return writeContentFile('constraint-packs', id, JSON.stringify(normalized, null, 2) + '\n')
+  const saved = await writeContentFile('constraint-packs', id, JSON.stringify(normalized, null, 2) + '\n')
+  if (saved) notifyConstraintPackChanged()
+  return saved
 }

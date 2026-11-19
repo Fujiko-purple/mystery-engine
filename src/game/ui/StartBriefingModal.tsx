@@ -46,7 +46,7 @@ const STAGES: StageDef[] = [
 const SOURCE_LABEL: Record<LlmRouteSource, string> = {
   stage: '阶段',
   role: '角色',
-  selection: '顶部',
+  selection: '全局',
   none: '未配置',
 }
 
@@ -139,7 +139,7 @@ function SectionTitle({ index, title, hint, action, tab }: {
       <div className="flex min-w-0 items-baseline gap-2">
         <span className="text-[11px] text-amber-300/70">{index}</span>
         <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
-        {hint && <span className="truncate text-[10px] text-slate-500">{hint}</span>}
+        {hint && <span className="hidden min-w-0 truncate text-[10px] text-slate-500 sm:inline">{hint}</span>}
       </div>
       <button
         type="button"
@@ -155,7 +155,7 @@ function SectionTitle({ index, title, hint, action, tab }: {
 function StageLine({ def, route }: { def: StageDef; route: LlmStageRoute }) {
   const dot = route.source === 'none' ? 'bg-red-400' : route.source === 'stage' ? 'bg-emerald-400' : 'bg-amber-300'
   return (
-    <div className="flex items-center gap-2 border-t border-slate-800/60 py-1.5 first:border-t-0 first:pt-0">
+    <div className="flex items-center gap-2 border-t border-slate-800/60 py-1 first:border-t-0 first:pt-0">
       <span className="w-[62px] shrink-0 text-[11px] text-slate-300">{def.label}</span>
       <span
         className={cx('min-w-0 flex-1 truncate text-[11px]', route.model ? 'text-slate-200' : 'text-red-300')}
@@ -197,18 +197,18 @@ function ModelColumns({ routes }: { routes: LlmStageRoute[] }) {
 
 function PromptGrid({ rows }: { rows: PromptRow[] }) {
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+    <div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
       {rows.map((row) => (
         <div
           key={row.id}
-          title={row.id + (row.hasContent ? '' : '（无 content 正文，使用内置默认）')}
+          title={row.id + ' · ' + row.version + (row.hasContent ? '' : '（无 content 正文，使用内置默认）')}
           className={cx(
-            'min-w-0 rounded-lg border px-2 py-1.5',
+            'flex min-w-0 items-center justify-between gap-1.5 rounded-lg border px-2 py-0.5',
             row.custom ? 'border-amber-400/40 bg-amber-400/5' : 'border-slate-800 bg-slate-950/60',
           )}
         >
-          <div className="truncate text-[10px] text-slate-500">{row.label}</div>
-          <div className={cx('truncate text-[11px] font-medium', row.custom ? 'text-amber-200' : 'text-slate-300')}>{row.version}</div>
+          <span className="shrink-0 text-[10px] text-slate-500">{row.label}</span>
+          <span className={cx('min-w-0 truncate text-[11px] font-medium', row.custom ? 'text-amber-200' : 'text-slate-300')}>{row.version}</span>
         </div>
       ))}
     </div>
@@ -303,12 +303,20 @@ export function StartBriefingModal({
   useEffect(() => {
     if (!open) return
     let cancelled = false
+    const applyPack = () => {
+      void readActivePack()
+        .then((next) => { if (!cancelled) setPack(next) })
+        .catch(() => { if (!cancelled) setPack({ pack: loadConstraintPack(), id: '', fromContent: false }) })
+    }
     setRoutes(readRoutes())
     setPack(null)
-    void readActivePack()
-      .then((next) => { if (!cancelled) setPack(next) })
-      .catch(() => { if (!cancelled) setPack({ pack: loadConstraintPack(), id: '', fromContent: false }) })
-    return () => { cancelled = true }
+    applyPack()
+    // 在设置里切包/保存包后，面板要立刻看到新包，而不是等下次打开。
+    window.addEventListener('constraint-pack-changed', applyPack)
+    return () => {
+      cancelled = true
+      window.removeEventListener('constraint-pack-changed', applyPack)
+    }
   }, [open])
 
   useEffect(() => {
@@ -355,29 +363,12 @@ export function StartBriefingModal({
 
   const modelContent = (
     <>
-      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
-        <span>{modelCount} 个模型</span>
-        <span className="text-slate-700">·</span>
-        <span>{stageBoundCount} 个阶段单独指定</span>
-        <span className="text-slate-700">·</span>
-        <span className={missingModels.length > 0 ? 'text-red-300' : 'text-emerald-300'}>{11 - missingModels.length}/11 可解析</span>
-      </div>
       <ModelColumns routes={routes} />
-      <p className="mt-2 text-[10px] text-slate-600">格式修复跟随「顶部」选择；可在模型路由页单独指定。按需阶段不是每局都会跑。</p>
+      <p className="mt-1.5 text-[10px] text-slate-600">格式修复跟随「全局」选择；可在模型路由页单独指定。按需阶段不是每局都会跑。</p>
     </>
   )
 
-  const promptContent = (
-    <>
-      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
-        <span>14 份</span>
-        <span className="text-slate-700">·</span>
-        <span className={customCount > 0 ? 'text-amber-200' : ''}>{customCount} 份自定义</span>
-      </div>
-      <PromptGrid rows={promptRows} />
-      <p className="mt-2 text-[10px] text-slate-600">琥珀金 = 非 default 版本；版本在设置 → 提示词里切换。</p>
-    </>
-  )
+  const promptContent = <PromptGrid rows={promptRows} />
 
   return (
     <ModalFrame
@@ -393,7 +384,7 @@ export function StartBriefingModal({
             <StatusPill tone={statusTone}>● {statusText}</StatusPill>
           </div>
           <h2 className="mt-1 text-lg font-semibold text-slate-100">立案核验</h2>
-          <p className="mt-1 text-[11px] leading-5 text-slate-500">确认本局的创作边界、提示词版本与模型配置后，抽取三份卷宗。这里只读，确认前不调用模型。</p>
+          <p className="mt-1 text-[11px] leading-5 text-slate-500">开局前核验本局的创作边界、各阶段模型与提示词版本。</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
@@ -412,7 +403,7 @@ export function StartBriefingModal({
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <section>
           <SectionTitle index="①" title="场景约束包" hint="决定这局的创作边界" action="去编辑约束包" tab="constraints" />
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-2.5">
             {!pack ? (
               <div className="space-y-1.5">
                 <div className="h-3 w-40 animate-pulse rounded bg-slate-800" />
@@ -421,17 +412,22 @@ export function StartBriefingModal({
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium text-slate-200">{pack.pack.name || '未命名约束包'}</span>
+                  <span
+                    className="text-sm font-medium text-slate-200"
+                    title={pack.fromContent ? 'content/constraint-packs/' + pack.id + '.json' : '本地副本：content 里没有可用包'}
+                  >
+                    {pack.pack.name || '未命名约束包'}
+                  </span>
                   <StatusPill tone={pack.pack.enabled ? 'green' : 'amber'}>{pack.pack.enabled ? '已启用' : '未启用'}</StatusPill>
-                  {pack.fromContent
-                    ? <span className="text-[10px] text-slate-600">content/constraint-packs/{pack.id}.json</span>
-                    : <span className="text-[10px] text-slate-600">本地副本（content 里没有可用包）</span>}
+                  {!pack.fromContent && <span className="text-[10px] text-slate-600">本地副本</span>}
                 </div>
-                <div className="mt-1.5 text-[11px] text-slate-400">{bucketSummary || '包内没有桶'}</div>
-                <div className="text-[11px] text-slate-500">排除项 {excludeCount} 项 · 历史避重：{historyText}</div>
-                {pack.pack.buckets.length > 0 && (
-                  <details className="mt-2">
-                    <summary className="cursor-pointer text-[11px] text-violet-300/80">展开词条预览</summary>
+                <div className="mt-1 text-[11px] text-slate-400">{bucketSummary || '包内没有桶'}</div>
+                {pack.pack.buckets.length > 0 ? (
+                  <details className="mt-1">
+                    <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                      <span>排除项 {excludeCount} 项 · 历史避重：{historyText}</span>
+                      <span className="text-violet-300/80">词条预览</span>
+                    </summary>
                     <div className="mt-1.5 space-y-1">
                       {pack.pack.buckets.map((bucket) => (
                         <div key={bucket.id} className="text-[10px] leading-5 text-slate-400">
@@ -446,15 +442,16 @@ export function StartBriefingModal({
                       )}
                     </div>
                   </details>
+                ) : (
+                  <div className="mt-1 text-[11px] text-slate-500">排除项 {excludeCount} 项 · 历史避重：{historyText}</div>
                 )}
-                <p className="mt-2 text-[10px] text-slate-600">A/B/C 三组在点击生成时采样；这里显示的是包本身。</p>
               </>
             )}
           </div>
         </section>
 
-        <section className="mt-4">
-          <SectionTitle index="②" title="模型路由" hint="11 个阶段" action="去配模型路由" tab="routing" />
+        <section className="mt-3">
+          <SectionTitle index="②" title="模型路由" hint={modelCount + ' 个模型 · ' + stageBoundCount + ' 个阶段指定 · ' + (11 - missingModels.length) + '/11 就绪'} action="去配模型路由" tab="routing" />
           <div className="hidden rounded-xl border border-slate-800 bg-slate-950/60 p-3 md:block">{modelContent}</div>
           <details className="rounded-xl border border-slate-800 bg-slate-950/60 md:hidden">
             <summary className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-[11px] text-slate-300">
@@ -465,8 +462,8 @@ export function StartBriefingModal({
           </details>
         </section>
 
-        <section className="mt-4">
-          <SectionTitle index="③" title="提示词版本" hint={'14 份 · ' + customCount + ' 份自定义'} action="管理提示词版本" tab="prompts" />
+        <section className="mt-3">
+          <SectionTitle index="③" title="提示词版本" hint={'14 份 · ' + customCount + ' 份自定义 · 琥珀金 = 自定义'} action="管理提示词版本" tab="prompts" />
           <div className="hidden rounded-xl border border-slate-800 bg-slate-950/60 p-3 md:block">{promptContent}</div>
           <details className="rounded-xl border border-slate-800 bg-slate-950/60 md:hidden">
             <summary className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-[11px] text-slate-300">
@@ -478,7 +475,7 @@ export function StartBriefingModal({
         </section>
       </div>
 
-      <div className="shrink-0 border-t border-slate-800 bg-slate-900/95 px-5 py-3">
+      <div className="shrink-0 border-t border-slate-800 bg-slate-900/95 px-5 py-2.5">
         {warnings.length > 0 && (
           <ul className="mb-2.5 space-y-1">
             {warnings.map((warning) => (
@@ -495,7 +492,7 @@ export function StartBriefingModal({
           </ul>
         )}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-[10px] leading-4 text-slate-600">确认后才会调用一次场景模型并抽取三份候选；本面板不发请求、不改配置。</p>
+          <p className="text-[10px] leading-4 text-slate-600">只读核验，不发请求；确认后开始抽取三份卷宗。</p>
           <div className="flex gap-2">
             <button
               type="button"
