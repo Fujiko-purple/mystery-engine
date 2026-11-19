@@ -371,14 +371,6 @@ html[data-theme='light'] .tag-regenerate-icon {
 @keyframes process-node-spin {
   to { transform: rotate(360deg); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .process-node-spin::before {
-    animation: none;
-    border-top-color: currentColor;
-    opacity: 0.5;
-  }
-}
-
 /* 琥珀按钮上的对比文字：暗色用深字，日间用白字 */
 .on-amber {
   color: #0f172a;

@@ -38,6 +38,7 @@ import type { TurnCheckpoint } from './domain/checkpoint'
 import type { GameCallbacks } from './runtime/game-controller'
 import type { JournalCall } from './governance/journal'
 import { getJournalStorageError, saveGameJournal } from './runtime/journal-store'
+import { clearPendingTurn, loadPendingTurn, savePendingTurn } from './runtime/pending-turn-store'
 import { extractStringField } from './runtime/stream-extract'
 import { createAiOperation, type AiOperation } from './runtime/ai-operation'
 import { FormatRepairNeededError, type FailureOption, type FormatIssue } from './engine/format-repair'
@@ -333,6 +334,20 @@ export const useGameStore = create<StoreState>((set, get) => {
   /** 当前进行中的 AI 请求；只存在于内存，不进快照/持久化。 */
   let activeAbort: AbortController | null = null
 
+  /** 刷新后恢复「已停止/失败」的玩家消息；状态 running 说明页面在生成中被刷新，按已停止处理。 */
+  function restorePendingTurn(session: GameSession): PendingAction | null {
+    const stored = loadPendingTurn(session.caseInstanceId, session.branchId)
+    if (!stored) return null
+    const status = stored.status === 'running' ? 'stopped' as const : stored.status
+    return {
+      text: stored.text,
+      startedAt: stored.startedAt,
+      status,
+      error: stored.error ?? (stored.status === 'running' ? '页面刷新，生成已中断' : undefined),
+      retry: () => get().act(stored.text),
+    }
+  }
+
   /** 统一异步包装：busy/错误/流式状态，失败保留 controller 已回滚的状态。 */
   async function run(
     fn: (session: GameSession, callbacks: GameCallbacks) => Promise<unknown>,
@@ -358,6 +373,16 @@ export const useGameStore = create<StoreState>((set, get) => {
       process: state.process.map((entry) => entry.status === 'running' ? { ...entry, status: 'failed' as const, endedAt: Date.now() } : entry),
     }))
     const session = get().session
+    if (options?.pendingTurn) {
+      savePendingTurn(session.caseInstanceId, session.branchId, {
+        text: options.pendingTurn.text,
+        startedAt: options.pendingTurn.startedAt,
+        status: 'running',
+      })
+    } else {
+      // 开始别的 AI 操作时，上一轮未提交的取消消息不再保留。
+      clearPendingTurn(session.caseInstanceId, session.branchId)
+    }
     const abort = new AbortController()
     activeAbort = abort
     const callbacks: GameCallbacks = {
@@ -506,6 +531,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       await fn(session, callbacks)
       const journalError = persistJournal(session)
       const storageError = session.store.lastStorageError ?? journalError
+      clearPendingTurn(session.caseInstanceId, session.branchId)
       set({ ...safeSnapshot(session), busy: false, error: storageError, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' })
     } catch (error) {
       const journalError = persistJournal(session)
@@ -556,6 +582,15 @@ export const useGameStore = create<StoreState>((set, get) => {
           }
         },
       } : null
+      const currentPending = get().pendingTurn
+      if (currentPending) {
+        savePendingTurn(session.caseInstanceId, session.branchId, {
+          text: currentPending.text,
+          startedAt: currentPending.startedAt,
+          status: canceled ? 'stopped' : 'failed',
+          error: message,
+        })
+      }
       set((state) => {
         const process = [...state.process]
         // 失败可能发生在「模型调用已成功、程序校验才发现不合法」的阶段。
@@ -642,7 +677,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       try {
         const restored = resumeLatestCase(current)
         if (!restored) return false
-        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null, notice: null })
+        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null, notice: null, pendingTurn: restorePendingTurn(restored) })
         return true
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -655,7 +690,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       try {
         if (branchId) current.store.switchBranch(caseInstanceId, branchId)
         const restored = resumeCase(current, caseInstanceId, branchId)
-        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null, notice: null })
+        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null, notice: null, pendingTurn: restorePendingTurn(restored) })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -936,7 +971,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       try {
         const switched = switchGameBranch(session, branchId)
-        set({ ...snapshot(switched), process: processFromJournal(switched.journal), lastOperation: null, error: null })
+        set({ ...snapshot(switched), process: processFromJournal(switched.journal), lastOperation: null, error: null, pendingTurn: restorePendingTurn(switched) })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
