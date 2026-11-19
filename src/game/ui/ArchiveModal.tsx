@@ -73,12 +73,19 @@ export function ArchiveModal({ open, onClose, onTimeline }: { open: boolean; onC
             const expanded = expandedCase === item.caseInstanceId
             return (
               <li key={item.caseInstanceId} className="rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div><div className="text-sm text-slate-200">{item.caseName}</div><div className="mt-0.5 text-[10px] text-slate-500">{item.caseType} · {new Date(item.createdAt).toLocaleString('zh-CN')} · {branches.length} 条分支</div></div>
-                  <div className="flex items-center gap-1.5">
-                    <button type="button" onClick={() => setExpandedCase(expanded ? null : item.caseInstanceId)} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">{expanded ? '收起分支' : '查看分支'}</button>
+                <button
+                  type="button"
+                  onClick={() => setExpandedCase(expanded ? null : item.caseInstanceId)}
+                  aria-expanded={expanded}
+                  title={expanded ? '收起分支' : '展开分支'}
+                  className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg px-1 py-0.5 text-left transition hover:bg-slate-900/50"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm text-slate-200">{item.caseName}</div>
+                    <div className="mt-0.5 text-[10px] text-slate-500">{item.caseType} · {new Date(item.createdAt).toLocaleString('zh-CN')} · {branches.length} 条分支</div>
                   </div>
-                </div>
+                  <span className="shrink-0 text-[10px] text-slate-500">{expanded ? '▴ 收起' : '▾ 查看分支'}</span>
+                </button>
                 {expanded && (
                   <div className="mt-2 space-y-1.5 border-t border-slate-800/70 pt-2">
                     {branches.map((branch) => {
