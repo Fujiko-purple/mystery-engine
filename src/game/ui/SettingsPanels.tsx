@@ -881,21 +881,23 @@ interface FlowEdgeDef {
   tone?: FlowTone | 'amber' | 'violet' | 'emerald'
   /** 显式路径：用于回环与绕开节点的长边。 */
   d?: string
+  /** 折线拐点：自动生成圆角正交路径，优先于 d。 */
+  points?: Array<[number, number]>
 }
 
 const FLOW_NODES: FlowNodeDef[] = [
-  { id: 'scene_generate', label: '场景生成', desc: '生成 3 份卷宗候选', phase: 'lobby', tone: 'setup', x: 40, y: 40, w: 190, h: 104 },
-  { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件与场景', phase: 'scene-select', tone: 'setup', x: 300, y: 40, w: 190, h: 104 },
-  { id: 'difficulty_select', label: '选择难度', desc: '决定风险带与生成取向', phase: 'difficulty-select', tone: 'setup', x: 560, y: 40, w: 190, h: 104 },
-  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', tone: 'truth', x: 820, y: 40, w: 190, h: 104 },
-  { id: 'truth_review', label: '真相审查', desc: '独立审查八条契约', phase: 'difficulty-select', tone: 'truth', x: 1080, y: 40, w: 190, h: 104 },
-  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', tone: 'play', x: 1340, y: 40, w: 190, h: 104 },
-  { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', tone: 'truth', x: 1080, y: 200, w: 190, h: 104 },
-  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', tone: 'play', x: 1340, y: 200, w: 190, h: 104 },
-  { id: 'state_sync', label: '状态补全', desc: '漏填字段补 JSON；格式错也走修复；不改正文', phase: 'playing', tone: 'side', x: 1080, y: 380, w: 190, h: 104 },
-  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing', tone: 'side', x: 1080, y: 560, w: 190, h: 104 },
-  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', tone: 'end', x: 1340, y: 560, w: 190, h: 104 },
-  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended', tone: 'end', x: 1340, y: 740, w: 190, h: 104 },
+  { id: 'scene_generate', label: '场景生成', desc: '生成 3 份卷宗候选', phase: 'lobby', tone: 'setup', x: 320, y: 20, w: 260, h: 80 },
+  { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件与场景', phase: 'scene-select', tone: 'setup', x: 320, y: 122, w: 260, h: 80 },
+  { id: 'difficulty_select', label: '选择难度', desc: '决定风险带与生成取向', phase: 'difficulty-select', tone: 'setup', x: 320, y: 224, w: 260, h: 80 },
+  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', tone: 'truth', x: 320, y: 326, w: 260, h: 80 },
+  { id: 'truth_review', label: '真相审查', desc: '独立审查八条契约', phase: 'difficulty-select', tone: 'truth', x: 320, y: 428, w: 260, h: 80 },
+  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', tone: 'play', x: 320, y: 610, w: 260, h: 80 },
+  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', tone: 'play', x: 320, y: 712, w: 260, h: 80 },
+  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', tone: 'end', x: 320, y: 814, w: 260, h: 80 },
+  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended', tone: 'end', x: 320, y: 916, w: 260, h: 80 },
+  { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', tone: 'truth', x: 720, y: 428, w: 260, h: 80 },
+  { id: 'state_sync', label: '状态补全', desc: '漏填字段补 JSON；格式错也走修复', phase: 'playing', tone: 'side', x: 720, y: 712, w: 260, h: 80 },
+  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing', tone: 'side', x: 720, y: 814, w: 260, h: 80 },
 ]
 
 const FLOW_EDGES: FlowEdgeDef[] = [
@@ -903,21 +905,19 @@ const FLOW_EDGES: FlowEdgeDef[] = [
   { from: 'scene_select', to: 'difficulty_select', tone: 'setup' },
   { from: 'difficulty_select', to: 'truth_generate', tone: 'setup' },
   { from: 'truth_generate', to: 'truth_review', tone: 'truth' },
-  { from: 'truth_review', to: 'opening', label: 'PASS', labelX: 1305, labelY: 80, tone: 'emerald' },
-  { from: 'truth_review', to: 'truth_revise', label: 'FAIL', labelX: 1175, labelY: 172, tone: 'amber' },
-  { from: 'truth_revise', to: 'truth_review', d: 'M 1080 252 L 1040 252 L 1040 92 L 1080 92', label: '修正后重审', labelX: 1010, labelY: 170, dashed: true, tone: 'violet' },
+  { from: 'truth_review', to: 'opening', label: 'PASS', labelX: 450, labelY: 559, tone: 'emerald' },
+  { from: 'truth_review', to: 'truth_revise', label: 'FAIL', labelX: 650, labelY: 456, tone: 'amber' },
+  { from: 'truth_revise', to: 'truth_review', points: [[850, 428], [850, 414], [540, 414], [540, 428]], label: '修正后重审', labelX: 690, labelY: 414, dashed: true, tone: 'violet' },
   { from: 'opening', to: 'turn', tone: 'play' },
-  { from: 'turn', to: 'state_sync', d: 'M 1340 252 C 1300 252, 1300 432, 1270 432', label: '漏字段时', labelX: 1305, labelY: 330, dashed: true, tone: 'amber' },
-  { from: 'turn', to: 'reasoning', d: 'M 1340 280 C 1300 280, 1300 612, 1270 612', label: '随时复盘', labelX: 1305, labelY: 540, dashed: true, tone: 'amber' },
-  { from: 'state_sync', to: 'turn', d: 'M 1270 432 L 1325 432 L 1325 304 L 1340 304', dashed: true, tone: 'violet' },
-  { from: 'reasoning', to: 'turn', d: 'M 1270 612 L 1320 612 L 1320 304 L 1340 304', dashed: true, tone: 'violet' },
-  { from: 'turn', to: 'accuse', d: 'M 1530 252 L 1570 252 L 1570 612 L 1530 612', label: '发起终局', labelX: 1552, labelY: 430, tone: 'play' },
+  { from: 'turn', to: 'state_sync', label: '漏字段时', labelX: 650, labelY: 740, dashed: true, tone: 'amber' },
+  { from: 'turn', to: 'reasoning', points: [[580, 772], [660, 772], [660, 854], [720, 854]], label: '随时复盘', labelX: 660, labelY: 803, dashed: true, tone: 'amber' },
+  { from: 'turn', to: 'accuse', tone: 'play' },
   { from: 'accuse', to: 'epilogue', tone: 'end' },
-  { from: 'turn', to: 'epilogue', d: 'M 1530 252 L 1592 252 L 1592 792 L 1530 792', label: 'risk 触顶', labelX: 1558, labelY: 700, dashed: true, tone: 'amber' },
+  { from: 'turn', to: 'epilogue', points: [[320, 772], [280, 772], [280, 956], [320, 956]], label: 'risk 触顶', labelX: 280, labelY: 864, dashed: true, tone: 'amber' },
 ]
 
-const FLOW_WIDTH = 1600
-const FLOW_HEIGHT = 900
+const FLOW_WIDTH = 1020
+const FLOW_HEIGHT = 1000
 
 const FLOW_EDGE_COLOR: Record<string, string> = {
   setup: 'rgba(148,163,184,0.55)',
@@ -940,6 +940,34 @@ const FLOW_NODE_STYLE: Record<FlowTone, string> = {
 
 function nodeById(id: string): FlowNodeDef | null {
   return FLOW_NODES.find((node) => node.id === id) ?? null
+}
+
+/** 圆角正交折线：用于回环和侧向分支，避免贝塞尔曲线互相穿插。 */
+function roundedPolyline(points: Array<[number, number]>, radius = 10): string {
+  if (points.length < 2) return ''
+  const parts: string[] = ['M ' + points[0][0] + ' ' + points[0][1]]
+  for (let i = 1; i < points.length - 1; i++) {
+    const [x0, y0] = points[i - 1]
+    const [x1, y1] = points[i]
+    const [x2, y2] = points[i + 1]
+    const d1 = Math.hypot(x1 - x0, y1 - y0)
+    const d2 = Math.hypot(x2 - x1, y2 - y1)
+    if (d1 === 0 || d2 === 0) continue
+    const r = Math.min(radius, d1 / 2, d2 / 2)
+    const u1x = (x1 - x0) / d1
+    const u1y = (y1 - y0) / d1
+    const u2x = (x2 - x1) / d2
+    const u2y = (y2 - y1) / d2
+    const p1x = x1 - u1x * r
+    const p1y = y1 - u1y * r
+    const p2x = x1 + u2x * r
+    const p2y = y1 + u2y * r
+    parts.push('L ' + p1x + ' ' + p1y)
+    parts.push('Q ' + x1 + ' ' + y1 + ' ' + p2x + ' ' + p2y)
+  }
+  const last = points[points.length - 1]
+  parts.push('L ' + last[0] + ' ' + last[1])
+  return parts.join(' ')
 }
 
 function edgePath(from: FlowNodeDef, to: FlowNodeDef): string {
@@ -1286,21 +1314,23 @@ function FormatRepairView() {
             <path d={'M ' + REPAIR_BUS_X + ' 396 L 320 396'} fill="none" stroke={REPAIR_TONE_COLOR.cyan} strokeWidth="1.4" markerEnd="url(#repair-arrow-cyan)" />
             {REPAIR_EDGES.map((edge, index) => {
               const tone = edge.tone ?? 'slate'
-              const labelWidth = (edge.label?.length ?? 0) * 10 + 14
+              const color = REPAIR_TONE_COLOR[tone]
+              const labelWidth = (edge.label?.length ?? 0) * 11 + 26
               return (
                 <g key={edge.from + '-' + edge.to + '-' + index}>
                   <path
                     d={repairEdgePath(edge)}
                     fill="none"
-                    stroke={REPAIR_TONE_COLOR[tone]}
-                    strokeWidth="1.4"
+                    stroke={color}
+                    strokeWidth="1.5"
                     strokeDasharray={edge.dashed ? '6 5' : undefined}
                     markerEnd={'url(#repair-arrow-' + tone + ')'}
                   />
                   {edge.label && edge.labelX !== undefined && edge.labelY !== undefined && (
                     <g>
-                      <rect x={edge.labelX - labelWidth / 2} y={edge.labelY - 11} width={labelWidth} height={16} rx="4" fill="rgba(2,6,23,0.94)" />
-                      <text x={edge.labelX} y={edge.labelY} fill="rgba(203,213,225,0.78)" fontSize="10" textAnchor="middle">{edge.label}</text>
+                      <rect x={edge.labelX - labelWidth / 2} y={edge.labelY - 10} width={labelWidth} height={20} rx="10" fill="rgba(2,6,23,0.97)" stroke={color} strokeOpacity="0.3" strokeWidth="0.8" />
+                      <circle cx={edge.labelX - labelWidth / 2 + 10} cy={edge.labelY} r="2.5" fill={color} />
+                      <text x={edge.labelX - labelWidth / 2 + 18} y={edge.labelY + 3.5} fill="rgba(226,232,240,0.92)" fontSize="10.5" textAnchor="start">{edge.label}</text>
                     </g>
                   )}
                 </g>
@@ -1549,22 +1579,32 @@ export function SettingsFlow() {
           <h2 className="inline-flex items-center gap-2 text-base font-semibold text-slate-200"><Icon name="network" size={17} className="text-violet-300" />流程拓扑</h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">拖动空白处平移，滚轮缩放，点击节点在节点旁打开详情卡片。只读拓扑；提示词和模型改动会同步到提示词版本 / 模型路由。</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <FlowModeToggle value={flowView} onChange={setFlowView} />
-          <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1">
+        <FlowModeToggle value={flowView} onChange={setFlowView} />
+      </div>
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+          当前阶段：<span className="text-amber-200">{phase}</span> · 拖动空白处上下平移；点击节点打开旁边的详情卡片。
+        </div>
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1">
             <button type="button" onClick={() => setZoom(clampZoom(scale - 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">−</button>
             <span className="w-10 text-center text-[10px] tabular-nums text-slate-500">{Math.round(scale * 100)}%</span>
             <button type="button" onClick={() => setZoom(clampZoom(scale + 0.1))} className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800">＋</button>
             <button type="button" onClick={resetView} className="rounded px-2 py-1 text-[10px] text-slate-500 hover:bg-slate-800">重置</button>
+            <button
+              type="button"
+              onClick={() => {
+                const width = viewportRef.current?.clientWidth ?? 960
+                const next = Math.max(0.4, Math.min((width - 24) / FLOW_WIDTH, (620 - 24) / FLOW_HEIGHT, 1))
+                setZoom(next)
+                setPan({ x: Math.max(0, Math.round(width / 2 - 650 * next)), y: 0 })
+              }}
+              className="rounded px-2 py-1 text-[10px] text-slate-500 hover:bg-slate-800"
+            >适应</button>
           </div>
-        </div>
-      </div>
-      <div className="mb-1 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
-        当前阶段：<span className="text-amber-200">{phase}</span> · 拖动空白处平移；点击节点打开旁边的详情卡片。
       </div>
       <div
         ref={viewportRef}
-        className="relative h-[540px] select-none overflow-hidden overscroll-contain rounded-xl border border-slate-800 bg-[radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.14)_1px,transparent_0)] [background-size:24px_24px] active:cursor-grabbing"
+        className="relative h-[620px] select-none overflow-hidden overscroll-contain rounded-xl border border-slate-800 bg-[radial-gradient(circle_at_1px_1px,rgba(148,163,184,0.14)_1px,transparent_0)] [background-size:24px_24px] active:cursor-grabbing"
         style={{ touchAction: 'none' }}
         onPointerDown={(event) => {
           if (event.button !== 0) return
@@ -1603,23 +1643,25 @@ export function SettingsFlow() {
               const to = nodeById(edge.to)
               if (!from || !to) return null
               const tone = edge.tone ?? 'setup'
+              const color = FLOW_EDGE_COLOR[tone] ?? FLOW_EDGE_COLOR.setup
               const lx = edge.labelX ?? (from.x + from.w + to.x) / 2
               const ly = edge.labelY ?? (from.y + from.h / 2 + to.y + to.h / 2) / 2 - 6
-              const labelWidth = (edge.label?.length ?? 0) * 12 + 14
+              const labelWidth = (edge.label?.length ?? 0) * 11 + 26
               return (
                 <g key={edge.from + '-' + edge.to + '-' + index}>
                   <path
-                    d={edge.d ?? edgePath(from, to)}
+                    d={edge.points ? roundedPolyline(edge.points) : edge.d ?? edgePath(from, to)}
                     fill="none"
-                    stroke={FLOW_EDGE_COLOR[tone] ?? FLOW_EDGE_COLOR.setup}
-                    strokeWidth="1.4"
+                    stroke={color}
+                    strokeWidth="1.5"
                     strokeDasharray={edge.dashed ? '6 5' : undefined}
                     markerEnd={'url(#flow-arrow-' + tone + ')'}
                   />
                   {edge.label && (
                     <g>
-                      <rect x={lx - labelWidth / 2} y={ly - 11} width={labelWidth} height={16} rx="4" fill="rgba(2,6,23,0.94)" />
-                      <text x={lx} y={ly} fill="rgba(203,213,225,0.8)" fontSize="10" textAnchor="middle">{edge.label}</text>
+                      <rect x={lx - labelWidth / 2} y={ly - 10} width={labelWidth} height={20} rx="10" fill="rgba(2,6,23,0.97)" stroke={color} strokeOpacity="0.3" strokeWidth="0.8" />
+                      <circle cx={lx - labelWidth / 2 + 10} cy={ly} r="2.5" fill={color} />
+                      <text x={lx - labelWidth / 2 + 18} y={ly + 3.5} fill="rgba(226,232,240,0.92)" fontSize="10.5" textAnchor="start">{edge.label}</text>
                     </g>
                   )}
                 </g>
@@ -1658,7 +1700,7 @@ export function SettingsFlow() {
           <div
             data-flow-card
             className="absolute z-30 select-text overflow-y-auto rounded-xl border border-violet-400/40 bg-slate-950/98 p-3 shadow-2xl"
-            style={{ left: cardLeft, top: cardTop, width: cardWidth, maxHeight: Math.max(180, 540 - cardTop - 12) }}
+            style={{ left: cardLeft, top: cardTop, width: cardWidth, maxHeight: Math.max(180, 620 - cardTop - 12) }}
             onPointerDown={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2">
