@@ -554,6 +554,8 @@ export function SettingsPrompts() {
     setVersions(files)
     const active = (await readPromptActive(promptId)) || 'default'
     setActiveVersion(active)
+    // 侧栏徽标与当前版本必须同步：改名 / 删除当前版本后不能等刷新才更新。
+    setActiveMap((previous) => ({ ...previous, [promptId]: active }))
     const text = await readPromptVersion(promptId, active)
     const fallback = getContentPromptDefault(promptId) ?? prompt.defaultText
     setDraft(text ?? fallback)
