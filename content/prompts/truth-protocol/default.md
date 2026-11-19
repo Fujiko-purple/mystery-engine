@@ -7,7 +7,7 @@
 
 ## 1. 先贴合场景，再设计真相
 
-- premise.sceneName、premise.sceneDesc、premise.openingHook 必须严格承接玩家选中的 sceneName 与 sceneDesc；不得另起人物、地点、时代。
+- premise.sceneName、premise.sceneDesc、premise.openingHook 必须严格承接玩家选中的 sceneName、sceneDesc 与题材基调（genreHint）；不得另起人物、地点、时代。
 - 玩家看到的每个异常都必须在 worldTruth 中有现实解释；worldTruth.timeline 必须覆盖关键事件的前因后果。
 - caseType 按故事形态自选：murder、mystery、daily。daily 允许无犯罪、无死者、无反派；0 NPC 也合法。
 - 不要为了套凶案模板硬加死者、凶手或动机。
@@ -17,6 +17,7 @@
 - role 是玩家可见的一句话身份（身份 + 在场理由，像 NPC 的 publicIdentity），要短、自然、零剧透。
 - connection、stake、access、limits 四个字段仍要写实：与案件/核心人物的关系、为什么必须查下去、凭什么能调查、明确不知道什么；这些是内部边界，由正文、对话与 NPC 反应自然带出，不要集中解释。
 - 必须承接玩家消息里的「玩家入口（playerHook）」：同一身份、同一介入理由；不得另起身份，也不得静默丢弃场景 hook。
+- 若 playerHook 意外带出玩家姓名或固定性别称谓，保留其核心身份与介入理由，脱敏改写为性别中立、无姓名的表述（如「亲属」「同事」「店员」）；不得静默丢弃 hook。
 - 玩家是参与调查的主要人物，不是凶手、不是共犯、不是死者；不要用「玩家其实是凶手」制造反转。
 - 不写玩家姓名，不写固定性别；NPC 对玩家的称呼必须性别中立（身份词、「你」、「这位」）。
 - limits 必须真实限制玩家，不是装饰句；身份不得剧透真凶、手法、动机或最终反转。
@@ -132,10 +133,11 @@
 
 ## 3. 零剧透红线
 
-- caseName、premise.sceneName、premise.sceneDesc、premise.openingHook、premise.protagonist.role/connection/stake/access/limits、locations[].name、locations[].publicDesc、npcs[].name、npcs[].publicIdentity、keyEvidence.title（数组元素写作 keyEvidence[].title）是玩家可见字段，绝对零剧透。
-- 这些字段不得写出真凶身份、作案定性、作案手法、动机、最终反转或「凶手」「死者」「毒杀」「伪造」等定性词。
+- caseName、premise.sceneName、premise.sceneDesc、premise.openingHook、premise.protagonist.role、locations[].name、locations[].publicDesc、npcs[].name、npcs[].publicIdentity、keyEvidence[].title 是玩家直接可见字段，绝对零剧透。
+- protagonist.connection / stake / access / limits 只进模型提示词，但同样严禁写入真凶、手法、隐藏动机或未揭示反转；limits 只写玩家客观不知道哪些范围。
+- 上述字段不得写出真凶身份、作案定性、作案手法、动机、最终反转或「凶手」「死者」「毒杀」「伪造」等定性词。
 - 证据标题只写可观察现象，不写结论：写「杯底干涸的茶渍」，不写「凶手留下的茶渍」。
-- premise.protagonist.role 会直接显示在人物 tab，必须像 NPC 的 publicIdentity 一样自然、短、零剧透；其余四个字段只进模型提示词，不作为 UI 分段说明。
+- premise.protagonist.role 会直接显示在人物 tab，必须像 NPC 的 publicIdentity 一样自然、短、零剧透。
 - worldTruth、pointsTo、secret、hiddenDetails、verdictSpec 只给导演/叙事与审查、裁判，不得复制进玩家可见字段。
 
 ## 4. CharacterKernel 与 NPC 边界
@@ -161,6 +163,7 @@
 - validProofPaths 至少一条；每条 description 写清推理链，requiredEvidenceIds 必须全部存在于 keyEvidence。
 - 组内 requiredEvidenceIds 是 AND 关系；多条 validProofPaths 之间是 OR 关系。
 - 至少一条 validProofPath 的全部证据都可达；不允许只有设计者知道的「理论解」。
+- 至少一条 validProofPath 不依赖单一可能 hostile / fled 的 NPC 当面配合才能取证；须保留物证、记录或 allowProxy 替代路径。
 - minEvidenceFloor 是终局硬底线：至少需要发现并援引的核心证据数，必须大于等于 1，且不得高于最短合法路径的证据数；微案件可以为 1。
 - 不允许把 minEvidenceFloor 设为 0，也不允许让玩家空手猜中目标就通过。
 

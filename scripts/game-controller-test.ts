@@ -153,7 +153,7 @@ check('PlayerView 有案件名', view0.caseName === '雨夜旧书店')
 check('PlayerView 无 secret', !JSON.stringify(view0).includes('登记写错行'))
 check('PlayerView 有 risk', view0.risk === 0 && view0.maxRisk === 3)
 check('PlayerView 带玩家身份', view0.premise.protagonist?.role === '受托整理旧书的临时店员')
-check('PlayerView 身份含知识边界', view0.premise.protagonist?.limits === '你不知道最近一周谁值过夜班')
+check('PlayerView 身份只含 role', Object.keys(view0.premise.protagonist ?? {}).join(',') === 'role')
 
 const turnState = await act(session, '检查柜台下的借书登记')
 check('回合进入 turnCount=1', turnState.turnCount === 1)

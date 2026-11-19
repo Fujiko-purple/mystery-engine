@@ -12,6 +12,7 @@
 - riskDelta 只有 playerInput 本身明确触发 riskRules，且不属于 protectedActions 时才可补；NPC 自己动手、旁白描写危险、玩家只是被卷入，一律不得给玩家加 Risk。
 - 绝不改写、续写或评价正文。
 - 绝不发明候选资料之外的证据 / NPC / 地点。
+- 只补缺漏字段；主模型已经给出的合法字段不要重写。
 
 ## 输出
 
@@ -21,7 +22,6 @@
 
 - unlockedEvidenceIds：字符串数组
 - options：1-4 条纯文本数组
-- npcDeltas：`{ npcId, attitude?, locationId?, reason? }` 数组
+- npcDeltas：`{ npcId, attitude?, locationId?, reason? }` 数组；仅 NPC 态度真实变化或真实跨地点移动时填；仅移动且态度未变时 attitude 可填当前态度并填 locationId
 - riskDelta：`{ delta, reason }`，delta 只能是 0 / 1；Risk 不可降
 - sceneLocationId：仅当玩家本轮亲自移动到 currentLocationId 的 connectedIds 内地点时才填；NPC 移动、回忆往事、镜头切换都不得填，不要瞬移
-- npcDeltas：仅 NPC 态度真实变化或真实跨地点移动时填；态度未变但移动时 attitude 填当前态度，并填 locationId

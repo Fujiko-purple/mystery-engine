@@ -986,8 +986,9 @@ function mergeSyncPatch(
   const next = { ...args }
   if (patch) {
     const existingEvidence = Array.isArray(next.unlockedEvidenceIds) ? next.unlockedEvidenceIds.map(String) : []
-    // 主模型已提交过字段时只补空字段，不覆盖它已经做出的判断。
-    if (patch.unlockedEvidenceIds.length && (!hasSubmitTurn || existingEvidence.length === 0)) {
+    // 证据 ID 做并集：主模型可能填了 ev-1 却漏了正文里的 ev-2；补丁的 ev-2 不能因为
+    // 已有任意 ID 就被丢掉。合并后仍会走 isEvidenceUnlockable 的 accessPath gate。
+    if (patch.unlockedEvidenceIds.length) {
       next.unlockedEvidenceIds = [...new Set([...existingEvidence, ...patch.unlockedEvidenceIds])]
     }
     if (patch.options.length && (!Array.isArray(next.options) || next.options.length === 0)) next.options = patch.options

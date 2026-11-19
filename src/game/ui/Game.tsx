@@ -6,8 +6,7 @@ import { renderAiText } from '../../ui/renderText'
 import { ElapsedTime } from './ElapsedTime'
 import { LoadingSpinner } from './LoadingSpinner'
 import { ConfirmDialog } from './ConfirmDialog'
-import type { Protagonist } from '../domain/blueprint'
-import type { PlayerView } from '../domain/views'
+import type { PlayerProtagonistView, PlayerView } from '../domain/views'
 
 /** 故事流用叙事化称谓（序章/调查/终章）；档案与时间线共用 step-display 的步骤名。 */
 const STEP_LABEL: Record<string, string> = {
@@ -123,7 +122,7 @@ function MissingIdentity() {
   )
 }
 
-function PlayerIdentityCard({ protagonist }: { protagonist?: Protagonist }) {
+function PlayerIdentityCard({ protagonist }: { protagonist?: PlayerProtagonistView }) {
   const role = (protagonist?.role ?? '').trim()
   if (!role) return <MissingIdentity />
   return (

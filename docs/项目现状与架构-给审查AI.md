@@ -243,7 +243,7 @@ src/game/
 
 | 层 | 给谁 | 包含 | 绝不包含 |
 |---|---|---|---|
-| L0 PlayerView | 玩家 UI | premise（含 protagonist；UI 只展示 role）、uiTerminology、已去地点、公开 NPC、态度、已发现证据、notes、suspicions、links、risk/maxRisk、options、mindPalace、ending | worldTruth、未解锁证据、secret、pressureRule、hiddenDetails、verdictSpec、isRedHerring |
+| L0 PlayerView | 玩家 UI | premise（protagonist 仅含 role；完整身份只在蓝图/L1）、uiTerminology、已去地点、公开 NPC、态度、已发现证据、notes、suspicions、links、risk/maxRisk、options、mindPalace、ending | worldTruth、未解锁证据、secret、pressureRule、hiddenDetails、verdictSpec、isRedHerring |
 | L1 NarratorStaticView | 叙事 AI | premise（含 protagonist 五字段）、worldTruth、locations（含 hiddenDetails）、NPC 完整 CharacterKernel、全部证据与 accessPaths、riskRules | verdictSpec、tropeFingerprint、Reviewer 意见、历史 options、tool JSON |
 | L1 NarratorTurnView | 叙事 AI 当前盘面 | 当前地点、risk、NPC 实时态度、已发现证据 ID+标题、未解疑点 | options、secret、未解锁证据、判据 |
 | L2 审查输入 | 独立审查官 | truth-review 文件 + 原始蓝图 JSON（含 verdictSpec/protagonist）+ playerHook | 玩家闲聊正文 |
@@ -251,7 +251,7 @@ src/game/
 
 投影是逐字段显式构造，不 spread 源对象。
 
-玩家身份的内外分层：`protagonist.role` 是玩家可见的一行身份；`connection/stake/access/limits` 只进入 L1/审查提示词，由正文与对话自然带出，不在 UI 展开成分段说明。旧蓝图没有 `protagonist` 时 UI 显示「本案未记录玩家身份」，不补写。
+玩家身份的内外分层：`PlayerView` 只投影 `protagonist.role`；`connection/stake/access/limits` 只进入 L1/审查提示词，由正文与对话自然带出，不在 UI 展开成分段说明。旧蓝图没有 `protagonist` 时 UI 显示「本案未记录玩家身份」，不补写。
 
 ### 4.4 Transcript / checkpoint
 
@@ -681,7 +681,7 @@ content/constraint-packs/
 
 ### 12.2 提示词风险
 
-1. **truth-protocol 长度约 6580 字符，当前不压缩、不拆分。** 它不是上下文窗口问题；当前真实模型一次生成 + 一次审查即可通过，没有出现需要靠删规则解决的字段漏填。只有出现具体字段错误时定点修，不做整体瘦身。
+1. **truth-protocol 长度约 6796 字符，当前不压缩、不拆分。** 它不是上下文窗口问题；当前真实模型一次生成 + 一次审查即可通过，没有出现需要靠删规则解决的字段漏填。只有出现具体字段错误时定点修，不做整体瘦身。
 2. **truth-review 输出解析**：代码已归一化加粗、全角冒号和换行，提示词也禁止 Markdown；但若模型输出解释性前言，仍可能误判，需要继续观察真实样本。
 3. **action protocol 双层**：完整 action-protocol 在 system，user 末尾又加极短协议；这是有意的近场防漏提醒，成本低，保留。
 4. **State-Sync 双门控是提示词约束**：程序能校验 accessPath/地点/NPC/前置，但不能确定性判断「正文是否真的写出了事实」；最终仍依赖补丁模型遵守提示词。

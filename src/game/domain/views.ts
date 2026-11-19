@@ -98,6 +98,14 @@ export interface PlayerEndingView {
 }
 
 /**
+ * L0 只暴露身份的一句话；完整五字段只留在蓝图与 L1/审查提示词里。
+ * 这样 PlayerView 在物理层面就不携带 connection/stake/access/limits。
+ */
+export interface PlayerProtagonistView {
+  role: string
+}
+
+/**
  * L0：前端 UI 唯一可见视图。
  * 绝不包含：worldTruth、未解锁 keyEvidence（正文/标题）、secret、pressureRule、
  * verdictSpec、isRedHerring、hiddenDetails、NPC trust/hostility。
@@ -112,8 +120,8 @@ export interface PlayerView {
     sceneName: string
     sceneDesc: string
     openingHook: string
-    /** 玩家身份（旧案件可能缺失） */
-    protagonist?: Protagonist
+    /** 玩家身份（旧案件可能缺失；L0 只含 role） */
+    protagonist?: PlayerProtagonistView
   }
   currentLocationId: string | null
   /** 当前地点 + 已去地点（只含 publicDesc） */

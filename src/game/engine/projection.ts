@@ -43,6 +43,7 @@ import type {
 import { clampRisk } from '../domain/risk'
 import type {
   JudgeView,
+  PlayerProtagonistView,
   NarratorStaticView,
   NarratorTurnView,
   PlayerClaim,
@@ -64,7 +65,13 @@ function mapStringArray(values: readonly string[] | undefined): string[] {
   return Array.isArray(values) ? values.map((item) => String(item)) : []
 }
 
-/** 玩家身份：旧档缺失或全空时返回 undefined，UI 才能区分「未记录」与「已记录」。 */
+/** L0 身份：只投影 role；旧档缺失或 role 为空时返回 undefined。 */
+function mapPlayerProtagonist(value: Protagonist | undefined): PlayerProtagonistView | undefined {
+  const role = value ? String(value.role ?? '').trim() : ''
+  return role ? { role } : undefined
+}
+
+/** L1 静态身份：完整五字段，供叙事与审查使用。 */
 function mapProtagonist(value: Protagonist | undefined): Protagonist | undefined {
   if (!value) return undefined
   const mapped: Protagonist = {
@@ -324,7 +331,7 @@ export function toPlayerView(source: ProjectionSource): PlayerView {
     sceneDesc: String(blueprint.premise.sceneDesc),
     openingHook: String(blueprint.premise.openingHook),
   }
-  const protagonist = mapProtagonist(blueprint.premise.protagonist)
+  const protagonist = mapPlayerProtagonist(blueprint.premise.protagonist)
   if (protagonist) premise.protagonist = protagonist
 
   return {

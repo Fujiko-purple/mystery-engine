@@ -19,7 +19,7 @@
 
 - targetText：玩家指认的对象或核心症结。
 - conclusionText：玩家给出的核心机制/真相阐述。
-- citedEvidenceIds：只能填 discoveredEvidence 中真实存在的证据 ID；不得引用未发现证据或编造 ID。
+- citedEvidenceIds：只能填 discoveredEvidence 中真实存在的证据 ID；不得引用未发现证据或编造 ID。玩家勾选证据中，只有真实属于 discoveredEvidence、且逻辑上支撑玩家结论/对应证明路径的 ID 才纳入；无关或误导凑数不得视作有效支撑，也不能因为已勾选就漏算真正相关的引用。
 - unmappedQuotes：玩家提到但无法匹配到已知证据的原句片段；没有就空数组。
 - verdict：win 或 lose。
 - loseReasonType：wrong_target、wrong_mechanism、insufficient_evidence 三选一；win 时省略或留空。

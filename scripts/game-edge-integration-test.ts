@@ -656,6 +656,28 @@ async function testStateSync(): Promise<void> {
   checkEqual('State-Sync 补移动后正文保留', moved.lastText, moveBody)
   check('State-Sync 补移动后选项生效', moved.options[0] === '检查垃圾桶里的收据')
   checkEqual('State-Sync 补移动只调用一次', moveMock.counts.state_sync, 1)
+
+  console.log('\n=== 5e. State-Sync：主模型填了一半证据 ===')
+  const partialBlueprint = singleNpcBlueprint(5)
+  // 让 ev-2 也能在当前地点拿到，验证「已有 ev-1 + 补丁 ev-2」的并集。
+  partialBlueprint.keyEvidence[1].accessPaths = [{
+    id: 'ap-2b',
+    sourceType: 'location',
+    sourceId: 'loc-1',
+    conditionText: '在柜台边核对收据日期',
+    requiredLocationId: 'loc-1',
+  }]
+  const partialBody = '你核对「借书登记上的错行」，又注意到「后巷收据的日期」。'
+  const { session: partialSession, mock: partialMock } = await boot({
+    blueprint: partialBlueprint,
+    opening: openingFor(partialBlueprint),
+    turn: () => toolResult('submit_turn', turnArgs(partialBody, { unlockedEvidenceIds: ['ev-1'] })),
+    stateSync: () => textResult(JSON.stringify({ unlockedEvidenceIds: ['ev-2'] })),
+  })
+  const partialState = await act(partialSession, '把登记和收据放在一起核对')
+  check('部分漏填：主模型已填证据保留', Boolean(partialState.discoveredEvidence['ev-1']))
+  check('部分漏填：补丁证据并入而不是丢弃', Boolean(partialState.discoveredEvidence['ev-2']))
+  checkEqual('部分漏填只触发一次 state_sync', partialMock.counts.state_sync, 1)
 }
 
 // ---------------------------------------------------------------------

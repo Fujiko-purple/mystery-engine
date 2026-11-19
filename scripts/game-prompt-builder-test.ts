@@ -324,6 +324,8 @@ check('15b 静态含玩家身份五字段', staticText.includes('【玩家身份
 check('15c 旧档无身份时不渲染身份块', !renderNarratorStatic(legacyStaticView).includes('【玩家身份】'))
 check('15d PlayerView 带玩家身份', playerView.premise.protagonist?.role.includes('PROTAG-ROLE') === true)
 check('15e PlayerView 无身份时不伪造', !('protagonist' in toPlayerView({ blueprint: { ...blueprint, premise: legacyPremise }, state }).premise))
+check('15f PlayerView 身份只有 role 字段', Object.keys(playerView.premise.protagonist ?? {}).join(',') === 'role')
+check('15g PlayerView 不泄漏身份内部字段', !JSON.stringify(playerView).includes('PROTAG-CONN') && !JSON.stringify(playerView).includes('PROTAG-LIMITS'))
 
 /* ------------------------------------------------------------------ */
 /* 2. L1 动态视图：10~15 行极简盘面                                     */

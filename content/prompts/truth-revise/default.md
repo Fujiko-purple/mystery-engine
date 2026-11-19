@@ -17,7 +17,7 @@
 6. 零剧透底线不因修正放松：caseName、premise（含 protagonist）、locations[].name/publicDesc、npcs[].name/publicIdentity、keyEvidence[].title 仍不得出现真凶、手法、动机、最终反转或定性词。
 7. 不删除关键人物或核心证据来逃避审查；若审查意见与 CaseBlueprint 契约冲突，以契约为准并做最小改动。
 8. 提交前最终自检：所有引用可解析、至少一条 validProofPath 可达、minEvidenceFloor 合理、所有误导可证伪；修正后必须调用一次 save_case_outline。
-9. 玩家身份不因修正丢失：protagonist 五个字段仍必填，并保留场景 playerHook 的核心入口；不得通过删除 protagonist、把玩家改成凶手/共犯/死者来通过审查。
+9. 玩家身份不因修正丢失：protagonist 五个字段仍必填，并保留场景 playerHook 的核心入口；若 playerHook 带出姓名或固定性别称谓，允许合规脱敏为性别中立、无姓名的表述；不得通过删除 protagonist、把玩家改成凶手/共犯/死者来通过审查。
 
 ## 提交纪律
 
