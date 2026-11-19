@@ -11,8 +11,6 @@ import {
 } from '../src/game/engine/projection'
 import {
   DEFAULT_ACTION_PROTOCOL,
-  DEFAULT_JUDGE_SYSTEM,
-  DEFAULT_REASONING_SYSTEM,
   OPENING_USER_MARKER,
   PromptContextViolationError,
   assertContextClean,
@@ -28,6 +26,7 @@ import {
   renderNarratorTurn,
 } from '../src/game/engine/prompt-builder'
 import type { PromptMessage } from '../src/game/engine/prompt-builder'
+import { PROMPT_TEXTS } from '../src/game/prompts/prompts.generated'
 
 let pass = 0
 let fail = 0
@@ -517,7 +516,8 @@ check('65 assertContextClean 对干净上下文不抛错', true)
 
 const judgeMessages = buildJudgeMessages({ view: judgeView })
 const judgeUser = judgeMessages[1].content
-check('66 Judge system 用固定常量', judgeMessages[0].role === 'system' && judgeMessages[0].content === DEFAULT_JUDGE_SYSTEM)
+check('66 Judge system 兜底用生成镜像', judgeMessages[0].role === 'system' && judgeMessages[0].content === PROMPT_TEXTS['verdict-judge-prompt'])
+check('66b Judge 兜底含勾选证据规则', judgeMessages[0].content.includes('玩家勾选证据'))
 check('67 Judge 含世界真相', judgeUser.includes('WORLDTRUTH-MARK') && judgeUser.includes('MECHANISM-MARK'))
 check('68 Judge 含裁决标准（target / coreConclusion / minEvidenceFloor）', judgeUser.includes('VERDICT-TARGET-MARK') && judgeUser.includes('VERDICT-CONCLUSION-MARK') && judgeUser.includes('minEvidenceFloor：2'))
 check('69 Judge 含玩家主张与勾选证据', judgeUser.includes('CLAIM-TARGET') && judgeUser.includes('ev-1'))
@@ -549,7 +549,8 @@ check('73b Judge 玩家原文只进 user 围栏', judgeRawUser.includes('玩家�
 
 const reasoningMessages = buildReasoningMessages({ view: playerView, hypothesis: '我怀疑老周关了钟' })
 const reasoningUser = reasoningMessages[1].content
-check('79 Reasoning system 用固定常量', reasoningMessages[0].content === DEFAULT_REASONING_SYSTEM)
+check('79 Reasoning system 兜底用生成镜像', reasoningMessages[0].content === PROMPT_TEXTS['reasoning-prompt'])
+check('79b Reasoning 兜底禁止内部 ID', reasoningMessages[0].content.includes('不在独白中输出 ev-1 之类内部 ID'))
 check('80 Reasoning 只含玩家可见证据', reasoningUser.includes('EV1-TITLE') && reasoningUser.includes('EV1-FACT'))
 check('81 Reasoning 不含 NPC secret', !reasoningUser.includes('SECRET-MARK'))
 check('82 Reasoning 不含裁决标准', !reasoningUser.includes('VERDICT-TARGET-MARK') && !reasoningUser.includes('VERDICT-CONCLUSION-MARK'))

@@ -729,7 +729,7 @@ content/constraint-packs/
 5. 12 份提示词中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
 6. truth-protocol 现有长度下，是否还有具体的字段漏填/引用错误需要定点修？不以“压缩到多少字符”为目标。
 7. truth-review 的 PASS/FAIL 解析是否足够鲁棒？如果模型输出解释、加粗、换行，程序会怎么处理？
-8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 已退回文件读取失败兜底；是否要进一步删除常量、只保留文件真源？
+8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 已删除，兜底统一取 prompts.generated；是否还有其他手写 system/协议文本值得收口到单真源？
 9. epilogue 的运行时事实摘要（已发现证据/已出场人物/指认对象）是否足够约束模型不越界？
 10. 约束包是否真的解决「场景同质化」？采样策略、桶设计、排除项、空包语义是否合理？
 11. State-Sync 的审计规则是否会产生误报/漏报？它是否应该更保守，绝不猜测证据解锁？

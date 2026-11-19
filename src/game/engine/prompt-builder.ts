@@ -14,6 +14,7 @@
  */
 
 import type { TranscriptEntry } from '../domain/transcript'
+import { PROMPT_TEXTS } from '../prompts/prompts.generated'
 import type {
   JudgeView,
   NarratorStaticView,
@@ -47,27 +48,13 @@ export const PLAYER_HYPOTHESIS_TAG = 'player_hypothesis'
 export const DEFAULT_ACTION_PROTOCOL =
   '本回合只调用一次 submit_turn：先写完整正文，再填结构化字段；没有发生的变化留空，不要编造状态。'
 
-/** 终局裁决的固定 system（L3：只看客观真相与已入卷证据，不看闲聊正文） */
-export const DEFAULT_JUDGE_SYSTEM = [
-  '你是本局推理游戏的终局裁决官。你只做两件事：理解玩家主张，并对照裁决标准判定胜负。',
-  '',
-  '- 你只看得到世界真相、裁决标准、玩家已发现证据与玩家主张；看不到、也不需要任何多轮闲聊正文。',
-  '- validProofPaths 之间是 OR，同一组内 requiredEvidenceIds 是 AND；必须同时满足目标、结论与至少一条合法路径。',
-  '- citedEvidenceIds 只能填已发现证据中真实存在的 ID，不得引用未发现证据或编造 ID。',
-  '- 对措辞宽容（同义改写、口语、推理顺序不同不算错），对实质严格（对象错、机制错、证据不足分别判错）。',
-  '- 只输出 submit_verdict 的结构化字段，不写结局正文、不写状态栏、不解释过程。',
-].join('\n')
-
-/** 推理复盘的固定 system（只看 L0 玩家视图） */
-export const DEFAULT_REASONING_SYSTEM = [
-  '你是本局主人公的内心复盘视角。你只能看到玩家已发现的东西，看不到世界真相、未发现证据与胜负判据。',
-  '',
-  '- 用第二人称「你」写一段内心独白（💭），把玩家的推理自然融入当下场景，不机械复述原句。',
-  '- 只引用已发现证据与疑点；玩家提到没入卷的线索时，按「这条还没查到」处理，不补充内容。',
-  '- 只判断已知证据之间是否自洽（引用是否成立、时间线是否冲突、结论是否跳步），不对照真相判对错。',
-  '- 不推进回合、不生成选项、不改状态、不暗示未发现证据的位置。',
-  '- 只调用一次 feedback_mind_palace，mode 取 complete / correct / guide。',
-].join('\n')
+/**
+ * Judge / Reasoning 的兜底 system 直接取提示词生成镜像（单真源）。
+ * 正常运行时 controller 会显式传入 promptText(...)；这里只处理调用方没有传 system 的情况，
+ * 不再在 prompt-builder 手写第二份 system 文本，避免和 prompts.generated.ts 漂移。
+ */
+const DEFAULT_JUDGE_SYSTEM = PROMPT_TEXTS['verdict-judge-prompt']
+const DEFAULT_REASONING_SYSTEM = PROMPT_TEXTS['reasoning-prompt']
 
 /* ------------------------------------------------------------------ */
 /* 基础工具（全部纯函数）                                              */
