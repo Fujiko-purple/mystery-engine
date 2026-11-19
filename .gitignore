@@ -39,3 +39,6 @@ lerna-debug.log*
 MEMORY.md
 memory/
 .archify/
+
+# 临时提交信息
+.git-commit-msg.tmp
