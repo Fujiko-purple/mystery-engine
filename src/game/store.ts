@@ -625,8 +625,8 @@ export const useGameStore = create<StoreState>((set, get) => {
           process,
           busy: false,
           pendingRepair: pending,
-          // 取消不再弹红色大横幅；真正的失败仍保留横幅（含原因/重试）。
-          error: canceled ? null : (storageError ? message + '；' + storageError : message),
+          // 有未提交行动时，失败原因直接写在这条消息下面；不再弹顶部红色大横幅。
+          error: currentPending ? null : (canceled ? null : (storageError ? message + '；' + storageError : message)),
           pendingTurn: state.pendingTurn
             ? {
                 ...state.pendingTurn,

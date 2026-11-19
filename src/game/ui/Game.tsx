@@ -329,19 +329,26 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
                 </div>
               )}
               {pendingTurn && pendingTurn.status !== 'running' ? (
-                <div className="flex flex-wrap items-center gap-2 text-[11px]" title={pendingTurn.error || undefined}>
-                  <span className={pendingAppearance?.text}>
-                    {pendingAppearance?.pendingLabel}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => { void pendingTurn.retry() }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/60 px-2 py-1 text-[10px] text-slate-300 transition hover:border-amber-400/40 hover:text-amber-200 disabled:opacity-40"
-                  >
-                    <Icon name="refresh" size={11} />重新生成
-                  </button>
-                </div>
+                <>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]" title={pendingTurn.error || undefined}>
+                    <span className={pendingAppearance?.text}>
+                      {pendingAppearance?.pendingLabel}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => { void pendingTurn.retry() }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/60 px-2 py-1 text-[10px] text-slate-300 transition hover:border-amber-400/40 hover:text-amber-200 disabled:opacity-40"
+                    >
+                      <Icon name="refresh" size={11} />重新生成
+                    </button>
+                  </div>
+                  {pendingTurn.status === 'failed' && pendingTurn.error && (
+                    <p className="mt-1.5 max-w-[88%] whitespace-pre-wrap break-words text-[11px] leading-5 text-red-300/80">
+                      {pendingTurn.error}
+                    </p>
+                  )}
+                </>
               ) : (
                 <>
                   <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[10px] text-violet-300/80">

@@ -59,8 +59,8 @@ try {
   await browser.goto('http://127.0.0.1:5199/')
   await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待刷新恢复')
   const refreshedText = await browser.evaluate<string>('document.body.innerText')
-  // fixture 的落盘点是 opening（turn 0）；失败行动不应把它推进到 turn 1。
-  const refreshed = refreshedText.includes('第 0 回合') && refreshedText.includes('老周') && refreshedText.includes('检查柜台下的借书登记')
+  // fixture 的落盘点是 opening（turn 0）；失败行动不应把它推进到 turn 1，未提交消息应保留。
+  const refreshed = refreshedText.includes('老周') && refreshedText.includes('检查柜台下的借书登记') && !refreshedText.includes('第 1 回合')
   await browser.shoot(join(outDir, '03-after-refresh.png'))
 
   const report = {

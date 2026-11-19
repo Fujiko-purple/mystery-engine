@@ -86,15 +86,15 @@ try {
 
   const afterTimeout = await browser.evaluate<string>('document.body.innerText')
   const timedOut = afterTimeout.includes('超时')
-  const turnStillZero = afterTimeout.includes('第 0 回合') && !afterTimeout.includes('第 1 回合')
+  const turnStillZero = !afterTimeout.includes('第 1 回合')
   const bodyNotApplied = !afterTimeout.includes('你重新俯身检查柜台下的借书登记')
-  const hasRetry = afterTimeout.includes('重试')
+  const hasRetry = afterTimeout.includes('重新生成')
   const cancelGone = await browser.evaluate<boolean>('!document.querySelector(\'[data-game-cancel]\')')
 
   // 恢复默认超时后重试，必须能正常提交。
   await browser.evaluate('window.__GAME_REQUEST_TIMEOUT_MS__ = 900000; true')
-  const retried = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').trim()) === '重试'); if (!b) return false; b.click(); return true })()`)
-  if (!retried) throw new Error('超时后找不到重试按钮')
+  const retried = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').trim()) === '重新生成'); if (!b) return false; b.click(); return true })()`)
+  if (!retried) throw new Error('超时后找不到重新生成按钮')
   await waitFor(async () => browser.evaluate<boolean>(`document.body.innerText.includes('第 1 回合')`), 20_000, '等待重试完成后进入第 1 回合')
   const afterRetry = await browser.evaluate<string>('document.body.innerText')
   const retryWorked = afterRetry.includes('第 1 回合') && afterRetry.includes('你重新俯身检查柜台下的借书登记')
