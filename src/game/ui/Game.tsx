@@ -22,21 +22,19 @@ const STEP_LABEL: Record<string, string> = {
 }
 
 /**
- * 一个回合实际花在模型上的时间：同 turnId 的调用 duration 之和。
- * 不能用「第一条开始到最后一条结束」的墙钟跨度——格式修复失败后玩家可能离开很久再点重试，
- * 那段等待不是模型耗时，会把 10s 算成 43min。
+ * 一个回合「这一次」主模型调用的耗时：取该 turnId 最后一次主调用，不累计格式修复/State-Sync。
+ * 重新生成后 turnId 对应的主调用就是新的那一次，显示的是它自己的耗时。
  */
 function turnModelMs(turnId: string, process: readonly ProcessEntry[]): number | null {
-  let total = 0
-  let seen = false
-  for (const entry of process) {
+  for (let index = process.length - 1; index >= 0; index--) {
+    const entry = process[index]
     if (entry.call?.turnId !== turnId) continue
+    if (entry.call.kind === 'format-repair' || entry.call.kind === 'tool-repair') continue
+    if (entry.call.stage === 'state_sync') continue
     const duration = Number(entry.durationMs ?? entry.call.durationMs)
-    if (!Number.isFinite(duration) || duration <= 0) continue
-    total += duration
-    seen = true
+    return Number.isFinite(duration) && duration > 0 ? duration : null
   }
-  return seen ? total : null
+  return null
 }
 
 function TurnElapsed({ turnId }: { turnId: string }) {
@@ -45,10 +43,10 @@ function TurnElapsed({ turnId }: { turnId: string }) {
   if (elapsed == null) return null
   return (
     <span
-      title="同一回合所有模型调用的耗时之和；不含等待玩家操作、阅读校验失败卡的时间"
+      title="本回合这一次主模型调用的耗时；不含格式修复、State-Sync 与等待玩家操作的时间"
       className="text-[9px] tabular-nums text-slate-600"
     >
-      · 模型总耗时 {formatDuration(elapsed)}
+      · 模型耗时 {formatDuration(elapsed)}
     </span>
   )
 }
@@ -56,7 +54,12 @@ function TurnElapsed({ turnId }: { turnId: string }) {
 /** 回合主模型（格式修复的模型单独在过程条目里看，不在这里重复）。 */
 function TurnModel({ turnId }: { turnId: string }) {
   const process = useGameStore((s) => s.process)
-  const call = process.find((entry) => entry.call?.turnId === turnId && entry.call.kind !== 'format-repair' && entry.call.kind !== 'tool-repair')?.call
+  const call = [...process].reverse().find((entry) =>
+    entry.call?.turnId === turnId
+    && entry.call.kind !== 'format-repair'
+    && entry.call.kind !== 'tool-repair'
+    && entry.call.stage !== 'state_sync',
+  )?.call
   if (!call) return null
   const label = (call.profileName ? call.profileName + ' / ' : '') + (call.model || '—')
   return (
