@@ -22,7 +22,7 @@ export function AppShell({ sidebar, children, floatingExpand = false }: { sideba
       >
         {sidebar}
       </aside>
-      <main className="relative flex min-w-0 flex-1 flex-col bg-[color-mix(in_srgb,var(--bg)_calc(var(--bg-alpha,1)*100%),transparent)]">{children}</main>
+      <main className="surface-base relative flex min-w-0 flex-1 flex-col">{children}</main>
       {collapsed && floatingExpand && (
         <button
           type="button"

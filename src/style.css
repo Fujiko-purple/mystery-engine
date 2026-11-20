@@ -703,3 +703,20 @@ html[data-theme='dark'] [class*='text-slate-600'] { color: #94a3b8 !important; }
 .story-dialogue p {
   line-height: calc(1.95 * 1em);
 }
+
+
+/* ===== 统一表面：所有面板都按「背景透明度」透出壁纸，不再各自写死 ===== */
+.surface-base {
+  background: color-mix(in srgb, var(--bg) calc(var(--bg-alpha, 1) * 100%), transparent);
+}
+.surface-side {
+  background: color-mix(in srgb, var(--bg-side) calc(var(--bg-alpha, 1) * 100%), transparent);
+}
+.surface-card {
+  background: color-mix(in srgb, var(--bg-hover) calc(var(--bg-alpha, 1) * 100%), transparent);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+@media (max-width: 1080px) {
+  aside[data-dock] { background: color-mix(in srgb, var(--bg-side) calc(var(--bg-alpha, 1) * 100%), transparent); }
+}

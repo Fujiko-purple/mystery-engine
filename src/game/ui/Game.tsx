@@ -674,7 +674,7 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
             data-dock={dock}
             style={{ width: 'min(' + dockWidth + 'px, 92vw)' }}
             className={cx(
-              'relative flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-side)_86%,transparent)]',
+              'relative flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-[var(--line)]',
               'max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:shadow-2xl',
             )}
           >

@@ -408,3 +408,4 @@ export function startCustomCase(session: GameSession, premise: string): GameStat
 5. 颜色统一改成**调色板重映射**：在 `:root` 把 Tailwind 的 `--color-slate-*` 映射到外壳中性色阶、`--color-violet-*` 映射到 `--accent` 蓝阶。旧组件（设置、档案、流程拓扑、提供商列表）不需要改类名就自动统一；之前用「逐类 `!important` 覆盖」的做法会把 `bg-violet-500/10` 这类半透明底压成实心蓝、文字同色不可见，已删除。
 6. 字号缩放开始作用于阅读正文与行动文本（`.prose` / `.next-action` 用 `calc(px * var(--font-scale))`）；设置页、dock 等外壳文字保持固定，避免布局抖动。
 7. 输入区四个入口（推理 / 揭晓真相 / 时间线 / 复盘）统一成同一套中性按钮，不再用暖色区分；去掉「数字键 1–4 选择行动」提示（行动列表里已有）。
+8. 面板底色统一成三个共享类：`.surface-base`（正文/主区）、`.surface-side`（侧栏/设置/档案）、`.surface-card`（需要一层卡的场景），都按 `--bg-alpha` 透出壁纸；右侧 dock 去掉写死的 86%，也不再叠在 main 的第二层底色上（之前两层叠加导致只有约 3% 壁纸可见，看起来像实心）。
