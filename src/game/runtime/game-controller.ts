@@ -81,7 +81,7 @@ import { getStageToolDefs, TOOL_DEFS } from '../engine/tool-defs'
 import type { GameToolDef } from '../engine/tool-defs'
 import { callStage, type CallHooks } from './llm-client'
 import type { JournalCall, JournalEvent, JournalEventKind, JournalStepType, JournalTurn } from '../governance/journal'
-import { diffJson, inheritJournalForRun } from '../governance/journal'
+import { diffJson, inheritJournalForRun, rebaseJournalRunId } from '../governance/journal'
 import { flowAppend, turnAppend } from '../../log'
 import { planVerdict } from '../engine/verdict'
 import type { AccusationFailureContext } from '../domain/views'
@@ -2212,7 +2212,11 @@ export function resumeCase(session: GameSession, caseInstanceId: string, branchI
     checkpoints: [...branch.checkpoints],
     manifest: { ...branch.manifest },
     historyTopics: '',
-    journal: loadGameJournal(instance.caseInstanceId, branch.runId) ?? { calls: [], turns: [], events: [] },
+    // 旧分支的继承记录可能还留着父分支 runId：读入时统一改成本分支，复盘才能看到历史。
+    journal: (() => {
+      const loaded = loadGameJournal(instance.caseInstanceId, branch.runId)
+      return loaded ? rebaseJournalRunId(loaded, branch.runId) : { calls: [], turns: [], events: [] }
+    })(),
   }
 }
 

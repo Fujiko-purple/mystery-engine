@@ -14,6 +14,7 @@ import {
   formatDuration,
   STATUS_BADGES,
   inheritJournalForRun,
+  rebaseJournalRunId,
   type JournalCall,
   type JournalTurn,
   type JournalEvent,
@@ -401,6 +402,10 @@ async function main(): Promise<void> {
   check('继承事件同步 runId', inherited.events[0]?.runId === 'run-child')
   const inheritedRun = buildRunJournal({ runId: 'run-child', calls: inherited.calls, turns: inherited.turns, events: inherited.events })
   check('复盘按新 runId 能读到继承回合', inheritedRun.turns.length === 1 && inheritedRun.steps.length === 1)
+  const rebased = rebaseJournalRunId(parentBundle, 'run-fixed')
+  check('旧记录可在读入时统一改写 runId', rebased.calls.every((call) => call.runId === 'run-fixed') && rebased.turns.every((turn) => turn.runId === 'run-fixed') && rebased.events.every((event) => event.runId === 'run-fixed'))
+  const rebasedRun = buildRunJournal({ runId: 'run-fixed', calls: rebased.calls, turns: rebased.turns, events: rebased.events })
+  check('改写后复盘能读到全部回合', rebasedRun.turns.length === 2)
 
   console.log('\n========== 结果: ' + passed + ' 通过 / ' + failed + ' 失败 ==========')
   if (failed > 0) process.exit(1)

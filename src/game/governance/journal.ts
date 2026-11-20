@@ -267,6 +267,16 @@ export interface JournalBundleLike {
  * 复盘（RunLogModal）按 runId 过滤记录，如果继续沿用父分支 runId，
  * 继承来的回合会被当成「别的 run」全部过滤掉——表现就是新分支复盘里一条历史都没有。
  */
+/** 把一束运行记录的 runId 统一改写成指定 runId（分支继承 / 旧数据修正共用）。 */
+export function rebaseJournalRunId<T extends JournalBundleLike>(journal: T, runId: string): T {
+  return {
+    ...journal,
+    calls: journal.calls.map((call) => ({ ...call, runId })),
+    turns: journal.turns.map((turn) => ({ ...turn, runId })),
+    events: journal.events.map((event) => ({ ...event, runId })),
+  }
+}
+
 export function inheritJournalForRun<T extends JournalBundleLike>(journal: T, cutoffIso: string, runId: string): T {
   const cutoff = Date.parse(cutoffIso)
   const before = (value: string | undefined): boolean => {
@@ -274,12 +284,12 @@ export function inheritJournalForRun<T extends JournalBundleLike>(journal: T, cu
     const ts = Date.parse(value)
     return !Number.isFinite(ts) || !Number.isFinite(cutoff) || ts <= cutoff
   }
-  return {
+  return rebaseJournalRunId({
     ...journal,
-    calls: journal.calls.filter((call) => before(call.startedAt)).map((call) => ({ ...call, runId })),
-    turns: journal.turns.filter((turn) => before(turn.ts)).map((turn) => ({ ...turn, runId })),
-    events: journal.events.filter((event) => before(event.ts)).map((event) => ({ ...event, runId })),
-  }
+    calls: journal.calls.filter((call) => before(call.startedAt)),
+    turns: journal.turns.filter((turn) => before(turn.ts)),
+    events: journal.events.filter((event) => before(event.ts)),
+  }, runId)
 }
 
 export interface RunJournal {
