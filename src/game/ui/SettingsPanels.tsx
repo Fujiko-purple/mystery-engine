@@ -14,17 +14,15 @@ import { useShellStore } from './shell-store'
 import { getContentPromptDefault, notePromptActiveVersion, setContentPromptDefault } from '../runtime/prompt-content'
 import { ConfirmDialog } from './ConfirmDialog'
 import { deletePromptVersion, listPromptVersions, readPromptActive, readPromptVersion, writePromptActive, writePromptVersion } from '../runtime/content-client'
-import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { getStageToolDefs, getStageTools, STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 import { FORMAT_CONTRACT_LIST } from '../engine/format-contracts'
 import { stepLabel } from './step-display'
 import { branchStatusLabel } from './branch-display'
 import { STAGE_META, isStageId, stageShortName } from '../domain/stage-meta'
-import { downloadText } from './download'
-import { CaseSummary } from './CaseSummary'
 import { buildTimelineRows } from './timeline-rows'
 import { StoryReviewModal } from './StoryReviewModal'
 import { CaseBlueprintPanel } from './CaseBlueprintPanel'
+import { caseTypeLabel, finishedBranchRows } from './case-meta'
 import { listFinishedCases } from '../runtime/history'
 import type { CaseInstance } from '../domain/checkpoint'
 
@@ -315,136 +313,6 @@ export function SettingsAppearance() {
 }
 
 /** 档案：案件快照列表 / 继续 / 导出 / 导入。 */
-export function SettingsArchive({ onClose }: { onClose?: () => void }) {
-  const session = useGameStore((s) => s.session)
-  const loadCase = useGameStore((s) => s.loadCase)
-  const recordArchive = useGameStore((s) => s.recordArchive)
-  const fileRef = useRef<HTMLInputElement>(null)
-  const [refresh, setRefresh] = useState(0)
-  const [message, setMessage] = useState('')
-  const [historyLimit, setHistoryLimit] = useState(() => loadHistoryLimit())
-  const [historyLimitDraft, setHistoryLimitDraft] = useState(() => { const value = loadHistoryLimit(); return value === 0 ? '' : String(value) })
-  const cases = useMemo(() => session.store.listCases(), [session, refresh])
-
-  function commitHistoryLimit(): void {
-    const raw = historyLimitDraft.trim()
-    const next = saveHistoryLimit(raw === '' ? 0 : Number(raw))
-    setHistoryLimit(next)
-    setHistoryLimitDraft(next === 0 ? '' : String(next))
-    setMessage('✓ 已保存历史避重范围')
-  }
-
-  function exportCase(caseInstanceId: string, caseName: string) {
-    try {
-      recordArchive('导出案件', { caseInstanceId })
-      const json = session.store.exportCaseJson(caseInstanceId)
-      downloadText((caseName || 'case') + '-' + caseInstanceId + '.json', json)
-      setMessage('✓ 已导出')
-    } catch (error) {
-      setMessage('✗ ' + (error instanceof Error ? error.message : String(error)))
-    }
-  }
-
-  async function importFile(file: File) {
-    try {
-      const payload = JSON.parse(await file.text()) as unknown
-      const imported = session.store.importCase(payload)
-      recordArchive('导入案件', { caseInstanceId: imported.caseInstanceId })
-      setRefresh((n) => n + 1)
-      setMessage('✓ 已导入：' + imported.caseName)
-    } catch (error) {
-      setMessage('✗ 导入失败：' + (error instanceof Error ? error.message : String(error)))
-    }
-  }
-
-  return (
-    <div>
-      <PanelHeader title="案件档案" desc="本机保存的案件快照；可继续、导出 JSON 或从文件导入。" icon="archive" />
-      <div className="mb-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-[11px] font-semibold text-slate-300">历史避重范围</div>
-            <p className="mt-0.5 text-[10px] leading-5 text-slate-500">只影响新开局时场景生成、真相生成读取的档案摘要，不会删除档案。</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              min={0}
-              value={historyLimitDraft}
-              onChange={(event) => setHistoryLimitDraft(event.target.value)}
-              onBlur={commitHistoryLimit}
-              onKeyDown={(event) => { if (event.key === 'Enter') commitHistoryLimit() }}
-              placeholder="全部"
-              className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-right text-xs tabular-nums text-slate-200 outline-none"
-            />
-            <span className="text-[10px] text-slate-500">不填 = 全部</span>
-          </div>
-        </div>
-        <div className="mt-1 text-[10px] text-slate-600">当前档案 {cases.length} 个案件 · {historyLimit === 0 ? '会读取全部' : '最多读取最近 ' + historyLimit + ' 个'}</div>
-      </div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] text-slate-500">共 {cases.length} 个案件</span>
-        <label className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 transition hover:text-slate-200">
-          导入案件 JSON
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              event.target.value = ''
-              if (file) void importFile(file)
-            }}
-          />
-        </label>
-      </div>
-      {message && <p className={'mb-2 text-[11px] ' + (message.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{message}</p>}
-      {cases.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-slate-800 px-3 py-10 text-center text-xs text-slate-500">还没有案件。开局并生成蓝图的案件会自动出现在这里。</p>
-      ) : (
-        <ul className="space-y-2">
-          {cases.map((item) => {
-            const instance = session.store.getCase(item.caseInstanceId)
-            const branches = instance ? Object.keys(instance.branches).length : 0
-            const active = item.caseInstanceId === session.caseInstanceId
-            return (
-              <li key={item.caseInstanceId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
-                <CaseSummary
-                  caseName={item.caseName}
-                  caseType={item.caseType}
-                  createdAt={item.createdAt}
-                  branchCount={branches}
-                  active={active}
-                  caseId={item.caseInstanceId}
-                  showCaseId
-                />
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => { loadCase(item.caseInstanceId); onClose?.() }}
-                    className="rounded-md bg-violet-600 px-2.5 py-1 text-[10px] font-semibold text-white transition hover:bg-violet-500"
-                  >
-                    继续
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => exportCase(item.caseInstanceId, item.caseName)}
-                    className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 transition hover:text-slate-200"
-                  >
-                    导出
-                  </button>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </div>
-  )
-}
-
-/** 案件版本：当前案件的分支与 checkpoint 列表，可从快照分支。 */
 export function SettingsVersions() {
   const session = useGameStore((s) => s.session)
   const branch = useGameStore((s) => s.branch)
@@ -1601,18 +1469,7 @@ export function SettingsFinishedArchive() {
         .filter((item): item is CaseInstance => !!item)
       return listFinishedCases(all).map((item) => ({
         case: item,
-        branches: store.listBranches(item.caseInstanceId)
-          .filter((branch) => branch.status !== 'active')
-          .map((branch) => {
-            const checkpoints = store.getCheckpoints(item.caseInstanceId, branch.branchId)
-            const last = checkpoints[checkpoints.length - 1]
-            return {
-              ...branch,
-              turn: last?.turnNumber ?? 0,
-              // 总档案直接显示这一局的具体结局标题（失败局就是失败的标题）。
-              endingTitle: last?.gameState.ending?.title ?? '',
-            }
-          }),
+        branches: finishedBranchRows(store, item.caseInstanceId),
       }))
     } catch {
       return []
@@ -1639,7 +1496,7 @@ export function SettingsFinishedArchive() {
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={cx('h-3 w-3 shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')}><path d="m9 6 6 6-6 6" /></svg>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[12.5px] font-medium text-[var(--text)]">{item.caseName}</span>
-                      <span className="mt-0.5 block truncate text-[10.5px] text-[var(--text-3)]">{item.caseType} · {branches.length} 个结局 · {item.createdAt.slice(0, 10)}</span>
+                      <span className="mt-0.5 block truncate text-[10.5px] text-[var(--text-3)]">{caseTypeLabel(item.caseType)} · {branches.length} 个结局 · {item.createdAt.slice(0, 10)}</span>
                     </span>
                   </button>
                   <button

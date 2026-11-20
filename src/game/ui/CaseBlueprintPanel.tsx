@@ -1,3 +1,4 @@
+import { caseTypeLabel } from './case-meta'
 import { useMemo } from 'react'
 import { useGameStore } from '../store'
 import type { CaseBlueprint } from '../domain/blueprint'
@@ -20,7 +21,7 @@ export function CaseBlueprintPanel({ caseId }: { caseId: string }) {
       <div className="px-1 pb-3">
         <p className="text-[10px] tracking-[0.18em] text-[var(--text-3)]">预生成真相</p>
         <h3 className="mt-1 text-[15px] font-semibold text-[var(--text)]">{b.caseName}</h3>
-        <p className="mt-1 text-[11px] text-[var(--text-3)]">{b.caseType} · {b.scale || 'standard'} · {b.caseId}</p>
+        <p className="mt-1 text-[11px] text-[var(--text-3)]">{caseTypeLabel(b.caseType)} · {b.scale || 'standard'} · {b.caseId}</p>
       </div>
 
       <Section title="套路指纹">

@@ -418,4 +418,5 @@ export function startCustomCase(session: GameSession, premise: string): GameStat
 16. 总档案支持删除案件文件：案件行右侧垃圾桶 → 二次确认（会连带该案所有分支、正文与记录），删当前案时回到大厅；分支级删除仍在「档案」里。场景阶段历史再瘦身为「设定｜场景」（类型只保留在真相阶段）。
 17. 结算弹窗策略：只在「刚打到结局」时自动弹一次（`store.justEnded` 由 run 成功路径在 phase 从非 ended → ended 时写入，读完即清）；从档案/侧栏打开已结束案件、刷新读档都不再自动弹，需点底部「查看结局」。总档案的分支行也支持单独删除（`deleteBranch({cascade:true})`，只剩一个分支时隐藏按钮）。
 18. 分支删除与图标对齐：总档案的每个结局分支都带删除按钮（只剩一个分支时按钮仍在，确认框改为「会连同整个案件文件一起删除」）；过程面板左侧阶段图标从 `top-2` 改为 `top-0`，与右侧卡片的**上边界**对齐。
+19. 复用与清理：新增 `ui/case-meta.ts`（`branchRows` / `finishedBranchRows` / `caseTypeLabel`），侧栏与总档案共用一套分支展示数据、案件类型统一中文标签；删除只剩 `ErrorBanner` 的 `Hud.tsx`（移到 `ErrorBanner.tsx`）与无人引用的旧 `SettingsArchive`、`readingFocus` 状态；`ModelSwitcher` 从孤儿组件接回顶栏。
 8. 面板底色统一成三个共享类：`.surface-base`（正文/主区）、`.surface-side`（侧栏/设置/档案）、`.surface-card`（需要一层卡的场景），都按 `--bg-alpha` 透出壁纸；右侧 dock 去掉写死的 86%，也不再叠在 main 的第二层底色上（之前两层叠加导致只有约 3% 壁纸可见，看起来像实心）。

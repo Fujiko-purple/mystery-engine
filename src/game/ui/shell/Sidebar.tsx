@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useGameStore } from '../../store'
 import { useShellStore } from '../shell-store'
 import { branchStatusDotClass, branchStatusLabel } from '../branch-display'
+import { branchRows } from '../case-meta'
 import { cx } from '../../../ui/cx'
 
 /** 侧栏：品牌 + 新案件 + 导航 + 案件/分支树 + 底部外观。 */
@@ -25,17 +26,7 @@ export function Sidebar() {
     void casesRevision
     try {
       return session.store.listCases().map((item) => {
-        const branches = session.store.listBranches(item.caseInstanceId).map((branch) => {
-          const checkpoints = session.store.getCheckpoints(item.caseInstanceId, branch.branchId)
-          const last = checkpoints[checkpoints.length - 1]
-          return {
-            branchId: branch.branchId,
-            title: branch.title,
-            status: branch.status,
-            outcome: last?.gameState.ending?.outcome,
-            turn: last?.turnNumber ?? 0,
-          }
-        })
+        const branches = branchRows(session.store, item.caseInstanceId)
         return { ...item, branches }
       })
     } catch {

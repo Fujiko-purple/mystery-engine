@@ -1,3 +1,4 @@
+import { caseTypeLabel } from './case-meta'
 import { formatDateTime } from './format'
 
 /**
@@ -37,7 +38,7 @@ export function CaseSummary({
         {active && <CurrentCaseBadge />}
       </div>
       <div className="mt-0.5 text-[10px] text-slate-500">
-        {caseType} · {formatDateTime(createdAt)} · {branchCount} 条分支
+        {caseTypeLabel(caseType)} · {formatDateTime(createdAt)} · {branchCount} 条分支
         {showCaseId && caseId && <span className="font-mono text-slate-600"> · {caseId.slice(0, 18)}</span>}
       </div>
     </div>

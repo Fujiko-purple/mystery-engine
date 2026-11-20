@@ -57,8 +57,6 @@ export interface ShellStore {
   theme: ShellTheme
   /** 界面字号缩放，只影响 rem 字体；不改变游戏数据 */
   fontScale: number
-  /** 专注阅读：收起左右两栏，把中间故事流放到最大。 */
-  readingFocus: boolean
   /** 侧栏是否收起（收起后顶栏留「展开」）。 */
   sidebarCollapsed: boolean
   /** 右侧 dock 当前面板；null = 收起。 */
@@ -73,7 +71,6 @@ export interface ShellStore {
   /** 申请打开「案件回顾」：设置里的总档案点击某个已结束分支时使用。 */
   reviewRequest: { caseId: string; branchId: string; at: number } | null
 
-  toggleReadingFocus(): void
   toggleSidebar(): void
   setDock(dock: ShellDock): void
   setDockWidth(width: number): void
@@ -100,7 +97,6 @@ const WALLPAPER_DARKNESS_KEY = 'mystery-wallpaper-darkness'
 const CARD_ALPHA_KEY = 'mystery-card-alpha'
 const BG_ALPHA_KEY = 'mystery-bg-alpha'
 const FONT_SCALE_KEY = 'mystery-font-scale'
-const READING_FOCUS_KEY = 'mystery-reading-focus-v1'
 const SIDEBAR_KEY = 'mystery-sidebar-collapsed'
 const DOCK_WIDTH_KEY = 'mystery-dock-width'
 
@@ -125,7 +121,6 @@ function applyFontScale(scale: number): void {
 
 const initialTheme: ShellTheme = readLocal(THEME_KEY) === 'light' ? 'light' : 'dark'
 const initialFontScale = clampFontScale(readNumber(FONT_SCALE_KEY, 1))
-const initialReadingFocus = readLocal(READING_FOCUS_KEY) === '1'
 const initialSidebarCollapsed = readLocal(SIDEBAR_KEY) === '1'
 applyTheme(initialTheme)
 applyFontScale(initialFontScale)
@@ -157,7 +152,6 @@ async function fetchWallpaperImage(id: string): Promise<string | null> {
 export const useShellStore = create<ShellStore>((set, get) => ({
   theme: initialTheme,
   fontScale: initialFontScale,
-  readingFocus: initialReadingFocus,
   sidebarCollapsed: initialSidebarCollapsed,
   dock: null,
   dockWidth: Math.min(560, Math.max(260, readNumber(DOCK_WIDTH_KEY, 300))),
@@ -172,12 +166,6 @@ export const useShellStore = create<ShellStore>((set, get) => ({
   },
   settingsRequest: null,
   reviewRequest: null,
-
-  toggleReadingFocus() {
-    const next = !get().readingFocus
-    writeLocal(READING_FOCUS_KEY, next ? '1' : '0')
-    set({ readingFocus: next })
-  },
 
   toggleSidebar() {
     const next = !get().sidebarCollapsed

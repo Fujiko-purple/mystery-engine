@@ -5,6 +5,7 @@
  * 三块：场景约束包 → 模型路由（11 阶段）→ 提示词版本（14 份）。
  * 数据来自 localStorage 与启动缓存（提示词生效版本名）；只有约束包需要读 content 文件。
  */
+import { caseTypeLabel } from './case-meta'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '../../ui/Icon'
 import { ModalFrame } from '../../ui/ModalFrame'
@@ -505,7 +506,7 @@ export function StartBriefingModal({
                         <div>
                           <div className="text-slate-600">场景阶段收到（scene_generate）</div>
                           <div className="mt-1 grid grid-cols-[44px_1fr] gap-x-3 gap-y-0.5">
-                            <span className="text-slate-600">类型</span><span className="text-slate-300">{item.caseType}</span>
+                            <span className="text-slate-600">类型</span><span className="text-slate-300">{caseTypeLabel(item.caseType)}</span>
                             <span className="text-slate-600">设定</span><span className="text-slate-300">{item.blueprint.tropeFingerprint?.settingTag || '—'}</span>
                             <span className="text-slate-600">场景</span><span className="text-slate-300">{item.blueprint.premise?.sceneName || '—'}</span>
                           </div>

@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { ModelSwitcher } from '../ModelSwitcher'
 import { useGameStore } from '../../store'
 import { useShellStore } from '../shell-store'
 import { cx } from '../../../ui/cx'
@@ -54,6 +55,7 @@ export function StatusLine({ onArchive }: { onArchive: () => void }) {
         <span className="shrink-0 text-[11.5px] text-[var(--text-3)]">等待行动</span>
       )}
       <span className="flex-1" />
+      <ModelSwitcher busy={busy} />
       <TopButton onClick={() => setDock('case')} icon={<BookIcon />} label="卷宗" active={dock === 'case'} />
       <TopButton onClick={() => setDock('scene')} icon={<PinIcon />} label="现场" active={dock === 'scene'} />
       <TopButton onClick={() => setDock('proc')} icon={<ListIcon />} label="过程" active={dock === 'proc'} />

@@ -1,3 +1,4 @@
+import { caseTypeLabel } from './case-meta'
 import { Fragment } from 'react'
 import type { CaseRef } from '../domain/checkpoint'
 import type { BranchSummary, JournalViewEntry } from '../runtime/checkpoints'
@@ -49,7 +50,7 @@ export function CaseRail({ cases, activeCaseId, branchCounts, busy, onSelect }: 
               <span className="truncate text-[11px] text-slate-200">{item.caseName}</span>
             </div>
             <div className="mt-1 pl-3.5 text-[9px] text-slate-500">
-              {branchCounts[item.caseInstanceId] ?? 0} 分支 · {item.caseType}
+              {branchCounts[item.caseInstanceId] ?? 0} 分支 · {caseTypeLabel(item.caseType)}
             </div>
           </button>
         )
