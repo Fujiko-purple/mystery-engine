@@ -54,7 +54,7 @@ export function Sidebar() {
     <div className="surface-side flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-2 px-2.5 pb-1.5 pt-2.5">
         <span className="flex min-w-0 items-center gap-2 text-[12.5px] font-semibold text-[var(--text)]">
-          <span className="h-4 w-4 shrink-0 rounded-[4px] bg-[linear-gradient(135deg,var(--accent),#8f7bff)] opacity-90" />
+          <img src="/brand.png" alt="" className="h-[18px] w-[18px] shrink-0 rounded-[4px] object-cover" />
           <span className="truncate">mystery engine</span>
         </span>
         <span className="flex-1" />
