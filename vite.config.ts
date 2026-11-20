@@ -365,6 +365,11 @@ function apiPlugin(defaultKey: string): Plugin {
           return
         }
         const rawPath = (req.url ?? '').split('?')[0]
+        if (rawPath === '/health') {
+          // 启动脚本用它确认 5173 上跑的是本游戏，而不是别的程序/别的项目。
+          json(res, 200, { app: 'mystery-engine' })
+          return
+        }
         if (rawPath === '/log') {
           await handleLog(req, res)
           return
@@ -392,6 +397,9 @@ export default defineConfig(({ mode }) => {
       apiPlugin(env.LLM_API_KEY ?? env.DEEPSEEK_API_KEY ?? ''),
     ],
     server: {
+      // 启动脚本按这个端口探测；被占用时直接报错，避免 Vite 静默漂到 5174 而浏览器还开 5173。
+      port: 5173,
+      strictPort: true,
       watch: {
         ignored: ['**/content/**', '**/saves/**', '**/logs/**', '**/tmp/**'],
       },

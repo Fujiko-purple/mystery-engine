@@ -1,0 +1,6 @@
+# Windows 脚本必须保持 CRLF。
+# cmd 解析 LF-only 的 .bat 会把行拆断（曾出现 'pt's' / 'ound' / 'oot' 这类报错），
+# 所以这里显式锁定，避免换机器 / core.autocrlf=false 时被 checkout 成 LF。
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

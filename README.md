@@ -11,7 +11,11 @@ npm install
 npm run dev
 ~~~
 
-打开终端提示的地址（默认 http://localhost:5173）。首次使用：
+打开终端提示的地址（默认 http://localhost:5173）。Windows 上双击 `启动游戏.bat` 等价于这一步：它会先看 5173 上是不是本游戏（是就直接开浏览器，不重复起服务），否则新起一个服务并**等它真的能应答**再打开浏览器；服务窗口标题是 `Mystery Engine Server`，关掉那个窗口才会停服务。`启动游戏.bat check` 只打印状态：`STATE=ours`（已在跑）/ `other`（端口被别的程序占用）/ `none`（没在跑）。
+
+端口固定在 5173（`vite.config.ts` 里 `strictPort: true`）：被占用会直接报错，不会静默换端口，避免浏览器打开的不是本游戏。
+
+首次使用：
 
 1. 右上角「设置」→ 配置提供商（Base URL / Key）与模型。
 2. 点「开始游戏」→ 选场景 → 选难度。
