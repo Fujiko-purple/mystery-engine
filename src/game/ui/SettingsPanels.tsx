@@ -115,6 +115,7 @@ export function SettingsAppearance() {
   const deleteWallpaper = useShellStore((s) => s.deleteWallpaper)
   const setWallpaperDarkness = useShellStore((s) => s.setWallpaperDarkness)
   const setCardAlpha = useShellStore((s) => s.setCardAlpha)
+  const setBgAlpha = useShellStore((s) => s.setBgAlpha)
   const setTheme = useShellStore((s) => s.setTheme)
   const fontScale = useShellStore((s) => s.fontScale)
   const setFontScale = useShellStore((s) => s.setFontScale)
@@ -235,6 +236,19 @@ export function SettingsAppearance() {
             className="mt-2 w-full accent-violet-500"
           />
           <p className="mt-1 text-[10px] text-slate-600">0% = 原图，100% = 全黑。</p>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+          <div className="flex items-center justify-between text-xs text-slate-300"><span>背景透明度</span><span className="tabular-nums text-slate-500">{Math.round(wallpaper.bgAlpha * 100)}%</span></div>
+          <input
+            type="range"
+            min={0}
+            max={0.4}
+            step={0.02}
+            value={wallpaper.bgAlpha}
+            onChange={(event) => setBgAlpha(Number(event.target.value))}
+            className="mt-2 w-full accent-violet-500"
+          />
+          <p className="mt-1 text-[10px] text-slate-600">数值越大，壁纸在侧栏 / 正文 / 大厅透得越明显；0% = 完全看不见壁纸。</p>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
           <div className="flex items-center justify-between text-xs text-slate-300"><span>卡片透明度</span><span className="tabular-nums text-slate-500">{Math.round(wallpaper.cardAlpha * 100)}%</span></div>

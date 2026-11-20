@@ -13,6 +13,7 @@ import {
   branchFromCheckpoint,
   branchFromOpening,
   startGame,
+  startCustomCase,
   playerView,
   truthRevealView,
 } from '../src/game/runtime/game-controller'
@@ -622,3 +623,14 @@ __setChatTransportForTest(null)
 console.log('\n========== 结果 ==========')
 console.log('通过: ' + pass + '，失败: ' + fail)
 if (fail > 0) process.exit(1)
+
+/* ---------------- 自定义案件：跳过 scene_generate ---------------- */
+{
+  const session = newGameSession()
+  startCustomCase(session, '深秋夜里的老式机关档案室，铁皮文件柜一路排到墙尾，台灯只照亮桌角一小圈。')
+  check('自定义案件：直接进入难度选择', session.state.phase === 'difficulty-select')
+  check('自定义案件：场景原文留在 session，场景名留给真相阶段', (session.customPremise ?? '').includes('档案室') && session.state.sceneName === '')
+  const event = session.journal.events.find((item) => item.kind === 'scene_select')
+  check('自定义案件：记一条 scene_select 事件供剧情回顾', Boolean(event) && String((event?.detail as Record<string, unknown> | undefined)?.sceneDesc ?? '').includes('档案室'))
+  console.log('========== 自定义案件: ' + (pass) + ' 通过 / ' + fail + ' 失败 ==========')
+}

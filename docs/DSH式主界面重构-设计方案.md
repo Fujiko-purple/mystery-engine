@@ -1,6 +1,6 @@
 # DSH 式主界面重构 · 设计方案（定稿）
 
-- 状态：**已定稿（2026-11-20）**，确认后按 §9 的里程碑开工（M1 起）。
+- 状态：**已实施（2026-11-20，M1–M6）**。实施记录见 §13。
 - 对照 Demo：`demo/dsh-shell.html`（纯静态、可交互，含大厅 / 新案件 / 对局三视图；最终形态是选项方案 A）。
 - 基线：2026-11-20 当前版本。
 - 决策记录见 §12；验收清单见 §11。
@@ -359,7 +359,7 @@ export function startCustomCase(session: GameSession, premise: string): GameStat
 | 9 | 顶栏入口 | 图标 + 文字 | 用户确认 |
 | 10 | 侧栏收起 | 收起后顶栏保留带文字的「展开」 | 用户确认 |
 
-没有待定项。下一步就是 §9 的 M1。
+没有待定项。M1–M6 已全部实施，实施记录见 §13。
 
 ## 附录 A：Demo 里已经验证过的东西
 
@@ -370,3 +370,31 @@ export function startCustomCase(session: GameSession, premise: string): GameStat
 - 顶栏带文字的入口在 1280 宽下不拥挤。
 - 壁纸 + scrim 后可读性。
 - 大厅、新案件三步、三份卷宗列表的文档式布局。
+
+
+## 13. 实施记录（2026-11-20）
+
+### 落地内容
+
+| 里程碑 | 落地 | 关键文件 |
+| --- | --- | --- |
+| M1 | 外壳：侧栏 + 顶栏 + 主区；侧栏案件树；store 增加 `casesRevision` | `ui/shell/AppShell.tsx`、`Sidebar.tsx`、`StatusLine.tsx`、`SettingsHost.tsx`、`App.tsx` |
+| M2 | 档案树常驻、导入搬侧栏；`bumpCases` 覆盖重命名/删除/导入/清理 | `Sidebar.tsx`、`ArchiveModal.tsx`、`store.ts` |
+| M3 | 正文去卡片、760px；文档内行动（`NextActions`）；单行输入 | `Game.tsx`、`style.css`（`.next-actions` / `.composer-input`） |
+| M4 | 大厅文档化；新案件两步；**自定义案件**（跳过 `scene_generate`） | `Screens.tsx`、`views/NewCaseView.tsx`、`game-controller.ts`（`customPremise` / `startCustomCase`）、`store.ts` |
+| M5 | 左右栏合并为右侧 dock（卷宗 / 现场 / 过程）；过程面板内嵌；时间线仍是整页弹窗 | `Game.tsx`、`shell-store.ts`（`dock`）、`ProcessPanel.tsx`（`embedded`） |
+| M6 | 外观加「背景透明度」（设置 → 外观，默认 12%）；`--bg-alpha` 统一墙面；侧栏窄屏抽屉 | `shell-store.ts`、`Background.tsx`、`SettingsPanels.tsx`、`AppShell.tsx`、`Sidebar.tsx` |
+
+### 与方案的差异
+
+1. **时间线保留整页弹窗**：时间线需要横向宽度，塞进 300px dock 会失去可读性；入口仍在输入区上方。
+2. **过程面板内嵌 dock**：`ProcessPanel` 增加 `embedded` 属性，去掉了 fixed 覆盖层与「关闭」按钮。
+3. **「专注阅读」随左右栏一起退场**：默认就是单栏正文，不再需要单独开关。
+4. 旧的 `Hud` 只剩 `ErrorBanner` 在用；卡片样式类（`cinema-panel`）还留在部分设置面板与弹窗里，属于后续清理项，不影响当前布局。
+
+### 验证
+
+- `npm run typecheck` ✅
+- `npm test` ✅（全部脚本 0 失败）
+- `npm run build` ✅
+- 本机 dev 实测：大厅 / 对局 / dock 三个面板 / 新案件 / 自定义案件 → 难度 / 侧栏收起展开。

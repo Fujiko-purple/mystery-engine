@@ -59,7 +59,7 @@ export function Sidebar() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-side)]">
+    <div className="flex h-full min-h-0 flex-col bg-[color-mix(in_srgb,var(--bg-side)_calc(var(--bg-alpha,1)*100%),transparent)]">
       <div className="flex shrink-0 items-center gap-2 px-2.5 pb-1.5 pt-2.5">
         <span className="flex min-w-0 items-center gap-2 text-[12.5px] font-semibold text-[var(--text)]">
           <span className="h-4 w-4 shrink-0 rounded-[4px] bg-[linear-gradient(135deg,var(--accent),#8f7bff)] opacity-90" />

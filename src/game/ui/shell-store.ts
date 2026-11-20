@@ -13,7 +13,7 @@ export type ShellTheme = 'dark' | 'light'
 /** 右侧 dock 的面板；null = 收起。 */
 export type ShellView = 'lobby' | 'newcase' | 'game'
 
-export type ShellDock = 'case' | 'scene' | null
+export type ShellDock = 'case' | 'scene' | 'proc' | null
 
 /** 设置页签（与 SettingsModal 的 SettingsTab 同集合；这里只用来申请打开哪一页）。 */
 export type ShellSettingsTab =
@@ -48,6 +48,8 @@ export interface ShellWallpaperState {
   darkness: number
   /** 界面卡片透明度 0.5-1 (1=实心) */
   cardAlpha: number
+  /** 背景透明度 0-0.4：数值越大壁纸越明显（0 = 完全看不见壁纸） */
+  bgAlpha: number
 }
 
 export interface ShellStore {
@@ -79,6 +81,7 @@ export interface ShellStore {
   deleteWallpaper(id: string): Promise<void>
   setWallpaperDarkness(darkness: number): void
   setCardAlpha(alpha: number): void
+  setBgAlpha(alpha: number): void
   setTheme(theme: ShellTheme): void
   setFontScale(scale: number): void
 }
@@ -87,6 +90,7 @@ const THEME_KEY = 'mystery-theme'
 const WALLPAPER_ACTIVE_KEY = 'mystery-wallpaper-active'
 const WALLPAPER_DARKNESS_KEY = 'mystery-wallpaper-darkness'
 const CARD_ALPHA_KEY = 'mystery-card-alpha'
+const BG_ALPHA_KEY = 'mystery-bg-alpha'
 const FONT_SCALE_KEY = 'mystery-font-scale'
 const READING_FOCUS_KEY = 'mystery-reading-focus-v1'
 const SIDEBAR_KEY = 'mystery-sidebar-collapsed'
@@ -154,6 +158,7 @@ export const useShellStore = create<ShellStore>((set, get) => ({
     activeUrl: null,
     darkness: readNumber(WALLPAPER_DARKNESS_KEY, 0),
     cardAlpha: readNumber(CARD_ALPHA_KEY, 0.7),
+    bgAlpha: readNumber(BG_ALPHA_KEY, 0.12),
   },
   settingsRequest: null,
 
@@ -244,6 +249,12 @@ export const useShellStore = create<ShellStore>((set, get) => ({
   setWallpaperDarkness(darkness) {
     writeLocal(WALLPAPER_DARKNESS_KEY, String(darkness))
     set((state) => ({ wallpaper: { ...state.wallpaper, darkness } }))
+  },
+
+  setBgAlpha(alpha) {
+    const next = Math.min(0.4, Math.max(0, Number.isFinite(alpha) ? alpha : 0.12))
+    writeLocal(BG_ALPHA_KEY, String(next))
+    set((state) => ({ wallpaper: { ...state.wallpaper, bgAlpha: next } }))
   },
 
   setCardAlpha(alpha) {

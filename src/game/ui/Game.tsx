@@ -9,6 +9,8 @@ import { LoadingSpinner } from './LoadingSpinner'
 import { ConfirmDialog } from './ConfirmDialog'
 import { useComposerStore } from './composer-store'
 import { useShellStore } from './shell-store'
+import { lazy, Suspense } from 'react'
+import { loadProcessPanel } from './lazy-ui'
 import { PROCESS_STATUS } from './process-appearance'
 import type { PlayerProtagonistView, PlayerView } from '../domain/views'
 
@@ -605,6 +607,8 @@ function ComposerAction({ onClick, label, accent }: { onClick: () => void; label
   )
 }
 
+const ProcessPanel = lazy(() => loadProcessPanel().then((m) => ({ default: m.ProcessPanel })))
+
 function ScenePanel({ view, fillDraft }: { view: PlayerView; fillDraft: (text: string) => void }) {
   const current = view.locations.find((item) => item.current)
   return (
@@ -667,13 +671,20 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
             <div className="flex h-[38px] shrink-0 items-center gap-1 border-b border-[var(--line)] px-2">
               <DockTab active={dock === 'case'} onClick={() => setDock('case')} label="卷宗" />
               <DockTab active={dock === 'scene'} onClick={() => setDock('scene')} label="现场" />
+              <DockTab active={dock === 'proc'} onClick={() => setDock('proc')} label="过程" />
               <span className="flex-1" />
               <button type="button" onClick={() => setDock(null)} title="收起面板" className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-3)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
                 <Icon name="x" size={13} />
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {dock === 'case' ? <Notebook view={view} /> : <ScenePanel view={view} fillDraft={fillDraft} />}
+              {dock === 'case' && <Notebook view={view} />}
+              {dock === 'scene' && <ScenePanel view={view} fillDraft={fillDraft} />}
+              {dock === 'proc' && (
+                <Suspense fallback={null}>
+                  <ProcessPanel open embedded onClose={() => setDock(null)} />
+                </Suspense>
+              )}
             </div>
           </aside>
         )}

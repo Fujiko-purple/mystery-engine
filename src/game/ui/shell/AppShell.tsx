@@ -16,12 +16,13 @@ export function AppShell({ sidebar, children, floatingExpand = false }: { sideba
         data-collapsed={collapsed ? '1' : undefined}
         className={cx(
           'shrink-0 overflow-hidden border-r border-[var(--line)] transition-[width] duration-150',
+          'max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:bg-[var(--bg-side)] max-lg:shadow-2xl',
           collapsed ? 'w-0' : 'w-[264px]',
         )}
       >
         {sidebar}
       </aside>
-      <main className="relative flex min-w-0 flex-1 flex-col">{children}</main>
+      <main className="relative flex min-w-0 flex-1 flex-col bg-[color-mix(in_srgb,var(--bg)_calc(var(--bg-alpha,1)*100%),transparent)]">{children}</main>
       {collapsed && floatingExpand && (
         <button
           type="button"

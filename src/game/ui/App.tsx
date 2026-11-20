@@ -105,7 +105,7 @@ export function App() {
   return (
     <Background shell>
       <AppShell sidebar={<Sidebar />} floatingExpand={!inGame}>
-        {inGame && <StatusLine onProcess={openProcess} onArchive={openArchive} />}
+        {inGame && <StatusLine onArchive={openArchive} />}
         <div className={cx('min-h-0 flex-1', inGame ? 'flex flex-col px-3 pb-3 pt-3' : 'overflow-y-auto px-6 py-8')}>
           {phase === 'lobby' && shellView === 'newcase' && <NewCaseView />}
           {phase === 'lobby' && shellView !== 'newcase' && <Lobby />}

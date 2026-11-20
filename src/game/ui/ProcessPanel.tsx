@@ -56,7 +56,7 @@ function FilterChip({ active, children, onClick }: { active: boolean; children: 
   )
 }
 
-export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ProcessPanel({ open, onClose, embedded = false }: { open: boolean; onClose: () => void; embedded?: boolean }) {
   const process = useGameStore((s) => s.process)
   const session = useGameStore((s) => s.session)
   const streamText = useGameStore((s) => s.streamText)
@@ -114,7 +114,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
     syncScrollState(el)
   }, [open])
 
-  if (!open) return null
+  if (!open && !embedded) return null
 
   const failedEntries = entries.filter((entry) => {
     const status = processStatusOf(entry)
@@ -228,9 +228,8 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
     )
   }
 
-  return (
-    <div className="fixed inset-0 z-[58] flex justify-end" onClick={onClose}>
-      <aside data-process-panel className="flex h-full w-full max-w-[480px] flex-col border-l border-slate-700/80 bg-slate-950 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+  const body = (
+      <aside data-process-panel className={cx('flex h-full w-full min-h-0 flex-col bg-[var(--bg-side)]', embedded ? '' : 'max-w-[480px] border-l border-slate-700/80 shadow-2xl')} onClick={embedded ? undefined : (event) => event.stopPropagation()}>
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
           <div className="min-w-0">
             <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100"><Icon name="scroll" size={16} className="text-violet-300" />推理过程</h2>
@@ -254,7 +253,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
             >
               ?
             </button>
-            <button type="button" onClick={onClose} className="rounded-lg border border-slate-800 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">关闭</button>
+            {!embedded && <button type="button" onClick={onClose} className="rounded-lg border border-slate-800 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">关闭</button>}
           </div>
         </header>
 
@@ -338,6 +337,11 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
             : '当前没有进行中的模型调用。'}
         </footer>
       </aside>
+  )
+  if (embedded) return body
+  return (
+    <div className="fixed inset-0 z-[58] flex justify-end" onClick={onClose}>
+      {body}
     </div>
   )
 }

@@ -10,12 +10,14 @@ export function Background({ children, wide = false, shell = false }: { children
   const wallpaperUrl = useShellStore((state) => state.wallpaper.activeUrl)
   const wallpaperDarkness = useShellStore((state) => state.wallpaper.darkness)
   const cardAlpha = useShellStore((state) => state.wallpaper.cardAlpha)
+  const bgAlpha = useShellStore((state) => state.wallpaper.bgAlpha)
 
   return (
     <div
       className="relative min-h-screen bg-slate-950 text-slate-100"
       style={
         {
+          '--bg-alpha': String(Math.min(1, Math.max(0.6, 1 - bgAlpha))),
           '--card-alpha': String(cardAlpha),
           '--card-alpha-strong': String(Math.min(1, cardAlpha + 0.2)),
         } as CSSProperties

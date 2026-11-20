@@ -7,7 +7,7 @@ import { cx } from '../../../ui/cx'
  * 对局顶栏：一行信息 + 右侧面板入口。
  * 设计稿 §5.6：能点的入口必须带文字，不用纯图标。
  */
-export function StatusLine({ onProcess, onArchive }: { onProcess: () => void; onArchive: () => void }) {
+export function StatusLine({ onArchive }: { onArchive: () => void }) {
   const view = useGameStore((s) => s.view)
   const session = useGameStore((s) => s.session)
   const busy = useGameStore((s) => s.busy)
@@ -66,7 +66,7 @@ export function StatusLine({ onProcess, onArchive }: { onProcess: () => void; on
       </span>
       <TopButton onClick={() => setDock('case')} icon={<BookIcon />} label="卷宗" active={dock === 'case'} />
       <TopButton onClick={() => setDock('scene')} icon={<PinIcon />} label="现场" active={dock === 'scene'} />
-      <TopButton onClick={onProcess} icon={<ListIcon />} label="过程" />
+      <TopButton onClick={() => setDock('proc')} icon={<ListIcon />} label="过程" active={dock === 'proc'} />
       <TopButton onClick={onArchive} icon={<ArchiveIcon />} label="档案" />
       <TopButton onClick={() => openSettings('overview')} icon={<CogIcon />} label="设置" />
     </header>
