@@ -13,6 +13,7 @@ import {
   getStatusBadge,
   formatDuration,
   STATUS_BADGES,
+  inheritJournalForRun,
   type JournalCall,
   type JournalTurn,
   type JournalEvent,
@@ -378,6 +379,28 @@ async function main(): Promise<void> {
     calls: [makeCall('rb-1', 'accusation_rebound')],
   })
   check('只有回弹调用时也能推断步骤类型', reboundStageRun.unattributedCalls.length === 1)
+
+  console.log('\n── 分支继承与复盘过滤 ──')
+  const parentBundle = {
+    calls: [
+      makeCall('t1', 'turn', { startedAt: '2026-11-16T10:00:00.000Z', runId: 'run-parent' }),
+      makeCall('t2', 'turn', { startedAt: '2026-11-16T11:00:00.000Z', runId: 'run-parent' }),
+    ],
+    turns: [
+      makeTurn('t1', 1, 'turn', { runId: 'run-parent', ts: '2026-11-16T10:00:00.000Z' }),
+      makeTurn('t2', 2, 'turn', { runId: 'run-parent', ts: '2026-11-16T11:00:00.000Z' }),
+    ],
+    events: [
+      { kind: 'branch', label: '父分支', runId: 'run-parent', ts: '2026-11-16T09:00:00.000Z' } as JournalEvent,
+    ],
+  }
+  const inherited = inheritJournalForRun(parentBundle, '2026-11-16T10:30:00.000Z', 'run-child')
+  check('继承保留分叉点之前的调用与回合', inherited.calls.length === 1 && inherited.turns.length === 1)
+  check('分叉点之后的记录不继承', !inherited.turns.some((turn) => turn.turnId === 't2'))
+  check('继承记录改成新 runId', inherited.calls.every((call) => call.runId === 'run-child') && inherited.turns.every((turn) => turn.runId === 'run-child'))
+  check('继承事件同步 runId', inherited.events[0]?.runId === 'run-child')
+  const inheritedRun = buildRunJournal({ runId: 'run-child', calls: inherited.calls, turns: inherited.turns, events: inherited.events })
+  check('复盘按新 runId 能读到继承回合', inheritedRun.turns.length === 1 && inheritedRun.steps.length === 1)
 
   console.log('\n========== 结果: ' + passed + ' 通过 / ' + failed + ' 失败 ==========')
   if (failed > 0) process.exit(1)

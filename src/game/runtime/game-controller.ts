@@ -81,7 +81,7 @@ import { getStageToolDefs, TOOL_DEFS } from '../engine/tool-defs'
 import type { GameToolDef } from '../engine/tool-defs'
 import { callStage, type CallHooks } from './llm-client'
 import type { JournalCall, JournalEvent, JournalEventKind, JournalStepType, JournalTurn } from '../governance/journal'
-import { diffJson } from '../governance/journal'
+import { diffJson, inheritJournalForRun } from '../governance/journal'
 import { flowAppend, turnAppend } from '../../log'
 import { planVerdict } from '../engine/verdict'
 import type { AccusationFailureContext } from '../domain/views'
@@ -232,20 +232,9 @@ export function recordJournalEvent(
   return event
 }
 
-/** 分支继承：把父分支在分叉点之前的调用/回合/事件复制给新分支，作为过程上下文。 */
-function inheritJournal(journal: GameJournal, cutoffIso: string): GameJournal {
-  const cutoff = Date.parse(cutoffIso)
-  if (!Number.isFinite(cutoff)) return { ...journal, calls: [...journal.calls], turns: [...journal.turns], events: [...journal.events] }
-  const before = (value: string | undefined): boolean => {
-    if (!value) return true
-    const ts = Date.parse(value)
-    return !Number.isFinite(ts) || ts <= cutoff
-  }
-  return {
-    calls: journal.calls.filter((call) => before(call.startedAt)),
-    turns: journal.turns.filter((turn) => before(turn.ts)),
-    events: journal.events.filter((event) => before(event.ts)),
-  }
+/** 分支继承：把父分支在分叉点之前的调用/回合/事件复制给新分支，并改成新 runId 供复盘过滤。 */
+function inheritJournal(journal: GameJournal, cutoffIso: string, runId: string): GameJournal {
+  return inheritJournalForRun(journal, cutoffIso, runId)
 }
 
 /** 归档事件：UI 导出档案时调用（不改变游戏状态）。 */
@@ -2150,7 +2139,7 @@ export function branchFromCheckpoint(session: GameSession, checkpointId: string,
         accusationSeq: 0,
         checkpoints: [...branch.checkpoints],
         manifest: { ...branch.manifest },
-        journal: inheritJournal(session.journal, source.createdAt),
+        journal: inheritJournal(session.journal, source.createdAt, branch.runId),
       }
       recordJournalEvent(branched, 'branch', title, {
         fromCheckpointId: checkpointId,
@@ -2180,7 +2169,7 @@ export function branchFromCheckpoint(session: GameSession, checkpointId: string,
       createdAt: nowIso(),
     }],
     manifest: session.manifest ? { ...session.manifest, runId } : null,
-    journal: inheritJournal(session.journal, source.createdAt),
+    journal: inheritJournal(session.journal, source.createdAt, runId),
   }
   recordJournalEvent(next, 'branch', title, {
     fromCheckpointId: checkpointId,

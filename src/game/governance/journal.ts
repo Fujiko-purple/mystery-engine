@@ -253,6 +253,35 @@ export interface JournalStep {
   durationMs: number
 }
 
+/** 分支继承所需的最小运行记录形状。 */
+export interface JournalBundleLike {
+  calls: JournalCall[]
+  turns: JournalTurn[]
+  events: JournalEvent[]
+}
+
+/**
+ * 分支继承：把父分支在分叉点之前的调用/回合/事件复制给新分支。
+ *
+ * 关键点：复制后必须把 runId 改成新分支的 runId。
+ * 复盘（RunLogModal）按 runId 过滤记录，如果继续沿用父分支 runId，
+ * 继承来的回合会被当成「别的 run」全部过滤掉——表现就是新分支复盘里一条历史都没有。
+ */
+export function inheritJournalForRun<T extends JournalBundleLike>(journal: T, cutoffIso: string, runId: string): T {
+  const cutoff = Date.parse(cutoffIso)
+  const before = (value: string | undefined): boolean => {
+    if (!value) return true
+    const ts = Date.parse(value)
+    return !Number.isFinite(ts) || !Number.isFinite(cutoff) || ts <= cutoff
+  }
+  return {
+    ...journal,
+    calls: journal.calls.filter((call) => before(call.startedAt)).map((call) => ({ ...call, runId })),
+    turns: journal.turns.filter((turn) => before(turn.ts)).map((turn) => ({ ...turn, runId })),
+    events: journal.events.filter((event) => before(event.ts)).map((event) => ({ ...event, runId })),
+  }
+}
+
 export interface RunJournal {
   runId: string
   manifest: RunManifest | null

@@ -607,11 +607,15 @@ function DockButton({ onClick, icon, label, accent }: { onClick: () => void; ico
 export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onEnding: () => void; onLog: () => void }) {
   const view = useGameStore((s) => s.view)
   const busy = useGameStore((s) => s.busy)
+  const busyBranchId = useGameStore((s) => s.busyBranchId)
+  const session = useGameStore((s) => s.session)
   const streamText = useGameStore((s) => s.streamText)
   const readingFocus = useShellStore((s) => s.readingFocus)
   const fillDraft = useComposerStore((s) => s.fill)
   const [pane, setPane] = useState<'story' | 'notebook'>('story')
   if (!view) return <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-6 text-sm text-red-300">案件状态载入失败：请打开设置查看错误，或返回大厅重开。</div>
+  // 生成可能发生在别的分支上：那种情况下故事流不该显示加载块。
+  const busyHere = busy && (!busyBranchId || busyBranchId === session.branchId)
   const current = view.locations.find((item) => item.current)
   return (
     <div className="flex h-[calc(100dvh-10rem)] min-h-[520px] flex-col gap-2.5 lg:h-[calc(100dvh-8.5rem)]">
@@ -632,7 +636,7 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
           <div className="cinema-panel flex w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-700/60"><Notebook view={view} /></div>
         </aside>
         <main className={cx('min-h-0', pane === 'story' ? 'flex' : 'hidden', 'lg:flex')}>
-          <div className="cinema-panel flex w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-700/60"><Story view={view} busy={busy} streamText={streamText} /></div>
+          <div className="cinema-panel flex w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-700/60"><Story view={view} busy={busyHere} streamText={streamText} /></div>
         </main>
         <aside className={cx('hidden min-h-0 lg:flex', readingFocus && 'lg:overflow-hidden lg:opacity-0 lg:pointer-events-none')}>
           <div className="cinema-panel flex w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-700/60">

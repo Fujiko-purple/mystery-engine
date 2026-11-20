@@ -64,6 +64,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
   const toolStream = useGameStore((s) => s.toolStream)
   const streamStage = useGameStore((s) => s.streamStage)
   const busy = useGameStore((s) => s.busy)
+  const busyBranchId = useGameStore((s) => s.busyBranchId)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const entries = useMemo(() => process.slice().sort((a, b) =>
@@ -330,7 +331,11 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
         </div>
 
         <footer className="shrink-0 border-t border-slate-800 px-4 py-2 text-[9px] text-slate-600">
-          {busy ? (running ? '当前阶段：' + labelOf(running) : '模型正在处理…') : '当前没有进行中的模型调用。'}
+          {busy
+            ? (busyBranchId && busyBranchId !== session.branchId
+                ? '另一分支正在生成；这里展示的是当前分支的记录。'
+                : running ? '当前阶段：' + labelOf(running) : '模型正在处理…')
+            : '当前没有进行中的模型调用。'}
         </footer>
       </aside>
     </div>
