@@ -6,6 +6,7 @@
 
 import { create } from 'zustand'
 import type { PlayerView } from './domain/views'
+import { TAG_META, stageProgress } from './domain/stage-meta'
 import type { TruthRevealView } from './engine/truth-reveal'
 import type { GameSession, PendingVerdict, GameJournal, ValidationReport } from './runtime/game-controller'
 import {
@@ -207,29 +208,12 @@ interface StoreState {
 }
 
 
-function stageLabelOf(stage: string): string {
-  const labels: Record<string, string> = {
-    scene_generate: '正在生成三份卷宗…',
-    truth_generate: '正在构思案件真相…',
-    truth_review: '正在独立审查案件逻辑…',
-    truth_revise: '正在按审查意见修正…',
-    opening: '正在写开场…',
-    turn: '正在推演你的行动…',
-    accusation_rebound: '正在写被驳回后的现场反应…',
-    reasoning: '正在梳理已知证据…',
-    accuse: '正在整理你的主张…',
-    epilogue: '正在写后日谈…',
-    state_sync: '正在同步状态…',
-  }
-  return labels[stage] ?? '正在处理…'
-}
-
 /** 过程面板标题：修复调用必须一眼看出不是主调用。 */
 function callLabelOf(call: Pick<JournalCall, 'stage' | 'kind'>): string {
   const title = contractOf(call.stage)?.title ?? call.stage
   if (call.kind === 'format-repair') return '格式修复 · ' + title
   if (call.kind === 'tool-repair') return '工具补调 · ' + title
-  return stageLabelOf(call.stage)
+  return stageProgress(call.stage)
 }
 
 function understandingOf(pending: PendingVerdict | null): PendingUnderstanding | null {
@@ -467,13 +451,13 @@ export const useGameStore = create<StoreState>((set, get) => {
         // 同阶段重试（上一轮已失败）也要清空，避免新条目录到上一轮的参数。
         const reset = !auxiliary && (state.streamStage !== stage || !hasRunningSameStage)
         return {
-          stageLabel: stageLabelOf(stage),
+          stageLabel: stageProgress(stage),
           ...(auxiliary ? {} : { streamStage: stage }),
           ...(reset ? { streamText: '', thinkingStream: '', toolStream: '' } : {}),
           process: [...state.process, {
             id: stage + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
             stage,
-            label: stageLabelOf(stage),
+            label: stageProgress(stage),
             status: 'running' as const,
             startedAt: Date.now(),
             ...(operation?.tag ? { tag: operation.tag } : {}),
@@ -846,7 +830,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       await run((session, callbacks) => requestSceneOptions(session, callbacks, { reroll: true }), createAiOperation({
         label: '换一批场景候选',
         stage: 'scene_generate',
-        tag: '换一批',
+        tag: TAG_META.reroll.label,
         mode: 'reroll',
         retry: () => get().rerollScenes(),
       }))
@@ -936,7 +920,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     async regenerateTurn(turnId) {
       await rerunActionTurn({
         turnId,
-        tag: '重新生成',
+        tag: TAG_META.regenerate.label,
         mode: 'regenerate',
         branchSuffix: '正文分支',
         missingMessage: '找不到要重新生成的行动回合',
@@ -947,7 +931,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       await rerunActionTurn({
         turnId,
         text,
-        tag: '改写',
+        tag: TAG_META.rewrite.label,
         mode: 'rewrite',
         branchSuffix: '改写',
         missingMessage: '找不到要改写的行动回合',
@@ -979,7 +963,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         const branched = branchFromCheckpoint(session, before.turnId, title)
         persistJournal(branched)
         set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false })
-        await get().submitHypothesis(entry.playerInput, { tag: '重新生成', mode: 'regenerate' })
+        await get().submitHypothesis(entry.playerInput, { tag: TAG_META.regenerate.label, mode: 'regenerate' })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -1041,7 +1025,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       await run((session, callbacks) => regenerateEpilogueController(session, callbacks), createAiOperation({
         label: '重新生成后日谈',
         stage: 'epilogue',
-        tag: '重新生成',
+        tag: TAG_META.regenerate.label,
         mode: 'regenerate',
         retry: () => get().regenerateEpilogue(),
       }))

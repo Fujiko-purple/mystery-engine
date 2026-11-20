@@ -17,6 +17,7 @@ import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { getStageToolDefs, STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 import { FORMAT_CONTRACT_LIST } from '../engine/format-contracts'
 import { stepLabel } from './step-display'
+import { STAGE_META } from '../domain/stage-meta'
 import { buildTimelineRows } from './timeline-rows'
 
 function PanelHeader({ title, desc, icon }: { title: string; desc?: string; icon: IconName }) {
@@ -517,18 +518,7 @@ export function SettingsVersions() {
 
 const PROMPT_STAGE_LABELS: Record<string, string> = {
   system: '系统提示',
-  scene_generate: '场景生成',
-  truth_generate: '真相生成',
-  truth_review: '真相审查',
-  truth_revise: '真相修正',
-  opening: '原子开局',
-  turn: '行动回合',
-  state_sync: '状态补全',
-  reasoning: '推理复盘',
-  accuse: '终局裁决',
-  accusation_rebound: '指认回弹',
-  epilogue: '结局后日谈',
-  format_repair: '共享修复',
+  ...Object.fromEntries(Object.entries(STAGE_META).map(([stage, meta]) => [stage, meta.short])),
 }
 
 /** 提示词：每个阶段一个文件夹，文件夹内是版本文件；active.txt 指向当前版本。 */

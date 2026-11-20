@@ -10,6 +10,7 @@ import { checkpointStepLabel, stepLabel } from '../src/game/ui/step-display'
 import { buildTimelineRows } from '../src/game/ui/timeline-rows'
 import type { TurnCheckpoint } from '../src/game/domain/checkpoint'
 import { STAGE_ICON, processIconOf, validationIconOf } from '../src/game/ui/process-icons'
+import { STAGE_META, STEP_META, TAG_META } from '../src/game/domain/stage-meta'
 import type { BranchSummary } from '../src/game/runtime/checkpoints'
 
 let pass = 0
@@ -209,6 +210,14 @@ console.log('\n── 6. 阶段图标区分度 ──')
   check('三种操作标签图标互不重复', new Set(['sparkles', 'refresh', 'pencil']).size === 3)
 
 }
+
+  check('阶段注册表：名字互不重复', new Set(Object.values(STAGE_META).map((meta) => meta.name)).size === Object.keys(STAGE_META).length)
+  check('阶段注册表：每个阶段都有进度文案与短名', Object.values(STAGE_META).every((meta) => meta.progress.startsWith('正在') && meta.short.length > 0 && meta.icon.length > 0))
+  check('阶段注册表：图标互不重复', new Set(Object.values(STAGE_META).map((meta) => meta.icon)).size === Object.keys(STAGE_META).length)
+  check('操作标签注册表完整', TAG_META.reroll.label === '换一批' && TAG_META.regenerate.label === '重新生成' && TAG_META.rewrite.label === '改写')
+  check('操作标签图标互不重复', new Set(Object.values(TAG_META).map((meta) => meta.icon)).size === 3)
+  check('步骤注册表覆盖时间线步骤', ['scene_select', 'truth_locked', 'opening', 'action', 'reasoning', 'accuse', 'failed_accusation', 'epilogue'].every((step) => step in STEP_META))
+  check('步骤注册表图标互不重复', new Set(Object.values(STEP_META).map((meta) => meta.icon)).size === Object.keys(STEP_META).length)
 
 console.log('\n========== 结果 ==========')
 console.log('通过: ' + pass + '，失败: ' + fail)

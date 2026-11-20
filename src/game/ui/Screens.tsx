@@ -7,16 +7,17 @@ import { renderAiText } from '../../ui/renderText'
 import { ElapsedTime } from './ElapsedTime'
 import { GenerationProgress, type GenerationStep } from './GenerationProgress'
 import { StartBriefingModal } from './StartBriefingModal'
+import { stageName } from '../domain/stage-meta'
 
 const SCENE_STEPS: GenerationStep[] = [
-  { stage: 'scene_generate', label: '生成场景候选', hint: '按本轮约束包采样三份互不重复的卷宗。' },
+  { stage: 'scene_generate', label: stageName('scene_generate'), hint: '按本轮约束包采样三份互不重复的卷宗。' },
 ]
 
 const CASE_STEPS: GenerationStep[] = [
-  { stage: 'truth_generate', label: '生成案件真相', hint: '模型提交完整蓝图，程序先做结构校验。' },
-  { stage: 'truth_review', label: '审查真相', hint: '独立审查八条契约（含玩家身份）；不通过就带着意见重写。' },
-  { stage: 'truth_revise', label: '修正真相', optional: true, hint: '只有审查未通过时才出现。' },
-  { stage: 'opening', label: '写开场', hint: '蓝图锁定后生成第一幕。' },
+  { stage: 'truth_generate', label: stageName('truth_generate'), hint: '模型提交完整蓝图，程序先做结构校验。' },
+  { stage: 'truth_review', label: stageName('truth_review'), hint: '独立审查八条契约（含玩家身份）；不通过就带着意见重写。' },
+  { stage: 'truth_revise', label: stageName('truth_revise'), optional: true, hint: '只有审查未通过时才出现。' },
+  { stage: 'opening', label: stageName('opening'), hint: '蓝图锁定后生成第一幕。' },
 ]
 
 const OPENING_STEPS: GenerationStep[] = [

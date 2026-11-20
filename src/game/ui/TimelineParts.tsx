@@ -1,11 +1,12 @@
 import { Fragment } from 'react'
-import type { CaseRef, CheckpointStepType } from '../domain/checkpoint'
+import type { CaseRef } from '../domain/checkpoint'
 import type { BranchSummary, JournalViewEntry } from '../runtime/checkpoints'
 import { Icon, type IconName } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import type { BranchTreeNode } from './branch-display'
 import { branchStatusDotClass, branchStatusLabel } from './branch-display'
 import { checkpointStepLabel } from './step-display'
+import { stepIcon } from '../domain/stage-meta'
 import type { TimelineRow } from './timeline-rows'
 
 /* ------------------------------------------------------------------ */
@@ -120,17 +121,6 @@ function BranchNodeItem({
 /* 快照轴                                                              */
 /* ------------------------------------------------------------------ */
 
-/** 时间线每一类断点各用一种图标，和过程抽屉的阶段图标保持同一套语义。 */
-const STEP_ICON: Record<CheckpointStepType, IconName> = {
-  scene_select: 'map',
-  truth_locked: 'book-open',
-  opening: 'door',
-  action: 'scroll',
-  reasoning: 'brain',
-  accuse: 'scale',
-  failed_accusation: 'gavel',
-}
-
 export interface SnapshotTimelineProps {
   /** 已按「祖先继承 + 本分支自有」拼好的完整时间线 */
   rows: readonly TimelineRow[]
@@ -165,7 +155,7 @@ export function SnapshotTimeline({ rows, journal, selectedTurnId, onToggle }: Sn
                 'absolute left-0 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-900',
                 inherited ? 'border-slate-800 text-slate-600' : 'border-slate-700 text-slate-400',
               )}>
-                <Icon name={STEP_ICON[item.stepType] ?? 'scroll'} size={12} />
+                <Icon name={stepIcon(item.stepType) as IconName} size={12} />
               </span>
               <button
                 type="button"

@@ -1,4 +1,5 @@
 import type { ProcessEntry } from '../store'
+import type { ProcessTagMode } from '../domain/stage-meta'
 
 /**
  * 过程记录的外观注册表。
@@ -90,24 +91,11 @@ export function processStatusOf(entry: Pick<ProcessEntry, 'status' | 'error'>): 
   return entry.status
 }
 
-/** 操作标签颜色：换一批 / 重新生成；普通调用用中性色。 */
-export const PROCESS_TAG_CLASS: Record<'reroll' | 'regenerate' | 'rewrite', string> = {
-  reroll: 'tag-reroll',
-  regenerate: 'tag-regenerate',
-  rewrite: 'tag-rewrite',
+/** 操作标签的颜色与图标色：CSS 约定为 tag-<mode> / tag-<mode>-icon。 */
+export function processTagClass(mode?: ProcessTagMode): string {
+  return mode ? 'tag-' + mode : 'border-slate-700 text-slate-400'
 }
 
-export function processTagClass(mode?: 'reroll' | 'regenerate' | 'rewrite'): string {
-  return mode ? PROCESS_TAG_CLASS[mode] : 'border-slate-700 text-slate-400'
-}
-
-/** 操作类型也落到节点图标颜色上：换一批青色、重新生成品红。 */
-export const PROCESS_TAG_ICON_CLASS: Record<'reroll' | 'regenerate' | 'rewrite', string> = {
-  reroll: 'tag-reroll-icon',
-  regenerate: 'tag-regenerate-icon',
-  rewrite: 'tag-rewrite-icon',
-}
-
-export function processTagIconClass(mode?: 'reroll' | 'regenerate' | 'rewrite'): string {
-  return mode ? PROCESS_TAG_ICON_CLASS[mode] : ''
+export function processTagIconClass(mode?: ProcessTagMode): string {
+  return mode ? 'tag-' + mode + '-icon' : ''
 }

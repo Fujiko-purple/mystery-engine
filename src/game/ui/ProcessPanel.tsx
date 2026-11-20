@@ -4,29 +4,16 @@ import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
 import { PROCESS_STATUS, processStatusOf, processTagClass, processTagIconClass } from './process-appearance'
 import { Icon } from '../../ui/Icon'
 import { processIconOf } from './process-icons'
+import { stageName } from '../domain/stage-meta'
 import { cx } from '../../ui/cx'
 import { ElapsedTime } from './ElapsedTime'
 import { shortBranchId } from './branch-display'
-
-const PROCESS_LABEL: Record<string, string> = {
-  scene_generate: '生成场景候选',
-  truth_generate: '生成案件真相',
-  truth_review: '审查真相',
-  truth_revise: '修正真相',
-  opening: '写开场',
-  turn: '行动回合',
-  state_sync: '同步状态',
-  reasoning: '推理复盘',
-  accuse: '终局裁决',
-  accusation_rebound: '指认回弹',
-  epilogue: '后日谈',
-}
 
 function labelOf(entry: ProcessEntry): string {
   // 修复调用必须保留自己的 label（「格式修复 · …」），不能按 stage 折叠回「行动回合」，
   // 否则修复模型的输入/输出会被藏在主调用下面，看起来像黑盒。
   if (entry.validation || entry.kind === 'repair') return entry.label
-  return PROCESS_LABEL[entry.stage] ?? entry.label ?? entry.stage
+  return stageName(entry.stage, entry.label ?? entry.stage)
 }
 
 function clockOf(ms: number): string {
