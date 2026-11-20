@@ -1673,7 +1673,6 @@ export function SettingsFinishedArchive() {
             >
               预生成真相
             </button>
-            <span className="ml-2 text-[10.5px] text-[var(--text-3)]">蓝图是 truth_generate 落盘的那一份，未再加工</span>
           </div>
           <div className="min-h-0 flex-1">
             {mode === 'truth' ? (

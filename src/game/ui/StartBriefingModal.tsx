@@ -501,15 +501,30 @@ export function StartBriefingModal({
                         <span className="text-slate-400">{endingTitleOfCase(item) || '已结束'}</span>
                         <span className="ml-auto text-[10px] text-slate-600">查看发给模型的原文</span>
                       </summary>
-                      <div className="mt-2 space-y-1 border-t border-slate-800 pt-2 text-[10.5px] leading-5 text-slate-400">
-                        <div><span className="text-slate-600">设定：</span>{item.blueprint.tropeFingerprint?.settingTag || '—'}</div>
-                        <div><span className="text-slate-600">机制：</span>{item.blueprint.tropeFingerprint?.mechanismTag || '—'}</div>
-                        <div><span className="text-slate-600">反转：</span>{item.blueprint.tropeFingerprint?.twistTag || '—'}</div>
-                        <div><span className="text-slate-600">手法：</span>{item.blueprint.worldTruth?.coreMechanism || '—'}</div>
-                        <div className="pt-1 text-slate-600">场景阶段收到（historyTopics）：</div>
-                        <pre className="whitespace-pre-wrap break-all rounded bg-slate-950/80 p-2 text-[10px] leading-4 text-slate-300">{historyLineFor(item, true)}</pre>
-                        <div className="pt-1 text-slate-600">真相阶段收到（tropeHistory）：</div>
-                        <pre className="whitespace-pre-wrap break-all rounded bg-slate-950/80 p-2 text-[10px] leading-4 text-slate-300">{historyLineFor(item, false, true)}</pre>
+                      <div className="mt-2 space-y-3 border-t border-slate-800 pt-2 text-[10.5px] leading-5">
+                        <div>
+                          <div className="text-slate-600">场景阶段收到（scene_generate）</div>
+                          <div className="mt-1 grid grid-cols-[44px_1fr] gap-x-3 gap-y-0.5">
+                            <span className="text-slate-600">类型</span><span className="text-slate-300">{item.caseType}</span>
+                            <span className="text-slate-600">设定</span><span className="text-slate-300">{item.blueprint.tropeFingerprint?.settingTag || '—'}</span>
+                            <span className="text-slate-600">场景</span><span className="text-slate-300">{item.blueprint.premise?.sceneName || '—'}</span>
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-600">真相阶段收到（truth_generate）</div>
+                          <div className="mt-1 grid grid-cols-[44px_1fr] gap-x-3 gap-y-0.5">
+                            <span className="text-slate-600">类型</span><span className="text-slate-300">{item.caseType}</span>
+                            <span className="text-slate-600">设定</span><span className="text-slate-300">{item.blueprint.tropeFingerprint?.settingTag || '—'}</span>
+                            <span className="text-slate-600">机制</span><span className="text-slate-300">{item.blueprint.tropeFingerprint?.mechanismTag || '—'}</span>
+                            <span className="text-slate-600">反转</span><span className="text-slate-300">{item.blueprint.tropeFingerprint?.twistTag || '—'}</span>
+                            <span className="text-slate-600">手法</span><span className="text-slate-300">{item.blueprint.worldTruth?.coreMechanism || '—'}</span>
+                          </div>
+                        </div>
+                        <details>
+                          <summary className="cursor-pointer text-slate-600">原文（各一行，实际注入格式）</summary>
+                          <pre className="mt-1 whitespace-pre-wrap break-all rounded bg-slate-950/80 p-2 text-[10px] leading-4 text-slate-400">{historyLineFor(item, true)}</pre>
+                          <pre className="mt-1 whitespace-pre-wrap break-all rounded bg-slate-950/80 p-2 text-[10px] leading-4 text-slate-400">{historyLineFor(item, false, true)}</pre>
+                        </details>
                       </div>
                     </details>
                   ))}

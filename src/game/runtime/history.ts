@@ -49,9 +49,13 @@ function caseLine(caseInstance: CaseInstance, includeScene: boolean, includeMech
   const setting = compact(blueprint.tropeFingerprint?.settingTag) || '?'
   const mechanism = compact(blueprint.tropeFingerprint?.mechanismTag) || '?'
   const twist = compact(blueprint.tropeFingerprint?.twistTag) || '?'
+  // 场景阶段只给低细节表示：类型｜设定｜场景。
+  // 机制/反转属于真相层，发给场景阶段既没必要，也会变成模仿的锚点。
+  if (includeScene) {
+    return [compact(caseInstance.caseType as CaseType) || '?', setting, compact(blueprint.premise?.sceneName) || '?'].join('｜')
+  }
   const parts = [
     compact(caseInstance.caseName) || '未命名案件',
-    includeScene ? compact(blueprint.premise?.sceneName) || '?' : '',
     compact(caseInstance.caseType as CaseType) || '?',
     setting,
     mechanism,
