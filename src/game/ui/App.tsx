@@ -34,7 +34,7 @@ export function App() {
   const [logOpen, setLogOpen] = useState(false)
   const [endingOpen, setEndingOpen] = useState(false)
   const [processOpen, setProcessOpen] = useState(false)
-  const [review, setReview] = useState<{ caseId: string; branchId: string } | null>(null)
+  const [review, setReview] = useState<{ caseId: string; branchId: string; from: 'archive' | 'ending' } | null>(null)
   const [ready, setReady] = useState(false)
 
   const openProcess = useCallback(() => setProcessOpen(true), [])
@@ -50,7 +50,7 @@ export function App() {
   const openLog = useCallback(() => setLogOpen(true), [])
   const closeLog = useCallback(() => setLogOpen(false), [])
   const openEnding = useCallback(() => setEndingOpen(true), [])
-  const openReview = useCallback((caseId: string, branchId: string) => setReview({ caseId, branchId }), [])
+  const openReview = useCallback((caseId: string, branchId: string, from: 'archive' | 'ending' = 'archive') => setReview({ caseId, branchId, from }), [])
   const closeReview = useCallback(() => setReview(null), [])
   const closeEnding = useCallback(() => setEndingOpen(false), [])
 
@@ -95,11 +95,23 @@ export function App() {
       <Suspense fallback={null}><ReasoningModal open={reasoningOpen} onClose={closeReasoning} /></Suspense>
       <Suspense fallback={null}><VerdictModal open={verdictOpen} onClose={closeVerdict} /></Suspense>
       <Suspense fallback={null}><TimelineModal open={timelineOpen} onClose={closeTimeline} /></Suspense>
-      <Suspense fallback={null}><ArchiveModal open={archiveOpen} onClose={closeArchive} onTimeline={openTimeline} onReview={openReview} /></Suspense>
+      <Suspense fallback={null}><ArchiveModal open={archiveOpen} onClose={closeArchive} onTimeline={openTimeline} onReview={(caseId, branchId) => openReview(caseId, branchId, 'archive')} /></Suspense>
       <Suspense fallback={null}><RunLogModal open={logOpen} onClose={closeLog} /></Suspense>
       <Suspense fallback={null}><ProcessPanel open={processOpen} onClose={closeProcess} /></Suspense>
-      <Suspense fallback={null}><EndingModal open={endingOpen} onClose={closeEnding} onTimeline={openTimeline} onReview={() => { const s = useGameStore.getState().session; if (s.caseInstanceId && s.branchId) openReview(s.caseInstanceId, s.branchId) }} /></Suspense>
-      <Suspense fallback={null}><StoryReviewModal open={!!review} onClose={closeReview} caseId={review?.caseId ?? null} branchId={review?.branchId ?? null} /></Suspense>
+      <Suspense fallback={null}><EndingModal open={endingOpen} onClose={closeEnding} onTimeline={openTimeline} onReview={() => { const s = useGameStore.getState().session; if (s.caseInstanceId && s.branchId) openReview(s.caseInstanceId, s.branchId, 'ending') }} /></Suspense>
+      <Suspense fallback={null}><StoryReviewModal
+        open={!!review}
+        onClose={closeReview}
+        caseId={review?.caseId ?? null}
+        branchId={review?.branchId ?? null}
+        backLabel={review?.from === 'archive' ? '返回档案' : '返回结局'}
+        onBack={review ? () => {
+          const from = review.from
+          setReview(null)
+          if (from === 'archive') setArchiveOpen(true)
+          else setEndingOpen(true)
+        } : undefined}
+      /></Suspense>
     </Background>
   )
 }

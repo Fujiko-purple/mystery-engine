@@ -4,6 +4,7 @@ import { ModalFrame } from '../../ui/ModalFrame'
 import { Icon } from '../../ui/Icon'
 import { renderAiText } from '../../ui/renderText'
 import { branchStatusLabel } from './branch-display'
+import { cx } from '../../ui/cx'
 
 const NAV = [
   { id: 'ending', label: '结案' },
@@ -22,11 +23,14 @@ const NAV = [
  *
  * 版式：左侧目录 + 右侧阅读栏。长局（几十回合）靠目录跳转，章节之间有明确分隔。
  */
-export function StoryReviewModal({ open, onClose, caseId, branchId }: {
+export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, onBack }: {
   open: boolean
   onClose: () => void
   caseId: string | null
   branchId: string | null
+  /** 从哪里打开的：档案 / 结局卡。用来提供「返回档案」这类回到上一步的出口。 */
+  backLabel?: string
+  onBack?: () => void
 }) {
   const session = useGameStore((s) => s.session)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -207,6 +211,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {onBack && <button type="button" onClick={onBack} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-300 transition hover:border-slate-500 hover:text-slate-100">{backLabel || '返回'}</button>}
           <button type="button" onClick={exportMarkdown} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 transition hover:text-slate-200">导出 Markdown</button>
           <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
         </div>
@@ -248,13 +253,20 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
             )}
 
             <section ref={(node) => { sectionRefs.current.setup = node }} className="mt-8 scroll-mt-4">
-              <SectionTitle index="01" label="开局" />
-              <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3.5">
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[12px] leading-6">
-                  <div><dt className="text-[10px] text-slate-500">难度</dt><dd className="text-slate-200">{difficulty || '未记录'}</dd></div>
-                  <div><dt className="text-[10px] text-slate-500">题材</dt><dd className="text-slate-200">{blueprint.caseType}</dd></div>
-                  <div className="col-span-2"><dt className="text-[10px] text-slate-500">场景</dt><dd className="text-slate-200">{blueprint.premise.sceneName}</dd></div>
-                  <div className="col-span-2"><dt className="text-[10px] text-slate-500">玩家身份</dt><dd className="text-slate-200">{protagonist?.role ?? '未记录'}</dd></div>
+              <SectionTitle index="01" label="开局" accent="sky" />
+              <div className={cx('mt-3 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3.5', SECTION_ACCENT.sky.card)}>
+                <dl className="grid grid-cols-2 gap-2">
+                  {[
+                    { label: '难度', value: difficulty || '未记录' },
+                    { label: '题材', value: blueprint.caseType },
+                    { label: '场景', value: blueprint.premise.sceneName },
+                    { label: '玩家身份', value: protagonist?.role ?? '未记录' },
+                  ].map((item) => (
+                    <div key={item.label} className="rounded-lg border border-slate-800/80 bg-slate-900/40 px-3 py-2">
+                      <dt className="text-[10px] text-slate-500">{item.label}</dt>
+                      <dd className="mt-0.5 text-[12px] leading-5 text-slate-200">{item.value}</dd>
+                    </div>
+                  ))}
                 </dl>
 
                 <div className="mt-3 rounded-lg border border-slate-800/80 bg-slate-900/40 px-3.5 py-3">
@@ -283,10 +295,10 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
 
             {blueprint.npcs.length > 0 && (
               <section ref={(node) => { sectionRefs.current.people = node }} className="mt-8 scroll-mt-4">
-                <SectionTitle index="02" label="人物" hint={String(blueprint.npcs.length)} />
+                <SectionTitle index="02" label="人物" hint={String(blueprint.npcs.length)} accent="violet" />
                 <div className="mt-3 space-y-3">
                   {blueprint.npcs.map((npc) => (
-                    <div key={npc.id} className="rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3.5">
+                    <div key={npc.id} className={cx('rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3.5', SECTION_ACCENT.violet.card)}>
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                         <span className="text-sm font-medium text-slate-100">{npc.name}</span>
                         <span className="text-[11px] text-slate-500">{npc.publicIdentity}</span>
@@ -313,8 +325,8 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
 
             {blueprint.locations.length > 0 && (
               <section ref={(node) => { sectionRefs.current.places = node }} className="mt-8 scroll-mt-4">
-                <SectionTitle index="03" label="地点" hint={String(blueprint.locations.length)} />
-                <ul className="mt-3 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40">
+                <SectionTitle index="03" label="地点" hint={String(blueprint.locations.length)} accent="emerald" />
+                <ul className={cx('mt-3 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40', SECTION_ACCENT.emerald.card)}>
                   {blueprint.locations.map((location) => (
                     <li key={location.id} className="px-4 py-3">
                       <div className="text-[12px] font-medium text-slate-200">{location.name}</div>
@@ -326,8 +338,8 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
             )}
 
             <section ref={(node) => { sectionRefs.current.truth = node }} className="mt-8 scroll-mt-4">
-              <SectionTitle index="04" label="案件真相" spoiler />
-              <details className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3">
+              <SectionTitle index="04" label="案件真相" spoiler accent="rose" />
+              <details className={cx('mt-3 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3', SECTION_ACCENT.rose.card)}>
                 <summary className="cursor-pointer text-[10px] text-slate-500">展开（剧透）</summary>
                 <div className="mt-2 space-y-2 text-[13px] leading-7 text-slate-300">
                   <p>{blueprint.worldTruth.summary}</p>
@@ -338,7 +350,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
             </section>
 
             <section ref={(node) => { sectionRefs.current.story = node }} className="mt-8 scroll-mt-4">
-              <SectionTitle index="05" label="正文" hint={actions.length + ' 回合'} />
+              <SectionTitle index="05" label="正文" hint={actions.length + ' 回合'} accent="amber" />
               <div className="mt-3">
 
                 {opening && (
@@ -390,14 +402,26 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
   )
 }
 
-/** 章节标题：编号 + 名称 + 右侧说明，和内容之间留一条细分隔线，保证板块边界清楚。 */
-function SectionTitle({ index, label, hint, spoiler }: { index: string; label: string; hint?: string; spoiler?: boolean }) {
+const SECTION_ACCENT = {
+  sky: { bar: 'bg-sky-400/70', title: 'text-sky-100', line: 'border-sky-500/20', card: 'border-l-2 border-l-sky-400/40' },
+  violet: { bar: 'bg-violet-400/70', title: 'text-violet-100', line: 'border-violet-500/20', card: 'border-l-2 border-l-violet-400/40' },
+  emerald: { bar: 'bg-emerald-400/70', title: 'text-emerald-100', line: 'border-emerald-500/20', card: 'border-l-2 border-l-emerald-400/40' },
+  rose: { bar: 'bg-rose-400/70', title: 'text-rose-100', line: 'border-rose-500/20', card: 'border-l-2 border-l-rose-400/40' },
+  amber: { bar: 'bg-amber-400/70', title: 'text-amber-100', line: 'border-amber-500/20', card: 'border-l-2 border-l-amber-400/40' },
+} as const
+
+type SectionAccent = keyof typeof SECTION_ACCENT
+
+/** 章节标题：色条 + 编号 + 名称，和内容之间留一条同色系分隔线，保证板块边界与颜色都能区分。 */
+function SectionTitle({ index, label, hint, spoiler, accent }: { index: string; label: string; hint?: string; spoiler?: boolean; accent: SectionAccent }) {
+  const tone = SECTION_ACCENT[accent]
   return (
-    <div className="flex items-baseline gap-2 border-b border-slate-800 pb-1.5">
+    <div className={cx('flex items-baseline gap-2 border-b pb-1.5', tone.line)}>
+      <span className={cx('h-3 w-[3px] self-center rounded-full', tone.bar)} aria-hidden="true" />
       <span className="text-[10px] tabular-nums text-slate-600">{index}</span>
-      <h2 className="text-[13px] font-semibold text-slate-200">{label}</h2>
+      <h2 className={cx('text-[13px] font-semibold', tone.title)}>{label}</h2>
       {hint && <span className="text-[10px] text-slate-600">{hint}</span>}
-      {spoiler && <span className="rounded border border-amber-500/30 px-1 text-[9px] text-amber-300/80">剧透</span>}
+      {spoiler && <span className="rounded border border-rose-500/30 px-1 text-[9px] text-rose-300/80">剧透</span>}
     </div>
   )
 }
