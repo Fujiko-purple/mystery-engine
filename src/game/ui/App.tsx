@@ -33,6 +33,8 @@ export function App() {
   const loadWallpapers = useShellStore((s) => s.loadWallpapers)
   const shellView = useShellStore((s) => s.view)
   const setShellView = useShellStore((s) => s.setView)
+  const reviewRequest = useShellStore((s) => s.reviewRequest)
+  const consumeReview = useShellStore((s) => s.consumeReview)
   const [reasoningOpen, setReasoningOpen] = useState(false)
   const [verdictOpen, setVerdictOpen] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
@@ -83,6 +85,13 @@ export function App() {
   useEffect(() => {
     if (phase === 'playing' || phase === 'ended') setShellView('game')
   }, [phase, setShellView])
+
+  // 设置 → 总档案里点「查看回顾」：关掉设置，打开阅读器。
+  useEffect(() => {
+    if (!reviewRequest) return
+    setReview({ caseId: reviewRequest.caseId, branchId: reviewRequest.branchId, from: 'archive' })
+    consumeReview()
+  }, [reviewRequest, consumeReview])
 
   useEffect(() => {
     if (phase === 'ended') {

@@ -17,6 +17,8 @@ import { loadActiveConstraintPackId } from '../runtime/constraint-pack-settings'
 import { loadConstraintPack } from '../runtime/constraint-pack-store'
 import { normalizeConstraintPack, type SceneConstraintPack } from '../domain/constraint-pack'
 import { loadHistoryLimit } from '../runtime/history-settings'
+import { listFinishedCases } from '../runtime/history'
+import type { CaseInstance } from '../domain/checkpoint'
 import { useGameStore } from '../store'
 import { useShellStore, type ShellSettingsTab } from './shell-store'
 
@@ -130,8 +132,8 @@ function SectionTitle({ index, title, hint, action, tab }: {
   index: string
   title: string
   hint?: string
-  action: string
-  tab: ShellSettingsTab
+  action?: string
+  tab?: ShellSettingsTab
 }) {
   const openSettings = useShellStore((s) => s.openSettings)
   return (
@@ -141,13 +143,15 @@ function SectionTitle({ index, title, hint, action, tab }: {
         <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
         {hint && <span className="hidden min-w-0 truncate text-[10px] text-slate-500 sm:inline">{hint}</span>}
       </div>
-      <button
-        type="button"
-        onClick={() => openSettings(tab)}
-        className="shrink-0 text-[11px] text-violet-300/80 transition hover:text-amber-200"
-      >
-        {action} <Icon name="arrow-right" size={10} className="inline-block" />
-      </button>
+      {action && tab && (
+        <button
+          type="button"
+          onClick={() => openSettings(tab)}
+          className="shrink-0 text-[11px] text-violet-300/80 transition hover:text-amber-200"
+        >
+          {action} <Icon name="arrow-right" size={10} className="inline-block" />
+        </button>
+      )}
     </div>
   )
 }
@@ -243,21 +247,28 @@ export function StartBriefingModal({
     })
   }, [tick])
 
-  const archived = useMemo(() => {
-    if (!open) return 0
+  // 只统计「玩到结局」的案件：未结束的局不参与历史避重，每个案件只算一条。
+  const finishedCases = useMemo<CaseInstance[]>(() => {
+    if (!open) return []
     try {
-      return useGameStore.getState().session.store.listCases().length
+      const store = useGameStore.getState().session.store
+      const all = store.listCases()
+        .map((item) => store.getCase(item.caseInstanceId))
+        .filter((item): item is CaseInstance => !!item)
+      return listFinishedCases(all)
     } catch {
-      return 0
+      return []
     }
-  }, [open])
+  }, [open, tick])
 
   const historyLimit = useMemo(() => loadHistoryLimit(), [open])
+  const recentHistory = historyLimit > 0 ? finishedCases.slice(0, historyLimit) : finishedCases
+  const archived = finishedCases.length
   const historyText = archived === 0
-    ? '还没有已归档案件'
+    ? '还没有玩到结局的案件'
     : historyLimit > 0
-      ? '最近 ' + Math.min(historyLimit, archived) + ' 案（已归档 ' + archived + ' 案）'
-      : '全部已归档案件（' + archived + ' 案）'
+      ? '最近 ' + Math.min(historyLimit, archived) + ' 案（已玩到结局 ' + archived + ' 案）'
+      : '全部已玩到结局的案件（' + archived + ' 案）'
 
   const missingModels = routes.filter((route) => !route.model)
   const modelCount = new Set(routes.filter((route) => route.profileId).map((route) => route.profileId + '::' + route.model)).size
@@ -472,6 +483,32 @@ export function StartBriefingModal({
             </summary>
             <div className="border-t border-slate-800 p-3">{promptContent}</div>
           </details>
+        </section>
+
+        <section className="mt-3">
+          <SectionTitle index="④" title="历史避重" hint={'已玩到结局 ' + archived + ' 案 · 每案一条'} />
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            {recentHistory.length === 0 ? (
+              <p className="text-[11px] leading-5 text-slate-500">还没有玩到结局的案件。本局不会带历史避重；玩完一局后，这里会列出使用过的套路。</p>
+            ) : (
+              <>
+                <ul className="space-y-1.5">
+                  {recentHistory.map((item) => (
+                    <li key={item.caseInstanceId} className="text-[11px] leading-5 text-slate-300">
+                      <span className="font-medium text-slate-200">{item.caseName}</span>
+                      <span className="text-slate-600"> · {item.caseType} · </span>
+                      <span className="text-slate-400">
+                        {[item.blueprint.tropeFingerprint?.settingTag, item.blueprint.tropeFingerprint?.mechanismTag, item.blueprint.tropeFingerprint?.twistTag]
+                          .filter(Boolean)
+                          .join(' / ') || '（无套路标签）'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[10px] leading-4 text-slate-600">这些套路已进入场景与真相阶段的避重提示；未玩到结局的案件不计入。</p>
+              </>
+            )}
+          </div>
         </section>
       </div>
 

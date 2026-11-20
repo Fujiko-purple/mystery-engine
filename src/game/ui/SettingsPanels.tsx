@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getLlmConfig, loadLlmProfiles, loadLlmRouting, saveLlmRouting } from '../../config'
 import { Icon, type IconName } from '../../ui/Icon'
+import { cx } from '../../ui/cx'
 import { useGameStore } from '../store'
 import { PROMPT_DEFS } from '../prompts'
 import { loadPromptOverrides } from '../prompts/overrides'
@@ -22,6 +23,8 @@ import { STAGE_META, isStageId, stageShortName } from '../domain/stage-meta'
 import { downloadText } from './download'
 import { CaseSummary } from './CaseSummary'
 import { buildTimelineRows } from './timeline-rows'
+import { listFinishedCases } from '../runtime/history'
+import type { CaseInstance } from '../domain/checkpoint'
 
 function PanelHeader({ title, desc, icon }: { title: string; desc?: string; icon: IconName }) {
   return (
@@ -1569,6 +1572,85 @@ export function SettingsSchema() {
           ))}
         </div>
       </div>
+    </div>
+  )
+}
+
+
+/** 总档案：只记录玩到结局的案件；一个案件留一条，点开看已结束分支的完整回顾。 */
+export function SettingsFinishedArchive() {
+  const session = useGameStore((s) => s.session)
+  const casesRevision = useGameStore((s) => s.casesRevision)
+  const requestReview = useShellStore((s) => s.requestReview)
+  const [openId, setOpenId] = useState<string | null>(null)
+
+  const rows = useMemo(() => {
+    void casesRevision
+    try {
+      const store = session.store
+      const all = store.listCases()
+        .map((item) => store.getCase(item.caseInstanceId))
+        .filter((item): item is CaseInstance => !!item)
+      return listFinishedCases(all).map((item) => ({
+        case: item,
+        branches: store.listBranches(item.caseInstanceId)
+          .filter((branch) => branch.status !== 'active')
+          .map((branch) => {
+            const checkpoints = store.getCheckpoints(item.caseInstanceId, branch.branchId)
+            return { ...branch, turn: checkpoints[checkpoints.length - 1]?.turnNumber ?? 0 }
+          }),
+      }))
+    } catch {
+      return []
+    }
+  }, [session, casesRevision])
+
+  return (
+    <div>
+      <PanelHeader title="总档案" desc="只记录玩到结局的案件；每个案件留一条，点开看已经结束的分支。" icon="book" />
+      {rows.length === 0 ? (
+        <p className="rounded-lg border border-[var(--line)] px-3 py-4 text-[11.5px] leading-6 text-[var(--text-3)]">
+          还没有玩到结局的案件。玩完一局后，这里会出现它的完整记录；未结束的对局在「档案」里看。
+        </p>
+      ) : (
+        <div>
+          {rows.map(({ case: item, branches }) => {
+            const open = openId === item.caseInstanceId
+            return (
+              <div key={item.caseInstanceId} className="border-t border-[var(--line)] last:border-b">
+                <button
+                  type="button"
+                  onClick={() => setOpenId(open ? null : item.caseInstanceId)}
+                  className="flex w-full items-center gap-3 px-1 py-3 text-left transition hover:bg-[var(--bg-hover)]"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={cx('h-3 w-3 shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')}><path d="m9 6 6 6-6 6" /></svg>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-medium text-[var(--text)]">{item.caseName}</span>
+                    <span className="mt-0.5 block truncate text-[11px] text-[var(--text-3)]">
+                      {item.caseType} · {branches.length} 个结局 · {item.createdAt.slice(0, 10)}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[11px] text-[var(--text-3)]">{open ? '收起' : '展开'}</span>
+                </button>
+                {open && branches.map((branch) => (
+                  <div key={branch.branchId} className="flex flex-wrap items-center gap-2 border-t border-[var(--line)] py-2.5 pl-11 pr-1 text-[12px] text-[var(--text-2)]">
+                    <span className="min-w-0 flex-1 truncate">{branch.title}</span>
+                    <span className="text-[11px] text-[var(--text-3)]">{branchStatusLabel(branch.status)} · 第{branch.turn}回合</span>
+                    <button
+                      type="button"
+                      onClick={() => requestReview(item.caseInstanceId, branch.branchId)}
+                      className="rounded-md border border-[var(--line)] px-2.5 py-1 text-[11px] text-[var(--text-2)] transition hover:border-[var(--line-strong)] hover:text-[var(--text)]"
+                    >
+                      查看回顾 →
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )
+          })}
+        </div>
+      )}
+      <p className="mt-3 text-[10px] leading-4 text-[var(--text-3)]">总档案只收「玩到结局」的案件；一个案件只留一条，分支只是同一手法的不同走法。</p>
     </div>
   )
 }

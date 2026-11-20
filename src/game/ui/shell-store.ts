@@ -69,6 +69,8 @@ export interface ShellStore {
   wallpaper: ShellWallpaperState
   /** 待处理的设置页签请求；HUD 打开弹窗后清空。 */
   settingsRequest: SettingsRequest | null
+  /** 申请打开「案件回顾」：设置里的总档案点击某个已结束分支时使用。 */
+  reviewRequest: { caseId: string; branchId: string; at: number } | null
 
   toggleReadingFocus(): void
   toggleSidebar(): void
@@ -77,6 +79,8 @@ export interface ShellStore {
   setView(view: ShellView): void
   openSettings(tab: ShellSettingsTab): void
   consumeSettingsRequest(): void
+  requestReview(caseId: string, branchId: string): void
+  consumeReview(): void
 
   loadWallpapers(): Promise<void>
   uploadWallpaper(data: string, thumb: string): Promise<void>
@@ -166,6 +170,7 @@ export const useShellStore = create<ShellStore>((set, get) => ({
     bgAlpha: readNumber(BG_ALPHA_KEY, 0.12),
   },
   settingsRequest: null,
+  reviewRequest: null,
 
   toggleReadingFocus() {
     const next = !get().readingFocus
@@ -199,6 +204,14 @@ export const useShellStore = create<ShellStore>((set, get) => ({
 
   consumeSettingsRequest() {
     set({ settingsRequest: null })
+  },
+
+  requestReview(caseId, branchId) {
+    set({ reviewRequest: { caseId, branchId, at: Date.now() } })
+  },
+
+  consumeReview() {
+    set({ reviewRequest: null })
   },
 
   async loadWallpapers() {

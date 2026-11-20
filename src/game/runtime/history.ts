@@ -10,6 +10,16 @@ export interface ArchiveHistorySummary {
 }
 
 export const DEFAULT_HISTORY_LIMIT = 0
+
+/** 是否已经玩到结局：任意分支 status 不是 active 即视为结束。 */
+export function isCaseFinished(caseInstance: CaseInstance): boolean {
+  return Object.values(caseInstance.branches).some((branch) => branch.status !== 'active')
+}
+
+/** 总档案 / 历史避重只收「玩到结局」的案件，每案一条。 */
+export function listFinishedCases(cases: readonly CaseInstance[]): CaseInstance[] {
+  return cases.filter((item) => isCaseFinished(item))
+}
 const MAX_HISTORY_LINE_CHARS = 240
 
 function compact(value: unknown): string {

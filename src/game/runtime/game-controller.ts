@@ -12,7 +12,7 @@ import type { GameState, EndingOutcome } from '../domain/state'
 import type { RunManifest, TurnCheckpoint } from '../domain/checkpoint'
 import { getCaseStore, type CaseStore } from './checkpoints'
 import { loadGameJournal } from './journal-store'
-import { buildArchiveHistory } from './history'
+import { buildArchiveHistory, listFinishedCases } from './history'
 import { loadHistoryLimit } from './history-settings'
 import { loadConstraintPackFromContent } from './constraint-pack-store'
 import { renderConstraintPlan, sampleSceneConstraints } from '../domain/constraint-pack'
@@ -607,7 +607,8 @@ function refreshArchiveHistory(session: GameSession): void {
       .filter((ref) => ref.caseInstanceId !== session.caseInstanceId)
       .map((ref) => session.store.getCase(ref.caseInstanceId))
       .filter((item): item is NonNullable<typeof item> => !!item)
-    const summary = buildArchiveHistory(cases, loadHistoryLimit())
+    // 只统计玩到结局的案件：未结束的局不参与避重，每案一条。
+    const summary = buildArchiveHistory(listFinishedCases(cases), loadHistoryLimit())
     session.historyTopics = summary.historyTopics
     session.tropeHistory = summary.tropeHistory
   } catch (error) {

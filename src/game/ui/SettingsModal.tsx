@@ -12,6 +12,7 @@ import { ModalFrame } from '../../ui/ModalFrame'
 import { useGameStore } from '../store'
 import {
   SettingsAppearance,
+  SettingsFinishedArchive,
   SettingsFlow,
   SettingsOverview,
   SettingsPrompts,
@@ -25,6 +26,7 @@ export type SettingsTab =
   | 'prompts'
   | 'appearance'
   | 'guide'
+  | 'archive'
   | 'providers'
   | 'routing'
   | 'flow'
@@ -45,6 +47,7 @@ const TABS: SettingsTabDef[] = [
   { id: 'schema', label: '输出 Schema', icon: 'note', group: '治理' },
   { id: 'constraints', label: '场景约束包', icon: 'sparkles', group: '治理' },
   { id: 'appearance', label: '外观', icon: 'picture', group: '游戏' },
+  { id: 'archive', label: '总档案', icon: 'book', group: '游戏' },
   { id: 'guide', label: '操作手册', icon: 'book', group: '治理' },
   { id: 'providers', label: '提供商与模型', icon: 'key', group: '接入' },
   { id: 'routing', label: '模型路由', icon: 'network', group: '接入' },
@@ -137,6 +140,7 @@ export function SettingsModal({
           {tab === 'overview' && <SettingsOverview />}
           {tab === 'prompts' && <SettingsPrompts />}
           {tab === 'appearance' && <SettingsAppearance />}
+          {tab === 'archive' && <SettingsFinishedArchive />}
           {tab === 'guide' && <GuidePanel />}
           {tab === 'providers' && <ApiSettingsPanel />}
           {tab === 'routing' && <SettingsRouting />}
