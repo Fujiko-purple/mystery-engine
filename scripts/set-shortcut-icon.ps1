@@ -1,4 +1,4 @@
-﻿# 把桌面「启动游戏.bat - 快捷方式」的图标换成 assets/launcher.ico
+﻿# 把桌面「启动游戏.bat - 快捷方式」的图标换成 assets/mystery-engine.ico
 # 用法: powershell -ExecutionPolicy Bypass -File scripts/set-shortcut-icon.ps1 [-Icon 路径] [-Name 快捷方式名]
 
 param(
@@ -8,7 +8,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $Icon) { $Icon = Join-Path $root "assets\launcher.ico" }
+if (-not $Icon) { $Icon = Join-Path $root "assets\mystery-engine.ico" }
 if (-not (Test-Path $Icon)) { throw "icon not found: $Icon" }
 
 $desktop = [Environment]::GetFolderPath("Desktop")
