@@ -126,9 +126,9 @@ Zustand store（src/game/store.ts）
 GameController（src/game/runtime/game-controller.ts）
    │  场景 → 蓝图 → 审查/修正 → 开局 → 回合 → 推理 → 裁决 → 后日谈
    ├── engine/      投影、状态归约、六工具 Schema、Prompt Builder、State-Sync、蓝图校验、格式契约与修复
-   ├── domain/      纯类型、纯函数、CaseBlueprint / GameState / views / transcript / checkpoint
-   ├── runtime/     LLM 网关、事务、checkpoint、Journal、内容文件 API 客户端
-   └── prompts/     13 份默认提示词 + Markdown/代码镜像
+   ├── domain/      纯类型、纯函数、CaseBlueprint / GameState / views / transcript / checkpoint / stage-meta / outcome-meta
+   ├── runtime/     LLM 网关、事务、checkpoint、Journal、内容文件 API、browser-storage
+   └── prompts/     14 份默认提示词 + Markdown/代码镜像
    ▼
 LLM / 内容文件 / 本地存储
 ~~~
@@ -181,11 +181,11 @@ src/game/
   governance/
     journal.ts          人话 RunJournal / stateDiff / 时间线
   prompts/
-    13 份默认 Markdown + prompts.generated.ts 镜像 + ids/overrides
+    14 份默认 Markdown + prompts.generated.ts 镜像 + ids/overrides
   store.ts              Zustand 唯一桥
   ui/
     App.tsx / Hud.tsx / Game.tsx / Screens.tsx / Modals.tsx / RepairFailureDialog.tsx
-    TimelineParts.tsx（案件栏/分支树/快照轴） / branch-display.ts / step-display.ts
+    TimelineParts.tsx（案件栏/分支树/快照轴） / StoryReviewModal.tsx（案件回顾） / CaseSummary.tsx / branch-display.ts / step-display.ts
     ProcessPanel.tsx / SettingsModal.tsx / SettingsPanels.tsx
     ConstraintPackPanel.tsx / ConfirmDialog.tsx / shell-store.ts
 ~~~
@@ -195,6 +195,8 @@ src/game/
 - 主玩法闭环已完成。
 - 内容文件化、提示词版本、约束包管理已完成。
 - 真实模型完整链路已跑通。
+- 2026-11-20 追加：案件回顾、改写并重发、分支级联删除、时间线继承回合/返回档案、生成中切分支不丢加载态、终局卡内加载与收场、后日谈注入完整 transcript、过程抽屉 P0（筹备折叠 / 仅失败 / 回顶回底）。
+- 展示层基础：阶段与结局文案各有一份注册表（stage-meta / outcome-meta），浏览器存储、时间/下载、案件摘要均已收口。
 - 玩家身份两阶段生成（场景 playerHook + 蓝图 protagonist）与时间线案件栏/分支树已落地；旧档只读兼容，不补写身份。
 - 统一格式校验与修复层已落地：11 个阶段共享 format-repair system，自动修复 1 次，失败后玩家可再修 / 重新生成 / 取消；State-Sync 保留独立语义契约。
 - 终局裁决失败分支已落地：planVerdict 纯门控 + accusation_rebound 阶段（后果 AI 判 Risk）+ failed_accusation 步骤 + 全量过程记录（含裁决）。真实模型已跑通「单人指错→回弹」「0 NPC 指错→自我复核回弹」「正确主张→win」；过程面板已在浏览器验收；公开多人 social_fail 与 maxRisk=2 困难场景待跑。
@@ -632,7 +634,8 @@ content/constraint-packs/
 ### 11.1 自动化
 
 - npm run typecheck:all：通过。
-- npm test：16 个测试脚本全部通过 / 0 失败（新增 game-branch-tree-test.ts；身份、分支树、步骤名断言已加入）。
+- npm test：22 个测试脚本全部通过 / 0 失败（domain、分支树、reducer、Prompt、流式、Journal、checkpoint、controller、格式修复、集成、约束包等）。
+- 2026-11-20 本轮重构后：typecheck:all / npm test（22 脚本）/ build 通过；浏览器 live 与真实模型 E2E 本轮未复跑。
 - npm run build：通过；主包约 249 KB，懒加载 chunk 均在 80 KB 以下，无超大 chunk 警告。
 
 ### 11.2 真实模型 E2E
@@ -726,7 +729,7 @@ content/constraint-packs/
 
 ### 12.5 测试风险
 
-- 16 个 npm 测试脚本覆盖领域/分支树/归约/Prompt/流式/Journal/checkpoint/controller/集成/约束包。
+- 22 个 npm 测试脚本覆盖领域/分支树/归约/Prompt/流式/Journal/checkpoint/controller/集成/约束包。
 - 浏览器 fixture、CDP 截图、真实 E2E 不在 npm test 中，需要显式运行。
 - 真实模型 E2E 依赖本地 wb2api key；仓库不保存 Key。
 - State-Sync 的 mock 覆盖在 engine 集成测试里；浏览器级漏调/漏填、超时回滚、取消、导入导出已签收（`game-live-statesync.ts` / `game-live-timeout.ts` / `game-live-cancel.ts` / `game-live-importexport.ts`）。
@@ -741,11 +744,11 @@ content/constraint-packs/
 2. 四层视图是否真的没有泄露路径？L0 PlayerView / L1 NarratorStatic / L1 NarratorTurn / L2 审查输入 / L3 JudgeView 的字段是否有交叉污染？玩家身份只有 role 进 UI，五字段进 L1/审查，是否符合「玩家看得简洁、模型看得完整」？
 3. 六工具 Schema 与阶段白名单是否有遗漏、重复或可被模型误解的字段？
 4. Prompt Builder 的 system / history / current user 组装是否真的干净？有没有旧工具 JSON、options、状态快照偷偷进入？
-5. 13 份提示词（含共享 format-repair）中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
+5. 14 份提示词（含共享 format-repair）中，哪些规则已经过时、互相冲突、重复冗余或可以合并？哪些关键约束缺失？
 6. truth-protocol 现有长度下，是否还有具体的字段漏填/引用错误需要定点修？不以“压缩到多少字符”为目标。
 7. truth-review 的 PASS/FAIL 解析是否足够鲁棒？如果模型输出解释、加粗、换行，程序会怎么处理？
 8. DEFAULT_JUDGE_SYSTEM / DEFAULT_REASONING_SYSTEM 已删除，兜底统一取 prompts.generated；是否还有其他手写 system/协议文本值得收口到单真源？
-9. epilogue 的运行时事实摘要（已发现证据/已出场人物/指认对象）是否足够约束模型不越界？
+9. epilogue 现在注入「完整 transcript + 运行时事实」：是否足够约束模型不越界，又是否会诱发逐段复述或上下文过长？
 10. 约束包是否真的解决「场景同质化」？采样策略、桶设计、排除项、空包语义是否合理？
 11. State-Sync 的审计规则是否会产生误报/漏报？它是否应该更保守，绝不猜测证据解锁？
 12. 长局继续游玩时，真实游玩质量（线索节奏、NPC 记忆、复盘可读性）是否随回合数下降？不讨论应用层窗口限制。
