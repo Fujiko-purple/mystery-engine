@@ -17,7 +17,7 @@ import { loadActiveConstraintPackId } from '../runtime/constraint-pack-settings'
 import { loadConstraintPack } from '../runtime/constraint-pack-store'
 import { normalizeConstraintPack, type SceneConstraintPack } from '../domain/constraint-pack'
 import { loadHistoryLimit } from '../runtime/history-settings'
-import { listFinishedCases } from '../runtime/history'
+import { endingTitleOfCase, historyLineFor, listFinishedCases } from '../runtime/history'
 import type { CaseInstance } from '../domain/checkpoint'
 import { useGameStore } from '../store'
 import { useShellStore, type ShellSettingsTab } from './shell-store'
@@ -492,20 +492,28 @@ export function StartBriefingModal({
               <p className="text-[11px] leading-5 text-slate-500">还没有玩到结局的案件。本局不会带历史避重；玩完一局后，这里会列出使用过的套路。</p>
             ) : (
               <>
-                <ul className="space-y-1.5">
+                <div className="space-y-1.5">
                   {recentHistory.map((item) => (
-                    <li key={item.caseInstanceId} className="text-[11px] leading-5 text-slate-300">
-                      <span className="font-medium text-slate-200">{item.caseName}</span>
-                      <span className="text-slate-600"> · {item.caseType} · </span>
-                      <span className="text-slate-400">
-                        {[item.blueprint.tropeFingerprint?.settingTag, item.blueprint.tropeFingerprint?.mechanismTag, item.blueprint.tropeFingerprint?.twistTag]
-                          .filter(Boolean)
-                          .join(' / ') || '（无套路标签）'}
-                      </span>
-                    </li>
+                    <details key={item.caseInstanceId} className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2">
+                      <summary className="flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-300">
+                        <span className="font-medium text-slate-200">{item.caseName}</span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400">{endingTitleOfCase(item) || '已结束'}</span>
+                        <span className="ml-auto text-[10px] text-slate-600">查看发给模型的原文</span>
+                      </summary>
+                      <div className="mt-2 space-y-1 border-t border-slate-800 pt-2 text-[10.5px] leading-5 text-slate-400">
+                        <div><span className="text-slate-600">设定：</span>{item.blueprint.tropeFingerprint?.settingTag || '—'}</div>
+                        <div><span className="text-slate-600">机制：</span>{item.blueprint.tropeFingerprint?.mechanismTag || '—'}</div>
+                        <div><span className="text-slate-600">反转：</span>{item.blueprint.tropeFingerprint?.twistTag || '—'}</div>
+                        <div className="pt-1 text-slate-600">场景阶段收到（historyTopics）：</div>
+                        <pre className="whitespace-pre-wrap break-all rounded bg-slate-950/80 p-2 text-[10px] leading-4 text-slate-300">{historyLineFor(item, true)}</pre>
+                        <div className="pt-1 text-slate-600">真相阶段收到（tropeHistory）：</div>
+                        <pre className="whitespace-pre-wrap break-all rounded bg-slate-950/80 p-2 text-[10px] leading-4 text-slate-300">{historyLineFor(item, false)}</pre>
+                      </div>
+                    </details>
                   ))}
-                </ul>
-                <p className="mt-2 text-[10px] leading-4 text-slate-600">这些套路已进入场景与真相阶段的避重提示；未玩到结局的案件不计入。</p>
+                </div>
+                <p className="mt-2 text-[10px] leading-4 text-slate-600">展开可以看到这一局真正注入 prompt 的两行原文；未玩到结局的案件不计入。</p>
               </>
             )}
           </div>

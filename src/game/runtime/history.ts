@@ -26,6 +26,20 @@ function compact(value: unknown): string {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_HISTORY_LINE_CHARS)
 }
 
+/** 与注入 prompt 完全一致的案件行；UI 用它展示「真正发给模型的是什么」。 */
+export function historyLineFor(caseInstance: CaseInstance, includeScene: boolean): string {
+  return caseLine(caseInstance, includeScene)
+}
+
+/** 该案任意已结束分支的结局标题（总档案 / 历史避重展示用），没有返回空串。 */
+export function endingTitleOfCase(caseInstance: CaseInstance): string {
+  const branches = Object.values(caseInstance.branches)
+  const finished = branches.find((branch) => branch.status !== 'active')
+  const checkpoints = finished?.checkpoints ?? []
+  const last = checkpoints[checkpoints.length - 1]
+  return last?.gameState.ending?.title ?? ''
+}
+
 function caseLine(caseInstance: CaseInstance, includeScene: boolean): string {
   const blueprint = caseInstance.blueprint
   const setting = compact(blueprint.tropeFingerprint?.settingTag) || '?'
