@@ -5,6 +5,7 @@ import { PROCESS_STATUS, processStatusOf, processTagClass, processTagIconClass }
 import { Icon } from '../../ui/Icon'
 import { processIconOf } from './process-icons'
 import { stageName } from '../domain/stage-meta'
+import { formatClock, formatDateTime, formatDuration } from './format'
 import { cx } from '../../ui/cx'
 import { ElapsedTime } from './ElapsedTime'
 import { shortBranchId } from './branch-display'
@@ -14,12 +15,6 @@ function labelOf(entry: ProcessEntry): string {
   // 否则修复模型的输入/输出会被藏在主调用下面，看起来像黑盒。
   if (entry.validation || entry.kind === 'repair') return entry.label
   return stageName(entry.stage, entry.label ?? entry.stage)
-}
-
-function clockOf(ms: number): string {
-  const date = new Date(ms)
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds())
 }
 
 
@@ -44,12 +39,6 @@ function ValidationDetails({ entry }: { entry: ProcessEntry }) {
       ) : null}
     </div>
   )
-}
-
-function durationLabel(entry: ProcessEntry): string {
-  if (entry.durationMs == null) return ''
-  if (entry.durationMs < 1000) return entry.durationMs + 'ms'
-  return (entry.durationMs / 1000).toFixed(1) + 's'
 }
 
 export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -154,7 +143,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                           <span className="text-[12px] font-medium text-slate-200">{labelOf(entry)}</span>
                           {entry.tag && (
                             <span
-                              title={'操作类型：' + entry.tag + ' · ' + new Date(entry.startedAt).toLocaleString()}
+                              title={'操作类型：' + entry.tag + ' · ' + formatDateTime(entry.startedAt)}
                               className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', processTagClass(entry.tagMode))}
                             >
                               {entry.tag}
@@ -162,8 +151,8 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
                           )}
                           <span className={cx('rounded-full border px-1.5 py-0.5 text-[9px]', appearance.pill)}>{appearance.label}</span>
                           {isRunning && <ElapsedTime startedAt={entry.startedAt} className="text-[9px] text-violet-300/80" />}
-                          <span title={'开始：' + new Date(entry.startedAt).toLocaleString()} className="text-[9px] tabular-nums text-slate-600">开始 {clockOf(entry.startedAt)}</span>
-                          {entry.durationMs != null && <span className="text-[9px] tabular-nums text-slate-600">{durationLabel(entry)}</span>}
+                          <span title={'开始：' + new Date(entry.startedAt).toLocaleString()} className="text-[9px] tabular-nums text-slate-600">开始 {formatClock(entry.startedAt)}</span>
+                          {entry.durationMs != null && <span className="text-[9px] tabular-nums text-slate-600">{formatDuration(entry.durationMs)}</span>}
                           {entry.call && <span className="text-[9px] tabular-nums text-slate-600">{callCharsLabel(entry.call)}</span>}
                         </div>
                         {(entry.call || entry.tools?.length) && (

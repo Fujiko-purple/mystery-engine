@@ -5,20 +5,11 @@ import { importConstraintPack, saveConstraintPack, saveConstraintPackToContent }
 import { deleteContentFile, listContentFiles, readContentFile } from '../runtime/content-client'
 import { loadActiveConstraintPackId, saveActiveConstraintPackId } from '../runtime/constraint-pack-settings'
 import { ConfirmDialog } from './ConfirmDialog'
+import { downloadText } from './download'
 
 interface PackFile {
   id: string
   name: string
-}
-
-function downloadJson(filename: string, content: string): void {
-  const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
 }
 
 function safePackId(name: string): string {
@@ -176,7 +167,7 @@ export function ConstraintPackPanel() {
   }
 
   function exportPack(): void {
-    downloadJson((pack.name || 'constraint-pack') + '.json', JSON.stringify(pack, null, 2))
+    downloadText((pack.name || 'constraint-pack') + '.json', JSON.stringify(pack, null, 2))
     setMessage('✓ 已导出 JSON')
   }
 

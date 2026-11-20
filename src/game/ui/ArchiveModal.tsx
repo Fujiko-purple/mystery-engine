@@ -6,6 +6,8 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { branchDisplayLabel, branchStatusLabel, shortBranchId } from './branch-display'
 import { stepLabel } from './step-display'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
+import { formatDateTime } from './format'
+import { downloadText } from './download'
 
 
 export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: boolean; onClose: () => void; onTimeline?: () => void; onReview?: (caseId: string, branchId: string) => void }) {
@@ -97,7 +99,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                 >
                   <div className="min-w-0">
                     <div className="text-sm text-slate-200">{item.caseName}</div>
-                    <div className="mt-0.5 text-[10px] text-slate-500">{item.caseType} · {new Date(item.createdAt).toLocaleString('zh-CN')} · {branches.length} 条分支</div>
+                    <div className="mt-0.5 text-[10px] text-slate-500">{item.caseType} · {formatDateTime(item.createdAt)} · {branches.length} 条分支</div>
                   </div>
                   <span className="shrink-0 text-[10px] text-slate-500">{expanded ? '▴ 收起' : '▾ 查看分支'}</span>
                 </button>
@@ -153,7 +155,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                                 <button type="button" onClick={() => { loadCase(item.caseInstanceId, branch.branchId); onClose() }} className="rounded-md border border-violet-500/30 px-2 py-1 text-[10px] text-violet-200 hover:bg-violet-500/10">继续此分支</button>
                                 <button type="button" onClick={() => { loadCase(item.caseInstanceId, branch.branchId); onClose(); onTimeline?.() }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200" title="切换到该分支并查看时间线">时间线</button>
                                 <button type="button" onClick={() => setRenaming({ caseId: item.caseInstanceId, branchId: branch.branchId, value: branch.title || item.caseName })} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">重命名</button>
-                                <button type="button" onClick={() => { const json = session.store.exportBranchJson(item.caseInstanceId, branch.branchId); recordArchive(branch.title || item.caseName, { caseInstanceId: item.caseInstanceId, branchId: branch.branchId }); const blob = new Blob([json], { type: 'application/json;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (branch.title || item.caseName).replace(/[\\/:*?"<>|]/g, '_') + '.json'; a.click(); URL.revokeObjectURL(a.href) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
+                                <button type="button" onClick={() => { const json = session.store.exportBranchJson(item.caseInstanceId, branch.branchId); recordArchive(branch.title || item.caseName, { caseInstanceId: item.caseInstanceId, branchId: branch.branchId }); downloadText((branch.title || item.caseName) + '.json', json) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
                                 <button type="button" disabled={!canDelete} title={hasChildren ? '删除该分支及其 ' + (doomedIds.length - 1) + ' 个子分支' : branches.length <= 1 ? '最后一个分支不能删除' : active ? '删除当前分支并回到父分支' : '删除该分支'} onClick={() => setPendingDelete({ caseId: item.caseInstanceId, caseName: item.caseName, branchId: branch.branchId, title: branch.title || item.caseName, subtreeSize: doomedIds.length })} className="rounded-md border border-red-500/30 px-2 py-1 text-[10px] text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-30">删除</button>
                               </>
                             )}

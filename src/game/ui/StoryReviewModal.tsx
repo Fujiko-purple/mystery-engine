@@ -4,6 +4,7 @@ import { ModalFrame } from '../../ui/ModalFrame'
 import { Icon } from '../../ui/Icon'
 import { renderAiText } from '../../ui/renderText'
 import { branchStatusLabel } from './branch-display'
+import { downloadText } from './download'
 import { cx } from '../../ui/cx'
 
 const NAV = [
@@ -187,12 +188,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
       lines.push('')
       lines.push(epilogue.narratorBody)
     }
-    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = (caseInstance.caseName + '-' + title).replace(/[\\/:*?"<>|]/g, '_') + '.md'
-    a.click()
-    URL.revokeObjectURL(a.href)
+    downloadText(caseInstance.caseName + '-' + title + '.md', lines.join('\n'), 'text/markdown;charset=utf-8')
   }
 
   return (

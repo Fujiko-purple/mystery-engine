@@ -7,6 +7,7 @@ import type { BranchTreeNode } from './branch-display'
 import { branchStatusDotClass, branchStatusLabel } from './branch-display'
 import { checkpointStepLabel } from './step-display'
 import { stepIcon } from '../domain/stage-meta'
+import { formatTimeOfDay } from './format'
 import type { TimelineRow } from './timeline-rows'
 
 /* ------------------------------------------------------------------ */
@@ -175,7 +176,7 @@ export function SnapshotTimeline({ rows, journal, selectedTurnId, onToggle }: Sn
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className={cx('text-xs', inherited ? 'text-slate-400' : 'text-slate-300')}>{checkpointStepLabel(item.stepType, item.turnNumber)}</span>
-                      <span className="text-[10px] text-slate-600">{new Date(item.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
+                      <span className="text-[10px] text-slate-600">{formatTimeOfDay(item.createdAt)}</span>
                       <span className="text-[9px] text-slate-600">证据 {Object.keys(item.gameState.discoveredEvidence).length}</span>
                       {inherited && (
                         <span className="rounded border border-slate-700/80 px-1 text-[9px] text-slate-500">

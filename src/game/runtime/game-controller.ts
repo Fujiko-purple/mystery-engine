@@ -1311,18 +1311,13 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
     }
     // links 是风味补充：模型偶尔会链到 NPC/地点等非证据 ID，直接在 controller 丢弃，
     // 不因此毁掉整回合正文。真正的 schema 校验仍在 reducer。
-    const visibleLinkIds = new Set<string>([
-      ...Object.keys(session.state.discoveredEvidence),
-      ...session.state.notes.map((note) => note.id),
-      ...unlockedEvidenceIds,
-    ])
+    const visibleLinkIds = visibleLinkIdsOf(session.state, unlockedEvidenceIds)
     const links = (Array.isArray(synced.links) ? synced.links as Array<Record<string, unknown> | null> : [])
       .filter((link): link is Record<string, unknown> => !!link && typeof link === 'object')
       .filter((link) => visibleLinkIds.has(String(link.fromId)) && visibleLinkIds.has(String(link.toId)))
     if (Array.isArray(synced.links) && links.length !== synced.links.length) {
       console.warn('[game] 丢弃 ' + (synced.links.length - links.length) + ' 条指向非证据/非笔记的 links')
     }
-    const normalizeSuspicionKey = (value: unknown): string => String(value ?? '').replace(/\s+/g, ' ').trim()
     const visibleSuspicionKeys = new Set<string>([
       ...session.state.suspicions.flatMap((item) => [item.id, normalizeSuspicionKey(item.text)]),
       ...(suspicionInputs(synced.suspicions) as Array<{ text: string }>).map((item) => normalizeSuspicionKey(item.text)),
@@ -1494,6 +1489,20 @@ export async function submitHypothesis(
 function normalizeCited(value: unknown, allowed: Set<string>): string[] {
   if (!Array.isArray(value)) return []
   return [...new Set(value.map(String).map((item) => item.trim()).filter((item) => allowed.has(item)))]
+}
+
+/** 疑点去重键：压缩空白后比较，避免同一句话因空格不同被当成两条。 */
+function normalizeSuspicionKey(value: unknown): string {
+  return String(value ?? '').replace(/\s+/g, ' ').trim()
+}
+
+/** links 只能引用玩家看得见的东西：已发现证据、笔记，外加本轮刚解锁的证据。 */
+function visibleLinkIdsOf(state: GameState, extra: readonly string[] = []): Set<string> {
+  return new Set<string>([
+    ...Object.keys(state.discoveredEvidence),
+    ...state.notes.map((note) => note.id),
+    ...extra,
+  ])
 }
 
 export async function prepareVerdict(
@@ -1807,14 +1816,10 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
     const npcDeltas = normalizeNpcDeltas(value.args.npcDeltas)
       .filter((item) => presentNpcIds.has(item.npcId) && item.attitude !== 'fled')
       .map((item) => ({ npcId: item.npcId, attitude: item.attitude, reason: item.reason }))
-    const visibleLinkIds = new Set<string>([
-      ...Object.keys(session.state.discoveredEvidence),
-      ...session.state.notes.map((note) => note.id),
-    ])
+    const visibleLinkIds = visibleLinkIdsOf(session.state)
     const links = (Array.isArray(value.args.links) ? value.args.links as Array<Record<string, unknown> | null> : [])
       .filter((link): link is Record<string, unknown> => !!link && typeof link === 'object')
       .filter((link) => visibleLinkIds.has(String(link.fromId)) && visibleLinkIds.has(String(link.toId)))
-    const normalizeSuspicionKey = (input: unknown): string => String(input ?? '').replace(/\s+/g, ' ').trim()
     const visibleSuspicionKeys = new Set<string>([
       ...session.state.suspicions.flatMap((item) => [item.id, normalizeSuspicionKey(item.text)]),
       ...suspicionInputs(value.args.suspicions).map((item) => normalizeSuspicionKey(item.text)),

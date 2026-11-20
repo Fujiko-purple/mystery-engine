@@ -8,6 +8,7 @@ import { buildRunJournal, formatDuration, summarizeRun, toHumanTimeline } from '
 import { StageTraceDetails, processEntryFromCall } from './ProcessTraceDetails'
 import { CaseRail, BranchTree, SnapshotTimeline } from './TimelineParts'
 import { CardBusy } from './CardBusy'
+import { downloadText } from './download'
 import { buildTimelineRows } from './timeline-rows'
 import { buildBranchTree, flattenBranchTree } from './branch-display'
 
@@ -368,7 +369,7 @@ export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => v
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
         <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="scroll" size={16} />本局运行记录</h3><p className="mt-1 text-[11px] text-slate-500">按 turnId 归并的因果时间线 · 调用明细可展开（含系统提示词，可能剧透）；无 journal 时回退 transcript。</p></div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => { if (!session.caseInstanceId) return; const json = session.store.exportCaseJson(session.caseInstanceId); const blob = new Blob([json], { type: 'application/json;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (session.blueprint?.caseName || 'case') + '-run.json'; a.click(); URL.revokeObjectURL(a.href) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
+          <button type="button" onClick={() => { if (!session.caseInstanceId) return; downloadText((session.blueprint?.caseName || 'case') + '-run.json', session.store.exportCaseJson(session.caseInstanceId)) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
           <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
         </div>
       </div>
