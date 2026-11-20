@@ -11,14 +11,9 @@ import { CardBusy } from './CardBusy'
 import { downloadText } from './download'
 import { buildTimelineRows } from './timeline-rows'
 import { buildBranchTree, flattenBranchTree } from './branch-display'
+import { endingDisplayOf } from './outcome-display'
 
-/** 结局卡的图标与配色；标题和判定摘要一律来自 state.ending，避免和 state-reducer 的文案各写一份。 */
-const OUTCOME_META: Record<string, { icon: 'trophy' | 'moon' | 'door' | 'alert'; color: string; desc: string }> = {
-  win: { icon: 'trophy', color: 'text-amber-300', desc: '你以完整的证据链还原了真相。' },
-  lose_wrong_target: { icon: 'moon', color: 'text-red-300', desc: '你的指认或关键判断与真相擦肩而过。' },
-  lose_insufficient: { icon: 'alert', color: 'text-red-300', desc: '你看到了方向，但还缺少能站住的证据。' },
-  social_fail: { icon: 'door', color: 'text-slate-300', desc: '现场压力到达上限，调查无法继续。' },
-}
+/** 结局卡的图标、配色与定性文案统一取自 ui/outcome-display；语义仍在 domain/outcome-meta。 */
 
 export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const view = useGameStore((s) => s.view)
@@ -278,7 +273,7 @@ export function EndingModal({ open, onClose, onTimeline, onReview }: { open: boo
   const acceptEndingSummary = useGameStore((s) => s.acceptEndingSummary)
   if (!view?.ending || !open) return null
   const ending = view.ending
-  const meta = OUTCOME_META[ending.outcome] ?? OUTCOME_META.lose_insufficient
+  const meta = endingDisplayOf(ending.outcome)
   const failed = ending.outcome !== 'win'
   const epilogueMissing = !ending.epilogueText.trim()
   return (
@@ -287,7 +282,7 @@ export function EndingModal({ open, onClose, onTimeline, onReview }: { open: boo
         <header className="flex items-start justify-between gap-4 px-7 pb-2 pt-6">
           <div className="min-w-0">
             <p className="text-[10.5px] tracking-[0.2em] text-[var(--text-3)]">结局</p>
-            <h2 className={cx('mt-2 flex items-center gap-2.5 text-[26px] font-semibold leading-tight', meta.color)}>
+            <h2 className={cx('mt-2 flex items-center gap-2.5 text-[26px] font-semibold leading-tight', meta.className)}>
               <Icon name={meta.icon} size={24} strokeWidth={1.6} />
               {ending.title}
             </h2>
