@@ -61,7 +61,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
     setStorageNote(next === 0 ? '历史避重：读取全部档案' : '历史避重：最多读取最近 ' + next + ' 个案件')
   }
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
+    <ModalFrame open={open} onClose={onClose} cardClass="archive-card flex h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--bg-side)]">
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
         <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="archive" size={16} />案件档案</h3><p className="mt-1 text-[11px] text-slate-500">本机保存的案件与分支；可导出 JSON 携带到另一台机器。本地约 {storageKb} KB{storageKb > 3500 ? ' · 接近浏览器上限，建议导出后删除旧分支' : ''}</p>{storageNote && <p className="mt-0.5 text-[10px] text-emerald-300/80">{storageNote}</p>}</div>
         <div className="flex items-center gap-2">

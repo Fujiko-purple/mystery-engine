@@ -11,6 +11,7 @@ export function Background({ children, wide = false, shell = false }: { children
   const wallpaperDarkness = useShellStore((state) => state.wallpaper.darkness)
   const cardAlpha = useShellStore((state) => state.wallpaper.cardAlpha)
   const bgAlpha = useShellStore((state) => state.wallpaper.bgAlpha)
+  const fontScale = useShellStore((state) => state.fontScale)
 
   return (
     <div
@@ -18,6 +19,7 @@ export function Background({ children, wide = false, shell = false }: { children
       style={
         {
           '--bg-alpha': String(Math.min(1, Math.max(0.6, 1 - bgAlpha))),
+          '--font-scale': String(fontScale),
           '--card-alpha': String(cardAlpha),
           '--card-alpha-strong': String(Math.min(1, cardAlpha + 0.2)),
         } as CSSProperties

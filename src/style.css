@@ -665,3 +665,58 @@ html[data-theme='dark'] [class*='text-slate-600'] { color: #94a3b8 !important; }
 .composer-input input::placeholder {
   color: var(--text-3);
 }
+
+
+/* ===== 设置 / 档案：把旧 slate 色收敛到外壳 token（这一层只做色温统一） ===== */
+.settings-card [class*="bg-slate-9"],
+.archive-card [class*="bg-slate-9"] {
+  background-color: color-mix(in srgb, var(--bg-hover) 70%, transparent) !important;
+}
+.settings-card [class*="bg-slate-8"],
+.archive-card [class*="bg-slate-8"] {
+  background-color: var(--bg-hover) !important;
+}
+.settings-card [class*="border-slate-"],
+.archive-card [class*="border-slate-"] {
+  border-color: var(--line) !important;
+}
+.settings-card [class*="text-slate-1"],
+.settings-card [class*="text-slate-2"],
+.settings-card [class*="text-slate-3"],
+.archive-card [class*="text-slate-1"],
+.archive-card [class*="text-slate-2"],
+.archive-card [class*="text-slate-3"] {
+  color: var(--text) !important;
+}
+.settings-card [class*="text-slate-4"],
+.archive-card [class*="text-slate-4"] {
+  color: var(--text-2) !important;
+}
+.settings-card [class*="text-slate-5"],
+.settings-card [class*="text-slate-6"],
+.archive-card [class*="text-slate-5"],
+.archive-card [class*="text-slate-6"] {
+  color: var(--text-3) !important;
+}
+.settings-card [class*="bg-violet-6"],
+.settings-card [class*="bg-violet-5"],
+.archive-card [class*="bg-violet-6"],
+.archive-card [class*="bg-violet-5"] {
+  background-color: var(--accent) !important;
+}
+.settings-card [class*="text-violet-"],
+.archive-card [class*="text-violet-"] {
+  color: var(--accent) !important;
+}
+
+/* ===== 字号缩放：只作用于阅读正文与行动文本，避免整页布局抖动 ===== */
+.prose {
+  font-size: calc(15.5px * var(--font-scale, 1));
+  line-height: calc(1.98 * 1em);
+}
+.next-action {
+  font-size: calc(13.5px * var(--font-scale, 1));
+}
+.story-dialogue p {
+  line-height: calc(1.95 * 1em);
+}

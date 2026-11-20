@@ -62,6 +62,8 @@ export interface ShellStore {
   sidebarCollapsed: boolean
   /** 右侧 dock 当前面板；null = 收起。 */
   dock: ShellDock
+  /** 右侧 dock 宽度（可拖拽，260–560）。 */
+  dockWidth: number
   /** 主区当前视图：大厅 / 新案件 / 对局。 */
   view: ShellView
   wallpaper: ShellWallpaperState
@@ -71,6 +73,7 @@ export interface ShellStore {
   toggleReadingFocus(): void
   toggleSidebar(): void
   setDock(dock: ShellDock): void
+  setDockWidth(width: number): void
   setView(view: ShellView): void
   openSettings(tab: ShellSettingsTab): void
   consumeSettingsRequest(): void
@@ -94,6 +97,7 @@ const BG_ALPHA_KEY = 'mystery-bg-alpha'
 const FONT_SCALE_KEY = 'mystery-font-scale'
 const READING_FOCUS_KEY = 'mystery-reading-focus-v1'
 const SIDEBAR_KEY = 'mystery-sidebar-collapsed'
+const DOCK_WIDTH_KEY = 'mystery-dock-width'
 
 function readNumber(key: string, fallback: number): number {
   const raw = readRaw(key)
@@ -151,6 +155,7 @@ export const useShellStore = create<ShellStore>((set, get) => ({
   readingFocus: initialReadingFocus,
   sidebarCollapsed: initialSidebarCollapsed,
   dock: null,
+  dockWidth: Math.min(560, Math.max(260, readNumber(DOCK_WIDTH_KEY, 300))),
   view: 'lobby',
   wallpaper: {
     list: [],
@@ -176,6 +181,12 @@ export const useShellStore = create<ShellStore>((set, get) => ({
 
   setDock(dock) {
     set((state) => ({ dock: state.dock === dock ? null : dock }))
+  },
+
+  setDockWidth(width) {
+    const next = Math.min(560, Math.max(260, Number.isFinite(width) ? width : 300))
+    writeLocal(DOCK_WIDTH_KEY, String(next))
+    set({ dockWidth: next })
   },
 
   setView(view) {

@@ -563,7 +563,16 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
               <ComposerAction onClick={onVerdict} label={view.uiTerminology.actionLabel} accent />
               <ComposerAction onClick={onTimeline} label="时间线" />
               <ComposerAction onClick={onLog} label="复盘" />
-              <span className="ml-auto hidden text-[10.5px] text-[var(--text-3)] sm:inline">数字键 1–4 选择行动</span>
+              <span className="ml-auto flex items-center gap-1.5 text-[10.5px] text-[var(--text-3)]">
+                警戒
+                <b className="font-medium tabular-nums text-[var(--text-2)]">{view.risk}/{view.maxRisk}</b>
+                <span className="flex gap-[2px]">
+                  {Array.from({ length: Math.max(0, view.maxRisk) }, (_, index) => (
+                    <i key={index} className={cx('h-[3px] w-2 rounded-full', index < view.risk ? 'bg-[var(--warm)]' : 'bg-[var(--line-strong)]')} />
+                  ))}
+                </span>
+              </span>
+              <span className="hidden text-[10.5px] text-[var(--text-3)] sm:inline">数字键 1–4 选择行动</span>
             </div>
             <div className="composer-input">
               <input
@@ -650,6 +659,8 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   const streamText = useGameStore((s) => s.streamText)
   const dock = useShellStore((s) => s.dock)
   const setDock = useShellStore((s) => s.setDock)
+  const dockWidth = useShellStore((s) => s.dockWidth)
+  const setDockWidth = useShellStore((s) => s.setDockWidth)
   const fillDraft = useComposerStore((s) => s.fill)
   if (!view) return <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-sm text-red-300">案件状态载入失败：请打开设置查看错误，或返回大厅重开。</div>
   // 生成可能发生在别的分支上：那种情况下故事流不该显示加载块。
@@ -663,11 +674,28 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
         {dock && (
           <aside
             data-dock={dock}
+            style={{ width: 'min(' + dockWidth + 'px, 92vw)' }}
             className={cx(
-              'flex min-h-0 w-[300px] shrink-0 flex-col overflow-hidden border-l border-[var(--line)]',
-              'max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(320px,86vw)] max-lg:bg-[var(--bg-side)] max-lg:shadow-2xl',
+              'relative flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-side)_86%,transparent)]',
+              'max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:shadow-2xl',
             )}
           >
+            <div
+              onPointerDown={(event) => {
+                event.preventDefault()
+                const startX = event.clientX
+                const startWidth = dockWidth
+                const move = (moveEvent: PointerEvent) => setDockWidth(startWidth + (startX - moveEvent.clientX))
+                const up = () => {
+                  window.removeEventListener('pointermove', move)
+                  window.removeEventListener('pointerup', up)
+                }
+                window.addEventListener('pointermove', move)
+                window.addEventListener('pointerup', up)
+              }}
+              title="拖动调整面板宽度"
+              className="absolute inset-y-0 left-0 z-10 w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40"
+            />
             <div className="flex h-[38px] shrink-0 items-center gap-1 border-b border-[var(--line)] px-2">
               <DockTab active={dock === 'case'} onClick={() => setDock('case')} label="卷宗" />
               <DockTab active={dock === 'scene'} onClick={() => setDock('scene')} label="现场" />

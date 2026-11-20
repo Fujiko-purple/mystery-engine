@@ -398,3 +398,12 @@ export function startCustomCase(session: GameSession, premise: string): GameStat
 - `npm test` ✅（全部脚本 0 失败）
 - `npm run build` ✅
 - 本机 dev 实测：大厅 / 对局 / dock 三个面板 / 新案件 / 自定义案件 → 难度 / 侧栏收起展开。
+
+### 反馈修复（2026-11-20 晚）
+
+1. 侧栏案件文件夹可点击收起/展开：默认展开当前案，点击写入显式覆盖，不再被「当前案」强制打开。
+2. 侧栏底部恢复壁纸入口（跳「设置 → 外观」），不再只有主题切换。
+3. 右侧 dock 可拖拽调宽（260–560px，宽度写 localStorage），不再固定 300。
+4. 警戒值从顶栏移到底部输入区右侧，紧挨「数字键 1–4」提示。
+5. 设置弹窗与案件档案统一到外壳 token：卡片/边框/文字走 `--bg-side` / `--line` / `--text*`，强调色从紫色换成 `--accent`。
+6. 字号缩放开始作用于阅读正文与行动文本（`.prose` / `.next-action` 用 `calc(px * var(--font-scale))`）；设置页、dock 等外壳文字保持固定，避免布局抖动。

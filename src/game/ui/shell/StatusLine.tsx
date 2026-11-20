@@ -32,8 +32,6 @@ export function StatusLine({ onArchive }: { onArchive: () => void }) {
 
   const caseName = view?.caseName || session.selectedCaseName || ''
   const busyHere = busy && (!busyBranchId || busyBranchId === session.branchId)
-  const risk = view?.risk ?? session.state.risk
-  const maxRisk = view?.maxRisk ?? session.state.maxRisk
 
   return (
     <header className="flex h-[42px] shrink-0 items-center gap-2 border-b border-[var(--line)] px-3 text-[12px]">
@@ -56,14 +54,6 @@ export function StatusLine({ onArchive }: { onArchive: () => void }) {
         <span className="shrink-0 text-[11.5px] text-[var(--text-3)]">等待行动</span>
       )}
       <span className="flex-1" />
-      <span className="hidden shrink-0 items-center gap-1.5 text-[11.5px] text-[var(--text-3)] sm:inline-flex">
-        警戒 <b className="font-medium tabular-nums text-[var(--text-2)]">{risk}/{maxRisk}</b>
-        <span className="flex gap-[2px]">
-          {Array.from({ length: Math.max(0, maxRisk) }, (_, index) => (
-            <i key={index} className={cx('h-[3px] w-2 rounded-full', index < risk ? 'bg-[var(--warm,#d9a55a)]' : 'bg-[var(--line-strong)]')} />
-          ))}
-        </span>
-      </span>
       <TopButton onClick={() => setDock('case')} icon={<BookIcon />} label="卷宗" active={dock === 'case'} />
       <TopButton onClick={() => setDock('scene')} icon={<PinIcon />} label="现场" active={dock === 'scene'} />
       <TopButton onClick={() => setDock('proc')} icon={<ListIcon />} label="过程" active={dock === 'proc'} />

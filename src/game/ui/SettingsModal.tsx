@@ -75,26 +75,26 @@ export function SettingsModal({
       open={open}
       onClose={onClose}
       zClass="z-[55]"
-      cardClass="h-[90vh] w-[min(1240px,96vw)] overflow-hidden rounded-2xl border border-slate-700 bg-slate-900"
+      cardClass="settings-card h-[90vh] w-[min(1240px,96vw)] overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--bg-side)]"
     >
       <div className="flex h-full min-h-0">
-        <aside className="hidden w-48 shrink-0 flex-col border-r border-slate-800 bg-slate-950/40 p-3 lg:flex">
+        <aside className="hidden w-48 shrink-0 flex-col border-r border-[var(--line)] p-3 lg:flex">
           <div className="mb-4 flex items-center justify-between px-1">
             <div className="min-w-0">
-              <h2 className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+              <h2 className="inline-flex items-center gap-1.5 font-semibold text-[var(--text)]">
                 <Icon name="cog" size={16} />
                 设置
               </h2>
-              {caseName && <p className="mt-0.5 truncate text-[10px] text-slate-600">{caseName}</p>}
+              {caseName && <p className="mt-0.5 truncate text-[10px] text-[var(--text-3)]">{caseName}</p>}
             </div>
-            <button type="button" onClick={onClose} className="rounded p-1 text-slate-500 transition hover:text-slate-300" title="关闭">
+            <button type="button" onClick={onClose} className="rounded p-1 text-[var(--text-3)] transition hover:text-[var(--text)]" title="关闭">
               <Icon name="x" size={14} />
             </button>
           </div>
           <nav className="space-y-1">
             {GROUPS.map((group) => (
               <div key={group}>
-                <div className="px-2.5 pb-1 pt-3 text-[9px] font-semibold tracking-[0.18em] text-slate-600">{group}</div>
+                <div className="px-2.5 pb-1 pt-3 text-[9px] font-semibold tracking-[0.18em] text-[var(--text-3)]">{group}</div>
                 {TABS.filter((item) => item.group === group).map((item) => (
                   <button
                     key={item.id}
@@ -102,7 +102,7 @@ export function SettingsModal({
                     onClick={() => setTab(item.id)}
                     className={
                       'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition ' +
-                      (tab === item.id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200')
+                      (tab === item.id ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-2)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]')
                     }
                   >
                     <Icon name={item.icon} size={14} />
@@ -121,7 +121,7 @@ export function SettingsModal({
             <select
               value={tab}
               onChange={(event) => setTab(event.target.value as SettingsTab)}
-              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-[var(--line)] bg-[var(--bg-hover)] px-2 py-1.5 text-xs text-[var(--text)] outline-none"
             >
               {GROUPS.map((group) => (
                 <optgroup key={group} label={group}>
@@ -131,7 +131,7 @@ export function SettingsModal({
                 </optgroup>
               ))}
             </select>
-            <button type="button" onClick={onClose} className="rounded border border-slate-700 px-2 py-1.5 text-xs text-slate-400">关闭</button>
+            <button type="button" onClick={onClose} className="rounded border border-[var(--line)] px-2 py-1.5 text-xs text-[var(--text-2)]">关闭</button>
           </div>
 
           {tab === 'overview' && <SettingsOverview />}

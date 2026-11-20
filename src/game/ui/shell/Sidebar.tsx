@@ -17,7 +17,8 @@ export function Sidebar() {
   const toggleSidebar = useShellStore((s) => s.toggleSidebar)
   const openSettings = useShellStore((s) => s.openSettings)
   const setView = useShellStore((s) => s.setView)
-  const [expanded, setExpanded] = useState<string | null>(null)
+  // 案件默认展开当前案；点文件夹可强制收起/展开（覆盖默认）。
+  const [caseOverrides, setCaseOverrides] = useState<Record<string, boolean>>({})
   const fileRef = useRef<HTMLInputElement>(null)
 
   const tree = useMemo(() => {
@@ -44,7 +45,7 @@ export function Sidebar() {
 
   const currentCaseId = session.caseInstanceId
   const currentBranchId = session.branchId
-  const openCaseIds = new Set([expanded, currentCaseId].filter(Boolean) as string[])
+
 
   function importCase(file: File): void {
     void (async () => {
@@ -102,12 +103,12 @@ export function Sidebar() {
         </div>
         {tree.length === 0 && <p className="px-2 py-3 text-[11px] leading-5 text-[var(--text-3)]">还没有案件。点左上角「新案件」开始。</p>}
         {tree.map((item) => {
-          const open = openCaseIds.has(item.caseInstanceId)
+          const open = caseOverrides[item.caseInstanceId] ?? item.caseInstanceId === currentCaseId
           return (
             <div key={item.caseInstanceId}>
               <button
                 type="button"
-                onClick={() => setExpanded(open && expanded === item.caseInstanceId ? null : item.caseInstanceId)}
+                onClick={() => setCaseOverrides((current) => ({ ...current, [item.caseInstanceId]: !open }))}
                 className="group flex h-[30px] w-full items-center gap-1.5 rounded-md px-2 text-left text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={cx('h-3 w-3 shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')}><path d="m9 6 6 6-6 6" /></svg>
@@ -149,6 +150,9 @@ export function Sidebar() {
       <div className="flex shrink-0 items-center gap-1 border-t border-[var(--line)] px-2 py-1.5">
         <button type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="日夜模式" className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-2)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
           {theme === 'dark' ? <MoonIcon /> : <SunIcon />}
+        </button>
+        <button type="button" onClick={() => openSettings('appearance')} title="壁纸与外观" className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-2)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[15px] w-[15px]"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="m4 18 5-4 4 3 3-2 4 3" /></svg>
         </button>
         <span className="ml-1 min-w-0 flex-1 truncate text-[10.5px] text-[var(--text-3)]">本地档案 · {Math.max(1, Math.round(session.store.getStorageBytes() / 1024))} KB</span>
       </div>
