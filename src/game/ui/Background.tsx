@@ -6,7 +6,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useShellStore } from './shell-store'
 
-export function Background({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+export function Background({ children, wide = false, shell = false }: { children: ReactNode; wide?: boolean; shell?: boolean }) {
   const wallpaperUrl = useShellStore((state) => state.wallpaper.activeUrl)
   const wallpaperDarkness = useShellStore((state) => state.wallpaper.darkness)
   const cardAlpha = useShellStore((state) => state.wallpaper.cardAlpha)
@@ -40,7 +40,9 @@ export function Background({ children, wide = false }: { children: ReactNode; wi
           <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(2,6,23,0.75))]" />
         </>
       )}
-      <div className={wide ? 'relative z-10 mx-auto max-w-[92rem] px-4 py-5' : 'relative z-10 mx-auto max-w-6xl px-4 py-6'}>{children}</div>
+      {shell
+        ? <div className="relative z-10 h-[100dvh]">{children}</div>
+        : <div className={wide ? 'relative z-10 mx-auto max-w-[92rem] px-4 py-5' : 'relative z-10 mx-auto max-w-6xl px-4 py-6'}>{children}</div>}
     </div>
   )
 }

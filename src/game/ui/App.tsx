@@ -7,7 +7,11 @@ import { initializeCaseStore } from '../runtime/case-store-idb'
 import { loadPromptContentFiles } from '../runtime/prompt-content'
 import { Lobby, SceneSelect, DifficultySelect } from './Screens'
 import { Game } from './Game'
-import { Hud, ErrorBanner } from './Hud'
+import { ErrorBanner } from './Hud'
+import { AppShell } from './shell/AppShell'
+import { Sidebar } from './shell/Sidebar'
+import { StatusLine } from './shell/StatusLine'
+import { cx } from '../../ui/cx'
 import { loadArchiveModal, loadModals, loadProcessPanel, loadStoryReview } from './lazy-ui'
 
 const ArchiveModal = lazy(() => loadArchiveModal().then((module) => ({ default: module.ArchiveModal })))
@@ -20,7 +24,6 @@ const RunLogModal = lazy(() => loadModals().then((module) => ({ default: module.
 const StoryReviewModal = lazy(() => loadStoryReview().then((module) => ({ default: module.StoryReviewModal })))
 
 // 弹层开关只改 App 的局部状态；Memo 掉游戏主体，避免长 transcript 跟着整页重渲染。
-const MemoHud = memo(Hud)
 const MemoGame = memo(Game)
 
 export function App() {
@@ -85,15 +88,25 @@ export function App() {
   }, [phase])
 
   const inGame = phase === 'playing' || phase === 'ended'
-  if (!ready) return <Background><div className="flex min-h-[50vh] items-center justify-center text-sm text-slate-500">正在打开档案…</div></Background>
+  if (!ready) {
+    return (
+      <Background shell>
+        <div className="flex h-[100dvh] items-center justify-center text-sm text-[var(--text-3)]">正在打开档案…</div>
+      </Background>
+    )
+  }
   return (
-    <Background wide={inGame}>
-      <MemoHud onArchive={openArchive} onProcess={openProcess} />
+    <Background shell>
+      <AppShell sidebar={<Sidebar />}>
+        {inGame && <StatusLine onProcess={openProcess} onArchive={openArchive} />}
+        <div className={cx('min-h-0 flex-1', inGame ? 'flex flex-col px-3 pb-3 pt-3' : 'overflow-y-auto px-6 py-8')}>
+          {phase === 'lobby' && <Lobby />}
+          {phase === 'scene-select' && <SceneSelect onProcess={openProcess} />}
+          {phase === 'difficulty-select' && <DifficultySelect onProcess={openProcess} />}
+          {inGame && <MemoGame onReasoning={openReasoning} onVerdict={openVerdict} onTimeline={openTimeline} onEnding={openEnding} onLog={openLog} />}
+        </div>
+      </AppShell>
       <ErrorBanner />
-      {phase === 'lobby' && <Lobby />}
-      {phase === 'scene-select' && <SceneSelect onProcess={openProcess} />}
-      {phase === 'difficulty-select' && <DifficultySelect onProcess={openProcess} />}
-      {inGame && <MemoGame onReasoning={openReasoning} onVerdict={openVerdict} onTimeline={openTimeline} onEnding={openEnding} onLog={openLog} />}
       {/* 常驻挂载、只在 open=true 时渲染内容；避免第一次点击才走 lazy 挂载造成 300ms 级首帧延迟。 */}
       <Suspense fallback={null}><ReasoningModal open={reasoningOpen} onClose={closeReasoning} /></Suspense>
       <Suspense fallback={null}><VerdictModal open={verdictOpen} onClose={closeVerdict} /></Suspense>

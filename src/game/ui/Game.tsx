@@ -618,7 +618,7 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   const busyHere = busy && (!busyBranchId || busyBranchId === session.branchId)
   const current = view.locations.find((item) => item.current)
   return (
-    <div className="flex h-[calc(100dvh-10rem)] min-h-[520px] flex-col gap-2.5 lg:h-[calc(100dvh-8.5rem)]">
+    <div className="flex h-full min-h-0 flex-col gap-2.5">
       <div className="flex items-center gap-2 lg:hidden">
         <div className="flex flex-1 items-center gap-1 rounded-xl border border-slate-800/80 bg-slate-950 p-1">
           {(['story', 'notebook'] as const).map((id) => (

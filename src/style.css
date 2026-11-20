@@ -6,6 +6,34 @@ body {
   background-color: #020617; /* slate-950,与 theme-color 一致 */
 }
 
+
+/* ===== 外壳 token（DSH 式重构）：侧栏 / 顶栏 / 正文共用 ===== */
+:root {
+  --bg: #151517;
+  --bg-side: #1b1b1c;
+  --bg-hover: #232324;
+  --bg-active: #2c2c2e;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --text: #f2f3f5;
+  --text-2: #adb2b8;
+  --text-3: #7d8187;
+  --accent: #4d6bfe;
+  --warm: #d9a55a;
+}
+html[data-theme='light'] {
+  --bg: #ffffff;
+  --bg-side: #f7f7f8;
+  --bg-hover: #f0f0f1;
+  --bg-active: #e8e8ea;
+  --line: rgba(0, 0, 0, 0.08);
+  --line-strong: rgba(0, 0, 0, 0.14);
+  --text: #0f1115;
+  --text-2: #61666b;
+  --text-3: #81858c;
+  --accent: #3d5af1;
+}
+
 /* ===== 自定义暗色滚动条(整页与弹窗) ===== */
 /* 程序化滚动(自动滚到底部/锚点跳转)统一平滑过渡——新线索/正文出现时
    自动滚底的「丝滑感」;滚轮/触控板原生滚动不受影响 */

@@ -152,6 +152,8 @@ interface StoreState {
   checkpoints: TurnCheckpoint[]
   /** 当前 Run 的人话运行记录（calls/turns/events）；无记录时 UI 回退 transcript 时间线 */
   journal: GameJournal
+  /** 档案/分支清单版本号：任何会改变案件或分支集合的操作都 +1，供侧栏重读。 */
+  casesRevision: number
   /** 当前会话的实时阶段时间线（含尚未写入 journal 的生成/审查） */
   process: ProcessEntry[]
   /** 最近一次 AI 操作；用于统一重试 / 重新生成入口。 */
@@ -205,6 +207,8 @@ interface StoreState {
   cancelCurrentRequest(): void
   clearError(): void
   clearNotice(): void
+  /** 案件/分支清单变化后通知侧栏重读。 */
+  bumpCases(): void
 }
 
 
@@ -568,6 +572,8 @@ export const useGameStore = create<StoreState>((set, get) => {
           notice: '分支「' + (branchTitle || '其他分支') + '」已完成，切回该分支即可看到新回合',
         })
       }
+      // 一次 AI 操作可能新建分支/案件，通知侧栏重读清单。
+      get().bumpCases()
     } catch (error) {
       const journalError = persistJournal(session)
       const storageError = session.store.lastStorageError ?? journalError
@@ -777,6 +783,11 @@ export const useGameStore = create<StoreState>((set, get) => {
     truthView: null,
     checkpoints: [],
     journal: journalOf(initialSession),
+    casesRevision: 0,
+
+    bumpCases() {
+      set((state) => ({ casesRevision: state.casesRevision + 1 }))
+    },
 
     init() {
       const session = newGameSession()
