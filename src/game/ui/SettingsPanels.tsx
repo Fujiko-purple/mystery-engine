@@ -17,7 +17,7 @@ import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { getStageToolDefs, getStageTools, STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 import { FORMAT_CONTRACT_LIST } from '../engine/format-contracts'
 import { stepLabel } from './step-display'
-import { STAGE_META } from '../domain/stage-meta'
+import { STAGE_META, isStageId, stageShortName } from '../domain/stage-meta'
 import { downloadText } from './download'
 import { CaseSummary } from './CaseSummary'
 import { buildTimelineRows } from './timeline-rows'
@@ -770,20 +770,26 @@ export function SettingsPrompts() {
   )
 }
 
-const ROUTING_STAGES: Array<{ id: string; label: string }> = [
-  { id: 'scene_generate', label: '场景生成' },
-  { id: 'truth_generate', label: '真相生成' },
-  { id: 'truth_review', label: '真相审查' },
-  { id: 'truth_revise', label: '真相修正' },
-  { id: 'opening', label: '原子开局' },
-  { id: 'turn', label: '行动回合' },
-  { id: 'state_sync', label: '状态补全' },
-  { id: 'reasoning', label: '推理复盘' },
-  { id: 'accuse', label: '终局裁决' },
-  { id: 'accusation_rebound', label: '指认回弹' },
-  { id: 'epilogue', label: '结局后日谈' },
-  { id: 'format_repair', label: '格式修复（共享）' },
-]
+const ROUTING_STAGE_IDS = [
+  'scene_generate',
+  'truth_generate',
+  'truth_review',
+  'truth_revise',
+  'opening',
+  'turn',
+  'state_sync',
+  'reasoning',
+  'accuse',
+  'accusation_rebound',
+  'epilogue',
+  'format_repair',
+] as const
+
+/** 模型路由的候选阶段：标题同样来自注册表，只有共享修复需要更具体的说法。 */
+const ROUTING_STAGES: Array<{ id: string; label: string }> = ROUTING_STAGE_IDS.map((id) => ({
+  id,
+  label: id === 'format_repair' ? '格式修复（共享）' : stageShortName(id),
+}))
 
 /** 按阶段覆盖模型；未设置的阶段仍走 role / 顶部选择。 */
 export function SettingsRouting() {
@@ -862,7 +868,10 @@ type FlowNodeKind = 'stage' | 'validator' | 'ai' | 'revalidate' | 'pass' | 'choi
 
 interface FlowNodeDef {
   id: string
-  label: string
+  /** 非阶段节点的手写标题；阶段节点留空，由 STAGE_META 的短名填充。 */
+  label?: string
+  /** 图里需要更具体说法的阶段节点（例如「格式修复 AI」）。 */
+  labelOverride?: string
   desc: string
   phase: string
   tone: FlowTone
@@ -873,6 +882,11 @@ interface FlowNodeDef {
   y: number
   w: number
   h: number
+}
+
+/** 解析后的节点：label 一定存在，渲染层不用再判空。 */
+interface FlowNode extends FlowNodeDef {
+  label: string
 }
 
 interface FlowEdgeDef {
@@ -889,30 +903,39 @@ interface FlowEdgeDef {
   points?: Array<[number, number]>
 }
 
-const FLOW_NODES: FlowNodeDef[] = [
+const FLOW_NODE_DEFS: FlowNodeDef[] = [
   // 主流程（左侧主脊，从上到下）：节点间距按 120/140 递增，给连线和标签留出通道。
-  { id: 'scene_generate', label: '场景生成', desc: '生成 3 份卷宗候选', phase: 'lobby', tone: 'setup', x: 60, y: 20, w: 220, h: 84 },
+  { id: 'scene_generate', desc: '生成 3 份卷宗候选', phase: 'lobby', tone: 'setup', x: 60, y: 20, w: 220, h: 84 },
   { id: 'scene_select', label: '选择卷宗', desc: '玩家选择案件与场景', phase: 'scene-select', tone: 'player', x: 60, y: 140, w: 220, h: 84 },
   { id: 'difficulty_select', label: '选择难度', desc: '决定风险带与生成取向', phase: 'difficulty-select', tone: 'player', x: 60, y: 260, w: 220, h: 84 },
-  { id: 'truth_generate', label: '真相生成', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', tone: 'truth', x: 60, y: 380, w: 220, h: 84 },
-  { id: 'truth_review', label: '真相审查', desc: '独立审查八条契约', phase: 'difficulty-select', tone: 'truth', x: 60, y: 500, w: 220, h: 84 },
-  { id: 'opening', label: '原子开局', desc: '开场正文 + 首批状态', phase: 'playing', tone: 'play', x: 60, y: 700, w: 220, h: 84 },
-  { id: 'turn', label: '行动回合', desc: '调查、询问、移动、对峙', phase: 'playing', tone: 'play', x: 60, y: 840, w: 220, h: 84 },
-  { id: 'accuse', label: '终局裁决', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', tone: 'end', x: 60, y: 980, w: 220, h: 84 },
-  { id: 'accusation_rebound', label: '指认回弹', desc: '驳回后的现场反应 + Risk + 后果', phase: 'playing', tone: 'end', x: 60, y: 1120, w: 220, h: 84 },
-  { id: 'epilogue', label: '结局后日谈', desc: '按结局写余韵', phase: 'ended', tone: 'end', x: 60, y: 1320, w: 220, h: 84 },
+  { id: 'truth_generate', desc: '生成完整 CaseBlueprint', phase: 'difficulty-select', tone: 'truth', x: 60, y: 380, w: 220, h: 84 },
+  { id: 'truth_review', desc: '独立审查八条契约', phase: 'difficulty-select', tone: 'truth', x: 60, y: 500, w: 220, h: 84 },
+  { id: 'opening', desc: '开场正文 + 首批状态', phase: 'playing', tone: 'play', x: 60, y: 700, w: 220, h: 84 },
+  { id: 'turn', desc: '调查、询问、移动、对峙', phase: 'playing', tone: 'play', x: 60, y: 840, w: 220, h: 84 },
+  { id: 'accuse', desc: '主张理解 + 语义裁决 + 确认', phase: 'playing', tone: 'end', x: 60, y: 980, w: 220, h: 84 },
+  { id: 'accusation_rebound', desc: '驳回后的现场反应 + Risk + 后果', phase: 'playing', tone: 'end', x: 60, y: 1120, w: 220, h: 84 },
+  { id: 'epilogue', desc: '按结局写余韵', phase: 'ended', tone: 'end', x: 60, y: 1320, w: 220, h: 84 },
   // 侧分支（右列）：修正 / 补全 / 复盘，与主脊保持 100px 横向间隔。
-  { id: 'truth_revise', label: '真相修正', desc: '按意见定向修正', phase: 'difficulty-select', tone: 'truth', x: 380, y: 500, w: 220, h: 84 },
-  { id: 'state_sync', label: '状态补全', desc: '漏填字段补 JSON；格式错也走修复', phase: 'playing', tone: 'side', x: 380, y: 840, w: 220, h: 84 },
-  { id: 'reasoning', label: '推理复盘', desc: '思维殿堂，不推进回合', phase: 'playing', tone: 'side', x: 380, y: 980, w: 220, h: 84 },
+  { id: 'truth_revise', desc: '按意见定向修正', phase: 'difficulty-select', tone: 'truth', x: 380, y: 500, w: 220, h: 84 },
+  { id: 'state_sync', desc: '漏填字段补 JSON；格式错也走修复', phase: 'playing', tone: 'side', x: 380, y: 840, w: 220, h: 84 },
+  { id: 'reasoning', desc: '思维殿堂，不推进回合', phase: 'playing', tone: 'side', x: 380, y: 980, w: 220, h: 84 },
   // 公共校验 / 修复路径（从左侧大框延伸出去）
   { id: 'validator', label: '程序格式校验', desc: '当前阶段 validator：字段 / 枚举 / 工具调用 / ID / 正文。', phase: '', tone: 'side', kind: 'validator', x: 700, y: 360, w: 200, h: 90 },
-  { id: 'format_repair', label: '格式修复 AI', desc: '独立调用 · promptId=format-repair · 沿用原阶段工具 · 只改结构。', phase: '', tone: 'truth', kind: 'ai', stage: 'format_repair', x: 960, y: 355, w: 220, h: 100 },
+  { id: 'format_repair', labelOverride: '格式修复 AI', desc: '独立调用 · promptId=format-repair · 沿用原阶段工具 · 只改结构。', phase: '', tone: 'truth', kind: 'ai', stage: 'format_repair', x: 960, y: 355, w: 220, h: 100 },
   { id: 'revalidate', label: '再校验', desc: '同一套 validator 再跑一次；仍失败才交给玩家。', phase: '', tone: 'side', kind: 'revalidate', x: 1230, y: 360, w: 180, h: 90 },
   { id: 'repair-pass', label: '通过 → 继续', desc: '进入原阶段后续：审查 / reducer / 锁定 / 下一阶段。', phase: '', tone: 'play', kind: 'pass', x: 960, y: 260, w: 220, h: 80 },
   { id: 'repair-choice', label: '玩家选择', desc: '再修复一次\n重新生成这一阶段\n取消 / 返回', phase: '', tone: 'end', kind: 'choice', x: 1510, y: 380, w: 220, h: 150 },
   { id: 'repair-outcome', label: '重新生成 / 取消', desc: '换一批 / 重跑本回合（新分支）/ 返回上一阶段。', phase: '', tone: 'side', kind: 'outcome', x: 1510, y: 620, w: 220, h: 64 },
 ]
+
+/**
+ * 阶段节点的标题从注册表取，只有非阶段节点保留手写 label。
+ * 这样改 STAGE_META 的短名时，流程图不会停留在旧文案。
+ */
+const FLOW_NODES: FlowNode[] = FLOW_NODE_DEFS.map((node) => ({
+  ...node,
+  label: node.labelOverride ?? (isStageId(node.id) ? stageShortName(node.id) : (node.label ?? node.id)),
+}))
 
 const FLOW_EDGES: FlowEdgeDef[] = [
   // 主脊：一条直线向下，标签贴在节点之间的空白带里。
@@ -923,7 +946,8 @@ const FLOW_EDGES: FlowEdgeDef[] = [
   { from: 'truth_review', to: 'opening', label: 'PASS', labelX: 170, labelY: 642, tone: 'emerald' },
   // 审查失败 → 修正 → 回到审查：走节点上方，避开主脊。
   { from: 'truth_review', to: 'truth_revise', label: 'FAIL', labelX: 330, labelY: 518, tone: 'amber' },
-  { from: 'truth_revise', to: 'truth_review', points: [[490, 500], [490, 450], [210, 450], [210, 500]], label: '修正后重审', labelX: 350, labelY: 435, dashed: true, tone: 'violet' },
+  // 修正 → 重审：从两个节点的下沿绕行，避免横线穿过 truth_generate 的底部。
+  { from: 'truth_revise', to: 'truth_review', points: [[490, 584], [490, 630], [210, 630], [210, 584]], label: '修正后重审', labelX: 350, labelY: 616, dashed: true, tone: 'violet' },
   { from: 'opening', to: 'turn', tone: 'play' },
   // 回合侧分支：状态补全走右侧短横线；推理复盘走节点下方再绕回，不穿主脊。
   { from: 'turn', to: 'state_sync', points: [[280, 882], [380, 882]], label: '漏字段时', labelX: 330, labelY: 860, dashed: true, tone: 'amber' },
