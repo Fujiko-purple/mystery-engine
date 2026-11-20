@@ -14,7 +14,8 @@ start /min cmd /c "npm run dev"
 
 REM Wait for server to boot, then open browser
 timeout /t 5 /nobreak >nul
-start "" http://localhost:5173
+REM 通过已存在的 Explorer 打开浏览器：即使本窗口是管理员权限，也不会把浏览器拉成高权限实例
+start "" explorer.exe "http://localhost:5173"
 
 echo.
 echo Game is running! Browser will open automatically.
