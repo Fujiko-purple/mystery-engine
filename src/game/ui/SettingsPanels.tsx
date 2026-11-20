@@ -23,6 +23,7 @@ import { STAGE_META, isStageId, stageShortName } from '../domain/stage-meta'
 import { downloadText } from './download'
 import { CaseSummary } from './CaseSummary'
 import { buildTimelineRows } from './timeline-rows'
+import { StoryReviewModal } from './StoryReviewModal'
 import { listFinishedCases } from '../runtime/history'
 import type { CaseInstance } from '../domain/checkpoint'
 
@@ -1581,8 +1582,8 @@ export function SettingsSchema() {
 export function SettingsFinishedArchive() {
   const session = useGameStore((s) => s.session)
   const casesRevision = useGameStore((s) => s.casesRevision)
-  const requestReview = useShellStore((s) => s.requestReview)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [selected, setSelected] = useState<{ caseId: string; branchId: string } | null>(null)
 
   const rows = useMemo(() => {
     void casesRevision
@@ -1597,7 +1598,13 @@ export function SettingsFinishedArchive() {
           .filter((branch) => branch.status !== 'active')
           .map((branch) => {
             const checkpoints = store.getCheckpoints(item.caseInstanceId, branch.branchId)
-            return { ...branch, turn: checkpoints[checkpoints.length - 1]?.turnNumber ?? 0 }
+            const last = checkpoints[checkpoints.length - 1]
+            return {
+              ...branch,
+              turn: last?.turnNumber ?? 0,
+              // 总档案直接显示这一局的具体结局标题（失败局就是失败的标题）。
+              endingTitle: last?.gameState.ending?.title ?? '',
+            }
           }),
       }))
     } catch {
@@ -1607,50 +1614,63 @@ export function SettingsFinishedArchive() {
 
   return (
     <div>
-      <PanelHeader title="总档案" desc="只记录玩到结局的案件；每个案件留一条，点开看已经结束的分支。" icon="book" />
-      {rows.length === 0 ? (
-        <p className="rounded-lg border border-[var(--line)] px-3 py-4 text-[11.5px] leading-6 text-[var(--text-3)]">
-          还没有玩到结局的案件。玩完一局后，这里会出现它的完整记录；未结束的对局在「档案」里看。
-        </p>
-      ) : (
-        <div>
-          {rows.map(({ case: item, branches }) => {
+      <PanelHeader title="总档案" desc="只记录玩到结局的案件；点开案件文件夹，选一个分支直接看完整回顾。" icon="book" />
+      <div className="flex h-[calc(88vh-170px)] min-h-[440px]">
+        <div className="flex w-[268px] shrink-0 flex-col overflow-y-auto border-r border-[var(--line)] pr-2">
+          {rows.length === 0 ? (
+            <p className="px-2 py-4 text-[11.5px] leading-6 text-[var(--text-3)]">还没有玩到结局的案件。玩完一局后，这里会出现它的记录；未结束的对局在「档案」里看。</p>
+          ) : rows.map(({ case: item, branches }) => {
             const open = openId === item.caseInstanceId
             return (
-              <div key={item.caseInstanceId} className="border-t border-[var(--line)] last:border-b">
+              <div key={item.caseInstanceId}>
                 <button
                   type="button"
                   onClick={() => setOpenId(open ? null : item.caseInstanceId)}
-                  className="flex w-full items-center gap-3 px-1 py-3 text-left transition hover:bg-[var(--bg-hover)]"
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition hover:bg-[var(--bg-hover)]"
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={cx('h-3 w-3 shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')}><path d="m9 6 6 6-6 6" /></svg>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium text-[var(--text)]">{item.caseName}</span>
-                    <span className="mt-0.5 block truncate text-[11px] text-[var(--text-3)]">
-                      {item.caseType} · {branches.length} 个结局 · {item.createdAt.slice(0, 10)}
-                    </span>
+                    <span className="block truncate text-[12.5px] font-medium text-[var(--text)]">{item.caseName}</span>
+                    <span className="mt-0.5 block truncate text-[10.5px] text-[var(--text-3)]">{item.caseType} · {branches.length} 个结局 · {item.createdAt.slice(0, 10)}</span>
                   </span>
-                  <span className="shrink-0 text-[11px] text-[var(--text-3)]">{open ? '收起' : '展开'}</span>
                 </button>
-                {open && branches.map((branch) => (
-                  <div key={branch.branchId} className="flex flex-wrap items-center gap-2 border-t border-[var(--line)] py-2.5 pl-11 pr-1 text-[12px] text-[var(--text-2)]">
-                    <span className="min-w-0 flex-1 truncate">{branch.title}</span>
-                    <span className="text-[11px] text-[var(--text-3)]">{branchStatusLabel(branch.status)} · 第{branch.turn}回合</span>
+                {open && branches.map((branch) => {
+                  const active = selected?.caseId === item.caseInstanceId && selected?.branchId === branch.branchId
+                  return (
                     <button
+                      key={branch.branchId}
                       type="button"
-                      onClick={() => requestReview(item.caseInstanceId, branch.branchId)}
-                      className="rounded-md border border-[var(--line)] px-2.5 py-1 text-[11px] text-[var(--text-2)] transition hover:border-[var(--line-strong)] hover:text-[var(--text)]"
+                      onClick={() => setSelected({ caseId: item.caseInstanceId, branchId: branch.branchId })}
+                      className={cx(
+                        'mb-0.5 flex w-full items-center gap-2 rounded-md py-1.5 pl-7 pr-2 text-left text-[11.5px] transition',
+                        active ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-2)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
+                      )}
                     >
-                      查看回顾 →
+                      <span className="min-w-0 flex-1 truncate">{branch.title}</span>
+                      <span className="shrink-0 text-[10px] text-[var(--text-3)]">{branch.endingTitle || branchStatusLabel(branch.status)}</span>
                     </button>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )
           })}
         </div>
-      )}
-      <p className="mt-3 text-[10px] leading-4 text-[var(--text-3)]">总档案只收「玩到结局」的案件；一个案件只留一条，分支只是同一手法的不同走法。</p>
+        <div className="min-w-0 flex-1 pl-3">
+          {selected ? (
+            <StoryReviewModal
+              embedded
+              open
+              caseId={selected.caseId}
+              branchId={selected.branchId}
+              onClose={() => setSelected(null)}
+            />
+          ) : (
+            <div className="flex h-full items-center justify-center px-6 text-center text-[12px] leading-6 text-[var(--text-3)]">
+              左边选一个已结束的分支，这里会显示它的完整回顾。
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

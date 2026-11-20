@@ -20,6 +20,7 @@ export type ShellSettingsTab =
   | 'overview'
   | 'prompts'
   | 'appearance'
+  | 'archive'
   | 'guide'
   | 'providers'
   | 'routing'

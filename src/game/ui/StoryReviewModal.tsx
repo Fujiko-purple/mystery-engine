@@ -24,7 +24,7 @@ const NAV = [
  *
  * 版式：左侧目录 + 右侧阅读栏。长局（几十回合）靠目录跳转，章节之间有明确分隔。
  */
-export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, onBack }: {
+export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, onBack, embedded = false }: {
   open: boolean
   onClose: () => void
   caseId: string | null
@@ -32,11 +32,13 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
   /** 从哪里打开的：档案 / 结局卡。用来提供「返回档案」这类回到上一步的出口。 */
   backLabel?: string
   onBack?: () => void
+  /** 内嵌到设置的总档案里：不带遮罩与弹窗边框，占满父容器。 */
+  embedded?: boolean
 }) {
   const session = useGameStore((s) => s.session)
   const scrollRef = useRef<HTMLDivElement>(null)
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({})
-  if (!open || !caseId || !branchId) return null
+  if ((!open && !embedded) || !caseId || !branchId) return null
   const instance = session.store.getCase(caseId)
   const branch = instance?.branches[branchId]
   if (!instance || !branch) return null
@@ -191,8 +193,8 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
     downloadText(caseInstance.caseName + '-' + title + '.md', lines.join('\n'), 'text/markdown;charset=utf-8')
   }
 
-  return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
+  const body = (
+    <>
       <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-3">
         <div className="min-w-0">
           <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="book" size={16} />案件回顾</h3>
@@ -209,7 +211,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
         <div className="flex shrink-0 items-center gap-2">
           {onBack && <button type="button" onClick={onBack} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-300 transition hover:border-slate-500 hover:text-slate-100">{backLabel || '返回'}</button>}
           <button type="button" onClick={exportMarkdown} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 transition hover:text-slate-200">导出 Markdown</button>
-          <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
+          {!embedded && <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>}
         </div>
       </div>
 
@@ -394,6 +396,14 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
           </div>
         </div>
       </div>
+    </>
+  )
+  if (embedded) {
+    return <div className="flex h-full min-h-0 w-full flex-col overflow-hidden border-l border-[var(--line)]">{body}</div>
+  }
+  return (
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
+      {body}
     </ModalFrame>
   )
 }

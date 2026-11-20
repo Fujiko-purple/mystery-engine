@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useGameStore } from '../store'
+import { useShellStore } from './shell-store'
 import { ModalFrame } from '../../ui/ModalFrame'
 import { Icon } from '../../ui/Icon'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -15,6 +16,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
   const loadCase = useGameStore((s) => s.loadCase)
   const recordArchive = useGameStore((s) => s.recordArchive)
   const bumpCases = useGameStore((s) => s.bumpCases)
+  const openSettings = useShellStore((s) => s.openSettings)
   const fileRef = useRef<HTMLInputElement>(null)
   const [, setRefresh] = useState(0)
   const [historyLimit, setHistoryLimit] = useState(() => loadHistoryLimit())
@@ -65,6 +67,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3">
         <div><h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="archive" size={16} />案件档案</h3><p className="mt-1 text-[11px] text-slate-500">本机保存的案件与分支；可导出 JSON 携带到另一台机器。本地约 {storageKb} KB{storageKb > 3500 ? ' · 接近浏览器上限，建议导出后删除旧分支' : ''}</p>{storageNote && <p className="mt-0.5 text-[10px] text-emerald-300/80">{storageNote}</p>}</div>
         <div className="flex items-center gap-2">
+          <button type="button" onClick={() => { onClose(); openSettings('archive') }} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-400 hover:text-slate-200" title="只看玩到结局的案件">总档案 →</button>
           <button type="button" onClick={() => { const result = session.store.compactAll(); bumpCases(); setRefresh((n) => n + 1); setStorageNote(result.before > result.after ? '已清理 ' + Math.max(0, Math.round((result.before - result.after) / 1024)) + ' KB 未引用记录' : '没有可清理的未引用记录') }} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-400 hover:text-slate-200" title="清理已删除分支留下的未引用 journal / state 槽位">清理</button>
           <label className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-400 hover:text-slate-200">导入<input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={async (event) => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; try { const parsed = JSON.parse(await file.text()); session.store.importCase(parsed); bumpCases(); setRefresh((n) => n + 1) } catch (error) { alert('导入失败：' + (error instanceof Error ? error.message : String(error))) } }} /></label>
           <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
