@@ -11,6 +11,9 @@ import { buildTimelineRows } from '../src/game/ui/timeline-rows'
 import type { TurnCheckpoint } from '../src/game/domain/checkpoint'
 import { STAGE_ICON, processIconOf, validationIconOf } from '../src/game/ui/process-icons'
 import { STAGE_META, STEP_META, TAG_META } from '../src/game/domain/stage-meta'
+import { FORMAT_CONTRACTS } from '../src/game/engine/format-contracts'
+import { PROMPT_DEFS } from '../src/game/prompts'
+import { STAGE_TOOL_WHITELIST, getStageTools } from '../src/game/engine/tool-defs'
 import type { BranchSummary } from '../src/game/runtime/checkpoints'
 
 let pass = 0
@@ -218,6 +221,12 @@ console.log('\n── 6. 阶段图标区分度 ──')
   check('操作标签图标互不重复', new Set(Object.values(TAG_META).map((meta) => meta.icon)).size === 3)
   check('步骤注册表覆盖时间线步骤', ['scene_select', 'truth_locked', 'opening', 'action', 'reasoning', 'accuse', 'failed_accusation', 'epilogue'].every((step) => step in STEP_META))
   check('步骤注册表图标互不重复', new Set(Object.values(STEP_META).map((meta) => meta.icon)).size === Object.keys(STEP_META).length)
+
+  check('格式契约的阶段都已在注册表', Object.keys(FORMAT_CONTRACTS).every((stage) => stage in STAGE_META))
+  check('除共享修复外每个阶段都有格式契约', Object.keys(STAGE_META).filter((stage) => stage !== 'format_repair').every((stage) => stage in FORMAT_CONTRACTS))
+  check('提示词阶段都在注册表', PROMPT_DEFS.every((def) => def.stage === 'system' || def.stage in STAGE_META))
+  check('工具白名单键都在注册表', Object.keys(STAGE_TOOL_WHITELIST).every((stage) => stage in STAGE_META))
+  check('未知阶段不返回工具', getStageTools('not-a-stage').length === 0)
 
 console.log('\n========== 结果 ==========')
 console.log('通过: ' + pass + '，失败: ' + fail)

@@ -9,25 +9,13 @@
  */
 import { PROMPT_TEXTS } from './prompts.generated'
 import { PROMPT_IDS, type PromptId } from './ids'
+import type { StageId } from '../domain/stage-meta'
 
 export { PROMPT_IDS }
 export type { PromptId }
 
-/** 提示词所在阶段（与状态机阶段 id 对齐）。 */
-export type PromptStage =
-  | 'system'
-  | 'scene_generate'
-  | 'truth_generate'
-  | 'truth_review'
-  | 'truth_revise'
-  | 'opening'
-  | 'turn'
-  | 'state_sync'
-  | 'reasoning'
-  | 'accuse'
-  | 'accusation_rebound'
-  | 'epilogue'
-  | 'format_repair'
+/** 提示词所在阶段：当前状态机的阶段 id，外加永远在线的 system 前缀。 */
+export type PromptStage = 'system' | StageId
 
 export interface PromptDef {
   /** 稳定 id，也是 Markdown 文件名。 */

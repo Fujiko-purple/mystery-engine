@@ -14,19 +14,13 @@ import { containsLikelySpoiler, validateCaseBlueprint } from './blueprint-valida
 import { parseStateSyncResult, type StateSyncAllowed, type StateSyncPatch } from './state-sync'
 import { singleToolArgs, toolCallIssue, type FailureOption, type FormatIssue, type FormatValidation, type StageOutput } from './format-repair'
 import type { ToolName } from './tool-defs'
+import type { StageId } from '../domain/stage-meta'
 
-export type FormatStage =
-  | 'scene_generate'
-  | 'truth_generate'
-  | 'truth_review'
-  | 'truth_revise'
-  | 'opening'
-  | 'turn'
-  | 'state_sync'
-  | 'reasoning'
-  | 'accuse'
-  | 'accusation_rebound'
-  | 'epilogue'
+/**
+ * 有格式契约的阶段：等于 StageId 去掉共享的 format_repair。
+ * 阶段 id 的唯一来源是 domain/stage-meta.ts，这里只做差集，不再手写列表。
+ */
+export type FormatStage = Exclude<StageId, 'format_repair'>
 
 export interface StageFormatContract {
   stage: FormatStage

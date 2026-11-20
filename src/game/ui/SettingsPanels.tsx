@@ -14,7 +14,7 @@ import { getContentPromptDefault, notePromptActiveVersion, setContentPromptDefau
 import { ConfirmDialog } from './ConfirmDialog'
 import { deletePromptVersion, listPromptVersions, readPromptActive, readPromptVersion, writePromptActive, writePromptVersion } from '../runtime/content-client'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
-import { getStageToolDefs, STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
+import { getStageToolDefs, getStageTools, STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 import { FORMAT_CONTRACT_LIST } from '../engine/format-contracts'
 import { stepLabel } from './step-display'
 import { STAGE_META } from '../domain/stage-meta'
@@ -1281,7 +1281,7 @@ export function SettingsFlow() {
             })}
           </svg>
           {FLOW_NODES.map((node) => {
-            const tools = STAGE_TOOL_WHITELIST[node.id] ?? []
+            const tools = getStageTools(node.id)
             const active = node.phase === phase
             const selected = node.id === selectedNode?.id
             const kind = node.kind ?? 'stage'

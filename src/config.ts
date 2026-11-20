@@ -4,6 +4,8 @@
  * 游玩时在顶部模型切换器里选具体的「档案 + 模型」,不在档案里写死当前模型。
  */
 
+import type { StageId } from './game/domain/stage-meta'
+
 export type LlmProtocol = 'openai' | 'anthropic'
 
 /** 模型目录里的一项:发给 API 的 id + 可选的显示名 */
@@ -340,8 +342,11 @@ export function setLlmProfileEnabled(profileId: string, enabled: boolean): LlmPr
 
 const ROUTING_KEY = 'mystery-llm-routing'
 
+/** 历史配置里可能出现的非状态机键，保留兼容，避免旧路由配置直接失效。 */
+type RoutingStage = StageId | 'image' | 'clue_graph'
+
 /** 阶段 → 默认角色(用于角色级模型路由) */
-const STAGE_ROLE: Record<string, string> = {
+const STAGE_ROLE: Partial<Record<RoutingStage, string>> = {
   scene_generate: 'director',
   truth_generate: 'director',
   truth_revise: 'director',
@@ -353,6 +358,11 @@ const STAGE_ROLE: Record<string, string> = {
   accuse: 'judge',
   image: 'image',
   clue_graph: 'director',
+}
+
+/** 只认注册过的阶段键：未知 stage 一律回退到默认模型，不让配置里拼错的键悄悄生效。 */
+function stageRoleOf(stage: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(STAGE_ROLE, stage) ? STAGE_ROLE[stage as RoutingStage] : undefined
 }
 
 /** 读取模型路由(没有配置时返回空表) */
@@ -390,7 +400,7 @@ export function saveLlmRouting(routing: LlmRouting): void {
 export function resolveLlmChoice(stage?: string): LlmModelChoice | null {
   const state = loadLlmProfiles()
   const routing = loadLlmRouting()
-  const role = stage ? STAGE_ROLE[stage] : undefined
+  const role = stage ? stageRoleOf(stage) : undefined
   // 逐级回退:阶段失效不会卡死整条路由;stage → role → 顶部 selection
   const candidates: Array<LlmModelChoice | null | undefined> = [
     stage ? routing.stages[stage] : undefined,
@@ -432,7 +442,7 @@ export interface LlmStageRoute {
 export function describeLlmStageRoute(stage: string): LlmStageRoute {
   const state = loadLlmProfiles()
   const routing = loadLlmRouting()
-  const role = STAGE_ROLE[stage] ?? null
+  const role = stageRoleOf(stage) ?? null
   const stageChoice = routing.stages[stage]
   const roleChoice = role ? routing.roles[role] : undefined
   const candidates: Array<{ source: LlmRouteSource; choice: LlmModelChoice | null | undefined }> = [

@@ -8,6 +8,8 @@
  * - Schema 只描述「允许提交什么」，语义校验与状态落地在 state-reducer / executor。
  */
 
+import { isStageId, type StageId } from '../domain/stage-meta'
+
 export type JsonSchema = {
   [key: string]: unknown
 }
@@ -579,7 +581,7 @@ export const TOOL_DEFS: readonly GameToolDef[] = [
 /* 阶段白名单                                                          */
 /* ------------------------------------------------------------------ */
 
-export const STAGE_TOOL_WHITELIST: Readonly<Record<string, readonly ToolName[]>> = {
+export const STAGE_TOOL_WHITELIST: Readonly<Partial<Record<StageId, readonly ToolName[]>>> = {
   scene_generate: ['set_scene_options'],
   truth_generate: ['save_case_outline'],
   truth_revise: ['save_case_outline'],
@@ -593,11 +595,12 @@ export const STAGE_TOOL_WHITELIST: Readonly<Record<string, readonly ToolName[]>>
 }
 
 /** 同名工具在不同阶段的专属契约：目前只有 accusation_rebound 覆盖 submit_turn。 */
-const STAGE_TOOL_OVERRIDES: Readonly<Record<string, Partial<Record<ToolName, GameToolDef>>>> = {
+const STAGE_TOOL_OVERRIDES: Readonly<Partial<Record<StageId, Partial<Record<ToolName, GameToolDef>>>>> = {
   accusation_rebound: { submit_turn: ACCUSATION_REBOUND_TOOL },
 }
 
 export function getStageTools(stage: string): ToolName[] {
+  if (!isStageId(stage)) return []
   return [...(STAGE_TOOL_WHITELIST[stage] ?? [])]
 }
 
@@ -606,14 +609,14 @@ export function getStageTools(stage: string): ToolName[] {
  * 过程面板必须记录这里真正发出去的 Schema，不能按工具名从 TOOL_DEFS 反推。
  */
 export function getStageToolDefs(stage: string): GameToolDef[] {
-  const overrides = STAGE_TOOL_OVERRIDES[stage] ?? {}
+  const overrides = isStageId(stage) ? (STAGE_TOOL_OVERRIDES[stage] ?? {}) : {}
   return getStageTools(stage)
     .map((name) => overrides[name] ?? getToolDef(name))
     .filter((tool): tool is GameToolDef => !!tool)
 }
 
 export function isToolAllowed(stage: string, toolName: string): boolean {
-  return (STAGE_TOOL_WHITELIST[stage] ?? []).includes(toolName as ToolName)
+  return getStageTools(stage).includes(toolName as ToolName)
 }
 
 export function getToolDef(toolName: ToolName): GameToolDef | undefined {
