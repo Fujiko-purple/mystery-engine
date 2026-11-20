@@ -743,14 +743,27 @@ export const useGameStore = create<StoreState>((set, get) => {
       return
     }
     const index = session.checkpoints.findIndex((checkpoint) => checkpoint.turnId === input.turnId)
-    const before = index > 0 ? session.checkpoints[index - 1] : null
+    let before = index > 0 ? session.checkpoints[index - 1] : null
+    let round = index >= 0 ? session.checkpoints[index].turnNumber : Math.max(1, entry.turnSeq - 1)
     if (!before) {
-      set({ error: '缺少可回溯的检查点，无法重跑这一回合' })
+      // 分支只保存「分叉点及之后」的快照：这条回复是从父分支继承来的，
+      // 要去整案里找它前面那一份，否则会误报「缺少可回溯的检查点」。
+      const found = session.caseInstanceId
+        ? (() => {
+            try { return session.store.findCheckpointByTurn(session.caseInstanceId!, input.turnId) } catch { return null }
+          })()
+        : null
+      if (found && found.index > 0) {
+        const list = session.store.getCheckpoints(session.caseInstanceId!, found.branchId)
+        before = list[found.index - 1] ?? null
+        round = found.checkpoint.turnNumber
+      }
+    }
+    if (!before) {
+      set({ error: '这条回复之前没有可用的存档点，无法重跑；可以改从更早的回复重新生成。' })
       return
     }
     try {
-      const checkpoint = session.checkpoints[index]
-      const round = checkpoint?.turnNumber ?? Math.max(1, entry.turnSeq - 1)
       const branched = branchFromCheckpoint(session, before.turnId, '第 ' + round + ' 轮' + input.branchSuffix)
       persistJournal(branched)
       set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false, pendingTurn: null })

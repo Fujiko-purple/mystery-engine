@@ -2169,8 +2169,22 @@ export function branchFromOpening(session: GameSession, title = '开场重写'):
   return branched
 }
 
+/** 当前分支里找不到快照时，回整案里找；没有仓库或查询失败都当作找不到。 */
+function lookupCheckpointInCase(session: GameSession, turnId: string): { branchId: string; checkpoint: TurnCheckpoint } | null {
+  if (!session.caseInstanceId) return null
+  try {
+    const found = session.store.findCheckpointByTurn(session.caseInstanceId, turnId)
+    return found ? { branchId: found.branchId, checkpoint: found.checkpoint } : null
+  } catch {
+    return null
+  }
+}
+
 export function branchFromCheckpoint(session: GameSession, checkpointId: string, title = '分支'): GameSession {
-  const source = session.checkpoints.find((item) => item.turnId === checkpointId)
+  // 新分支只保存「分叉点及之后」的快照；在继承来的回复上再分叉时，快照在父分支里。
+  const local = session.checkpoints.find((item) => item.turnId === checkpointId) ?? null
+  const external = local ? null : lookupCheckpointInCase(session, checkpointId)
+  const source = local ?? external?.checkpoint ?? null
   if (!source || !session.blueprint) throw new Error('找不到可分支的快照')
   const runId = id('run')
   if (session.caseInstanceId && session.branchId) {
@@ -2194,7 +2208,7 @@ export function branchFromCheckpoint(session: GameSession, checkpointId: string,
       }
       recordJournalEvent(branched, 'branch', title, {
         fromCheckpointId: checkpointId,
-        parentBranchId: source.parentTurnId ? session.branchId : null,
+        parentBranchId: external ? external.branchId : source.parentTurnId ? session.branchId : null,
       })
       return branched
     } catch (error) {

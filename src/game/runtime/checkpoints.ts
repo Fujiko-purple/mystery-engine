@@ -729,6 +729,20 @@ export class CaseStore {
     return this.getBranch(handle, branchId).checkpoints
   }
 
+  /**
+   * 在整案（所有分支）里按 turnId 找快照。
+   *
+   * 新分支只保存「分叉点及之后」的快照，被继承来的回复在本分支里没有快照；
+   * 想在这些回复上重新生成 / 再分叉时，用这个接口回到父分支把它前面那份取出来。
+   */
+  findCheckpointByTurn(handle: CaseHandle, turnId: string): { branchId: string; index: number; checkpoint: TurnCheckpoint } | null {
+    const record = this.resolve(handle)
+    const found = this.findCheckpoint(record, turnId)
+    if (!found) return null
+    const index = found.branch.checkpoints.findIndex((item) => item.turnId === turnId)
+    return { branchId: found.branch.branchId, index, checkpoint: found.checkpoint }
+  }
+
   /** 时间轴 UI：全案 journal + 每条被哪些分支消费 */
   getJournal(caseInstanceId: string): JournalViewEntry[] {
     const record = this.records.get(caseInstanceId)

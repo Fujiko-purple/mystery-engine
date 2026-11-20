@@ -29,7 +29,8 @@ export function ErrorBanner() {
   if (!error && !notice) return null
 
   return (
-    <div className="pointer-events-none fixed right-4 top-24 z-[70] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2">
+    // 顶部居中：右侧角落太容易被忽略（尤其过程面板打开时），错误必须落在视线中心。
+    <div className="pointer-events-none fixed left-1/2 top-[52px] z-[70] flex w-[min(460px,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2">
       {notice && (
         <div
           data-game-notice
