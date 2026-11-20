@@ -91,21 +91,23 @@ export function processStatusOf(entry: Pick<ProcessEntry, 'status' | 'error'>): 
 }
 
 /** 操作标签颜色：换一批 / 重新生成；普通调用用中性色。 */
-export const PROCESS_TAG_CLASS: Record<'reroll' | 'regenerate', string> = {
+export const PROCESS_TAG_CLASS: Record<'reroll' | 'regenerate' | 'rewrite', string> = {
   reroll: 'tag-reroll',
   regenerate: 'tag-regenerate',
+  rewrite: 'tag-rewrite',
 }
 
-export function processTagClass(mode?: 'reroll' | 'regenerate'): string {
+export function processTagClass(mode?: 'reroll' | 'regenerate' | 'rewrite'): string {
   return mode ? PROCESS_TAG_CLASS[mode] : 'border-slate-700 text-slate-400'
 }
 
 /** 操作类型也落到节点图标颜色上：换一批青色、重新生成品红。 */
-export const PROCESS_TAG_ICON_CLASS: Record<'reroll' | 'regenerate', string> = {
+export const PROCESS_TAG_ICON_CLASS: Record<'reroll' | 'regenerate' | 'rewrite', string> = {
   reroll: 'tag-reroll-icon',
   regenerate: 'tag-regenerate-icon',
+  rewrite: 'tag-rewrite-icon',
 }
 
-export function processTagIconClass(mode?: 'reroll' | 'regenerate'): string {
+export function processTagIconClass(mode?: 'reroll' | 'regenerate' | 'rewrite'): string {
   return mode ? PROCESS_TAG_ICON_CLASS[mode] : ''
 }

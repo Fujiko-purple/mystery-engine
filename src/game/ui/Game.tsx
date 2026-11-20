@@ -207,6 +207,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   const cancelCurrentRequest = useGameStore((s) => s.cancelCurrentRequest)
   const streamStage = useGameStore((s) => s.streamStage)
   const branch = useGameStore((s) => s.branch)
+  const reviseTurn = useGameStore((s) => s.reviseTurn)
   const regenerateOpening = useGameStore((s) => s.regenerateOpening)
   const regenerateTurn = useGameStore((s) => s.regenerateTurn)
   const regenerateReasoning = useGameStore((s) => s.regenerateReasoning)
@@ -216,6 +217,8 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   const [follow, setFollow] = useState(true)
   interface PendingAction { kind: 'branch' | 'regenerate'; turnId: string; stepType: string; turnSeq: number }
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
+  // 就地改写某条已发送输入：保存 turnId 与草稿，确认后从上一检查点新建分支重发。
+  const [revising, setRevising] = useState<{ turnId: string; text: string } | null>(null)
   const actionEntries = history.filter((entry) => entry.stepType === 'action' && entry.playerInput)
   // 终局结算/回弹阶段不允许中途停止，和 HUD 的取消边界保持一致。
   const cancelLocked = streamStage === 'epilogue' || streamStage === 'accusation_rebound'
@@ -290,11 +293,60 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
                 <TurnModel turnId={entry.turnId} />
               </div>
               {entry.playerInput && (
-                <div className="mb-3 flex justify-end" data-story-user={entry.turnId}>
-                  <div className="max-w-[88%] rounded-2xl border border-slate-700/70 bg-slate-800/60 px-3.5 py-2.5 shadow-sm">
-                    <p className="whitespace-pre-wrap text-[13px] leading-6 text-slate-100/90">{entry.playerInput}</p>
+                revising?.turnId === entry.turnId ? (
+                  <div className="mb-3 flex justify-end" data-story-user-edit={entry.turnId}>
+                    <div className="w-full max-w-[88%] rounded-2xl border border-violet-500/40 bg-slate-900/70 px-3 py-2.5 shadow-sm">
+                      <textarea
+                        autoFocus
+                        rows={3}
+                        value={revising.text}
+                        onChange={(event) => setRevising({ turnId: entry.turnId, text: event.target.value })}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') setRevising(null)
+                          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && revising.text.trim() && !busy) {
+                            const text = revising.text
+                            setRevising(null)
+                            void reviseTurn(entry.turnId, text)
+                          }
+                        }}
+                        className="w-full resize-y bg-transparent text-[13px] leading-6 text-slate-100 outline-none"
+                      />
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] text-slate-500">会从上一回合新建分支后重发，原分支保留</span>
+                        <div className="flex items-center gap-1.5">
+                          <button type="button" onClick={() => setRevising(null)} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 transition hover:text-slate-200">取消</button>
+                          <button
+                            type="button"
+                            data-story-revise-send
+                            disabled={busy || !revising.text.trim()}
+                            onClick={() => { const text = revising.text; setRevising(null); void reviseTurn(entry.turnId, text) }}
+                            className="rounded-md border border-emerald-400/40 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-200 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            重发
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="group mb-3 flex items-center justify-end gap-1" data-story-user={entry.turnId}>
+                    {entry.stepType === 'action' && !busy && !view.ending && (
+                      <button
+                        type="button"
+                        data-message-action="revise"
+                        title="改写这句话并重发（从上一回合新建分支，原分支保留）"
+                        aria-label="改写并重发"
+                        onClick={() => setRevising({ turnId: entry.turnId, text: entry.playerInput })}
+                        className="rounded-md p-1.5 text-slate-600 opacity-0 transition group-hover:opacity-100 hover:bg-slate-800/60 hover:text-slate-300 focus:opacity-100"
+                      >
+                        <Icon name="pencil" size={13} />
+                      </button>
+                    )}
+                    <div className="max-w-[88%] rounded-2xl border border-slate-700/70 bg-slate-800/60 px-3.5 py-2.5 shadow-sm">
+                      <p className="whitespace-pre-wrap text-[13px] leading-6 text-slate-100/90">{entry.playerInput}</p>
+                    </div>
+                  </div>
+                )
               )}
               {entry.narratorBody && <div className="cinema-story prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>}
               {entry.narratorBody && !busy && !view.ending && (

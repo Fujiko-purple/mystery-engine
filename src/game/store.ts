@@ -57,7 +57,7 @@ export interface ProcessEntry {
   /** 操作标签（如「换一批」「重写开场」「重新生成」）；旧记录缺省。 */
   tag?: string
   /** 标签颜色类别：换一批 / 重新生成。 */
-  tagMode?: 'reroll' | 'regenerate'
+  tagMode?: 'reroll' | 'regenerate' | 'rewrite'
   call?: JournalCall
   /** 程序侧阶段结果备注（例如「审查未通过，进入修正」），不是模型错误。 */
   note?: string
@@ -112,7 +112,7 @@ export function processOrderRank(entry: Pick<ProcessEntry, 'validation' | 'kind'
 /** 过程标签元信息：换一批 / 重新生成，普通调用不传。 */
 export interface ProcessTagMeta {
   tag?: string
-  mode?: 'reroll' | 'regenerate'
+  mode?: 'reroll' | 'regenerate' | 'rewrite'
 }
 
 export interface PendingAction {
@@ -175,6 +175,8 @@ interface StoreState {
   regenerateLastTurn(): Promise<void>
   /** 从指定行动回合前的检查点分叉，并用该回合玩家输入重新生成；旧分支保留。 */
   regenerateTurn(turnId: string): Promise<void>
+  /** 改写某条已发送的玩家输入：从上一检查点新建分支并重发这段新输入；旧分支保留。 */
+  reviseTurn(turnId: string, text: string): Promise<void>
   /** 从指定推理复盘前的检查点分叉，并用同一假说重新生成；旧分支保留。 */
   regenerateReasoning(turnId: string): Promise<void>
   /** 统一入口：按最近一次操作重试或重新生成。 */
@@ -904,6 +906,44 @@ export const useGameStore = create<StoreState>((set, get) => {
         persistJournal(branched)
         set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false })
         await get().act(entry.playerInput, { tag: '重新生成', mode: 'regenerate' })
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
+    },
+
+    async reviseTurn(turnId, text) {
+      const session = get().session
+      if (get().busy || activeTask) {
+        set({ notice: '当前还在生成，等这一回合结束后再改写' })
+        return
+      }
+      if (session.state.ending) {
+        set({ notice: '本局已经结束，不能再改写行动' })
+        return
+      }
+      const entry = session.transcript.find((item) => item.turnId === turnId && item.stepType === 'action') ?? null
+      const nextText = String(text ?? '').trim()
+      if (!entry) {
+        set({ error: '找不到要改写的行动回合' })
+        return
+      }
+      if (!nextText) {
+        set({ error: '改写内容不能为空' })
+        return
+      }
+      const index = session.checkpoints.findIndex((checkpoint) => checkpoint.turnId === turnId)
+      const before = index > 0 ? session.checkpoints[index - 1] : null
+      if (!before) {
+        set({ error: '缺少可回溯的检查点，无法改写这一回合' })
+        return
+      }
+      try {
+        const checkpoint = session.checkpoints[index]
+        const round = checkpoint?.turnNumber ?? Math.max(1, entry.turnSeq - 1)
+        const branched = branchFromCheckpoint(session, before.turnId, '第 ' + round + ' 轮改写')
+        persistJournal(branched)
+        set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false, pendingTurn: null })
+        await get().act(nextText, { tag: '改写', mode: 'rewrite' })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
