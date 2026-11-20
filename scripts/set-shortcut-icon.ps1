@@ -1,22 +1,14 @@
-﻿# 安装启动图标并指到桌面快捷方式。
-# 关键点：IconLocation 不能放在中文路径下（Explorer 解析失败会退回默认图标），
-# 所以先复制到 %LOCALAPPDATA%\MysteryEngine\launcher.ico（纯 ASCII 路径）再引用。
-# 用法: powershell -ExecutionPolicy Bypass -File scripts/set-shortcut-icon.ps1 [-Icon 源ico] [-Name 快捷方式名]
+﻿# 创建/修复桌面快捷方式，指向带内嵌图标的 Mystery Engine.exe。
+# 说明：.bat 本身不能带图标；.lnk 放在中文路径下时 IconLocation 可能被 Shell 忽略，
+# 所以启动器改成 exe（图标编译进资源），快捷方式默认继承 exe 图标。
+# 用法: powershell -ExecutionPolicy Bypass -File scripts/set-shortcut-icon.ps1 [-Name 快捷方式名]
 
-param(
-  [string]$Icon = "",
-  [string]$Name = "Mystery Engine"
-)
+param([string]$Name = "Mystery Engine")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $Icon) { $Icon = Join-Path $root "assets\mystery-engine.ico" }
-if (-not (Test-Path $Icon)) { throw "icon not found: $Icon" }
-
-$dir = Join-Path $env:LOCALAPPDATA "MysteryEngine"
-New-Item -ItemType Directory -Force -Path $dir | Out-Null
-$installed = Join-Path $dir "launcher.ico"
-Copy-Item -LiteralPath $Icon -Destination $installed -Force
+$exe = Join-Path $root "Mystery Engine.exe"
+if (-not (Test-Path $exe)) { throw "launcher not found, run scripts/build-launcher.ps1 first" }
 
 $desktop = [Environment]::GetFolderPath("Desktop")
 $shortcutPath = Join-Path $desktop ($Name + ".lnk")
@@ -26,18 +18,12 @@ if (-not (Test-Path $shortcutPath) -and (Test-Path $legacy)) {
 }
 
 $shell = New-Object -ComObject WScript.Shell
-if (-not (Test-Path $shortcutPath)) {
-  $target = Join-Path $root "启动游戏.bat"
-  if (-not (Test-Path $target)) { throw "launcher bat not found" }
-  $sc = $shell.CreateShortcut($shortcutPath)
-  $sc.TargetPath = $target
-  $sc.WorkingDirectory = $root
-} else {
-  $sc = $shell.CreateShortcut($shortcutPath)
-}
-$sc.IconLocation = ($installed + ",0")
+if (Test-Path $shortcutPath) { Remove-Item -LiteralPath $shortcutPath -Force }
+$sc = $shell.CreateShortcut($shortcutPath)
+$sc.TargetPath = $exe
+$sc.WorkingDirectory = $root
 $sc.Save()
 
 try { ie4uinit.exe -show } catch { }
-Write-Host ("icon installed: " + $installed)
 Write-Host ("shortcut: " + $shortcutPath)
+Write-Host ("target: " + $exe)
