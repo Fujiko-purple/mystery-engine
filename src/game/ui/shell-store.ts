@@ -70,6 +70,8 @@ export interface ShellStore {
   settingsRequest: SettingsRequest | null
   /** 申请打开「案件回顾」：设置里的总档案点击某个已结束分支时使用。 */
   reviewRequest: { caseId: string; branchId: string; at: number } | null
+  /** 过程弹层（生成进度卡上的「查看过程」）：放在外壳状态里，避免逐层传 onProcess。 */
+  processOpen: boolean
 
   toggleSidebar(): void
   setDock(dock: ShellDock): void
@@ -79,6 +81,8 @@ export interface ShellStore {
   consumeSettingsRequest(): void
   requestReview(caseId: string, branchId: string): void
   consumeReview(): void
+  openProcess(): void
+  closeProcess(): void
 
   loadWallpapers(): Promise<void>
   uploadWallpaper(data: string, thumb: string): Promise<void>
@@ -166,6 +170,7 @@ export const useShellStore = create<ShellStore>((set, get) => ({
   },
   settingsRequest: null,
   reviewRequest: null,
+  processOpen: false,
 
   toggleSidebar() {
     const next = !get().sidebarCollapsed
@@ -201,6 +206,14 @@ export const useShellStore = create<ShellStore>((set, get) => ({
 
   consumeReview() {
     set({ reviewRequest: null })
+  },
+
+  openProcess() {
+    set({ processOpen: true })
+  },
+
+  closeProcess() {
+    set({ processOpen: false })
   },
 
   async loadWallpapers() {

@@ -5,6 +5,7 @@ import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { ElapsedTime } from './ElapsedTime'
 import { LoadingSpinner } from './LoadingSpinner'
+import { useShellStore } from './shell-store'
 
 export interface GenerationStep {
   stage: string
@@ -18,7 +19,6 @@ interface GenerationProgressProps {
   title: string
   subtitle?: string
   steps: GenerationStep[]
-  onProcess?: () => void
   footer?: string
 }
 
@@ -57,7 +57,7 @@ function durationText(ms: number | undefined): string {
  * 生成阶段的统一进度卡：放在主内容区，不再占用顶部横幅。
  * 场景重新抽取、难度后的真相/审查/修正/开场都复用这一块。
  */
-export function GenerationProgress({ title, subtitle, steps, onProcess, footer }: GenerationProgressProps) {
+export function GenerationProgress({ title, subtitle, steps, footer }: GenerationProgressProps) {
   const process = useGameStore((s) => s.process)
   const busy = useGameStore((s) => s.busy)
   const busyStartedAt = useGameStore((s) => s.busyStartedAt)
@@ -67,6 +67,7 @@ export function GenerationProgress({ title, subtitle, steps, onProcess, footer }
   const toolStream = useGameStore((s) => s.toolStream)
   const streamStage = useGameStore((s) => s.streamStage)
   const session = useGameStore((s) => s.session)
+  const openProcess = useShellStore((s) => s.openProcess)
   const ended = !!session.state.ending
   const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({})
   const entries = busyStartedAt == null ? process : process.filter((entry) => entry.startedAt >= busyStartedAt)
@@ -88,11 +89,9 @@ export function GenerationProgress({ title, subtitle, steps, onProcess, footer }
               <span>{busy ? '生成中' : '已结束'}{totalAttempts > 0 ? ' · ' + totalAttempts + ' 次模型调用' : ''}</span>
             </div>
           </div>
-          {onProcess && (
-            <button type="button" onClick={onProcess} className="shrink-0 rounded-lg border border-violet-400/30 bg-violet-500/10 px-2.5 py-1.5 text-[10px] text-violet-200 transition hover:bg-violet-500/20">
-              查看过程
-            </button>
-          )}
+          <button type="button" onClick={openProcess} className="shrink-0 rounded-lg border border-violet-400/30 bg-violet-500/10 px-2.5 py-1.5 text-[10px] text-violet-200 transition hover:bg-violet-500/20">
+            查看过程
+          </button>
         </div>
         <ol className="px-5 py-4">
           {visibleSteps.map((step, index) => {

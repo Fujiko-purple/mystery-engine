@@ -101,7 +101,7 @@ export function Lobby() {
   )
 }
 
-export function SceneSelect({ onProcess }: { onProcess?: () => void }) {
+export function SceneSelect() {
   const state = useGameStore((s) => s.session.state)
   const busy = useGameStore((s) => s.busy)
   const chooseScene = useGameStore((s) => s.chooseScene)
@@ -115,7 +115,6 @@ export function SceneSelect({ onProcess }: { onProcess?: () => void }) {
           title="正在重新抽取三份卷宗"
           subtitle="上一批候选已收起；新候选会整体替换，不保留半成品。"
           steps={SCENE_STEPS}
-          onProcess={onProcess}
           footer="约束包与历史案件标签仍在同一条请求里；生成失败会保留失败记录，重试不会覆盖。"
         />
       </div>
@@ -154,7 +153,7 @@ export function SceneSelect({ onProcess }: { onProcess?: () => void }) {
   )
 }
 
-export function DifficultySelect({ onProcess }: { onProcess?: () => void }) {
+export function DifficultySelect() {
   const session = useGameStore((s) => s.session)
   const busy = useGameStore((s) => s.busy)
   const chooseDifficulty = useGameStore((s) => s.chooseDifficulty)
@@ -173,7 +172,6 @@ export function DifficultySelect({ onProcess }: { onProcess?: () => void }) {
           title={regeneratingOpening ? '正在重写开场' : '正在构建《' + (session.selectedCaseName ?? '未命名案件') + '》'}
           subtitle={regeneratingOpening ? '从开场前快照新建分支，原分支完整保留。' : '真相生成、独立审查、必要时修正，最后才写开场。'}
           steps={regeneratingOpening ? OPENING_STEPS : CASE_STEPS}
-          onProcess={onProcess}
           footer={regeneratingOpening ? '重写过程会作为新一轮追加在过程面板末尾；失败重试也只重跑开场，不再新建分支。' : '阶段按实际调用顺序实时出现；审查未通过会先记录失败/意见，再进入修正，不会直接跳到写开场。'}
         />
       </div>

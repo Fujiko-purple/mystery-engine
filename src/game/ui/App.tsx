@@ -34,6 +34,8 @@ export function App() {
   const shellView = useShellStore((s) => s.view)
   const setShellView = useShellStore((s) => s.setView)
   const reviewRequest = useShellStore((s) => s.reviewRequest)
+  const processOpen = useShellStore((s) => s.processOpen)
+  const closeProcess = useShellStore((s) => s.closeProcess)
   const consumeReview = useShellStore((s) => s.consumeReview)
   const [reasoningOpen, setReasoningOpen] = useState(false)
   const [verdictOpen, setVerdictOpen] = useState(false)
@@ -43,12 +45,10 @@ export function App() {
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [logOpen, setLogOpen] = useState(false)
   const [endingOpen, setEndingOpen] = useState(false)
-  const [processOpen, setProcessOpen] = useState(false)
+
   const [review, setReview] = useState<{ caseId: string; branchId: string; from: 'archive' | 'ending' } | null>(null)
   const [ready, setReady] = useState(false)
 
-  const openProcess = useCallback(() => setProcessOpen(true), [])
-  const closeProcess = useCallback(() => setProcessOpen(false), [])
   const openArchive = useCallback(() => setArchiveOpen(true), [])
   const closeArchive = useCallback(() => setArchiveOpen(false), [])
   const openReasoning = useCallback(() => setReasoningOpen(true), [])
@@ -128,8 +128,8 @@ export function App() {
         <div className={cx('min-h-0 flex-1', inGame ? 'flex flex-col px-3 pb-3 pt-3' : 'overflow-y-auto px-6 py-8')}>
           {phase === 'lobby' && shellView === 'newcase' && <NewCaseView />}
           {phase === 'lobby' && shellView !== 'newcase' && <Lobby />}
-          {phase === 'scene-select' && <SceneSelect onProcess={openProcess} />}
-          {phase === 'difficulty-select' && <DifficultySelect onProcess={openProcess} />}
+          {phase === 'scene-select' && <SceneSelect />}
+          {phase === 'difficulty-select' && <DifficultySelect />}
           {inGame && <MemoGame onReasoning={openReasoning} onVerdict={openVerdict} onTimeline={openTimeline} onEnding={openEnding} onLog={openLog} />}
         </div>
       </AppShell>
