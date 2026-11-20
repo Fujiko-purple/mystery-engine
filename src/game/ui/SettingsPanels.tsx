@@ -1586,6 +1586,9 @@ export function SettingsFinishedArchive() {
   const [openId, setOpenId] = useState<string | null>(null)
   const [selected, setSelected] = useState<{ caseId: string; branchId: string } | null>(null)
   const [mode, setMode] = useState<'review' | 'truth'>('review')
+  const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branches: number } | null>(null)
+  const bumpCases = useGameStore((s) => s.bumpCases)
+  const initGame = useGameStore((s) => s.init)
 
   const rows = useMemo(() => {
     void casesRevision
@@ -1624,18 +1627,29 @@ export function SettingsFinishedArchive() {
           ) : rows.map(({ case: item, branches }) => {
             const open = openId === item.caseInstanceId
             return (
-              <div key={item.caseInstanceId}>
-                <button
-                  type="button"
-                  onClick={() => setOpenId(open ? null : item.caseInstanceId)}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition hover:bg-[var(--bg-hover)]"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={cx('h-3 w-3 shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')}><path d="m9 6 6 6-6 6" /></svg>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[12.5px] font-medium text-[var(--text)]">{item.caseName}</span>
-                    <span className="mt-0.5 block truncate text-[10.5px] text-[var(--text-3)]">{item.caseType} · {branches.length} 个结局 · {item.createdAt.slice(0, 10)}</span>
-                  </span>
-                </button>
+              <div key={item.caseInstanceId} className="group">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setOpenId(open ? null : item.caseInstanceId)}
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left transition hover:bg-[var(--bg-hover)]"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={cx('h-3 w-3 shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')}><path d="m9 6 6 6-6 6" /></svg>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12.5px] font-medium text-[var(--text)]">{item.caseName}</span>
+                      <span className="mt-0.5 block truncate text-[10.5px] text-[var(--text-3)]">{item.caseType} · {branches.length} 个结局 · {item.createdAt.slice(0, 10)}</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    title="删除这个案件文件"
+                    aria-label="删除案件"
+                    onClick={() => setPendingDelete({ caseId: item.caseInstanceId, caseName: item.caseName, branches: branches.length })}
+                    className="shrink-0 rounded-md p-1 text-[var(--text-3)] opacity-40 transition hover:text-red-300 group-hover:opacity-100"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-3.5 w-3.5"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
+                  </button>
+                </div>
                 {open && branches.map((branch) => {
                   const active = selected?.caseId === item.caseInstanceId && selected?.branchId === branch.branchId
                   return (
@@ -1697,6 +1711,28 @@ export function SettingsFinishedArchive() {
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title="删除案件文件？"
+        message={pendingDelete ? '《' + pendingDelete.caseName + '》的 ' + pendingDelete.branches + ' 条分支、全部正文与记录都会被删除，且不可撤销。' : ''}
+        confirmLabel="删除案件"
+        tone="danger"
+        onConfirm={() => {
+          if (!pendingDelete) return
+          try {
+            const current = useGameStore.getState().session
+            current.store.deleteCase(pendingDelete.caseId)
+            bumpCases()
+            if (current.caseInstanceId === pendingDelete.caseId) initGame()
+            setSelected((value) => (value?.caseId === pendingDelete.caseId ? null : value))
+            setOpenId((value) => (value === pendingDelete.caseId ? null : value))
+            setPendingDelete(null)
+          } catch (error) {
+            alert('删除失败：' + (error instanceof Error ? error.message : String(error)))
+          }
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   )
 }

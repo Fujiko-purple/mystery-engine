@@ -1164,6 +1164,13 @@ export class CaseStore {
     return instance
   }
 
+  /** 删除整个案件（含全部分支、文本与状态记录）；不可撤销。 */
+  deleteCase(caseInstanceId: string): void {
+    if (!this.records.has(caseInstanceId)) throw new StoreError('case_not_found', '案件不存在或已删除')
+    this.records.delete(caseInstanceId)
+    this.persist()
+  }
+
   /** 重命名分支；保留唯一性，并同步更新后代分支标题前缀（分支 ID 不变）。 */
   renameBranch(handle: CaseHandle, branchId: string, title: string): CaseInstance {
     const record = this.resolve(handle)

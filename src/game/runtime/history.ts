@@ -52,7 +52,7 @@ function caseLine(caseInstance: CaseInstance, includeScene: boolean, includeMech
   // 场景阶段只给低细节表示：类型｜设定｜场景。
   // 机制/反转属于真相层，发给场景阶段既没必要，也会变成模仿的锚点。
   if (includeScene) {
-    return [compact(caseInstance.caseType as CaseType) || '?', setting, compact(blueprint.premise?.sceneName) || '?'].join('｜')
+    return [setting, compact(blueprint.premise?.sceneName) || '?'].join('｜')
   }
   // 真相阶段只给「类型｜设定｜机制｜反转｜手法」：避重不需要案名，
   // 案名里的具体名词反而会变成额外的模仿锚点（UI 里由卡片标题展示）。

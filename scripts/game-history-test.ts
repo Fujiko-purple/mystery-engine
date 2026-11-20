@@ -35,7 +35,7 @@ const cases = [
 const summary = buildArchiveHistory(cases)
 check('场景摘要按案件换行', summary.historyTopics.split('\n').length === 3)
 check('场景摘要含场景名', summary.historyTopics.includes('旧书店'))
-check('场景摘要含类型/设定/场景', summary.historyTopics.includes('daily') && summary.historyTopics.includes('日常空间') && summary.historyTopics.includes('旧书店'))
+check('场景摘要只含设定/场景', summary.historyTopics.includes('日常空间') && summary.historyTopics.includes('旧书店') && !summary.historyTopics.includes('daily'))
 check('场景摘要不带机制/反转', !summary.historyTopics.includes('记录矛盾') && !summary.historyTopics.includes('身份误会'))
 check('真相摘要不含案名/场景名，以类型开头', summary.tropeHistory[0].startsWith('daily') && !summary.tropeHistory[0].includes('旧书店'))
 check('真相摘要含案件类型和三项标签', summary.tropeHistory[0].includes('daily') && summary.tropeHistory[0].includes('日常空间') && summary.tropeHistory[0].includes('记录矛盾') && summary.tropeHistory[0].includes('身份误会'))
@@ -44,7 +44,7 @@ check('真相摘要带一句手法摘要', summary.tropeHistory[0].includes('手
 check('按配置只取最近 8 局', buildArchiveHistory([...cases, ...cases, ...cases], 8).tropeHistory.length === 8)
 check('0 表示全部已归档案件', buildArchiveHistory([...cases, ...cases, ...cases], 0).tropeHistory.length === 9)
 check('不填 limit 默认全部', buildArchiveHistory([...cases, ...cases, ...cases]).tropeHistory.length === 9)
-check('传入顺序即最近优先', buildArchiveHistory(cases, 2).historyTopics.startsWith('daily'))
+check('传入顺序即最近优先', buildArchiveHistory(cases, 2).historyTopics.startsWith('日常空间'))
 
 console.log('\n========== 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ==========')
 if (fail > 0) process.exit(1)
