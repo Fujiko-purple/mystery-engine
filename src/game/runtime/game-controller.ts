@@ -45,6 +45,7 @@ import {
 } from '../engine/prompt-builder'
 import type { PromptMessage } from '../engine/prompt-builder'
 import { auditTurnSubmission, buildStateSyncMessages, type StateSyncPatch } from '../engine/state-sync'
+import { guardOptions } from '../engine/options-guard'
 import {
   FormatRepairNeededError,
   runWithFormatRepair,
@@ -1019,7 +1020,16 @@ export async function startGame(
   })()
   const applyOpening = async (value: StartGameValue, active: GameCallbacks): Promise<void> => {
     const body = originalBody || value.body
-    const options = [...value.options]
+    const guardedOpening = guardOptions({ options: value.options, blueprint: session.blueprint!, state: session.state })
+    if (guardedOpening.removed.length > 0) {
+      reportValidation(active, {
+        stage: 'opening',
+        label: '选项过滤',
+        ok: true,
+        detail: '移除 ' + guardedOpening.removed.length + ' 条：' + guardedOpening.removed.map((item) => item.reason).join('；'),
+      })
+    }
+    const options = guardedOpening.options
     const beforeOpening = cloneState(session.state)
     const openingTurnSeq = session.turnSeq + 1
     const draft = {
@@ -1301,8 +1311,18 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
     const body = originalBody || value.body
     if (!body) throw new Error('本回合没有正文，无法提交')
     const synced = await syncTurnPatch(session, { ...value.args, body }, body, clean, value.usedTool, active)
-    const options = Array.isArray(synced.options) ? synced.options.map(String).map((item) => item.trim()).filter(Boolean) : []
-    if (options.length === 0) options.push('继续观察四周', '与在场人物交谈', '整理已有线索')
+    const rawOptions = Array.isArray(synced.options) ? synced.options.map(String).map((item) => item.trim()).filter(Boolean) : []
+    if (rawOptions.length === 0) rawOptions.push('继续观察四周', '与在场人物交谈', '整理已有线索')
+    const guarded = guardOptions({ options: rawOptions, blueprint: session.blueprint!, state: session.state })
+    if (guarded.removed.length > 0) {
+      reportValidation(active, {
+        stage: 'turn',
+        label: '选项过滤',
+        ok: true,
+        detail: '移除 ' + guarded.removed.length + ' 条：' + guarded.removed.map((item) => item.reason).join('；'),
+      })
+    }
+    const options = guarded.options
     const requestedEvidenceIds = (Array.isArray(synced.unlockedEvidenceIds) ? synced.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id))
     const gateLocationId = synced.sceneLocationId ? String(synced.sceneLocationId) : session.state.currentLocationId
     const unlockedEvidenceIds = requestedEvidenceIds.filter((id) => isEvidenceUnlockable(session.state, session.blueprint!, id, gateLocationId))
@@ -1797,7 +1817,20 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
   const commitRebound = async (value: ReboundValue, active: GameCallbacks): Promise<void> => {
     const body = value.body.trim()
     if (!body) throw new Error('回弹没有正文，无法提交')
-    const options = value.options.length > 0 ? value.options : [...REBOUND_FALLBACK_OPTIONS]
+    const guardedRebound = guardOptions({
+      options: value.options.length > 0 ? value.options : [...REBOUND_FALLBACK_OPTIONS],
+      blueprint: session.blueprint!,
+      state: session.state,
+    })
+    if (guardedRebound.removed.length > 0) {
+      reportValidation(active, {
+        stage: 'accusation_rebound',
+        label: '选项过滤',
+        ok: true,
+        detail: '移除 ' + guardedRebound.removed.length + ' 条：' + guardedRebound.removed.map((item) => item.reason).join('；'),
+      })
+    }
+    const options = guardedRebound.options
     // 只允许「当前地点在场 NPC」的态度变化；fled / 移动一律丢弃（validator 已拦，这里是最后一道门）。
     const presentNpcIds = new Set(
       Object.entries(session.state.npcStates ?? {})

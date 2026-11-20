@@ -33,6 +33,7 @@ import {
   endingCopyFor,
 } from '../src/game/engine/state-reducer'
 import type { JsonSchema } from '../src/game/engine/tool-defs'
+import { fallbackOptions, guardOptions } from '../src/game/engine/options-guard'
 import {
   ACCUSATION_REBOUND_TOOL,
   STAGE_TOOL_WHITELIST,
@@ -717,6 +718,49 @@ function main(): void {
   const mindProps = (mindTool?.function.parameters.properties ?? {}) as Record<string, JsonSchema>
   const modeSchema = mindProps.mode as JsonSchema
   check('feedback_mind_palace.mode 枚举正确', JSON.stringify(modeSchema.enum) === JSON.stringify(['guide', 'correct', 'complete']))
+
+  console.log('\n── 选项护栏 ──')
+  {
+    const guardBlueprint = makeBlueprint()
+    const guardBase = createInitialGameState(guardBlueprint, '标准')
+    const withEvidence = {
+      ...guardBase,
+      discoveredEvidence: {
+        'ev-1': { evidenceId: 'ev-1', title: '撕裂的航海日志', category: '物证', factText: '日志被撕掉了两页', discoveredAtTurnId: 't-1', sources: [], isNew: true },
+      },
+    } as GameState
+
+    const hidden = guardOptions({ options: ['检查潮汐洞的鞋印'], blueprint: guardBlueprint, state: withEvidence })
+    check('未发现的证据标题会被拦', hidden.removed[0]?.reason === '提到未发现的证据' && !hidden.options.includes('检查潮汐洞的鞋印'), JSON.stringify(hidden))
+
+    const visible = guardOptions({ options: ['检查撕裂的航海日志'], blueprint: guardBlueprint, state: withEvidence })
+    check('已发现证据可以写进选项', visible.options[0] === '检查撕裂的航海日志' && visible.removed.length === 0)
+
+    const unmetNpc = guardOptions({ options: ['去找林潮问问'], blueprint: guardBlueprint, state: withEvidence })
+    check('没出过场的人物会被拦', unmetNpc.removed[0]?.reason === '提到尚未出场的人物', JSON.stringify(unmetNpc))
+
+    const metNpc = guardOptions({ options: ['询问沈望昨晚在哪'], blueprint: guardBlueprint, state: withEvidence })
+    check('已出场人物可以写进选项', metNpc.options[0] === '询问沈望昨晚在哪')
+
+    const internalId = guardOptions({ options: ['查看 ev-2 的内容'], blueprint: guardBlueprint, state: withEvidence })
+    check('含内部 ID 的选项会被拦', internalId.removed[0]?.reason === '含内部 ID')
+
+    const duplicated = guardOptions({ options: ['整理已知线索', '整理已知线索'], blueprint: guardBlueprint, state: withEvidence })
+    check('重复选项只保留一条', duplicated.options.length === 1 && duplicated.removed[0]?.reason === '重复')
+
+    const tooLong = guardOptions({ options: ['把这条长得离谱的选项'.repeat(5)], blueprint: guardBlueprint, state: withEvidence })
+    check('过长选项会被拦', tooLong.removed[0]?.reason === '过长')
+
+    const allBad = guardOptions({ options: ['检查潮汐洞的鞋印', '去找林潮问问'], blueprint: guardBlueprint, state: withEvidence })
+    check('全部被拦时退回兜底选项', allBad.options.length > 0 && allBad.options.includes('继续追问在场的人'), JSON.stringify(allBad))
+
+    const noNpc = { ...withEvidence, npcStates: { ...withEvidence.npcStates, 'npc-1': { ...withEvidence.npcStates['npc-1'], attitude: 'fled' as const } } }
+    const noNpcFallback = fallbackOptions(noNpc, guardBlueprint)
+    check('没有在场 NPC 时兜底不提对话对象', noNpcFallback.includes('再仔细检查现场') && !noNpcFallback.some((item) => item.includes('在场的人')), JSON.stringify(noNpcFallback))
+
+    const limitFour = guardOptions({ options: ['检查桌子', '看看窗外', '整理线索', '回想刚才', '再查一遍'], blueprint: guardBlueprint, state: withEvidence })
+    check('最多保留四条', limitFour.options.length === 4)
+  }
 
   console.log('\n========== 结果：' + pass + ' 通过 / ' + fail + ' 失败 ==========')
   if (pass < 45) {

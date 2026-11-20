@@ -21,7 +21,7 @@
 允许字段：
 
 - unlockedEvidenceIds：字符串数组
-- options：1-4 条纯文本数组
+- options：1-4 条纯文本数组；补的选项必须能对上本回合正文里出现的人/物/地点，不得指向未发现的证据或未出场人物
 - npcDeltas：`{ npcId, attitude?, locationId?, reason? }` 数组；仅 NPC 态度真实变化或真实跨地点移动时填；仅移动且态度未变时 attitude 可填当前态度并填 locationId
 - riskDelta：`{ delta, reason }`，delta 只能是 0 / 1；Risk 不可降
 - sceneLocationId：仅当玩家本轮亲自移动到 currentLocationId 的 connectedIds 内地点时才填；NPC 移动、回忆往事、镜头切换都不得填，不要瞬移

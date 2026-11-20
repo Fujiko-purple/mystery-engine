@@ -18,7 +18,7 @@
 ## 2. submit_turn 字段
 
 - body：完整叙事正文，Schema 首位；先写完整正文，再填结构化字段。
-- options：1-4 条纯文本行动建议，不带代价字段；不得写进 body。
+- options：1-4 条纯文本行动建议，不带代价字段；不得写进 body。按 GM 核心法则「选项纪律」：每条都要有正文锚点，不得指向未发现的证据、未出场的人物或真相；本回合正文没提到的方向不要写。
 - unlockedEvidenceIds：只有玩家本回合行动真实触发某条 keyEvidence 的 accessPaths.conditionText 时才填；填蓝图中的原始 ID。正文写了核心证据却漏填 ID，视为严重错误。没有触发就留空。
 - notes：自由观察与风味细节，category + text；不绑定核心证据，不用 notes 代替 unlockedEvidenceIds。
 - suspicions：本回合新增疑问；resolvedSuspicions：已解决疑点，idOrText + resolutionNote。

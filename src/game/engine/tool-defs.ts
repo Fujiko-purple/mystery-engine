@@ -435,7 +435,7 @@ const startGameTool: GameToolDef = {
       '原子开场参数',
       {
         body: stringSchema('完整开场正文', { minLength: 1 }),
-        options: optionListSchema('1-4 条纯文本行动建议', 1, 4),
+        options: optionListSchema('1-4 条纯文本行动建议：只能来自开场已出现的人、物、地点', 1, 4),
         unlockedEvidenceIds: stringListSchema('开场已实际触发的核心证据 ID'),
         notes: arraySchema(noteSchema, '开场风味观察'),
         suspicions: arraySchema(suspicionSchema, '开场自然产生的疑点'),
@@ -456,7 +456,7 @@ const submitTurnTool: GameToolDef = {
       '行动回合参数',
       {
         body: stringSchema('完整叙事正文', { minLength: 1 }),
-        options: optionListSchema('1-4 条纯文本行动建议', 0, 4),
+        options: optionListSchema('1-4 条纯文本行动建议：每条都要有本回合正文锚点，不得指向未发现内容', 0, 4),
         unlockedEvidenceIds: stringListSchema('本回合真实触发的核心证据 ID'),
         notes: arraySchema(noteSchema, '本回合新笔记'),
         suspicions: arraySchema(suspicionSchema, '本回合新疑点'),
@@ -509,7 +509,7 @@ export const ACCUSATION_REBOUND_TOOL: GameToolDef = {
       '指认回弹参数',
       {
         body: stringSchema('被驳回后的现场反应正文', { minLength: 1 }),
-        options: optionListSchema('1-4 条纯文本行动建议', 1, 4),
+        options: optionListSchema('1-4 条纯文本行动建议：只写现场能做的收场/转向/核实，不得指向未发现内容', 1, 4),
         consequenceType: stringSchema('这次驳回的后果类型', {
           enum: ['reaction', 'case_closed', 'social_fail'],
         }),

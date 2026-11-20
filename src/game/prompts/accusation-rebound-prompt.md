@@ -57,7 +57,7 @@
 ## 5. submit_turn 字段
 
 - body：完整现场反应正文，Schema 首位。
-- options：1-4 条纯文本行动建议。
+- options：1-4 条纯文本行动建议。按 GM 核心法则「选项纪律」：只写现场此刻能做的事（收场、转向、核实、退让），不得指向未发现的证据、不在场的人或「你其实已经知道了」的方向。
 - consequenceType：reaction / case_closed / social_fail。
 - riskDelta：`{ delta, reason }`；delta 是 0..maxRisk 的整数（Risk 不可降），reason 必填。
 - npcDeltas：仅在**当前地点在场的 NPC 态度真的发生变化**时填写；填写时 npcId、attitude、reason 必须齐全。attitude 只能是 cooperative / guarded / hostile，**不允许 fled**；不允许 locationId（本阶段 NPC 不移动）。当前地点无人或整案 0 NPC 时必须留空。
