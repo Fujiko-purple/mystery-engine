@@ -1,8 +1,18 @@
+import { useRef } from 'react'
 import { useGameStore } from '../store'
 import { ModalFrame } from '../../ui/ModalFrame'
 import { Icon } from '../../ui/Icon'
 import { renderAiText } from '../../ui/renderText'
 import { branchStatusLabel } from './branch-display'
+
+const NAV = [
+  { id: 'ending', label: '结案' },
+  { id: 'setup', label: '开局' },
+  { id: 'people', label: '人物' },
+  { id: 'places', label: '地点' },
+  { id: 'truth', label: '真相' },
+  { id: 'story', label: '正文' },
+] as const
 
 /**
  * 案件剧情回顾：一局走完后，从全局视角回看「这一局生成了什么、演了什么」。
@@ -10,7 +20,7 @@ import { branchStatusLabel } from './branch-display'
  * 只记录开案阶段生成的内容（场景候选、人物、地点、真相）+ 正文（开场/回合/后日谈）。
  * 不记录过程性状态：已发现证据、NPC 最终态度、Risk、疑点、笔记等。
  *
- * 只读：不调模型、不改状态、不暴露内部 ID / 调用记录。
+ * 版式：左侧目录 + 右侧阅读栏。长局（几十回合）靠目录跳转，章节之间有明确分隔。
  */
 export function StoryReviewModal({ open, onClose, caseId, branchId }: {
   open: boolean
@@ -19,6 +29,8 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
   branchId: string | null
 }) {
   const session = useGameStore((s) => s.session)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const sectionRefs = useRef<Record<string, HTMLElement | null>>({})
   if (!open || !caseId || !branchId) return null
   const instance = session.store.getCase(caseId)
   const branch = instance?.branches[branchId]
@@ -37,8 +49,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
   const epilogue = transcript.find((entry) => entry.stepType === 'epilogue') ?? null
   const protagonist = blueprint.premise.protagonist
 
-  // 场景候选只存在于「选完场景之后」的最早状态里；当前分支可能从第 4 回合才分叉，
-  // 所以要到整个案件的所有分支快照里找一份带候选的，而不是只看本分支第一个快照。
+  // 场景候选通常在选完场景后就被初始状态覆盖；新局记录在 scene_select 事件里，旧局退回蓝图场景描述。
   const allCheckpoints = Object.values(instance.branches).flatMap((item) => item.checkpoints)
   const sceneOptions = allCheckpoints.map((checkpoint) => checkpoint.gameState.sceneOptions).find((list) => list.length > 0) ?? []
   const chosenScene = sceneOptions.find((item) => item.sceneName === blueprint.premise.sceneName)
@@ -48,9 +59,6 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
   const difficulty = allCheckpoints.map((checkpoint) => checkpoint.gameState.difficulty).find((value) => !!value)
     ?? lastCheckpoint?.gameState.difficulty
     ?? null
-
-  // 场景候选通常在选完场景后就被初始状态覆盖，落盘时只剩 journal 里的 scene_select 事件。
-  // 新局记录 sceneDesc，旧局只有 sceneName/genreHint/playerHook；都没有时退回蓝图的场景描述。
   const sceneEvent = session.journal.events.find((event) => {
     if (event.kind !== 'scene_select') return false
     const detail = (event.detail ?? {}) as Record<string, unknown>
@@ -67,6 +75,12 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
           fromDraft: true,
         }
       : { genreHint: '', sceneDesc: blueprint.premise.sceneDesc, playerHook: blueprint.premise.openingHook, fromDraft: false }
+
+  function jump(id: string): void {
+    const target = sectionRefs.current[id]
+    if (!target) return
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   function exportMarkdown(): void {
     const lines: string[] = []
@@ -178,7 +192,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
   }
 
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
       <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-5 py-3">
         <div className="min-w-0">
           <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="book" size={16} />案件回顾</h3>
@@ -197,138 +211,193 @@ export function StoryReviewModal({ open, onClose, caseId, branchId }: {
           <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
         </div>
       </div>
-      <div className="cinema-story min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8">
-        <div className="mx-auto max-w-2xl">
-          {ending && (
-            <section className="mb-7">
-              <div className="text-[10px] font-semibold tracking-[0.18em] text-amber-300/90">结案 · {branchStatusLabel(branch.status)}</div>
-              <h2 className="mt-1 text-lg font-medium text-amber-100">{ending.title}</h2>
-              <p className="mt-1.5 text-[12px] leading-6 text-slate-400">{ending.summary}</p>
-            </section>
-          )}
 
-          <section className="border-t border-slate-800/80 pt-4">
-            <h2 className="text-[11px] font-semibold tracking-[0.18em] text-slate-500">开局</h2>
-            <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 text-[12px] leading-6">
-              <div className="flex gap-1.5"><dt className="text-slate-500">难度</dt><dd className="text-slate-300">{difficulty || '未记录'}</dd></div>
-              <div className="flex gap-1.5"><dt className="text-slate-500">题材</dt><dd className="text-slate-300">{blueprint.caseType}</dd></div>
-              <div className="col-span-2 flex gap-1.5"><dt className="text-slate-500">场景</dt><dd className="text-slate-300">{blueprint.premise.sceneName}</dd></div>
-              <div className="col-span-2 flex gap-1.5"><dt className="text-slate-500">身份</dt><dd className="text-slate-300">{protagonist?.role ?? '未记录'}</dd></div>
-            </dl>
+      <div className="flex min-h-0 flex-1">
+        <aside className="hidden w-40 shrink-0 flex-col border-r border-slate-800 bg-slate-950/40 px-2.5 py-4 sm:flex">
+          <div className="px-2 text-[10px] font-semibold tracking-[0.16em] text-slate-600">目录</div>
+          <nav className="mt-2 space-y-0.5">
+            {NAV.map((item) => {
+              const enabled = item.id !== 'ending' || !!ending
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={!enabled}
+                  onClick={() => jump(item.id)}
+                  className="w-full rounded-md px-2 py-1.5 text-left text-[11px] text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200 disabled:cursor-default disabled:opacity-30"
+                >
+                  {item.label}
+                </button>
+              )
+            })}
+          </nav>
+          <div className="mt-auto px-2 text-[9px] leading-4 text-slate-700">只含开案设定与正文，不含证据/态度等过程数据。</div>
+        </aside>
 
-            <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3">
-              <div className="text-[10px] text-slate-500">
-                {sceneDraft.fromDraft ? '你选中的卷宗' : '开局场景（来自真相蓝图）'}
-                {sceneDraft.genreHint ? ' · ' + sceneDraft.genreHint : ''}
-              </div>
-              <p className="mt-1.5 text-[13px] leading-7 text-slate-300">{sceneDraft.sceneDesc}</p>
-              {sceneDraft.playerHook && <p className="mt-2 text-[11px] leading-5 text-slate-500">入口：{sceneDraft.playerHook}</p>}
-              {!sceneDraft.fromDraft && <p className="mt-1 text-[10px] text-slate-600">这一局没有留下卷宗原文，显示的是最终采用的场景描述。</p>}
-            </div>
-
-            {protagonist && (
-              <details className="mt-2 text-[11px] text-slate-500">
-                <summary className="cursor-pointer select-none">身份设定（关系 / 动机 / 权限 / 不知道）</summary>
-                <ul className="mt-1.5 space-y-1 pl-4 text-[11px] leading-5 text-slate-500">
-                  <li>关系：{protagonist.connection}</li>
-                  <li>动机：{protagonist.stake}</li>
-                  <li>权限：{protagonist.access}</li>
-                  <li>不知道：{protagonist.limits}</li>
-                </ul>
-              </details>
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+          <div className="cinema-story mx-auto max-w-2xl px-5 py-6 sm:px-8">
+            {ending && (
+              <section
+                ref={(node) => { sectionRefs.current.ending = node }}
+                className="scroll-mt-4 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3.5"
+              >
+                <div className="text-[10px] font-semibold tracking-[0.18em] text-amber-300/90">结案 · {branchStatusLabel(branch.status)}</div>
+                <h2 className="mt-1 text-lg font-medium text-amber-100">{ending.title}</h2>
+                <p className="mt-1.5 text-[12px] leading-6 text-slate-400">{ending.summary}</p>
+              </section>
             )}
-          </section>
 
-          {blueprint.npcs.length > 0 && (
-            <section className="mt-7 border-t border-slate-800/80 pt-4">
-              <h2 className="text-[11px] font-semibold tracking-[0.18em] text-slate-500">人物</h2>
-              <div className="mt-2 space-y-3">
-                {blueprint.npcs.map((npc) => (
-                  <div key={npc.id}>
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <span className="text-[13px] font-medium text-slate-200">{npc.name}</span>
-                      <span className="text-[11px] text-slate-500">{npc.publicIdentity}</span>
-                    </div>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {npc.personality.traits.map((trait) => <span key={trait} className="rounded border border-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">{trait}</span>)}
-                    </div>
-                    <p className="mt-1.5 text-[11px] leading-5 text-slate-400">说话方式：{npc.personality.speechStyle}</p>
-                    <p className="mt-0.5 text-[11px] leading-5 text-slate-400">看重 / 怕失去：{npc.personality.valuesAndFears}</p>
-                    <details className="mt-1 text-[11px] text-slate-500">
-                      <summary className="cursor-pointer select-none">底牌（剧透）</summary>
-                      <ul className="mt-1 space-y-0.5 pl-4 leading-5">
-                        <li>隐瞒：{npc.secret}</li>
-                        <li>知情范围：{npc.knowledgeScope}</li>
-                      </ul>
-                    </details>
+            <section ref={(node) => { sectionRefs.current.setup = node }} className="mt-8 scroll-mt-4">
+              <SectionTitle index="01" label="开局" />
+              <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3.5">
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[12px] leading-6">
+                  <div><dt className="text-[10px] text-slate-500">难度</dt><dd className="text-slate-200">{difficulty || '未记录'}</dd></div>
+                  <div><dt className="text-[10px] text-slate-500">题材</dt><dd className="text-slate-200">{blueprint.caseType}</dd></div>
+                  <div className="col-span-2"><dt className="text-[10px] text-slate-500">场景</dt><dd className="text-slate-200">{blueprint.premise.sceneName}</dd></div>
+                  <div className="col-span-2"><dt className="text-[10px] text-slate-500">玩家身份</dt><dd className="text-slate-200">{protagonist?.role ?? '未记录'}</dd></div>
+                </dl>
+
+                <div className="mt-3 rounded-lg border border-slate-800/80 bg-slate-900/40 px-3.5 py-3">
+                  <div className="text-[10px] text-slate-500">
+                    {sceneDraft.fromDraft ? '你选中的卷宗' : '开局场景（来自真相蓝图）'}
+                    {sceneDraft.genreHint ? ' · ' + sceneDraft.genreHint : ''}
                   </div>
-                ))}
+                  <p className="mt-1.5 text-[13px] leading-7 text-slate-300">{sceneDraft.sceneDesc}</p>
+                  {sceneDraft.playerHook && <p className="mt-1.5 text-[11px] leading-5 text-slate-500">入口：{sceneDraft.playerHook}</p>}
+                  {!sceneDraft.fromDraft && <p className="mt-1 text-[10px] text-slate-600">这一局没有留下卷宗原文，显示的是最终采用的场景描述。</p>}
+                </div>
+
+                {protagonist && (
+                  <details className="mt-3 rounded-lg border border-slate-800/70 bg-slate-900/30 px-3 py-2">
+                    <summary className="cursor-pointer text-[10px] text-slate-500">玩家身份设定（关系 / 动机 / 权限 / 不知道）</summary>
+                    <ul className="mt-1.5 space-y-1 text-[11px] leading-5 text-slate-400">
+                      <li>关系：{protagonist.connection}</li>
+                      <li>动机：{protagonist.stake}</li>
+                      <li>权限：{protagonist.access}</li>
+                      <li>不知道：{protagonist.limits}</li>
+                    </ul>
+                  </details>
+                )}
               </div>
             </section>
-          )}
 
-          {blueprint.locations.length > 0 && (
-            <section className="mt-7 border-t border-slate-800/80 pt-4">
-              <h2 className="text-[11px] font-semibold tracking-[0.18em] text-slate-500">地点</h2>
-              <ul className="mt-2 space-y-1.5 text-[12px] leading-6 text-slate-400">
-                {blueprint.locations.map((location) => (
-                  <li key={location.id}><span className="text-slate-300">{location.name}</span>：{location.publicDesc}</li>
-                ))}
-              </ul>
+            {blueprint.npcs.length > 0 && (
+              <section ref={(node) => { sectionRefs.current.people = node }} className="mt-8 scroll-mt-4">
+                <SectionTitle index="02" label="人物" hint={String(blueprint.npcs.length)} />
+                <div className="mt-3 space-y-3">
+                  {blueprint.npcs.map((npc) => (
+                    <div key={npc.id} className="rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3.5">
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="text-sm font-medium text-slate-100">{npc.name}</span>
+                        <span className="text-[11px] text-slate-500">{npc.publicIdentity}</span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {npc.personality.traits.map((trait) => <span key={trait} className="rounded border border-slate-700/80 bg-slate-800/40 px-1.5 py-0.5 text-[10px] text-slate-300">{trait}</span>)}
+                      </div>
+                      <dl className="mt-2.5 space-y-1 text-[11px] leading-5">
+                        <div className="flex gap-2"><dt className="w-16 shrink-0 text-slate-500">说话方式</dt><dd className="text-slate-300">{npc.personality.speechStyle}</dd></div>
+                        <div className="flex gap-2"><dt className="w-16 shrink-0 text-slate-500">看重 / 怕失去</dt><dd className="text-slate-300">{npc.personality.valuesAndFears}</dd></div>
+                      </dl>
+                      <details className="mt-2.5 rounded-lg border border-slate-800/70 bg-slate-900/40 px-3 py-2">
+                        <summary className="cursor-pointer text-[10px] text-slate-500">底牌（剧透）</summary>
+                        <ul className="mt-1.5 space-y-1 text-[11px] leading-5 text-slate-400">
+                          <li>隐瞒：{npc.secret}</li>
+                          <li>知情范围：{npc.knowledgeScope}</li>
+                        </ul>
+                      </details>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {blueprint.locations.length > 0 && (
+              <section ref={(node) => { sectionRefs.current.places = node }} className="mt-8 scroll-mt-4">
+                <SectionTitle index="03" label="地点" hint={String(blueprint.locations.length)} />
+                <ul className="mt-3 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40">
+                  {blueprint.locations.map((location) => (
+                    <li key={location.id} className="px-4 py-3">
+                      <div className="text-[12px] font-medium text-slate-200">{location.name}</div>
+                      <p className="mt-1 text-[11px] leading-5 text-slate-400">{location.publicDesc}</p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            <section ref={(node) => { sectionRefs.current.truth = node }} className="mt-8 scroll-mt-4">
+              <SectionTitle index="04" label="案件真相" spoiler />
+              <details className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3">
+                <summary className="cursor-pointer text-[10px] text-slate-500">展开（剧透）</summary>
+                <div className="mt-2 space-y-2 text-[13px] leading-7 text-slate-300">
+                  <p>{blueprint.worldTruth.summary}</p>
+                  <p className="text-[12px] leading-6 text-slate-500">机制：{blueprint.worldTruth.coreMechanism}</p>
+                  <p className="text-[12px] leading-6 text-slate-500">成因：{blueprint.worldTruth.motiveOrRootCause}</p>
+                </div>
+              </details>
             </section>
-          )}
 
-          <section className="mt-7 border-t border-slate-800/80 pt-4">
-            <details>
-              <summary className="cursor-pointer select-none text-[11px] font-semibold tracking-[0.18em] text-slate-500">案件真相（剧透）</summary>
-              <div className="mt-2 space-y-1.5 text-[13px] leading-7 text-slate-300">
-                <p>{blueprint.worldTruth.summary}</p>
-                <p className="text-[12px] leading-6 text-slate-500">机制：{blueprint.worldTruth.coreMechanism}</p>
-                <p className="text-[12px] leading-6 text-slate-500">成因：{blueprint.worldTruth.motiveOrRootCause}</p>
+            <section ref={(node) => { sectionRefs.current.story = node }} className="mt-8 scroll-mt-4">
+              <SectionTitle index="05" label="正文" hint={actions.length + ' 回合'} />
+              <div className="mt-3">
+
+                {opening && (
+                  <article className="mt-2">
+                    <div className="mb-2 text-[10px] text-amber-200/70">开场</div>
+                    <div className="prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(opening.narratorBody)}</div>
+                  </article>
+                )}
+
+                {actions.map((entry, index) => (
+                  <article key={entry.turnId} className="mt-8">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-amber-400/10 px-2 py-0.5 text-[10px] text-amber-200/80">第 {index + 1} 回合</span>
+                      <span className="h-px flex-1 bg-slate-800" aria-hidden="true" />
+                    </div>
+                    <blockquote className="mt-3 border-l-2 border-slate-700 pl-3 text-[12px] leading-6 text-slate-400">
+                      <span className="text-slate-600">你：</span>{entry.playerInput}
+                    </blockquote>
+                    <div className="prose-indent mt-3 text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>
+                  </article>
+                ))}
+
+                {rebounds.map((entry) => (
+                  <article key={entry.turnId} className="mt-8">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-slate-800/80 px-2 py-0.5 text-[10px] text-slate-300">指认被驳回 · 现场反应</span>
+                      <span className="h-px flex-1 bg-slate-800" aria-hidden="true" />
+                    </div>
+                    <div className="prose-indent mt-3 text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>
+                  </article>
+                ))}
+
+                {epilogue && (
+                  <article className="mt-8 rounded-xl border border-amber-500/20 bg-amber-500/[0.04] px-4 py-3.5">
+                    <div className="text-[10px] font-semibold tracking-[0.18em] text-amber-200/80">后日谈</div>
+                    <div className="prose-indent mt-2 text-[15px] leading-8 text-slate-200">{renderAiText(epilogue.narratorBody)}</div>
+                  </article>
+                )}
+
+                {!epilogue && ending && (
+                  <p className="mt-6 text-[11px] text-slate-600">这一局还没有生成后日谈；结局摘要已在上方。</p>
+                )}
               </div>
-            </details>
-          </section>
-
-          <div className="mt-7 border-t border-slate-800/80 pt-4">
-            <h2 className="text-[11px] font-semibold tracking-[0.18em] text-slate-500">正文</h2>
+            </section>
           </div>
-
-          {opening && (
-            <article className="mt-4">
-              <div className="mb-2 text-[10px] text-amber-200/70">开场</div>
-              <div className="prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(opening.narratorBody)}</div>
-            </article>
-          )}
-
-          {actions.map((entry, index) => (
-            <article key={entry.turnId} className="mt-6">
-              <div className="mb-2 text-[10px] text-slate-500">第 {index + 1} 回合</div>
-              <p className="mb-2 border-l-2 border-slate-800 pl-3 text-[12px] leading-6 text-slate-400">
-                <span className="text-slate-600">你：</span>{entry.playerInput}
-              </p>
-              <div className="prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>
-            </article>
-          ))}
-
-          {rebounds.map((entry) => (
-            <article key={entry.turnId} className="mt-6">
-              <div className="mb-2 text-[10px] text-slate-500">指认被驳回 · 现场反应</div>
-              <div className="prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>
-            </article>
-          ))}
-
-          {epilogue && (
-            <article className="mt-8">
-              <div className="mb-2 text-[10px] text-amber-200/70">后日谈</div>
-              <div className="prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(epilogue.narratorBody)}</div>
-            </article>
-          )}
-
-          {!epilogue && ending && (
-            <p className="mt-6 text-[11px] text-slate-600">这一局还没有生成后日谈；结局摘要已在上方。</p>
-          )}
         </div>
       </div>
     </ModalFrame>
+  )
+}
+
+/** 章节标题：编号 + 名称 + 右侧说明，和内容之间留一条细分隔线，保证板块边界清楚。 */
+function SectionTitle({ index, label, hint, spoiler }: { index: string; label: string; hint?: string; spoiler?: boolean }) {
+  return (
+    <div className="flex items-baseline gap-2 border-b border-slate-800 pb-1.5">
+      <span className="text-[10px] tabular-nums text-slate-600">{index}</span>
+      <h2 className="text-[13px] font-semibold text-slate-200">{label}</h2>
+      {hint && <span className="text-[10px] text-slate-600">{hint}</span>}
+      {spoiler && <span className="rounded border border-amber-500/30 px-1 text-[9px] text-amber-300/80">剧透</span>}
+    </div>
   )
 }
