@@ -121,6 +121,18 @@ check('模拟出「只有 1 个快照」的旧分支', legacy.checkpoints.length
 const predecessor = legacy.store.findPredecessorOfTurn(legacy.caseInstanceId!, legacyActions[1].turnId)
 check('能在别的分支里找到它的前一份快照', !!predecessor)
 
+console.log('\n=== 3b. 启动时的一次性修复把旧分支的祖先快照补回来 ===')
+installTransport()
+const repairSession = await playingSession()
+const repairActions = repairSession.transcript.filter((entry) => entry.stepType === 'action')
+const legacyForRepair = branchFromCheckpoint(repairSession, repairActions[1].turnId, '待修分支')
+const liveRepair = legacyForRepair.store.getBranch(legacyForRepair.caseInstanceId!, legacyForRepair.branchId!)
+liveRepair.checkpoints.splice(0, liveRepair.checkpoints.length - 1)
+const repairedCount = legacyForRepair.store.repairBranchAncestry()
+check('修复补回了祖先快照', repairedCount.checkpoints === 2, JSON.stringify(repairedCount))
+check('补回的份数按父子顺序排在前面', liveRepair.checkpoints.map((cp) => cp.turnId).join(',') === repairSession.checkpoints.map((cp) => cp.turnId).join(','))
+check('修复是幂等的', legacyForRepair.store.repairBranchAncestry().checkpoints === 0)
+
 console.log('\n=== 4. store.regenerateTurn：在这条旧分支上重跑最后一回合 ===')
 useGameStore.setState({ session: legacy })
 const beforeBranches = Object.keys(legacy.store.getCase(legacy.caseInstanceId!)!.branches).length

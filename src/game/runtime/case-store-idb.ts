@@ -68,6 +68,21 @@ async function writeAllCases(cases: StoredCase[]): Promise<void> {
  * 2. 首次运行：把 localStorage 旧库迁入 IndexedDB，成功后删除旧键；
  * 3. IndexedDB 不可用：保留 localStorage 旧路径，不阻塞游戏。
  */
+/**
+ * 一次性修复：早期分叉只保存了分叉点一个快照，这里把祖先快照补齐（幂等）。
+ * 放到启动流程里，避免老分支在时间线里只剩一行、且无法回溯。
+ */
+export function repairLegacyBranchAncestry(): void {
+  try {
+    const result = getCaseStore().repairBranchAncestry()
+    if (result.checkpoints > 0) {
+      console.info('[cases] 已补齐 ' + result.branches + ' 条旧分支的祖先快照（+' + result.checkpoints + ' 个）')
+    }
+  } catch (error) {
+    console.warn('[cases] 旧分支家谱修复失败：', error instanceof Error ? error.message : error)
+  }
+}
+
 export function initializeCaseStore(): Promise<'indexeddb' | 'localstorage'> {
   if (initialization) return initialization
   initialization = (async () => {

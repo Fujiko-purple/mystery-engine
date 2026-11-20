@@ -1026,6 +1026,45 @@ export class CaseStore {
     }
   }
 
+  /**
+   * 一次性的旧数据修复：早期分叉只保存「分叉点」一个快照。
+   * 按父子顺序把父分支里缺的祖先快照补回来（幂等；只复制元数据，状态仍共享）。
+   */
+  repairBranchAncestry(): { branches: number; checkpoints: number } {
+    let branches = 0
+    let checkpoints = 0
+    let changed = false
+    for (const record of this.records.values()) {
+      const byId = record.instance.branches
+      const order: Branch[] = []
+      const seen = new Set<string>()
+      const visit = (branch: Branch): void => {
+        if (seen.has(branch.branchId)) return
+        seen.add(branch.branchId)
+        const parent = branch.parentBranchId ? byId[branch.parentBranchId] : null
+        if (parent) visit(parent)
+        order.push(branch)
+      }
+      for (const branch of Object.values(byId)) visit(branch)
+      for (const branch of order) {
+        if (!branch.parentBranchId || !branch.forkFromTurnId) continue
+        const parent = byId[branch.parentBranchId]
+        if (!parent) continue
+        const index = parent.checkpoints.findIndex((item) => item.turnId === branch.forkFromTurnId)
+        if (index <= 0) continue
+        const own = new Set(branch.checkpoints.map((item) => item.turnId))
+        const missing = parent.checkpoints.slice(0, index + 1).filter((item) => !own.has(item.turnId))
+        if (missing.length === 0) continue
+        branch.checkpoints = [...missing.map((item) => ({ ...item })), ...branch.checkpoints]
+        branches += 1
+        checkpoints += missing.length
+        changed = true
+      }
+    }
+    if (changed) this.persist()
+    return { branches, checkpoints }
+  }
+
   /** 设置分支终局状态（win/lose/social_fail/abandoned） */
   setBranchStatus(handle: CaseHandle, branchId: string, status: BranchStatus): Branch {
     if (!isBranchStatus(status)) {

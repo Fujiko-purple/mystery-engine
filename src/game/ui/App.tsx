@@ -3,7 +3,7 @@ import { Background } from './Background'
 import { useShellStore } from './shell-store'
 import { useGameStore } from '../store'
 import { initializeJournalStore } from '../runtime/journal-store'
-import { initializeCaseStore } from '../runtime/case-store-idb'
+import { initializeCaseStore, repairLegacyBranchAncestry } from '../runtime/case-store-idb'
 import { loadPromptContentFiles } from '../runtime/prompt-content'
 import { Lobby, SceneSelect, DifficultySelect } from './Screens'
 import { Game } from './Game'
@@ -71,6 +71,8 @@ export function App() {
       // 先 hydrate IndexedDB journal，再 restoreLatest；controller 的 loadGameJournal 是同步 cache。
       await initializeJournalStore()
       await initializeCaseStore()
+      // 旧数据修复：早期分支只存了分叉点一个快照，补齐后时间线与「重新生成」才正常。
+      repairLegacyBranchAncestry()
       await loadPromptContentFiles()
       if (cancelled) return
       restoreLatest()
