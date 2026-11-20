@@ -3,6 +3,7 @@ import { ModelSwitcher } from '../ModelSwitcher'
 import { useGameStore } from '../../store'
 import { useShellStore } from '../shell-store'
 import { cx } from '../../../ui/cx'
+import { Icon } from '../../../ui/Icon'
 
 /**
  * 对局顶栏：一行信息 + 右侧面板入口。
@@ -38,7 +39,7 @@ export function StatusLine({ onArchive }: { onArchive: () => void }) {
     <header className="flex h-[42px] shrink-0 items-center gap-2 border-b border-[var(--line)] px-3 text-[12px]">
       {collapsed && (
         <button type="button" onClick={toggleSidebar} title="展开侧栏" className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-[var(--text-2)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[14px] w-[14px]"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
+          <Icon name="panel" size={14} strokeWidth={1.7} />
           展开
         </button>
       )}
@@ -56,11 +57,11 @@ export function StatusLine({ onArchive }: { onArchive: () => void }) {
       )}
       <span className="flex-1" />
       <ModelSwitcher busy={busy} />
-      <TopButton onClick={() => setDock('case')} icon={<BookIcon />} label="卷宗" active={dock === 'case'} />
-      <TopButton onClick={() => setDock('scene')} icon={<PinIcon />} label="现场" active={dock === 'scene'} />
-      <TopButton onClick={() => setDock('proc')} icon={<ListIcon />} label="过程" active={dock === 'proc'} />
-      <TopButton onClick={onArchive} icon={<ArchiveIcon />} label="档案" />
-      <TopButton onClick={() => openSettings('overview')} icon={<CogIcon />} label="设置" />
+      <TopButton onClick={() => setDock('case')} icon={<Icon name="file" size={14} strokeWidth={1.7} />} label="卷宗" active={dock === 'case'} />
+      <TopButton onClick={() => setDock('scene')} icon={<Icon name="pin" size={14} strokeWidth={1.7} />} label="现场" active={dock === 'scene'} />
+      <TopButton onClick={() => setDock('proc')} icon={<Icon name="list" size={14} strokeWidth={1.7} />} label="过程" active={dock === 'proc'} />
+      <TopButton onClick={onArchive} icon={<Icon name="archive" size={14} strokeWidth={1.7} />} label="档案" />
+      <TopButton onClick={() => openSettings('overview')} icon={<Icon name="cog" size={14} strokeWidth={1.7} />} label="设置" />
     </header>
   )
 }
@@ -74,18 +75,3 @@ function TopButton({ onClick, icon, label, active }: { onClick: () => void; icon
   )
 }
 
-function BookIcon() {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[14px] w-[14px]"><path d="M4 5h16v14H4z" /><path d="M8 9h8M8 13h5" /></svg>
-}
-function PinIcon() {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[14px] w-[14px]"><path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" /><circle cx="12" cy="10" r="2.4" /></svg>
-}
-function ListIcon() {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[14px] w-[14px]"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
-}
-function ArchiveIcon() {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[14px] w-[14px]"><path d="M4 5h16v14H4z" /><path d="M8 9h8M8 13h5" /></svg>
-}
-function CogIcon() {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[14px] w-[14px]"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15H4.5a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 6.1 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10.4 4.6h.1a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v.1a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
-}

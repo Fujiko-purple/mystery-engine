@@ -1493,7 +1493,7 @@ export function SettingsFinishedArchive() {
                     onClick={() => setOpenId(open ? null : item.caseInstanceId)}
                     className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left transition hover:bg-[var(--bg-hover)]"
                   >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={cx('h-3 w-3 shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')}><path d="m9 6 6 6-6 6" /></svg>
+                    <Icon name="chevron" size={12} strokeWidth={2} className={cx('shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[12.5px] font-medium text-[var(--text)]">{item.caseName}</span>
                       <span className="mt-0.5 block truncate text-[10.5px] text-[var(--text-3)]">{caseTypeLabel(item.caseType)} · {branches.length} 个结局 · {item.createdAt.slice(0, 10)}</span>
@@ -1506,7 +1506,7 @@ export function SettingsFinishedArchive() {
                     onClick={() => setPendingDelete({ caseId: item.caseInstanceId, caseName: item.caseName, branches: branches.length })}
                     className="shrink-0 rounded-md p-1 text-[var(--text-3)] opacity-40 transition hover:text-red-300 group-hover:opacity-100"
                   >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-3.5 w-3.5"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
+                    <Icon name="trash" size={14} strokeWidth={1.7} />
                   </button>
                 </div>
                 {open && branches.map((branch) => {
@@ -1531,7 +1531,7 @@ export function SettingsFinishedArchive() {
                         onClick={() => setPendingBranch({ caseId: item.caseInstanceId, branchId: branch.branchId, title: branch.title, last: branches.length <= 1 })}
                         className="shrink-0 rounded-md p-1 text-[var(--text-3)] opacity-40 transition hover:text-red-300 group-hover/branch:opacity-100"
                       >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-3 w-3"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
+                        <Icon name="trash" size={12} strokeWidth={1.7} />
                       </button>
                     </div>
                   )

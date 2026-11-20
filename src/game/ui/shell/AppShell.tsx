@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { cx } from '../../../ui/cx'
+import { Icon } from '../../../ui/Icon'
 import { useShellStore } from '../shell-store'
 import { SettingsHost } from './SettingsHost'
 
@@ -30,7 +31,7 @@ export function AppShell({ sidebar, children, floatingExpand = false }: { sideba
           title="展开侧栏"
           className="fixed left-2 top-2 z-50 flex h-7 items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-side)] px-2 text-[12px] text-[var(--text-2)] shadow-lg transition hover:text-[var(--text)]"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[14px] w-[14px]"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
+          <Icon name="panel" size={14} strokeWidth={1.7} />
           展开
         </button>
       )}
