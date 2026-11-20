@@ -12,11 +12,12 @@ import { downloadText } from './download'
 import { buildTimelineRows } from './timeline-rows'
 import { buildBranchTree, flattenBranchTree } from './branch-display'
 
-const OUTCOME_META: Record<string, { title: string; icon: 'trophy' | 'moon' | 'door' | 'alert'; color: string; desc: string }> = {
-  win: { title: '真相大白', icon: 'trophy', color: 'text-amber-300', desc: '你以完整的证据链还原了真相。' },
-  lose_wrong_target: { title: '结论有误', icon: 'moon', color: 'text-red-300', desc: '你的指认或关键判断与真相擦肩而过。' },
-  lose_insufficient: { title: '证据不足', icon: 'alert', color: 'text-red-300', desc: '你看到了方向，但还缺少能站住的证据。' },
-  social_fail: { title: '调查中断', icon: 'door', color: 'text-slate-300', desc: '现场压力到达上限，调查无法继续。' },
+/** 结局卡的图标与配色；标题和判定摘要一律来自 state.ending，避免和 state-reducer 的文案各写一份。 */
+const OUTCOME_META: Record<string, { icon: 'trophy' | 'moon' | 'door' | 'alert'; color: string; desc: string }> = {
+  win: { icon: 'trophy', color: 'text-amber-300', desc: '你以完整的证据链还原了真相。' },
+  lose_wrong_target: { icon: 'moon', color: 'text-red-300', desc: '你的指认或关键判断与真相擦肩而过。' },
+  lose_insufficient: { icon: 'alert', color: 'text-red-300', desc: '你看到了方向，但还缺少能站住的证据。' },
+  social_fail: { icon: 'door', color: 'text-slate-300', desc: '现场压力到达上限，调查无法继续。' },
 }
 
 export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => void }) {
