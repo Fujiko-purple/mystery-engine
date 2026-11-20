@@ -5,6 +5,7 @@
  */
 
 import type { StageId } from './game/domain/stage-meta'
+import { readRaw, removeRaw, writeRaw } from './game/runtime/browser-storage'
 
 export type LlmProtocol = 'openai' | 'anthropic'
 
@@ -159,18 +160,9 @@ export function createLlmProfile(partial: Partial<LlmProfile> = {}): LlmProfile 
 /** 完全没有配置时给引擎的占位(chatCompletion 会直接抛「未配置模型」) */
 const EMPTY_PROFILE: LlmProfile = { id: '', name: '', baseUrl: '', apiKey: '', models: [], protocol: 'openai' }
 
-/** 读取本地字符串(Node 测试环境无 localStorage 时返回 null) */
-function readLocal(key: string): string | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null
-  } catch {
-    return null
-  }
-}
-
 /** 读取全部配置;首次使用/旧版单配置时自动迁移 */
 export function loadLlmProfiles(): LlmProfilesState {
-  const raw = readLocal(STORAGE_KEY)
+  const raw = readRaw(STORAGE_KEY)
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as {
@@ -208,7 +200,7 @@ export function loadLlmProfiles(): LlmProfilesState {
   }
 
   // 旧版单配置({provider,baseUrl,apiKey,model})→ 一条档案 + 选中该模型
-  const legacy = readLocal(LEGACY_KEY)
+  const legacy = readRaw(LEGACY_KEY)
   if (legacy) {
     try {
       const old = JSON.parse(legacy) as {
@@ -233,7 +225,7 @@ export function loadLlmProfiles(): LlmProfilesState {
       }
       saveLlmProfiles(state)
       try {
-        localStorage.removeItem(LEGACY_KEY)
+        removeRaw(LEGACY_KEY)
       } catch {
         /* 忽略 */
       }
@@ -266,7 +258,7 @@ export function saveLlmProfiles(state: LlmProfilesState): void {
         selection = firstEnabledSelection(profiles, selection.profileId)
       }
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, selection }))
+    writeRaw(STORAGE_KEY, JSON.stringify({ profiles, selection }))
     notifyProfilesChanged()
   } catch {
     /* 存储不可用时静默失败 */
@@ -368,7 +360,7 @@ function stageRoleOf(stage: string): string | undefined {
 /** 读取模型路由(没有配置时返回空表) */
 export function loadLlmRouting(): LlmRouting {
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ROUTING_KEY) : null
+    const raw = readRaw(ROUTING_KEY)
     if (!raw) return { roles: {}, stages: {}, params: {} }
     const parsed = JSON.parse(raw) as Partial<LlmRouting>
     return { roles: parsed.roles ?? {}, stages: parsed.stages ?? {}, params: parsed.params ?? {} }
@@ -385,7 +377,7 @@ export function saveLlmRouting(routing: LlmRouting): void {
       stages: routing.stages ?? {},
       params: routing.params ?? {},
     }
-    localStorage.setItem(ROUTING_KEY, JSON.stringify(clean))
+    writeRaw(ROUTING_KEY, JSON.stringify(clean))
     try {
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('llm-routing-changed'))
     } catch {

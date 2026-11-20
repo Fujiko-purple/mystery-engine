@@ -2,6 +2,8 @@
  * 档案避重范围设置。
  * 0 = 全部已归档案件；正数 = 最近 N 局。
  */
+import { getBrowserStorage, readRaw, writeRaw } from './browser-storage'
+
 export const HISTORY_LIMIT_KEY = 'mystery-history-limit-v1'
 export const DEFAULT_HISTORY_LIMIT = 0
 export const HISTORY_LIMIT_OPTIONS = [
@@ -10,14 +12,6 @@ export const HISTORY_LIMIT_OPTIONS = [
   { value: 20, label: '最近 20 局' },
   { value: 0, label: '全部已归档案件' },
 ] as const
-
-function resolveStorage(): Storage | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : null
-  } catch {
-    return null
-  }
-}
 
 export function normalizeHistoryLimit(value: unknown): number {
   const raw = String(value ?? '').trim()
@@ -29,21 +23,15 @@ export function normalizeHistoryLimit(value: unknown): number {
 }
 
 export function loadHistoryLimit(): number {
-  const storage = resolveStorage()
+  const storage = getBrowserStorage()
   if (!storage) return DEFAULT_HISTORY_LIMIT
-  try {
-    const raw = storage.getItem(HISTORY_LIMIT_KEY)
-    return raw === null ? DEFAULT_HISTORY_LIMIT : normalizeHistoryLimit(raw)
-  } catch {
-    return DEFAULT_HISTORY_LIMIT
-  }
+  const raw = readRaw(HISTORY_LIMIT_KEY, storage)
+  return raw === null ? DEFAULT_HISTORY_LIMIT : normalizeHistoryLimit(raw)
 }
 
 export function saveHistoryLimit(value: unknown): number {
   const limit = normalizeHistoryLimit(value)
-  const storage = resolveStorage()
-  if (storage) {
-    try { storage.setItem(HISTORY_LIMIT_KEY, String(limit)) } catch { /* 存储不可用时保持默认 */ }
-  }
+  const storage = getBrowserStorage()
+  if (storage) writeRaw(HISTORY_LIMIT_KEY, String(limit), storage)
   return limit
 }

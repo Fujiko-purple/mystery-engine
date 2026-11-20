@@ -6,6 +6,7 @@
  */
 
 import { create } from 'zustand'
+import { readRaw, readRaw as readLocal, removeRaw as removeLocal, writeRaw as writeLocal } from '../runtime/browser-storage'
 
 export type ShellTheme = 'dark' | 'light'
 
@@ -75,35 +76,11 @@ const CARD_ALPHA_KEY = 'mystery-card-alpha'
 const FONT_SCALE_KEY = 'mystery-font-scale'
 const READING_FOCUS_KEY = 'mystery-reading-focus-v1'
 
-function readLocal(key: string): string | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
 function readNumber(key: string, fallback: number): number {
-  const raw = readLocal(key)
+  const raw = readRaw(key)
   if (raw === null) return fallback
   const value = Number(raw)
   return Number.isFinite(value) ? value : fallback
-}
-
-function writeLocal(key: string, value: string): void {
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value)
-  } catch {
-    /* 存储不可用时静默失败，不影响游戏 */
-  }
-}
-
-function removeLocal(key: string): void {
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.removeItem(key)
-  } catch {
-    /* 忽略 */
-  }
 }
 
 function applyTheme(theme: ShellTheme): void {

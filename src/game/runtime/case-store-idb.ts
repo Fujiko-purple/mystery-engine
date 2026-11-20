@@ -1,4 +1,5 @@
 import { CASE_STORAGE_KEY, getCaseStore, type StoredCase, type StoredDatabase } from './checkpoints'
+import { removeRaw } from './browser-storage'
 
 const DB_NAME = 'mystery-cases-idb'
 const DB_VERSION = 1
@@ -79,7 +80,7 @@ export function initializeCaseStore(): Promise<'indexeddb' | 'localstorage'> {
         store.setPersistHook(async (database: StoredDatabase) => {
           await writeAllCases(database.cases)
         })
-        try { localStorage.removeItem(CASE_STORAGE_KEY) } catch { /* 忽略隐私模式 */ }
+        removeRaw(CASE_STORAGE_KEY)
         console.info('[cases] 已使用 IndexedDB 案件库 (' + indexed.length + ' 案)')
         return 'indexeddb'
       }
@@ -89,7 +90,7 @@ export function initializeCaseStore(): Promise<'indexeddb' | 'localstorage'> {
         await writeAllCases(local.cases)
         const verified = await readAllCases()
         if (verified.length !== local.cases.length) throw new Error('迁移校验失败：案件数量不一致')
-        try { localStorage.removeItem(CASE_STORAGE_KEY) } catch { /* 忽略 */ }
+        removeRaw(CASE_STORAGE_KEY)
         console.info('[cases] 已将 ' + local.cases.length + ' 个案件从 localStorage 迁移到 IndexedDB')
       }
       store.setPersistHook(async (database: StoredDatabase) => {

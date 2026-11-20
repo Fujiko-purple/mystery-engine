@@ -5,19 +5,16 @@ import {
 } from '../domain/constraint-pack'
 import { listContentFiles, readContentFile, writeContentFile } from './content-client'
 import { loadActiveConstraintPackId, notifyConstraintPackChanged } from './constraint-pack-settings'
+import { getBrowserStorage, readRaw, writeRaw } from './browser-storage'
 
 export const CONSTRAINT_PACK_KEY = 'mystery-scene-constraint-pack-v1'
 
-function storage(): Storage | null {
-  try { return typeof localStorage !== 'undefined' ? localStorage : null } catch { return null }
-}
-
 export function loadConstraintPack(): SceneConstraintPack {
-  const store = storage()
+  const store = getBrowserStorage()
   if (!store) return createDefaultConstraintPack()
+  const raw = readRaw(CONSTRAINT_PACK_KEY, store)
+  if (!raw) return createDefaultConstraintPack()
   try {
-    const raw = store.getItem(CONSTRAINT_PACK_KEY)
-    if (!raw) return createDefaultConstraintPack()
     return normalizeConstraintPack(JSON.parse(raw) as unknown)
   } catch {
     return createDefaultConstraintPack()
@@ -26,10 +23,8 @@ export function loadConstraintPack(): SceneConstraintPack {
 
 export function saveConstraintPack(pack: SceneConstraintPack): SceneConstraintPack {
   const normalized = normalizeConstraintPack(pack)
-  const store = storage()
-  if (store) {
-    try { store.setItem(CONSTRAINT_PACK_KEY, JSON.stringify(normalized)) } catch { /* 存储不可用时静默 */ }
-  }
+  const store = getBrowserStorage()
+  if (store) writeRaw(CONSTRAINT_PACK_KEY, JSON.stringify(normalized), store)
   return normalized
 }
 

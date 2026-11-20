@@ -11,6 +11,7 @@
  */
 
 import type { JournalCall, JournalEvent, JournalTurn } from '../governance/journal'
+import { getBrowserStorage, type BrowserStorage } from './browser-storage'
 
 /** localStorage 键：仅作 IndexedDB 不可用时的回退。 */
 export const JOURNAL_STORAGE_KEY = 'mystery-journals-v1'
@@ -40,7 +41,7 @@ export interface StoredRunJournal {
   events: JournalEvent[]
 }
 
-export type JournalStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+export type JournalStorage = BrowserStorage
 
 interface StoredRunRecord extends StoredRunJournal {
   key: string
@@ -56,11 +57,7 @@ let writeChain: Promise<void> = Promise.resolve()
 let storageError: string | null = null
 
 function defaultStorage(): JournalStorage | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : null
-  } catch {
-    return null
-  }
+  return getBrowserStorage()
 }
 
 function defaultIndexedDb(): IDBFactory | null {

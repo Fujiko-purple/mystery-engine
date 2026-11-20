@@ -16,6 +16,7 @@
 
 import type { CaseBlueprint } from '../src/game/domain/blueprint'
 import { resolvePendingRestore } from '../src/game/runtime/pending-state'
+import { getBrowserStorage, readJson, readRaw, removeRaw, writeJson, writeRaw } from '../src/game/runtime/browser-storage'
 import { defaultUiTerminology } from '../src/game/domain/blueprint'
 import type { CheckpointStepType, RunManifest, TurnCheckpoint } from '../src/game/domain/checkpoint'
 import { BRANCH_STATUSES, CHECKPOINT_STEP_TYPES } from '../src/game/domain/checkpoint'
@@ -960,6 +961,32 @@ function pendingSection(): void {
   check('failed 不会被 live 改回 running', failed.status === 'failed' && failed.error === '超时', JSON.stringify(failed))
 }
 
+
+/* ------------------------------------------------------------------ */
+/* 11. 浏览器存储封装                                                  */
+/* ------------------------------------------------------------------ */
+
+function browserStorageSection(): void {
+  console.log('\n── 11. 浏览器存储封装 ──')
+  const data = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value) },
+    removeItem: (key: string) => { data.delete(key) },
+  }
+  check('writeJson + readJson 往返', writeJson('a', { x: 1 }, storage) && readJson<{ x: number }>('a', storage)?.x === 1)
+  check('readRaw 缺省返回 null', readRaw('missing', storage) === null)
+  data.set('bad', '{')
+  check('readJson 遇到坏 JSON 返回 null', readJson('bad', storage) === null)
+  writeRaw('raw', 'v', storage)
+  removeRaw('raw', storage)
+  check('removeRaw 删除键', readRaw('raw', storage) === null)
+  const throwing = { getItem: () => null, setItem: () => { throw new Error('quota') }, removeItem: () => { throw new Error('denied') } }
+  check('写入抛错时返回 false', writeRaw('k', 'v', throwing) === false)
+  check('读取抛错时返回 null', readRaw('k', throwing) === null)
+  check('Node 环境没有 localStorage 时返回 null', getBrowserStorage() === null)
+}
+
 /* ------------------------------------------------------------------ */
 /* 主流程                                                              */
 /* ------------------------------------------------------------------ */
@@ -970,6 +997,7 @@ async function main(): Promise<void> {
   storeSection()
   storageSection()
   pendingSection()
+  browserStorageSection()
 
   console.log('\n========== 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ==========')
   if (fail > 0) process.exit(1)
