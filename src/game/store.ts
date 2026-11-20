@@ -706,6 +706,59 @@ export const useGameStore = create<StoreState>((set, get) => {
     }
   }
 
+  /**
+   * 重新跑一个行动回合：从它的上一检查点新建分支，用给定输入重发。
+   *
+   * 「重新生成」= 原输入再跑一次；「改写」= 用改写的输入跑。
+   * 两者只有输入、分支名和标签不同，其余（检查点、分支、失败回滚、pending）完全共用。
+   */
+  async function rerunActionTurn(input: {
+    turnId: string
+    /** 省略时沿用该回合原始输入（重新生成）；改写时传入新文本。 */
+    text?: string
+    tag: string
+    mode: 'regenerate' | 'rewrite'
+    /** 分支名后缀：正文分支 / 改写 */
+    branchSuffix: string
+    missingMessage: string
+  }): Promise<void> {
+    const session = get().session
+    if (get().busy || activeTask) {
+      set({ notice: '当前还在生成，等这一回合结束后再试' })
+      return
+    }
+    if (session.state.ending) {
+      set({ notice: input.mode === 'rewrite' ? '本局已经结束，不能再改写行动' : '本局已经结束，不能重新生成' })
+      return
+    }
+    const entry = session.transcript.find((item) => item.turnId === input.turnId && item.stepType === 'action') ?? null
+    if (!entry) {
+      set({ error: input.missingMessage })
+      return
+    }
+    const nextText = String(input.text ?? entry.playerInput ?? '').trim()
+    if (!nextText) {
+      set({ error: '改写内容不能为空' })
+      return
+    }
+    const index = session.checkpoints.findIndex((checkpoint) => checkpoint.turnId === input.turnId)
+    const before = index > 0 ? session.checkpoints[index - 1] : null
+    if (!before) {
+      set({ error: '缺少可回溯的检查点，无法重跑这一回合' })
+      return
+    }
+    try {
+      const checkpoint = session.checkpoints[index]
+      const round = checkpoint?.turnNumber ?? Math.max(1, entry.turnSeq - 1)
+      const branched = branchFromCheckpoint(session, before.turnId, '第 ' + round + ' 轮' + input.branchSuffix)
+      persistJournal(branched)
+      set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false, pendingTurn: null })
+      await get().act(nextText, { tag: input.tag, mode: input.mode })
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
   /** 当前分支回到「待写开场」后，统一走这条调用；失败重试只重跑开场，不再新建分支。 */
   async function startOpeningRun(): Promise<void> {
     await run((session, callbacks) => startGame(session, callbacks), createAiOperation({
@@ -881,72 +934,24 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     async regenerateTurn(turnId) {
-      const session = get().session
-      if (get().busy) return
-      if (session.state.ending) {
-        set({ error: '本局已经结束，不能重新生成' })
-        return
-      }
-      const entry = session.transcript.find((item) => item.turnId === turnId && item.stepType === 'action') ?? null
-      if (!entry) {
-        set({ error: '找不到要重新生成的行动回合' })
-        return
-      }
-      const index = session.checkpoints.findIndex((checkpoint) => checkpoint.turnId === turnId)
-      const before = index > 0 ? session.checkpoints[index - 1] : null
-      if (!before) {
-        set({ error: '缺少可回溯的检查点，无法重新生成' })
-        return
-      }
-      try {
-        const branchCheckpoint = session.checkpoints[index]
-        const round = branchCheckpoint?.turnNumber ?? Math.max(1, entry.turnSeq - 1)
-        const title = '第 ' + round + ' 轮正文分支'
-        const branched = branchFromCheckpoint(session, before.turnId, title)
-        persistJournal(branched)
-        set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false })
-        await get().act(entry.playerInput, { tag: '重新生成', mode: 'regenerate' })
-      } catch (error) {
-        set({ error: error instanceof Error ? error.message : String(error) })
-      }
+      await rerunActionTurn({
+        turnId,
+        tag: '重新生成',
+        mode: 'regenerate',
+        branchSuffix: '正文分支',
+        missingMessage: '找不到要重新生成的行动回合',
+      })
     },
 
     async reviseTurn(turnId, text) {
-      const session = get().session
-      if (get().busy || activeTask) {
-        set({ notice: '当前还在生成，等这一回合结束后再改写' })
-        return
-      }
-      if (session.state.ending) {
-        set({ notice: '本局已经结束，不能再改写行动' })
-        return
-      }
-      const entry = session.transcript.find((item) => item.turnId === turnId && item.stepType === 'action') ?? null
-      const nextText = String(text ?? '').trim()
-      if (!entry) {
-        set({ error: '找不到要改写的行动回合' })
-        return
-      }
-      if (!nextText) {
-        set({ error: '改写内容不能为空' })
-        return
-      }
-      const index = session.checkpoints.findIndex((checkpoint) => checkpoint.turnId === turnId)
-      const before = index > 0 ? session.checkpoints[index - 1] : null
-      if (!before) {
-        set({ error: '缺少可回溯的检查点，无法改写这一回合' })
-        return
-      }
-      try {
-        const checkpoint = session.checkpoints[index]
-        const round = checkpoint?.turnNumber ?? Math.max(1, entry.turnSeq - 1)
-        const branched = branchFromCheckpoint(session, before.turnId, '第 ' + round + ' 轮改写')
-        persistJournal(branched)
-        set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false, pendingTurn: null })
-        await get().act(nextText, { tag: '改写', mode: 'rewrite' })
-      } catch (error) {
-        set({ error: error instanceof Error ? error.message : String(error) })
-      }
+      await rerunActionTurn({
+        turnId,
+        text,
+        tag: '改写',
+        mode: 'rewrite',
+        branchSuffix: '改写',
+        missingMessage: '找不到要改写的行动回合',
+      })
     },
 
     async regenerateReasoning(turnId) {

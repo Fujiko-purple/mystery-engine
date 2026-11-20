@@ -17,12 +17,27 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
   const [historyLimit, setHistoryLimit] = useState(() => loadHistoryLimit())
   const [historyDraft, setHistoryDraft] = useState(() => { const value = loadHistoryLimit(); return value === 0 ? '' : String(value) })
   const [expandedCase, setExpandedCase] = useState<string | null>(null)
-  const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branchId: string; title: string } | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branchId: string; title: string; subtreeSize: number } | null>(null)
   const [renaming, setRenaming] = useState<{ caseId: string; branchId: string; value: string } | null>(null)
   const [storageNote, setStorageNote] = useState('')
   if (!open) return null
   const cases = session.store.listCases()
   const storageKb = Math.round(session.store.getStorageBytes() / 1024)
+  /** 自己 + 所有后代；删除时整棵子树一起删，避免必须先层层清子节点。 */
+  function subtreeIds(branches: { branchId: string; parentBranchId: string | null }[], branchId: string): string[] {
+    const set = new Set<string>([branchId])
+    let grew = true
+    while (grew) {
+      grew = false
+      for (const item of branches) {
+        if (item.parentBranchId && set.has(item.parentBranchId) && !set.has(item.branchId)) {
+          set.add(item.branchId)
+          grew = true
+        }
+      }
+    }
+    return [...set]
+  }
   function saveRename() {
     if (!renaming) return
     try {
@@ -97,8 +112,9 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                       const checkpoints = checkpointList.length
                       const last = checkpointList[checkpointList.length - 1]
                       const active = branch.branchId === instance?.activeBranchId
-                      const hasChildren = branches.some((child) => child.parentBranchId === branch.branchId)
-                      const canDelete = branches.length > 1 && !hasChildren
+                      const doomedIds = subtreeIds(branches, branch.branchId)
+                      const hasChildren = doomedIds.length > 1
+                      const canDelete = branches.length > doomedIds.length
                       const isRenaming = renaming?.caseId === item.caseInstanceId && renaming.branchId === branch.branchId
                       return (
                         <div key={branch.branchId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/70 bg-slate-900/30 px-2.5 py-1.5">
@@ -138,7 +154,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                                 <button type="button" onClick={() => { loadCase(item.caseInstanceId, branch.branchId); onClose(); onTimeline?.() }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200" title="切换到该分支并查看时间线">时间线</button>
                                 <button type="button" onClick={() => setRenaming({ caseId: item.caseInstanceId, branchId: branch.branchId, value: branch.title || item.caseName })} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">重命名</button>
                                 <button type="button" onClick={() => { const json = session.store.exportBranchJson(item.caseInstanceId, branch.branchId); recordArchive(branch.title || item.caseName, { caseInstanceId: item.caseInstanceId, branchId: branch.branchId }); const blob = new Blob([json], { type: 'application/json;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (branch.title || item.caseName).replace(/[\\/:*?"<>|]/g, '_') + '.json'; a.click(); URL.revokeObjectURL(a.href) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
-                                <button type="button" disabled={!canDelete} title={hasChildren ? '先删除子分支' : branches.length <= 1 ? '最后一个分支不能删除' : active ? '删除当前分支并回到父分支' : '删除该分支'} onClick={() => setPendingDelete({ caseId: item.caseInstanceId, caseName: item.caseName, branchId: branch.branchId, title: branch.title || item.caseName })} className="rounded-md border border-red-500/30 px-2 py-1 text-[10px] text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-30">删除</button>
+                                <button type="button" disabled={!canDelete} title={hasChildren ? '删除该分支及其 ' + (doomedIds.length - 1) + ' 个子分支' : branches.length <= 1 ? '最后一个分支不能删除' : active ? '删除当前分支并回到父分支' : '删除该分支'} onClick={() => setPendingDelete({ caseId: item.caseInstanceId, caseName: item.caseName, branchId: branch.branchId, title: branch.title || item.caseName, subtreeSize: doomedIds.length })} className="rounded-md border border-red-500/30 px-2 py-1 text-[10px] text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-30">删除</button>
                               </>
                             )}
                           </div>
@@ -155,13 +171,15 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title="删除分支？"
-        message={pendingDelete ? '「' + pendingDelete.title + '」及其快照会从档案中移除；案件和其他分支保留。此操作不可撤销。' : ''}
+        message={pendingDelete ? '「' + pendingDelete.title + '」' + (pendingDelete.subtreeSize > 1 ? '及其 ' + (pendingDelete.subtreeSize - 1) + ' 个子分支' : '') + '会从档案中移除；案件和其他分支保留。此操作不可撤销。' : ''}
         confirmLabel="删除分支"
         onConfirm={() => {
           if (!pendingDelete) return
           try {
-            const deletingActive = pendingDelete.branchId === session.branchId
-            session.store.deleteBranch(pendingDelete.caseId, pendingDelete.branchId)
+            const caseBranches = session.store.listBranches(pendingDelete.caseId)
+            const deletingActive = subtreeIds(caseBranches, pendingDelete.branchId).includes(session.branchId ?? '')
+              || pendingDelete.branchId === session.branchId
+            session.store.deleteBranch(pendingDelete.caseId, pendingDelete.branchId, { cascade: true })
             if (deletingActive) loadCase(pendingDelete.caseId)
             setRefresh((n) => n + 1)
             setPendingDelete(null)

@@ -131,7 +131,7 @@ export function ReasoningModal({ open, onClose }: { open: boolean; onClose: () =
   )
 }
 
-export function TimelineModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function TimelineModal({ open, onClose, backLabel, onBack }: { open: boolean; onClose: () => void; backLabel?: string; onBack?: () => void }) {
   const session = useGameStore((s) => s.session)
   const switchBranch = useGameStore((s) => s.switchBranch)
   const loadCase = useGameStore((s) => s.loadCase)
@@ -210,7 +210,10 @@ export function TimelineModal({ open, onClose }: { open: boolean; onClose: () =>
                   <span className="truncate text-amber-200/70">当前 {activeBranchLabel}</span>
                 </div>
               </div>
-              <button type="button" onClick={onClose} className="shrink-0 text-xs text-slate-500 hover:text-slate-200">关闭</button>
+              <div className="flex shrink-0 items-center gap-2">
+                {onBack && <button type="button" onClick={onBack} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-300 transition hover:border-slate-500 hover:text-slate-100">{backLabel || '返回'}</button>}
+                <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
+              </div>
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:hidden">
               <select

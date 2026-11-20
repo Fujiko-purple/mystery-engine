@@ -40,14 +40,26 @@ export function validationIconOf(stage: string, label: string): IconName {
   return 'checklist'
 }
 
-/** 过程条目图标：校验 -> 校验对象图标；修复调用 -> 修复图标；主调用 -> 阶段图标。 */
+/** 操作标签图标：换一批 / 重新生成 / 改写各用一种，和阶段图标区分开。 */
+export const TAG_ICON: Record<'reroll' | 'regenerate' | 'rewrite', IconName> = {
+  reroll: 'sparkles',
+  regenerate: 'refresh',
+  rewrite: 'pencil',
+}
+
+/**
+ * 过程条目图标：校验 -> 校验对象图标；修复调用 -> 修复图标；
+ * 带操作标签的调用（换一批/重新生成/改写）-> 标签图标；其余 -> 阶段图标。
+ */
 export function processIconOf(entry: {
   stage: string
   label: string
   kind?: string
   validationStage?: string
+  tagMode?: 'reroll' | 'regenerate' | 'rewrite'
 }): IconName {
   if (entry.validationStage !== undefined) return validationIconOf(entry.validationStage, entry.label)
   if (entry.kind === 'repair') return 'cog'
+  if (entry.tagMode) return TAG_ICON[entry.tagMode]
   return STAGE_ICON[entry.stage] ?? 'sparkles'
 }

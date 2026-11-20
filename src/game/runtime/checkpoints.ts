@@ -1107,28 +1107,58 @@ export class CaseStore {
   }
 
   /**
-   * 删除一条非当前、无子分支的分支。
-   * 当前分支必须先切换；父分支还有子分支时不能删，避免孤儿。
+   * 删除分支。
+   *
+   * - 默认（cascade=false）只允许删没有子分支的叶子；
+   * - cascade=true 时连同整棵子树一起删，这样任何分支都能删，不必先层层清子节点；
+   * - 至少保留一个分支；删到当前分支时回退到最近的祖先或任意剩余分支。
    */
-  deleteBranch(handle: CaseHandle, branchId: string): CaseInstance {
+  deleteBranch(handle: CaseHandle, branchId: string, options: { cascade?: boolean } = {}): CaseInstance {
     const record = this.resolve(handle)
     const instance = record.instance
     const branch = this.branchOf(record, branchId)
-    if (Object.keys(instance.branches).length <= 1) {
+    const all = Object.values(instance.branches)
+    if (all.length <= 1) {
       throw new StoreError('invalid_payload', '最后一个分支不能删除')
     }
-    if (Object.values(instance.branches).some((item) => item.parentBranchId === branchId)) {
-      throw new StoreError('invalid_payload', '该分支还有子分支，请先删除子分支')
+    // 收集整棵子树（自己 + 所有后代），循环直到不再新增。
+    const doomed = new Set<string>([branchId])
+    let grew = true
+    while (grew) {
+      grew = false
+      for (const item of all) {
+        if (item.parentBranchId && doomed.has(item.parentBranchId) && !doomed.has(item.branchId)) {
+          doomed.add(item.branchId)
+          grew = true
+        }
+      }
     }
-    if (instance.activeBranchId === branchId) {
-      const fallback = (branch.parentBranchId ? instance.branches[branch.parentBranchId] : null)
-        ?? Object.values(instance.branches).find((item) => item.branchId !== branchId)
+    if (doomed.size > 1 && options.cascade !== true) {
+      throw new StoreError('invalid_payload', '该分支还有 ' + (doomed.size - 1) + ' 个子分支；确认后可连同子树一起删除')
+    }
+    if (all.length - doomed.size < 1) {
+      throw new StoreError('invalid_payload', '至少保留一个分支')
+    }
+    if (doomed.has(instance.activeBranchId)) {
+      let fallback = branch.parentBranchId && !doomed.has(branch.parentBranchId)
+        ? instance.branches[branch.parentBranchId]
+        : null
+      if (!fallback) {
+        let cursor = branch.parentBranchId ? instance.branches[branch.parentBranchId] : null
+        while (cursor && doomed.has(cursor.branchId)) {
+          cursor = cursor.parentBranchId ? instance.branches[cursor.parentBranchId] : null
+        }
+        fallback = cursor ?? null
+      }
+      if (!fallback) fallback = all.find((item) => !doomed.has(item.branchId)) ?? null
       if (!fallback) throw new StoreError('invalid_payload', '没有可回退的分支')
       instance.activeBranchId = fallback.branchId
     }
-    delete instance.branches[branchId]
-    delete record.branchSeqs[branchId]
-    delete record.titles[branchId]
+    for (const id of doomed) {
+      delete instance.branches[id]
+      delete record.branchSeqs[id]
+      delete record.titles[id]
+    }
     this.compactRecord(record)
     this.persist()
     return instance

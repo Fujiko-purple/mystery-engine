@@ -148,7 +148,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
               const appearance = PROCESS_STATUS[status]
               const isRunning = status === 'running'
               const isOpen = expanded[entry.id] ?? isRunning
-              const entryIcon = processIconOf({ stage: entry.stage, label: entry.label, kind: entry.kind, validationStage: entry.validation?.stage })
+              const entryIcon = processIconOf({ stage: entry.stage, label: entry.label, kind: entry.kind, validationStage: entry.validation?.stage, tagMode: entry.tagMode })
               return (
                 <li key={entry.id} className="relative pl-9">
                   <button

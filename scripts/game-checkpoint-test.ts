@@ -642,6 +642,42 @@ function storeSection(): void {
   }
   check('导入:schema 不符被拒', errorCode(badSchema) === 'store:invalid_payload')
 
+  section('5b. 级联删除分支')
+
+  {
+    const cascadeStorage = new FakeStorage()
+    const cascadeStore = new CaseStore({ storage: cascadeStorage })
+    const cascadeCase = cascadeStore.createCaseInstance(blueprint, { manifest: makeManifest('run-cascade'), runId: 'run-cascade' })
+    const cascadeRoot = cascadeCase.branches[cascadeCase.activeBranchId]
+    cascadeStore.appendCheckpoint(cascadeCase, cascadeRoot.branchId, checkpointFor('cascade-opening', 'opening', 0, freshState()), transcriptEntry('cascade-opening', 'opening', '', '开场'))
+    const b1 = cascadeStore.forkBranch(cascadeCase, 'cascade-opening', 'run-c1', '第一层分支')
+    cascadeStore.appendCheckpoint(cascadeCase, b1.branchId, checkpointFor('c1-turn', 'action', 1, freshState(), 'cascade-opening', '继续'), transcriptEntry('c1-turn', 'action', '继续查', '第一层正文'))
+    const b2 = cascadeStore.forkBranch(cascadeCase, 'c1-turn', 'run-c2', '第二层分支')
+
+    let noCascade: unknown
+    try {
+      cascadeStore.deleteBranch(cascadeCase, b1.branchId)
+    } catch (error) {
+      noCascade = error
+    }
+    check('默认删除仍拒绝带子分支的节点', errorCode(noCascade) === 'store:invalid_payload')
+
+    cascadeStore.switchBranch(cascadeCase, b1.branchId)
+    const beforeBranches = Object.keys(cascadeStore.getCase(cascadeCase.caseInstanceId)!.branches).length
+    const cascaded = cascadeStore.deleteBranch(cascadeCase, b1.branchId, { cascade: true })
+    check('级联删除:子树一起移除', !cascaded.branches[b1.branchId] && !cascaded.branches[b2.branchId])
+    check('级联删除:保留未牵连的分支', Object.keys(cascaded.branches).length === beforeBranches - 2 && Boolean(cascaded.branches[cascadeRoot.branchId]))
+    check('级联删除:当前分支被删时回退祖先', cascaded.activeBranchId === cascadeRoot.branchId)
+
+    let lastOne: unknown
+    try {
+      cascadeStore.deleteBranch(cascadeCase, cascadeRoot.branchId, { cascade: true })
+    } catch (error) {
+      lastOne = error
+    }
+    check('最后一个分支仍不能删除', errorCode(lastOne) === 'store:invalid_payload')
+  }
+
   section('6. 损坏隔离 / 防覆盖')
 
   const storage3 = new FakeStorage()

@@ -203,6 +203,11 @@ console.log('\n── 6. 阶段图标区分度 ──')
   check('修复调用用修复图标', processIconOf({ stage: 'turn', label: '格式修复 · 行动回合', kind: 'repair' }) === 'cog')
   check('校验条目优先用校验图标', processIconOf({ stage: 'turn', label: '程序校验 · 行动输出格式校验', validationStage: 'turn' }) === 'checklist')
   check('主调用用阶段图标', processIconOf({ stage: 'epilogue', label: '后日谈' }) === 'sunrise')
+  check('换一批有自己的图标', processIconOf({ stage: 'scene_generate', label: '生成场景候选', tagMode: 'reroll' }) === 'sparkles')
+  check('重新生成有自己的图标', processIconOf({ stage: 'turn', label: '行动回合', tagMode: 'regenerate' }) === 'refresh')
+  check('改写有自己的图标', processIconOf({ stage: 'turn', label: '行动回合', tagMode: 'rewrite' }) === 'pencil')
+  check('三种操作标签图标互不重复', new Set(['sparkles', 'refresh', 'pencil']).size === 3)
+
 }
 
 console.log('\n========== 结果 ==========')

@@ -30,6 +30,8 @@ export function App() {
   const [reasoningOpen, setReasoningOpen] = useState(false)
   const [verdictOpen, setVerdictOpen] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
+  // 从档案进入时间线时，提供一个回到档案的出口；从行动栏进入则没有。
+  const [timelineFromArchive, setTimelineFromArchive] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [logOpen, setLogOpen] = useState(false)
   const [endingOpen, setEndingOpen] = useState(false)
@@ -45,7 +47,8 @@ export function App() {
   const closeReasoning = useCallback(() => setReasoningOpen(false), [])
   const openVerdict = useCallback(() => setVerdictOpen(true), [])
   const closeVerdict = useCallback(() => setVerdictOpen(false), [])
-  const openTimeline = useCallback(() => setTimelineOpen(true), [])
+  const openTimeline = useCallback(() => { setTimelineFromArchive(false); setTimelineOpen(true) }, [])
+  const openTimelineFromArchive = useCallback(() => { setTimelineFromArchive(true); setTimelineOpen(true) }, [])
   const closeTimeline = useCallback(() => setTimelineOpen(false), [])
   const openLog = useCallback(() => setLogOpen(true), [])
   const closeLog = useCallback(() => setLogOpen(false), [])
@@ -94,8 +97,13 @@ export function App() {
       {/* 常驻挂载、只在 open=true 时渲染内容；避免第一次点击才走 lazy 挂载造成 300ms 级首帧延迟。 */}
       <Suspense fallback={null}><ReasoningModal open={reasoningOpen} onClose={closeReasoning} /></Suspense>
       <Suspense fallback={null}><VerdictModal open={verdictOpen} onClose={closeVerdict} /></Suspense>
-      <Suspense fallback={null}><TimelineModal open={timelineOpen} onClose={closeTimeline} /></Suspense>
-      <Suspense fallback={null}><ArchiveModal open={archiveOpen} onClose={closeArchive} onTimeline={openTimeline} onReview={(caseId, branchId) => openReview(caseId, branchId, 'archive')} /></Suspense>
+      <Suspense fallback={null}><TimelineModal
+        open={timelineOpen}
+        onClose={closeTimeline}
+        backLabel={timelineFromArchive ? '返回档案' : undefined}
+        onBack={timelineFromArchive ? () => { setTimelineOpen(false); setArchiveOpen(true) } : undefined}
+      /></Suspense>
+      <Suspense fallback={null}><ArchiveModal open={archiveOpen} onClose={closeArchive} onTimeline={openTimelineFromArchive} onReview={(caseId, branchId) => openReview(caseId, branchId, 'archive')} /></Suspense>
       <Suspense fallback={null}><RunLogModal open={logOpen} onClose={closeLog} /></Suspense>
       <Suspense fallback={null}><ProcessPanel open={processOpen} onClose={closeProcess} /></Suspense>
       <Suspense fallback={null}><EndingModal open={endingOpen} onClose={closeEnding} onTimeline={openTimeline} onReview={() => { const s = useGameStore.getState().session; if (s.caseInstanceId && s.branchId) openReview(s.caseInstanceId, s.branchId, 'ending') }} /></Suspense>
