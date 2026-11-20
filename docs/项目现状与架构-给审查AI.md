@@ -561,8 +561,8 @@ content/constraint-packs/
 
 | 数据 | 存储 | 说明 |
 |---|---|---|
-| 案件 / 分支 / checkpoint / 正文 / 状态 | IndexedDB mystery-cases-idb（IndexedDB 不可用时回退 localStorage） | 长文只存一份；state 去重；损坏案件逐条隔离；删除分支后裁剪未引用槽位 |
-| Journal calls/turns/events | IndexedDB mystery-journals-v2 | 最近 8 个 Run；IndexedDB 不可用回退 localStorage v1 |
+| 案件 / 分支 / checkpoint / 正文 / 状态 | **本地文件** `saves/cases/<案件名>-<短码>/`（`case.json` + `branches/<branchId>.json`）；服务端不可用时回退 IndexedDB mystery-cases-idb → localStorage | 一个案件一个目录、一条分支一个文件；正文与状态按内容寻址共享池只存一份；编码见 `src/game/runtime/case-store-file.ts` |
+| Journal calls/turns/events | **本地文件** `saves/cases/<案件>/journals/<runId>.json`；回退 IndexedDB mystery-journals-v2 | 最近 8 个 Run；文件后端生效时不再重复写浏览器存储 |
 | 提示词 / 约束包 | content/ 文件 | 通过 /api/content 读写 |
 | 壁纸 | saves/wallpapers + localStorage 偏好 | 图片本体在文件，localStorage 只存 active id/明暗/透明度 |
 | 日志 | logs/*.jsonl | trace / turns / flow / latest-game / prompts；fail-open |

@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, existsSync, rmSync, statSync } from 'node:fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, existsSync, rmSync, statSync, renameSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
@@ -353,6 +353,101 @@ function handleLlmProxy(req: import('node:http').IncomingMessage, res: import('n
   })()
 }
 
+/* ------------------------------------------------------------------ */
+/* /api/saves：把案件存档写成 saves/cases 下的本地文件                  */
+/* ------------------------------------------------------------------ */
+
+const SAVES_CASES_DIR = join(SAVES_DIR, 'cases')
+
+function savesRelPath(raw: unknown): string | null {
+  const value = String(raw ?? '').replace(/\\/g, '/').trim()
+  if (!value || value.includes('..') || value.startsWith('/')) return null
+  if (!/^[^\/\\:*?"<>|]+(\/[^\/\\:*?"<>|]+)*$/.test(value)) return null
+  return value
+}
+
+function savesDirList(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter((item) => item.isDirectory()).map((item) => item.name).sort()
+  } catch {
+    return []
+  }
+}
+
+function savesFileList(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter((item) => item.isFile()).map((item) => item.name).sort()
+  } catch {
+    return []
+  }
+}
+
+/** 原子写：先写 .tmp 再改名，避免断电/并发留下半截 JSON。 */
+function savesWriteFile(rel: string, data: string): boolean {
+  const target = join(SAVES_CASES_DIR, rel)
+  const tmp = target + '.tmp'
+  try {
+    mkdirSync(join(target, '..'), { recursive: true })
+    writeFileSync(tmp, data, 'utf-8')
+    renameSync(tmp, target)
+    return true
+  } catch {
+    try { rmSync(tmp, { force: true }) } catch { /* ignore */ }
+    return false
+  }
+}
+
+async function handleSaves(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse): Promise<void> {
+  const url = new URL(req.url ?? '', 'http://localhost')
+  if (req.method === 'GET') {
+    const action = url.searchParams.get('action') ?? 'list'
+    if (action === 'list') {
+      const rel = savesRelPath(url.searchParams.get('path'))
+      if (!rel) return json(res, 200, { dirs: savesDirList(SAVES_CASES_DIR) })
+      const dir = join(SAVES_CASES_DIR, rel)
+      return json(res, 200, { files: savesFileList(dir), dirs: savesDirList(dir) })
+    }
+    if (action === 'read') {
+      const rel = savesRelPath(url.searchParams.get('path'))
+      if (!rel) return json(res, 400, { error: '路径非法' })
+      const file = join(SAVES_CASES_DIR, rel)
+      if (!existsSync(file)) return json(res, 200, { exists: false })
+      try {
+        return json(res, 200, { exists: true, data: readFileSync(file, 'utf-8') })
+      } catch {
+        return json(res, 200, { exists: false })
+      }
+    }
+    return json(res, 400, { error: '未知 action' })
+  }
+  if (req.method === 'POST') {
+    const raw = await readBody(req)
+    let body: Record<string, unknown>
+    try {
+      body = JSON.parse(raw || '{}') as Record<string, unknown>
+    } catch {
+      return json(res, 400, { error: '请求体不是 JSON' })
+    }
+    const action = String(body.action ?? 'write')
+    const rel = savesRelPath(body.path)
+    if (action === 'write') {
+      if (!rel || typeof body.data !== 'string') return json(res, 400, { error: '路径或内容非法' })
+      return json(res, 200, { ok: savesWriteFile(rel, body.data) })
+    }
+    if (action === 'delete') {
+      if (!rel) return json(res, 400, { error: '路径非法' })
+      try {
+        rmSync(join(SAVES_CASES_DIR, rel), { force: true })
+        return json(res, 200, { ok: true })
+      } catch {
+        return json(res, 200, { ok: false })
+      }
+    }
+    return json(res, 400, { error: '未知 action' })
+  }
+  return json(res, 405, { error: '只支持 GET/POST' })
+}
+
 function apiPlugin(defaultKey: string): Plugin {
   return {
     name: 'game-api',
@@ -380,6 +475,10 @@ function apiPlugin(defaultKey: string): Plugin {
         }
         if (rawPath === '/content') {
           await handleContent(req, res)
+          return
+        }
+        if (rawPath === '/saves') {
+          await handleSaves(req, res)
           return
         }
         await handleLlmProxy(req, res, rawPath, defaultKey)

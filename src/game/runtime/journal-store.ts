@@ -64,6 +64,47 @@ let cache: JournalDatabase | null = null
 let writeChain: Promise<void> = Promise.resolve()
 let storageError: string | null = null
 
+/** 文件后端：caseInstanceId → saves/cases 下的目录名（由 case-store 启动时注册）。 */
+const caseFolders = new Map<string, string>()
+let fileMirror: ((record: StoredRunJournal, folder: string) => void) | null = null
+
+/** 注册「案件 → 目录」映射，运行记录才知道该镜像到哪个文件夹。 */
+export function setJournalCaseFolders(folders: Map<string, string>): void {
+  caseFolders.clear()
+  for (const [caseId, folder] of folders) caseFolders.set(caseId, folder)
+}
+
+/** 注册文件镜像（写 saves/cases/<案件>/journals/<runId>.json）；传 null 关闭。 */
+export function setJournalFileMirror(mirror: ((record: StoredRunJournal, folder: string) => void) | null): void {
+  fileMirror = mirror
+}
+
+/** 文件后端生效时，运行记录只写文件，不重复写浏览器存储。 */
+function fileBackendActive(): boolean {
+  return fileMirror !== null
+}
+
+/** 导出当前内存里的全部运行记录（首次启用文件后端时搬家用）。 */
+export function exportJournalRecords(): StoredRunJournal[] {
+  return Object.values(cache?.runs ?? {})
+}
+
+/** 用文件里的运行记录替换内存 cache（启动时在 case-store 初始化之后调用）。 */
+export function hydrateJournalRecords(records: readonly StoredRunJournal[]): number {
+  const db: JournalDatabase = { version: 1, runs: {} }
+  for (const record of records) {
+    if (!record || typeof record.caseInstanceId !== 'string' || typeof record.runId !== 'string') continue
+    if (!Array.isArray(record.calls) || !Array.isArray(record.turns) || !Array.isArray(record.events)) continue
+    db.runs[journalKey(record.caseInstanceId, record.runId)] = record
+  }
+  const count = Object.keys(db.runs).length
+  if (count > 0) {
+    cache = db
+    storageError = null
+  }
+  return count
+}
+
 function defaultStorage(): JournalStorage | null {
   return getBrowserStorage()
 }
@@ -331,6 +372,13 @@ export function saveGameJournal(
   db.runs[key] = record
   const removed = pruneRuns(db)
   cache = db
+  // 文件镜像：fire-and-forget，失败不影响内存
+  const folder = caseFolders.get(caseInstanceId)
+  if (fileMirror && folder) {
+    try { fileMirror(record, folder) } catch { /* 镜像失败不影响主流程 */ }
+    // 文件是权威存储：不再重复写 IndexedDB，省一次 1–2 MB 的写入
+    if (fileBackendActive()) return true
+  }
 
   const factory = defaultIndexedDb()
   if (!factory) {
