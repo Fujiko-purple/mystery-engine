@@ -3,6 +3,7 @@ import type { JournalCall } from '../governance/journal'
 import { formatDuration, formatOutputForDisplay, formatReasoningForDisplay, formatRequestForDisplay, formatToolCallsForDisplay } from '../governance/journal'
 import { TOOL_DEFS } from '../engine/tool-defs'
 import { PROCESS_STATUS, processStatusOf } from './process-appearance'
+import { callCharStats, truncatedNotice } from './call-stats'
 
 /** 把持久化 JournalCall 转成阶段详情需要的运行时条目；复盘面板也复用这套渲染。 */
 export function processEntryFromCall(call: JournalCall): ProcessEntry {
@@ -36,10 +37,6 @@ export function TraceItem({ title, meta, note, text, defaultOpen = false }: { ti
   )
 }
 
-function countTextChars(value: unknown): number {
-  return typeof value === 'string' ? value.length : 0
-}
-
 /** 流式区间：第一条增量到最后一条增量；0ms 表示只有一个分片，显示为 <0.1s。 */
 function durationShort(ms: number): string {
   return ms > 0 ? formatDuration(ms) : '<0.1s'
@@ -48,32 +45,6 @@ function durationShort(ms: number): string {
 function timingText(ms: number | undefined, label: string): string {
   if (ms === undefined) return ''
   return ' · ' + label + ' ' + durationShort(ms)
-}
-
-export interface CallCharStats {
-  request: number
-  tools: number
-  response: number
-  total: number
-}
-
-/** 请求消息 + 工具 Schema + 输出正文/思考/工具参数的字符数；只用于治理展示，不进入上下文。 */
-export function callCharStats(call: NonNullable<ProcessEntry['call']>): CallCharStats {
-  const requestChars = (call.request?.messages ?? []).reduce((sum, message) => sum + countTextChars(message.content), 0)
-  // 优先用这次调用真正下发的 Schema：同名工具在不同阶段契约不同（submit_turn）。
-  const toolChars = call.toolSchema
-    ? call.toolSchema.length
-    : (call.tools ?? []).reduce((sum, name) => {
-        const def = TOOL_DEFS.find((item) => item.function.name === name)
-        return sum + (def ? JSON.stringify(def.function).length : 0)
-      }, 0)
-  const responseChars = countTextChars(call.response?.content) + countTextChars(call.response?.reasoning) + (call.response?.toolCalls?.length ? JSON.stringify(call.response.toolCalls).length : 0)
-  return { request: requestChars, tools: toolChars, response: responseChars, total: requestChars + toolChars + responseChars }
-}
-
-export function callCharsLabel(call: NonNullable<ProcessEntry['call']>): string {
-  const stats = callCharStats(call)
-  return '消息 ' + stats.request + ' / 工具Schema ' + stats.tools + ' / 输出 ' + stats.response + ' 字符'
 }
 
 export function callMetaLabel(call: NonNullable<ProcessEntry['call']>): string {
@@ -171,7 +142,7 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
               {ended ? '本局已结束：这是当时的裁决调用记录。' : '含裁决结果（verdict / reason / missingEvidenceIds），展开即剧透。'}
             </div>
           ) : null}
-          <TraceItem title="发送给模型" meta={'消息 ' + (stats?.request ?? 0) + ' 字符'} text={requestText} />
+          <TraceItem title="发送给模型" meta={'消息 ' + (stats?.request ?? 0) + ' 字符'} note={truncatedNotice(call)} text={requestText} />
           {entry.tools?.length ? (
             <TraceItem title="工具 Schema" meta={entry.tools.join(' / ') + ' · ' + (stats?.tools ?? 0) + ' 字符'} text={callToolSchemaText(call)} />
           ) : null}

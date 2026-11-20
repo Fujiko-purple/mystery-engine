@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { processOrderRank, useGameStore, type ProcessEntry } from '../store'
-import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
+import { StageTraceDetails } from './ProcessTraceDetails'
+import { callCharsLabel } from './call-stats'
 import { PROCESS_STATUS, processStatusOf, processTagClass, processTagIconClass } from './process-appearance'
 import { Icon } from '../../ui/Icon'
 import { processIconOf } from './process-icons'

@@ -9,6 +9,7 @@ import {
   type JournalStorage,
 } from '../src/game/runtime/journal-store'
 import type { JournalCall, JournalEvent, JournalTurn } from '../src/game/governance/journal'
+import { callCharStats } from '../src/game/ui/call-stats'
 
 let pass = 0
 let fail = 0
@@ -99,6 +100,24 @@ console.log('\n── 3. 损坏隔离 / 清理 ──')
   const storage = fakeStorage()
   check('空 case/run 保存 false', saveGameJournal(bundle(), '', 'run-1', { storage }) === false)
   check('空 run 保存 false', saveGameJournal(bundle(), 'case-1', '', { storage }) === false)
+}
+
+console.log('\n── 3b. 字数统计不受落盘截断影响 ──')
+{
+  const storage = fakeStorage()
+  const big = bundle('字')
+  const systemChars = '系统'.repeat(5000).length
+  // 调用发生时的真实字数（system 10000 + user 1）
+  big.calls[0].charStats = { request: systemChars + 1, tools: 120, response: 55 }
+  saveGameJournal(big, 'case-1', 'run-1', { storage })
+  const loaded = loadGameJournal('case-1', 'run-1', { storage })!
+  const call = loaded.calls[0]
+  check('落盘仍保存 charStats', call.charStats?.request === systemChars + 1)
+  check('落盘确实截断了正文', String(call.request?.messages?.[0].content ?? '').length < systemChars)
+  const stats = callCharStats(call)
+  check('统计优先用存下来的真实字数', stats.request === systemChars + 1)
+  check('统计能识别出记录被截断', stats.truncated === true)
+  check('没存字数的旧记录仍能现算', callCharStats({ ...call, charStats: undefined }).request > 0)
 }
 
 console.log('\n── 4. 序列化稳定性 ──')

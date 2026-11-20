@@ -99,6 +99,11 @@ export interface JournalCall {
    */
   toolSchema?: string
   tokenUsage?: Partial<JournalTokenUsage>
+  /**
+   * 调用发生时统计的真实字数（未截断）。
+   * 运行记录落盘时单条消息会被截到 6000 字，靠事后重算会偏小，所以这里存一份。
+   */
+  charStats?: { request: number; tools: number; response: number }
   request?: JournalRequest
   response?: JournalResponse
   /** 1 = 首次调用；>1 = 重试 */

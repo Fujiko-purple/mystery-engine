@@ -213,6 +213,11 @@ export async function callStage(
   const toolSchema = tools.length > 0
     ? JSON.stringify(tools.map((tool) => tool.function), null, 2)
     : undefined
+  // 真实字数在这里算一次：运行记录落盘会把单条消息截到 6000 字，事后重算会偏小。
+  const requestChars = messages.reduce((sum, message) => sum + String(message.content ?? '').length, 0)
+  const toolsChars = toolSchema ? toolSchema.length : 0
+  const responseChars = (content: string | null, reasoning: string | null, toolCalls: Array<{ name: string; args: Record<string, unknown> }>): number =>
+    String(content ?? '').length + String(reasoning ?? '').length + (toolCalls.length > 0 ? JSON.stringify(toolCalls).length : 0)
   const repairMeta = {
     kind: options.kind ?? 'primary',
     ...(options.repairOfTurnId ? { repairOfTurnId: options.repairOfTurnId } : {}),
@@ -274,6 +279,11 @@ export async function callStage(
       tools: result.toolCalls.map((call) => call.name),
       ...(toolSchema ? { toolSchema } : {}),
       tokenUsage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0 },
+      charStats: {
+        request: requestChars,
+        tools: toolsChars,
+        response: responseChars(result.content, result.reasoning, result.toolCalls.map((call) => ({ name: call.name, args: call.args }))),
+      },
       request,
       response: {
         content: result.content,
@@ -302,6 +312,7 @@ export async function callStage(
       tools: [],
       ...(toolSchema ? { toolSchema } : {}),
       tokenUsage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0 },
+      charStats: { request: requestChars, tools: toolsChars, response: 0 },
       request,
       response: { content: null, reasoning: null, toolCalls: [], error: message },
       attempt: 1,

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useGameStore, type ProcessEntry } from '../store'
-import { StageTraceDetails, callCharsLabel } from './ProcessTraceDetails'
+import { StageTraceDetails } from './ProcessTraceDetails'
+import { callCharsLabel } from './call-stats'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
 import { ElapsedTime } from './ElapsedTime'
