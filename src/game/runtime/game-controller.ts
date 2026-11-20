@@ -128,6 +128,8 @@ export interface GameSession {
   selectedGenreHint: string | null
   /** 选场景时冻结的玩家入口（SceneOption.playerHook）；蓝图生成前注入 truth_generate */
   selectedPlayerHook: string | null
+  /** 玩家自定义的场景原文；存在时 truth_generate 以此为准，跳过 scene_generate。 */
+  customPremise: string | null
   transcript: TranscriptEntry[]
   pendingVerdict: PendingVerdict | null
   /** 裁决已确认、等待后果 AI 写回弹的中间态；失败时保留以便重试。 */
@@ -530,6 +532,7 @@ export function newGameSession(): GameSession {
     selectedCaseName: null,
     selectedGenreHint: null,
     selectedPlayerHook: null,
+    customPremise: null,
     transcript: [],
     pendingVerdict: null,
     pendingRebound: null,
@@ -692,6 +695,7 @@ export function chooseScene(session: GameSession, index: number): GameState {
   session.selectedCaseName = option.caseName
   session.selectedGenreHint = option.genreHint || null
   session.selectedPlayerHook = option.playerHook || null
+  session.customPremise = null
   logFlow(session, 'scene_select', 'done', { caseName: option.caseName, sceneName: option.sceneName })
   session.state = {
     ...session.state,
@@ -711,6 +715,34 @@ export function chooseScene(session: GameSession, index: number): GameState {
   return session.state
 }
 
+/**
+ * 玩家自定义场景：跳过 scene_generate，直接进难度选择。
+ * 案件名 / 场景名 / 玩家身份都留给 truth_generate 设计；这里只把一段原文记进事件与 session。
+ */
+export function startCustomCase(session: GameSession, premise: string): GameState {
+  const text = String(premise ?? '').trim()
+  if (!text) throw new Error('场景描述不能为空')
+  session.customPremise = text
+  session.selectedCaseName = ''
+  session.selectedGenreHint = null
+  session.selectedPlayerHook = null
+  session.state = {
+    ...session.state,
+    phase: 'difficulty-select',
+    sceneName: '',
+    sceneDesc: '',
+    lastText: '',
+    lastAction: '',
+  }
+  recordJournalEvent(session, 'scene_select', '自定义场景', {
+    sceneName: '',
+    genreHint: '',
+    playerHook: '',
+    sceneDesc: text,
+  })
+  return session.state
+}
+
 /* ------------------------------------------------------------------ */
 /* 真相生成 / 审查 / 修正                                              */
 /* ------------------------------------------------------------------ */
@@ -722,18 +754,35 @@ function buildGenerationMessages(session: GameSession, difficulty: Difficulty, e
     '{{riskBand}}': riskBandText(difficulty),
     '{{tropeHistory}}': session.tropeHistory.join('\n') || '（无历史案件）',
   })
-  const user = [
-    '【玩家选择】',
-    '案件名：' + (session.selectedCaseName ?? session.blueprint?.caseName ?? ''),
-    '场景：' + session.state.sceneName,
-    '场景描述：' + session.state.sceneDesc,
-    '题材基调：' + (session.selectedGenreHint || '（未标注）'),
-    '玩家入口（playerHook）：' + (session.selectedPlayerHook || '（未记录，按场景与描述自行设计调查入口）'),
-    '难度：' + difficulty,
-    '',
-    '【硬提醒】玩家可见字段零剧透；NPC 数量由剧本需要决定，不得为套模板硬加人，0 NPC 也合法；每条证据必须有可达 accessPath；minEvidenceFloor 不得高于最短合法路径。',
-    extraError ? '\n【上次提交的错误】\n' + extraError : '',
-  ].join('\n')
+  const hardReminder = '【硬提醒】玩家可见字段零剧透；NPC 数量由剧本需要决定，不得为套模板硬加人，0 NPC 也合法；每条证据必须有可达 accessPath；minEvidenceFloor 不得高于最短合法路径。'
+  const errorBlock = extraError ? '\n【上次提交的错误】\n' + extraError : ''
+  // 自定义案件：玩家只给一段场景，案件名/人物/手法全部由真相阶段设计，不再走选场景。
+  const user = session.customPremise
+    ? [
+        '【玩家给定的场景（硬约束，必须遵守）】',
+        session.customPremise,
+        '',
+        '【要求】',
+        '- 案件名、场景名、玩家身份：玩家没有指定，由你命名与设计。',
+        '- 视角必须落在这段场景里，不得改成别的时代、地点或世界观。',
+        '- 手法、真相、人物、证据、反转，全部由你设计。',
+        '难度：' + difficulty,
+        '',
+        hardReminder,
+        errorBlock,
+      ].join('\n')
+    : [
+        '【玩家选择】',
+        '案件名：' + (session.selectedCaseName ?? session.blueprint?.caseName ?? ''),
+        '场景：' + session.state.sceneName,
+        '场景描述：' + session.state.sceneDesc,
+        '题材基调：' + (session.selectedGenreHint || '（未标注）'),
+        '玩家入口（playerHook）：' + (session.selectedPlayerHook || '（未记录，按场景与描述自行设计调查入口）'),
+        '难度：' + difficulty,
+        '',
+        hardReminder,
+        errorBlock,
+      ].join('\n')
   return [
     // 让写蓝图和演蓝图遵循同一套现实逻辑/人物尺度，避免 truth_generate 单独漂移。
     { role: 'system', content: promptText('gm-rules') + '\n\n' + protocol },

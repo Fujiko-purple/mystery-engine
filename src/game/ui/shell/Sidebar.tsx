@@ -16,6 +16,7 @@ export function Sidebar() {
   const setTheme = useShellStore((s) => s.setTheme)
   const toggleSidebar = useShellStore((s) => s.toggleSidebar)
   const openSettings = useShellStore((s) => s.openSettings)
+  const setView = useShellStore((s) => s.setView)
   const [expanded, setExpanded] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -71,7 +72,7 @@ export function Sidebar() {
       </div>
 
       <div className="shrink-0 px-2 pb-1 pt-1.5">
-        <button type="button" onClick={init} className="flex h-[34px] w-full items-center gap-2 rounded-md bg-[var(--bg-hover)] px-2.5 text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-active)]">
+        <button type="button" onClick={() => { init(); setView('newcase') }} className="flex h-[34px] w-full items-center gap-2 rounded-md bg-[var(--bg-hover)] px-2.5 text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-active)]">
           <PlusIcon />
           <span>新案件</span>
           <span className="ml-auto rounded border border-[var(--line)] px-1 text-[10px] text-[var(--text-3)]">Ctrl N</span>
@@ -79,7 +80,7 @@ export function Sidebar() {
       </div>
 
       <nav className="flex shrink-0 flex-col gap-px px-2 pb-2">
-        <SideRow icon={<HomeIcon />} label="大厅" onClick={init} />
+        <SideRow icon={<HomeIcon />} label="大厅" onClick={() => { init(); setView('lobby') }} />
         <SideRow icon={<UploadIcon />} label="导入案件" onClick={() => fileRef.current?.click()} />
         <SideRow icon={<CogIcon />} label="设置" onClick={() => openSettings('overview')} />
       </nav>
@@ -123,7 +124,7 @@ export function Sidebar() {
                       <button
                         key={branch.branchId}
                         type="button"
-                        onClick={() => loadCase(item.caseInstanceId, branch.branchId)}
+                        onClick={() => { loadCase(item.caseInstanceId, branch.branchId); setView('game') }}
                         title={branchStatusLabel(branch.status, branch.outcome)}
                         className={cx(
                           'flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-left text-[12px] transition',

@@ -10,6 +10,11 @@ import { readRaw, readRaw as readLocal, removeRaw as removeLocal, writeRaw as wr
 
 export type ShellTheme = 'dark' | 'light'
 
+/** 右侧 dock 的面板；null = 收起。 */
+export type ShellView = 'lobby' | 'newcase' | 'game'
+
+export type ShellDock = 'case' | 'scene' | null
+
 /** 设置页签（与 SettingsModal 的 SettingsTab 同集合；这里只用来申请打开哪一页）。 */
 export type ShellSettingsTab =
   | 'overview'
@@ -53,12 +58,18 @@ export interface ShellStore {
   readingFocus: boolean
   /** 侧栏是否收起（收起后顶栏留「展开」）。 */
   sidebarCollapsed: boolean
+  /** 右侧 dock 当前面板；null = 收起。 */
+  dock: ShellDock
+  /** 主区当前视图：大厅 / 新案件 / 对局。 */
+  view: ShellView
   wallpaper: ShellWallpaperState
   /** 待处理的设置页签请求；HUD 打开弹窗后清空。 */
   settingsRequest: SettingsRequest | null
 
   toggleReadingFocus(): void
   toggleSidebar(): void
+  setDock(dock: ShellDock): void
+  setView(view: ShellView): void
   openSettings(tab: ShellSettingsTab): void
   consumeSettingsRequest(): void
 
@@ -135,6 +146,8 @@ export const useShellStore = create<ShellStore>((set, get) => ({
   fontScale: initialFontScale,
   readingFocus: initialReadingFocus,
   sidebarCollapsed: initialSidebarCollapsed,
+  dock: null,
+  view: 'lobby',
   wallpaper: {
     list: [],
     active: null,
@@ -154,6 +167,14 @@ export const useShellStore = create<ShellStore>((set, get) => ({
     const next = !get().sidebarCollapsed
     writeLocal(SIDEBAR_KEY, next ? '1' : '0')
     set({ sidebarCollapsed: next })
+  },
+
+  setDock(dock) {
+    set((state) => ({ dock: state.dock === dock ? null : dock }))
+  },
+
+  setView(view) {
+    set({ view })
   },
 
   openSettings(tab) {

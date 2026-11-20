@@ -17,6 +17,7 @@ import {
   playerView,
   requestSceneOptions,
   chooseScene as chooseSceneController,
+  startCustomCase as startCustomCaseController,
   chooseDifficulty as chooseDifficultyController,
   startGame,
   act as actController,
@@ -170,6 +171,8 @@ interface StoreState {
   /** 换一批：重新采样约束并覆盖旧候选，不建分支。 */
   rerollScenes(): Promise<void>
   chooseScene(index: number): void
+  /** 玩家自定义场景：跳过场景候选，直接进难度选择。 */
+  startCustomCase(premise: string): void
   chooseDifficulty(difficulty: '简单' | '标准' | '复杂' | '困难' | string): Promise<void>
   /** 从开场前开新分支，重新生成开场；原分支完整保留。 */
   regenerateOpening(): Promise<void>
@@ -851,6 +854,17 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       chooseSceneController(session, index)
       set({ ...snapshot(session) })
+    },
+
+    startCustomCase(premise) {
+      const session = get().session
+      try {
+        startCustomCaseController(session, premise)
+        persistJournal(session)
+        set({ ...snapshot(session), error: null })
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
     },
 
     async chooseDifficulty(difficulty) {

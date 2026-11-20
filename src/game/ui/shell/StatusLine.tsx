@@ -24,9 +24,11 @@ export function StatusLine({ onProcess, onArchive }: { onProcess: () => void; on
       return ''
     }
   }, [session, casesRevision])
+  const openSettings = useShellStore((s) => s.openSettings)
   const collapsed = useShellStore((s) => s.sidebarCollapsed)
   const toggleSidebar = useShellStore((s) => s.toggleSidebar)
-  const openSettings = useShellStore((s) => s.openSettings)
+  const dock = useShellStore((s) => s.dock)
+  const setDock = useShellStore((s) => s.setDock)
 
   const caseName = view?.caseName || session.selectedCaseName || ''
   const busyHere = busy && (!busyBranchId || busyBranchId === session.branchId)
@@ -42,7 +44,7 @@ export function StatusLine({ onProcess, onArchive }: { onProcess: () => void; on
         </button>
       )}
       <span className="min-w-0 truncate text-[13px] font-semibold text-[var(--text)]">{caseName || '未命名案件'}</span>
-      {branchTitle && <><span className="text-[var(--text-3)]">·</span><span className="min-w-0 truncate text-[var(--text-2)]">{branchTitle}</span></>}
+      {branchTitle && branchTitle !== caseName && <><span className="text-[var(--text-3)]">·</span><span className="min-w-0 truncate text-[var(--text-2)]">{branchTitle}</span></>}
       {busyHere ? (
         <span className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] text-[var(--accent)]">
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
@@ -62,6 +64,8 @@ export function StatusLine({ onProcess, onArchive }: { onProcess: () => void; on
           ))}
         </span>
       </span>
+      <TopButton onClick={() => setDock('case')} icon={<BookIcon />} label="卷宗" active={dock === 'case'} />
+      <TopButton onClick={() => setDock('scene')} icon={<PinIcon />} label="现场" active={dock === 'scene'} />
       <TopButton onClick={onProcess} icon={<ListIcon />} label="过程" />
       <TopButton onClick={onArchive} icon={<ArchiveIcon />} label="档案" />
       <TopButton onClick={() => openSettings('overview')} icon={<CogIcon />} label="设置" />
@@ -69,15 +73,21 @@ export function StatusLine({ onProcess, onArchive }: { onProcess: () => void; on
   )
 }
 
-function TopButton({ onClick, icon, label }: { onClick: () => void; icon: React.ReactNode; label: string }) {
+function TopButton({ onClick, icon, label, active }: { onClick: () => void; icon: React.ReactNode; label: string; active?: boolean }) {
   return (
-    <button type="button" onClick={onClick} className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-[var(--text-2)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+    <button type="button" onClick={onClick} className={cx('flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] transition', active ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-2)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]')}>
       <span className="flex h-3.5 w-3.5 items-center justify-center opacity-85">{icon}</span>
       {label}
     </button>
   )
 }
 
+function BookIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[14px] w-[14px]"><path d="M4 5h16v14H4z" /><path d="M8 9h8M8 13h5" /></svg>
+}
+function PinIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[14px] w-[14px]"><path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z" /><circle cx="12" cy="10" r="2.4" /></svg>
+}
 function ListIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[14px] w-[14px]"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
 }

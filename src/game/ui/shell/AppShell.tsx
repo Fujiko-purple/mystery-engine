@@ -7,7 +7,7 @@ import { SettingsHost } from './SettingsHost'
  * 外壳骨架：左侧栏 + 主区。
  * 只负责几何与显隐；自己的状态在 shell-store，业务状态仍然只从 store 读。
  */
-export function AppShell({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }) {
+export function AppShell({ sidebar, children, floatingExpand = false }: { sidebar: ReactNode; children: ReactNode; floatingExpand?: boolean }) {
   const collapsed = useShellStore((s) => s.sidebarCollapsed)
   return (
     <div className="flex h-[100dvh] min-h-0 w-full">
@@ -21,7 +21,18 @@ export function AppShell({ sidebar, children }: { sidebar: ReactNode; children: 
       >
         {sidebar}
       </aside>
-      <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+      <main className="relative flex min-w-0 flex-1 flex-col">{children}</main>
+      {collapsed && floatingExpand && (
+        <button
+          type="button"
+          onClick={useShellStore.getState().toggleSidebar}
+          title="展开侧栏"
+          className="fixed left-2 top-2 z-50 flex h-7 items-center gap-1.5 rounded-md border border-[var(--line)] bg-[var(--bg-side)] px-2 text-[12px] text-[var(--text-2)] shadow-lg transition hover:text-[var(--text)]"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-[14px] w-[14px]"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
+          展开
+        </button>
+      )}
       <SettingsHost />
     </div>
   )

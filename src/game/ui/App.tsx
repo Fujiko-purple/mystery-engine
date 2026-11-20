@@ -10,6 +10,7 @@ import { Game } from './Game'
 import { ErrorBanner } from './Hud'
 import { AppShell } from './shell/AppShell'
 import { Sidebar } from './shell/Sidebar'
+import { NewCaseView } from './views/NewCaseView'
 import { StatusLine } from './shell/StatusLine'
 import { cx } from '../../ui/cx'
 import { loadArchiveModal, loadModals, loadProcessPanel, loadStoryReview } from './lazy-ui'
@@ -30,6 +31,8 @@ export function App() {
   const phase = useGameStore((s) => s.session.state.phase)
   const restoreLatest = useGameStore((s) => s.restoreLatest)
   const loadWallpapers = useShellStore((s) => s.loadWallpapers)
+  const shellView = useShellStore((s) => s.view)
+  const setShellView = useShellStore((s) => s.setView)
   const [reasoningOpen, setReasoningOpen] = useState(false)
   const [verdictOpen, setVerdictOpen] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
@@ -78,6 +81,10 @@ export function App() {
   }, [restoreLatest, loadWallpapers])
 
   useEffect(() => {
+    if (phase === 'playing' || phase === 'ended') setShellView('game')
+  }, [phase, setShellView])
+
+  useEffect(() => {
     if (phase === 'ended') {
       setEndingOpen(true)
       // 结局出现时关掉终局裁决卡：结束后不能再发起或重复确认裁决。
@@ -97,10 +104,11 @@ export function App() {
   }
   return (
     <Background shell>
-      <AppShell sidebar={<Sidebar />}>
+      <AppShell sidebar={<Sidebar />} floatingExpand={!inGame}>
         {inGame && <StatusLine onProcess={openProcess} onArchive={openArchive} />}
         <div className={cx('min-h-0 flex-1', inGame ? 'flex flex-col px-3 pb-3 pt-3' : 'overflow-y-auto px-6 py-8')}>
-          {phase === 'lobby' && <Lobby />}
+          {phase === 'lobby' && shellView === 'newcase' && <NewCaseView />}
+          {phase === 'lobby' && shellView !== 'newcase' && <Lobby />}
           {phase === 'scene-select' && <SceneSelect onProcess={openProcess} />}
           {phase === 'difficulty-select' && <DifficultySelect onProcess={openProcess} />}
           {inGame && <MemoGame onReasoning={openReasoning} onVerdict={openVerdict} onTimeline={openTimeline} onEnding={openEnding} onLog={openLog} />}

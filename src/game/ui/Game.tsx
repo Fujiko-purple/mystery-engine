@@ -83,12 +83,8 @@ function Notebook({ view }: { view: PlayerView }) {
   }
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="shrink-0 border-b border-slate-800/80 px-3 pb-2 pt-3">
-        <div className="flex items-center justify-between">
-          <h2 className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-amber-200/90"><Icon name="key" size={13} className="text-amber-400/80" />调查卷宗</h2>
-          <span className="text-[10px] tabular-nums text-slate-500">{view.discoveredEvidence.length} 证据 · {unresolved} 疑点</span>
-        </div>
-        <div className="mt-2 grid grid-cols-4 gap-1 rounded-lg border border-slate-800/70 bg-slate-950/70 p-1">
+      <header className="shrink-0 px-2 pb-1 pt-2">
+        <div className="grid grid-cols-4 gap-1 rounded-md bg-[var(--bg-hover)] p-1">
           {([
             ['evidence', '证据'],
             ['notes', '笔记'],
@@ -96,27 +92,28 @@ function Notebook({ view }: { view: PlayerView }) {
             ['npcs', '人物'],
           ] as const).map(([id, label]) => (
             <button key={id} type="button" onClick={() => { setTab(id); setAck((previous) => ({ ...previous, [id]: true })) }}
-              className={cx('relative rounded-md px-1.5 py-1 text-[10px] transition', tab === id ? 'bg-amber-400/15 text-amber-200' : 'text-slate-500 hover:text-slate-300')}>
+              className={cx('relative rounded px-1.5 py-1 text-[11px] transition', tab === id ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-3)] hover:text-[var(--text)]')}>
               {label}
-              {newFlags[id] && !ack[id] && <span className="absolute right-1 top-1 h-1 w-1 rounded-full bg-amber-400" />}
+              {newFlags[id] && !ack[id] && <span className="absolute right-1 top-1 h-1 w-1 rounded-full bg-[var(--accent)]" />}
             </button>
           ))}
         </div>
+        <div className="px-2 pb-1 pt-1.5 text-[10.5px] tabular-nums text-[var(--text-3)]">{view.discoveredEvidence.length} 证据 · {unresolved} 疑点</div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2">
         {tab === 'evidence' && (view.discoveredEvidence.length === 0 ? <Empty text="尚未发现核心证据。去现场看看，或向人物提问。" /> : (
           <ul className="space-y-1.5">
             {view.discoveredEvidence.map((item) => (
-              <li key={item.evidenceId} title={'证据 ID：' + item.evidenceId} className={cx('rounded-lg border px-2.5 py-2', item.isNew ? 'border-amber-400/50 bg-amber-400/10' : 'border-slate-800/70 bg-slate-950/50')}>
-                <div className="flex items-center justify-between gap-1.5 text-[9px] text-slate-500">
+              <li key={item.evidenceId} title={'证据 ID：' + item.evidenceId} className={cx('border-t px-2.5 py-2.5 transition hover:bg-[var(--bg-hover)]', item.isNew ? 'border-[var(--line)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]' : 'border-[var(--line)]')}>
+                <div className="flex items-center justify-between gap-1.5 text-[10px] text-[var(--text-3)]">
                   <span className="rounded bg-slate-800 px-1 py-0.5">{item.category}</span>
                   <button type="button" onClick={() => fill('出示「' + item.title + '」并追问：')}
                     className="rounded border border-violet-400/20 bg-violet-500/10 px-1.5 py-0.5 text-[9px] text-violet-200 transition hover:bg-violet-500/20">
                     引用
                   </button>
                 </div>
-                <p className="mt-1 text-[12px] font-medium leading-5 text-amber-100">{item.title}</p>
-                <p className="mt-0.5 text-[11px] leading-5 text-slate-400">{item.factText}</p>
+                <p className="mt-1 text-[12.5px] font-medium leading-5 text-[var(--text)]">{item.title}</p>
+                <p className="mt-0.5 text-[11.5px] leading-5 text-[var(--text-2)]">{item.factText}</p>
                 {item.sources.length > 0 && <p className="mt-1 text-[9px] text-slate-600">来源：{item.sources.join(' / ')}</p>}
               </li>
             ))}
@@ -208,6 +205,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   const streamStage = useGameStore((s) => s.streamStage)
   const branch = useGameStore((s) => s.branch)
   const reviseTurn = useGameStore((s) => s.reviseTurn)
+  const fillDraft = useComposerStore((s) => s.fill)
   const regenerateOpening = useGameStore((s) => s.regenerateOpening)
   const regenerateTurn = useGameStore((s) => s.regenerateTurn)
   const regenerateReasoning = useGameStore((s) => s.regenerateReasoning)
@@ -271,8 +269,8 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   }
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
-        <div className="mx-auto w-full max-w-[860px]">
+      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6">
+        <div className="mx-auto w-full max-w-[760px]">
         {view.premise.openingHook && history.length === 0 && (
           <div className="mb-5 rounded-xl border border-amber-500/15 bg-amber-500/5 px-3 py-2 text-[11px] leading-relaxed text-amber-100/70">◆ {view.premise.openingHook}</div>
         )}
@@ -432,6 +430,9 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
             </article>
           )}
         </div>
+        {!busy && !view.ending && view.options.length > 0 && (
+          <NextActions options={view.options.slice(0, 4)} onPick={(text) => fillDraft(text)} />
+        )}
         </div>
       </div>
       {actionEntries.length > 0 && (
@@ -466,6 +467,38 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
   )
 }
 
+/** 文档内行动列表（设计稿 §5.3）：只在最新一回合末尾，旧回合不渲染。 */
+function NextActions({ options, onPick }: { options: string[]; onPick: (text: string) => void }) {
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+      const index = Number(event.key)
+      if (!Number.isInteger(index) || index < 1 || index > options.length) return
+      event.preventDefault()
+      onPick(options[index - 1])
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [options, onPick])
+
+  return (
+    <div className="next-actions" data-next-actions>
+      <div className="next-actions-head">
+        <span>下一步行动</span>
+        <span className="next-actions-hint">按 1–{options.length} 或点击</span>
+      </div>
+      {options.map((option, index) => (
+        <button key={option + index} type="button" className="next-action" onClick={() => onPick(option)} title="填入输入框，可补充细节后执行">
+          <kbd>{index + 1}</kbd>
+          <span className="min-w-0 flex-1">{option}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { onReasoning: () => void; onVerdict: () => void; onTimeline: () => void; onEnding: () => void; onLog: () => void }) {
   const view = useGameStore((s) => s.view)
   const busy = useGameStore((s) => s.busy)
@@ -473,119 +506,78 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   const draft = useComposerStore((s) => s.draft)
   const setDraft = useComposerStore((s) => s.setDraft)
   const clearDraft = useComposerStore((s) => s.clear)
-  const fillDraft = useComposerStore((s) => s.fill)
   const focusSignal = useComposerStore((s) => s.focusSignal)
   const regenerateEpilogue = useGameStore((s) => s.regenerateEpilogue)
   const acceptEndingSummary = useGameStore((s) => s.acceptEndingSummary)
-  const [selected, setSelected] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const caseKey = view?.caseName ?? ''
 
   // 换案 / 回大厅时清空草稿，避免上一局的话跟到下一局输入框。
   useEffect(() => { clearDraft() }, [caseKey, clearDraft])
-
-  // 引用 / ✎ 填入后清掉旧选项：否则输入框里有字，执行却会发旧选项。
   useEffect(() => {
     if (focusSignal <= 0) return
-    setSelected(null)
     inputRef.current?.focus()
   }, [focusSignal])
 
   if (!view) return null
   const ended = view.phase === 'ended' || !!view.ending
   const epilogueMissing = !!view.ending && !view.ending.epilogueText.trim()
-  const options = view.options.slice(0, 4)
 
   function submit() {
     if (ended || busy) return
-    const text = selected ?? draft.trim()
+    const text = draft.trim()
     if (!text) return
-    setSelected(null)
     clearDraft()
     void act(text)
   }
 
   return (
-    <section className="cinema-panel shrink-0 overflow-hidden rounded-2xl border border-slate-700/70 shadow-2xl">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-amber-200/90">
-          <Icon name="gamepad" size={13} className="text-amber-400/80" />行动
-        </span>
-        <div className="flex items-center gap-1.5">
-          {!ended && <DockButton onClick={onReasoning} icon="brain" label="推理" />}
-          {!ended && <DockButton onClick={onVerdict} icon="scale" label={view.uiTerminology.actionLabel} accent />}
-          <DockButton onClick={onTimeline} icon="network" label="时间线" />
-          <DockButton onClick={onLog} icon="scroll" label="复盘" />
-          {ended && <DockButton onClick={onEnding} icon="trophy" label={epilogueMissing ? '查看结局 · 待收尾' : '查看结局'} accent={epilogueMissing} />}
-        </div>
-      </div>
-      <div className="px-3 pb-2.5 pt-2">
+    <section className="shrink-0">
+      <div className="mx-auto w-full max-w-[760px] px-5 pb-4">
         {ended ? (
-          <div data-game-ended className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800/80 bg-slate-950/50 px-3 py-2.5">
-            <Icon name="trophy" size={13} className="shrink-0 text-amber-300/90" />
-            <span className="min-w-0 flex-1 text-[11px] text-slate-400">
+          <div data-game-ended className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-hover)_60%,transparent)] px-3 py-2.5">
+            <Icon name="trophy" size={13} className="shrink-0 text-[var(--warm)]" />
+            <span className="min-w-0 flex-1 text-[11px] text-[var(--text-2)]">
               {epilogueMissing ? '本局已结束 · 后日谈还没生成' : '本局已结束 · 可以查看结局，或从时间线分支重探'}
             </span>
             {epilogueMissing && (
               <>
-                <button type="button" disabled={busy} onClick={() => { void regenerateEpilogue() }} className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-100 transition hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50">
+                <button type="button" disabled={busy} onClick={() => { void regenerateEpilogue() }} className="shrink-0 rounded-md border border-[var(--warm)] px-2.5 py-1 text-[11px] text-[var(--warm)] transition disabled:opacity-50">
                   {busy ? '生成中…' : '重新生成后日谈'}
                 </button>
-                <button type="button" disabled={busy} onClick={acceptEndingSummary} className="shrink-0 rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 transition hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-50">
+                <button type="button" disabled={busy} onClick={acceptEndingSummary} className="shrink-0 rounded-md border border-[var(--line-strong)] px-2.5 py-1 text-[11px] text-[var(--text-2)] transition hover:text-[var(--text)] disabled:opacity-50">
                   使用结局摘要
                 </button>
               </>
             )}
+            <button type="button" onClick={onEnding} className="shrink-0 rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-white">
+              查看结局
+            </button>
           </div>
         ) : (
           <>
-            <div className="flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0">
-              {options.map((option, index) => (
-                <div
-                  key={option + index}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={selected === option}
-                  aria-disabled={busy}
-                  onClick={() => { if (!busy) setSelected((current) => current === option ? null : option) }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Enter' && event.key !== ' ') return
-                    event.preventDefault()
-                    if (!busy) setSelected((current) => current === option ? null : option)
-                  }}
-                  className={cx(
-                    'rise-in flex min-h-[44px] min-w-[240px] shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-2 py-1.5 text-left text-[12px] leading-snug transition sm:min-w-0 sm:shrink',
-                    selected === option ? 'border-violet-400 bg-violet-500/15 text-slate-100' : 'border-slate-700/70 bg-slate-950/50 text-slate-300 hover:border-amber-400/50 hover:bg-slate-900/80',
-                    busy && 'cursor-not-allowed opacity-50',
-                  )}
-                >
-                  <span className={cx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold', selected === option ? 'border-violet-300 bg-violet-500/25 text-violet-100' : 'border-slate-700 text-violet-300/90')}>{index + 1}</span>
-                  <span className="line-clamp-2 min-w-0 flex-1">{option}</span>
-                  <button
-                    type="button"
-                    title="填入输入框，补充细节后执行"
-                    aria-label={'把选项 ' + (index + 1) + ' 填入输入框'}
-                    onClick={(event) => { event.stopPropagation(); fillDraft(option) }}
-                    className="shrink-0 rounded p-1 text-slate-500 transition hover:bg-slate-800 hover:text-slate-200"
-                  >
-                    <Icon name="pencil" size={12} />
-                  </button>
-                </div>
-              ))}
+            <div className="mb-2 flex flex-wrap items-center gap-1">
+              <ComposerAction onClick={onReasoning} label="推理" />
+              <ComposerAction onClick={onVerdict} label={view.uiTerminology.actionLabel} accent />
+              <ComposerAction onClick={onTimeline} label="时间线" />
+              <ComposerAction onClick={onLog} label="复盘" />
+              <span className="ml-auto hidden text-[10.5px] text-[var(--text-3)] sm:inline">数字键 1–4 选择行动</span>
             </div>
-            {options.length === 0 && <p className="rounded-lg border border-slate-800/70 bg-slate-950/40 px-3 py-3 text-center text-[11px] text-slate-500">这一回合没有推荐行动；直接输入你想做的事。</p>}
-            <div className="mt-2 flex items-center gap-2">
+            <div className="composer-input">
               <input
                 ref={inputRef}
                 value={draft}
-                onChange={(event) => { setDraft(event.target.value); if (selected) setSelected(null) }}
+                onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => { if (event.key === 'Enter') submit() }}
                 disabled={busy}
                 placeholder="自由行动：描述你想做的事（检查、追问、移动、对峙……）"
-                title="常规探索不消耗资源；无据污蔑、威胁、破坏现场才会提高警戒"
-                className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-[12px] text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-500 disabled:opacity-50"
               />
-              <button type="button" onClick={submit} disabled={busy || (!selected && !draft.trim())} className="shrink-0 rounded-lg bg-violet-600 px-4 py-2 text-[11px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">
+              <button
+                type="button"
+                onClick={submit}
+                disabled={busy || !draft.trim()}
+                className="shrink-0 rounded-md bg-[var(--accent)] px-3 py-1.5 text-[11.5px] font-semibold text-white transition disabled:opacity-50"
+              >
                 {busy ? '等待…' : '执行'}
               </button>
             </div>
@@ -596,11 +588,53 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   )
 }
 
-function DockButton({ onClick, icon, label, accent }: { onClick: () => void; icon: 'brain' | 'scale' | 'network' | 'trophy' | 'scroll'; label: string; accent?: boolean }) {
+function ComposerAction({ onClick, label, accent }: { onClick: () => void; label: string; accent?: boolean }) {
   return (
-    <button type="button" onClick={onClick} className={cx('inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] transition', accent ? 'border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20' : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200')}>
-      <Icon name={icon} size={11} />{label}
+    <button
+      type="button"
+      onClick={onClick}
+      className={cx(
+        'rounded-md border px-2 py-1 text-[11px] transition',
+        accent
+          ? 'border-[var(--warm)] bg-[color-mix(in_srgb,var(--warm)_12%,transparent)] text-[var(--warm)] hover:bg-[color-mix(in_srgb,var(--warm)_20%,transparent)]'
+          : 'border-[var(--line)] text-[var(--text-2)] hover:border-[var(--line-strong)] hover:text-[var(--text)]',
+      )}
+    >
+      {label}
     </button>
+  )
+}
+
+function ScenePanel({ view, fillDraft }: { view: PlayerView; fillDraft: (text: string) => void }) {
+  const current = view.locations.find((item) => item.current)
+  return (
+    <div className="px-3 py-3">
+      <div className="pb-3">
+        <div className="text-[10px] text-[var(--text-3)]">当前位置</div>
+        <div className="mt-1 text-[13px] font-medium text-[var(--text)]">{current?.name ?? view.premise.sceneName}</div>
+        <p className="mt-1 text-[11px] leading-5 text-[var(--text-3)]">{current?.publicDesc ?? view.premise.sceneDesc}</p>
+      </div>
+      <div className="border-t border-[var(--line)] py-3">
+        <div className="text-[10px] text-[var(--text-3)]">风险记录</div>
+        <p className="mt-1 text-[10px] leading-4 text-[var(--text-3)]">{view.lastRiskReason || '目前没有触发警戒。常规探索不增加警戒。'}</p>
+      </div>
+      <div className="border-t border-[var(--line)] py-3">
+        <div className="text-[10px] text-[var(--text-3)]">在场人物</div>
+        {view.npcs.filter((npc) => npc.attitude !== 'fled').length === 0 ? <p className="mt-2 text-[11px] text-[var(--text-3)]">暂无人物。</p> : (
+          <ul className="mt-2 space-y-1.5">
+            {view.npcs.filter((npc) => npc.attitude !== 'fled').map((npc) => (
+              <li key={npc.id} className="flex items-center justify-between gap-2">
+                <button type="button" onClick={() => fillDraft('询问 ' + npc.name + '：')} title="填入输入框，向这个人提问" className="min-w-0 flex-1 text-left">
+                  <span className="block truncate text-[12px] text-[var(--text-2)] transition hover:text-[var(--text)]">{npc.name}</span>
+                  <span className="mt-0.5 block truncate text-[10px] text-[var(--text-3)]">{npc.publicIdentity}</span>
+                </button>
+                <AttitudeBadge attitude={npc.attitude} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -610,68 +644,56 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   const busyBranchId = useGameStore((s) => s.busyBranchId)
   const session = useGameStore((s) => s.session)
   const streamText = useGameStore((s) => s.streamText)
-  const readingFocus = useShellStore((s) => s.readingFocus)
+  const dock = useShellStore((s) => s.dock)
+  const setDock = useShellStore((s) => s.setDock)
   const fillDraft = useComposerStore((s) => s.fill)
-  const [pane, setPane] = useState<'story' | 'notebook'>('story')
-  if (!view) return <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-6 text-sm text-red-300">案件状态载入失败：请打开设置查看错误，或返回大厅重开。</div>
+  if (!view) return <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-sm text-red-300">案件状态载入失败：请打开设置查看错误，或返回大厅重开。</div>
   // 生成可能发生在别的分支上：那种情况下故事流不该显示加载块。
   const busyHere = busy && (!busyBranchId || busyBranchId === session.branchId)
-  const current = view.locations.find((item) => item.current)
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5">
-      <div className="flex items-center gap-2 lg:hidden">
-        <div className="flex flex-1 items-center gap-1 rounded-xl border border-slate-800/80 bg-slate-950 p-1">
-          {(['story', 'notebook'] as const).map((id) => (
-            <button key={id} type="button" onClick={() => setPane(id)} className={cx('flex flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium transition', pane === id ? 'bg-amber-400/10 text-amber-200' : 'text-slate-500 hover:text-slate-300')}>
-              {id === 'story' ? '故事流' : '调查卷宗'}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className={cx(
-        'grid min-h-0 flex-1 grid-cols-1 gap-2.5',
-        readingFocus ? 'lg:grid-cols-[0_minmax(0,1fr)_0]' : 'lg:grid-cols-[260px_minmax(0,1fr)_290px] xl:grid-cols-[290px_minmax(0,1fr)_320px]',
-      )}>
-        <aside className={cx('min-h-0', pane === 'notebook' ? 'flex' : 'hidden', 'lg:flex', readingFocus && 'lg:overflow-hidden lg:opacity-0 lg:pointer-events-none')}>
-          <div className="cinema-panel flex w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-700/60"><Notebook view={view} /></div>
-        </aside>
-        <main className={cx('min-h-0', pane === 'story' ? 'flex' : 'hidden', 'lg:flex')}>
-          <div className="cinema-panel flex w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-700/60"><Story view={view} busy={busyHere} streamText={streamText} /></div>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex min-h-0 flex-1">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex w-full min-h-0 flex-col overflow-hidden"><Story view={view} busy={busyHere} streamText={streamText} /></div>
         </main>
-        <aside className={cx('hidden min-h-0 lg:flex', readingFocus && 'lg:overflow-hidden lg:opacity-0 lg:pointer-events-none')}>
-          <div className="cinema-panel flex w-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-700/60">
-            <header className="shrink-0 border-b border-slate-800/80 px-3 py-2.5"><h2 className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-amber-200/90"><Icon name="search" size={13} className="text-amber-400/80" />现场</h2></header>
-            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-              <div className="rounded-xl border border-slate-800/70 bg-slate-950/50 p-3">
-                <div className="text-[10px] text-slate-500">当前位置</div>
-                <div className="mt-1 text-sm font-medium text-slate-200">{current?.name ?? view.premise.sceneName}</div>
-                <p className="mt-1 text-[11px] leading-5 text-slate-500">{current?.publicDesc ?? view.premise.sceneDesc}</p>
-              </div>
-              <div className="mt-3 rounded-xl border border-slate-800/70 bg-slate-950/50 p-3">
-                <div className="text-[10px] text-slate-500">风险记录</div>
-                <p className="mt-1 text-[10px] leading-4 text-slate-600">{view.lastRiskReason || '目前没有触发警戒。常规探索不增加警戒。'}</p>
-              </div>
-              <div className="mt-3 rounded-xl border border-slate-800/70 bg-slate-950/50 p-3">
-                <div className="text-[10px] text-slate-500">在场人物</div>
-                {view.npcs.filter((npc) => npc.attitude !== 'fled').length === 0 ? <p className="mt-2 text-[11px] text-slate-600">暂无人物。</p> : (
-                  <ul className="mt-2 space-y-1.5">
-                    {view.npcs.filter((npc) => npc.attitude !== 'fled').map((npc) => (
-                      <li key={npc.id} className="flex items-center justify-between gap-2">
-                        <button type="button" onClick={() => fillDraft('询问 ' + npc.name + '：')} title="填入输入框，向这个人提问" className="min-w-0 flex-1 text-left">
-                          <span className="block truncate text-[11px] text-slate-300 transition hover:text-amber-200">{npc.name}</span>
-                          <span className="mt-0.5 block truncate text-[9px] text-slate-600">{npc.publicIdentity}</span>
-                        </button>
-                        <AttitudeBadge attitude={npc.attitude} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+        {dock && (
+          <aside
+            data-dock={dock}
+            className={cx(
+              'flex min-h-0 w-[300px] shrink-0 flex-col overflow-hidden border-l border-[var(--line)]',
+              'max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(320px,86vw)] max-lg:bg-[var(--bg-side)] max-lg:shadow-2xl',
+            )}
+          >
+            <div className="flex h-[38px] shrink-0 items-center gap-1 border-b border-[var(--line)] px-2">
+              <DockTab active={dock === 'case'} onClick={() => setDock('case')} label="卷宗" />
+              <DockTab active={dock === 'scene'} onClick={() => setDock('scene')} label="现场" />
+              <span className="flex-1" />
+              <button type="button" onClick={() => setDock(null)} title="收起面板" className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-3)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+                <Icon name="x" size={13} />
+              </button>
             </div>
-          </div>
-        </aside>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {dock === 'case' ? <Notebook view={view} /> : <ScenePanel view={view} fillDraft={fillDraft} />}
+            </div>
+          </aside>
+        )}
       </div>
       <Dock onReasoning={onReasoning} onVerdict={onVerdict} onTimeline={onTimeline} onEnding={onEnding} onLog={onLog} />
     </div>
+  )
+}
+
+function DockTab({ active, onClick, label }: { active: boolean; onClick: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cx(
+        'h-[26px] rounded-md px-2 text-[11.5px] transition',
+        active ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
+      )}
+    >
+      {label}
+    </button>
   )
 }

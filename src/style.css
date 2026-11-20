@@ -588,3 +588,80 @@ html[data-theme='light'] [class*='hover:bg-slate-800']:hover {
 /* 夜间辅助文字提高可读性(小字号说明/标签) */
 html[data-theme='dark'] [class*='text-slate-500'] { color: #a8b3c4 !important; }
 html[data-theme='dark'] [class*='text-slate-600'] { color: #94a3b8 !important; }
+
+/* ===== 文档内行动列表（最新一回合末尾） ===== */
+.next-actions {
+  margin-top: 22px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+.next-actions-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+  color: var(--text-3);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+}
+.next-actions-hint {
+  font-size: 10.5px;
+  letter-spacing: 0;
+  opacity: 0.8;
+}
+.next-action {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 6px;
+  border-radius: 6px;
+  text-align: left;
+  font-family: var(--ui-font, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif);
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: color-mix(in srgb, var(--text) 82%, var(--text-2));
+  transition: background 0.12s, color 0.12s;
+}
+.next-action:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.next-action kbd {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+/* ===== 底部输入：不铺底色，只留浮在壁纸上的对话框 ===== */
+.composer-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 7px 8px 7px 12px;
+  background: color-mix(in srgb, var(--bg-hover) 82%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+.composer-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.composer-input input::placeholder {
+  color: var(--text-3);
+}
