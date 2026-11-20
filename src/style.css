@@ -9,6 +9,31 @@ body {
 
 /* ===== 外壳 token（DSH 式重构）：侧栏 / 顶栏 / 正文共用 ===== */
 :root {
+  /* Tailwind 调色板重映射：旧组件里的 slate / violet 直接落在外壳色板上，避免逐类覆盖 */
+  --color-slate-50: #fafafa;
+  --color-slate-100: #f2f3f5;
+  --color-slate-200: #e4e6e9;
+  --color-slate-300: #c9ccd1;
+  --color-slate-400: #a8adb4;
+  --color-slate-500: #7d8187;
+  --color-slate-600: #5f6368;
+  --color-slate-700: #3a3d41;
+  --color-slate-800: #26282b;
+  --color-slate-900: #1b1b1c;
+  --color-slate-950: #151517;
+
+  --color-violet-50: #eef2ff;
+  --color-violet-100: #dfe6ff;
+  --color-violet-200: #c3cfff;
+  --color-violet-300: #a4b6ff;
+  --color-violet-400: #7f97ff;
+  --color-violet-500: #4d6bfe;
+  --color-violet-600: #3f5cf0;
+  --color-violet-700: #3448c9;
+  --color-violet-800: #26306b;
+  --color-violet-900: #1a2450;
+  --color-violet-950: #111a38;
+
   --bg: #151517;
   --bg-side: #1b1b1c;
   --bg-hover: #232324;
@@ -666,48 +691,6 @@ html[data-theme='dark'] [class*='text-slate-600'] { color: #94a3b8 !important; }
   color: var(--text-3);
 }
 
-
-/* ===== 设置 / 档案：把旧 slate 色收敛到外壳 token（这一层只做色温统一） ===== */
-.settings-card [class*="bg-slate-9"],
-.archive-card [class*="bg-slate-9"] {
-  background-color: color-mix(in srgb, var(--bg-hover) 70%, transparent) !important;
-}
-.settings-card [class*="bg-slate-8"],
-.archive-card [class*="bg-slate-8"] {
-  background-color: var(--bg-hover) !important;
-}
-.settings-card [class*="border-slate-"],
-.archive-card [class*="border-slate-"] {
-  border-color: var(--line) !important;
-}
-.settings-card [class*="text-slate-1"],
-.settings-card [class*="text-slate-2"],
-.settings-card [class*="text-slate-3"],
-.archive-card [class*="text-slate-1"],
-.archive-card [class*="text-slate-2"],
-.archive-card [class*="text-slate-3"] {
-  color: var(--text) !important;
-}
-.settings-card [class*="text-slate-4"],
-.archive-card [class*="text-slate-4"] {
-  color: var(--text-2) !important;
-}
-.settings-card [class*="text-slate-5"],
-.settings-card [class*="text-slate-6"],
-.archive-card [class*="text-slate-5"],
-.archive-card [class*="text-slate-6"] {
-  color: var(--text-3) !important;
-}
-.settings-card [class*="bg-violet-6"],
-.settings-card [class*="bg-violet-5"],
-.archive-card [class*="bg-violet-6"],
-.archive-card [class*="bg-violet-5"] {
-  background-color: var(--accent) !important;
-}
-.settings-card [class*="text-violet-"],
-.archive-card [class*="text-violet-"] {
-  color: var(--accent) !important;
-}
 
 /* ===== 字号缩放：只作用于阅读正文与行动文本，避免整页布局抖动 ===== */
 .prose {

@@ -560,7 +560,7 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
           <>
             <div className="mb-2 flex flex-wrap items-center gap-1">
               <ComposerAction onClick={onReasoning} label="推理" />
-              <ComposerAction onClick={onVerdict} label={view.uiTerminology.actionLabel} accent />
+              <ComposerAction onClick={onVerdict} label={view.uiTerminology.actionLabel} primary />
               <ComposerAction onClick={onTimeline} label="时间线" />
               <ComposerAction onClick={onLog} label="复盘" />
               <span className="ml-auto flex items-center gap-1.5 text-[10.5px] text-[var(--text-3)]">
@@ -572,7 +572,7 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
                   ))}
                 </span>
               </span>
-              <span className="hidden text-[10.5px] text-[var(--text-3)] sm:inline">数字键 1–4 选择行动</span>
+
             </div>
             <div className="composer-input">
               <input
@@ -599,16 +599,14 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   )
 }
 
-function ComposerAction({ onClick, label, accent }: { onClick: () => void; label: string; accent?: boolean }) {
+function ComposerAction({ onClick, label, primary }: { onClick: () => void; label: string; primary?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
       className={cx(
-        'rounded-md border px-2 py-1 text-[11px] transition',
-        accent
-          ? 'border-[var(--warm)] bg-[color-mix(in_srgb,var(--warm)_12%,transparent)] text-[var(--warm)] hover:bg-[color-mix(in_srgb,var(--warm)_20%,transparent)]'
-          : 'border-[var(--line)] text-[var(--text-2)] hover:border-[var(--line-strong)] hover:text-[var(--text)]',
+        'rounded-md border border-[var(--line)] px-2 py-1 text-[11px] transition hover:border-[var(--line-strong)] hover:bg-[var(--bg-hover)]',
+        primary ? 'text-[var(--text)]' : 'text-[var(--text-2)] hover:text-[var(--text)]',
       )}
     >
       {label}
