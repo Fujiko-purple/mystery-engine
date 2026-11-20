@@ -8,6 +8,7 @@
   :root {
     --side: 264px;
     --dock: 0px;
+    --bg-alpha: 1;
     --ui: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
     --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", SimSun, Georgia, serif;
     --radius: 8px;
@@ -90,7 +91,7 @@
     height: 100dvh;
     display: flex;
     flex-direction: column;
-    background: color-mix(in srgb, var(--bg-side) 94%, transparent);
+    background: color-mix(in srgb, var(--bg-side) calc(var(--bg-alpha) * 100%), transparent);
     border-right: 1px solid var(--line);
     overflow: hidden;
   }
@@ -162,12 +163,13 @@
   .branch .meta { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
   .side-foot { border-top: 1px solid var(--line); padding: 6px 8px; display: flex; align-items: center; gap: 4px; }
+  .wp-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; font-size: 11px; color: var(--text-3); }
+  .wp-row[hidden] { display: none; }
+  .wp-row input { flex: 1; height: 3px; accent-color: var(--accent); }
   .side-foot .who { flex: 1; min-width: 0; padding: 0 6px; color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* ============ 主区 ============ */
-  .main { min-width: 0; height: 100dvh; display: flex; flex-direction: column; position: relative; background: var(--bg); }
-  /* 壁纸开着时，正文列铺一层同色 scrim：壁纸从边缘/侧栏透出来，正文仍然可读 */
-  body[data-wallpaper="on"] .main { background: color-mix(in srgb, var(--bg) 86%, transparent); }
+  .main { min-width: 0; height: 100dvh; display: flex; flex-direction: column; position: relative; background: color-mix(in srgb, var(--bg) calc(var(--bg-alpha) * 100%), transparent); }
 
   .top {
     height: 42px; flex: none; display: flex; align-items: center; gap: 10px;
@@ -302,8 +304,7 @@
   .main[data-view="game"] .view-game { display: contents; }
   .main[data-view="lobby"] .view-lobby,
   .main[data-view="newcase"] .view-newcase { display: flex; flex-direction: column; }
-  .view-page { position: absolute; inset: 0; overflow-y: auto; background: var(--bg); }
-  body[data-wallpaper="on"] .view-page { background: color-mix(in srgb, var(--bg) 86%, transparent); }
+  .view-page { position: absolute; inset: 0; overflow-y: auto; background: color-mix(in srgb, var(--bg) calc(var(--bg-alpha) * 100%), transparent); }
   .page { width: min(700px, 100%); max-width: 700px; margin: 0 auto; padding: 44px 32px 64px; }
   .eyebrow { font-size: 10.5px; letter-spacing: .2em; color: var(--text-3); margin: 0 0 10px; }
   .page h1 { font-size: 23px; line-height: 1.4; margin: 0 0 10px; font-weight: 650; letter-spacing: .01em; }
@@ -321,6 +322,8 @@
   .prow .check { color: var(--accent); font-size: 12px; }
   .primary { height: 34px; padding: 0 16px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 600; }
   .primary:hover { filter: brightness(1.08); }
+  .ghost { height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); color: var(--text-2); font-size: 12.5px; }
+  .ghost:hover { color: var(--text); border-color: var(--text-3); background: var(--bg-hover); }
   .actions { display: flex; align-items: center; gap: 12px; margin-top: 22px; }
   .hint { font-size: 11px; color: var(--text-3); }
   textarea.brief {
@@ -357,6 +360,11 @@
   .numchips { display: flex; gap: 3px; flex: none; }
   .numchips button { width: 20px; height: 20px; border-radius: 5px; border: 1px solid var(--line); font-size: 10.5px; color: var(--text-3); }
   .numchips button:hover { color: var(--text); border-color: var(--line-strong); background: var(--bg-hover); }
+  .topbtn { display: inline-flex; align-items: center; gap: 5px; height: 27px; padding: 0 8px; border-radius: 7px; color: var(--text-2); font-size: 12px; }
+  .topbtn svg { width: 14px; height: 14px; opacity: .85; }
+  .topbtn:hover { background: var(--bg-hover); color: var(--text); }
+  .da-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
+  .da-hint { font-size: 10.5px; color: var(--text-3); }
   .opt-toggle { display: flex; gap: 2px; align-items: center; }
   .opt-toggle button { font-size: 10.5px; color: var(--text-3); padding: 3px 7px; border-radius: 5px; border: 1px solid transparent; }
   .opt-toggle button[data-active="true"] { color: var(--text); border-color: var(--line-strong); background: var(--bg-hover); }
@@ -438,6 +446,10 @@
       </div>
     </div>
 
+    <div class="wp-row" id="wp-row" hidden>
+      <span>背景透明度</span>
+      <input id="wpalpha" type="range" min="0.5" max="1" step="0.02" value="0.86" />
+    </div>
     <div class="side-foot">
       <button class="icon-btn" id="theme" title="日夜模式">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
@@ -465,10 +477,11 @@
       <span class="status idle">等待行动</span>
       <span class="grow"></span>
       <span class="risk">警戒 <b>0/4</b><span class="bars"><i></i><i></i><i></i><i></i></span></span>
-      <button class="icon-btn" data-dock="case" title="卷宗"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg></button>
-      <button class="icon-btn" data-dock="proc" title="过程"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
-      <button class="icon-btn" data-dock="timeline" title="时间线"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6" cy="7" r="2"/><circle cx="18" cy="17" r="2"/><path d="M8 7h6a4 4 0 0 1 0 8H10a4 4 0 0 0 0 8"/></svg></button>
-      <button class="icon-btn" title="复盘"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 4h9l3 3v13H6z"/><path d="M9 10h6M9 14h6"/></svg></button>
+      <button class="topbtn" data-dock="case"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg>卷宗</button>
+      <button class="topbtn" data-dock="scene"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11z"/><circle cx="12" cy="10" r="2.4"/></svg>现场</button>
+      <button class="topbtn" data-dock="proc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h10"/></svg>过程</button>
+      <button class="topbtn" data-dock="timeline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6" cy="7" r="2"/><circle cx="18" cy="17" r="2"/><path d="M8 7h6a4 4 0 0 1 0 8H10a4 4 0 0 0 0 8"/></svg>时间线</button>
+      <button class="topbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 4h9l3 3v13H6z"/><path d="M9 10h6M9 14h6"/></svg>复盘</button>
       <span class="opt-toggle" title="Demo：选项呈现方式（正式版只保留选中的一种）"><button data-optbtn="doc" data-active="true">文档内</button><button data-optbtn="chips">单行</button></span>
       <button class="icon-btn" title="更多"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg></button>
     </header>
@@ -513,7 +526,7 @@
         </article>
 
         <div class="doc-actions">
-          <div class="da-title">你现在可以</div>
+          <div class="da-head"><span class="da-title">下一步行动</span><span class="da-hint">按 1–4 或点击</span></div>
           <button class="da-row"><kbd>1</kbd><span class="t">蹲下仔细检查吧台下方那扇敞开的暗格门框与锁孔</span></button>
           <button class="da-row"><kbd>2</kbd><span class="t">走过去翻看吧台内侧的拉篮桶和角落那只扎好口的黑色垃圾袋</span></button>
           <button class="da-row"><kbd>3</kbd><span class="t">检查衣帽钩上挂着的两件外套口袋</span></button>
@@ -531,7 +544,6 @@
           <button class="chip"><b>4</b>掀开隐私帘进驾驶室找周海</button>
         </div>
         <div class="input-row">
-          <span class="numchips"><button>1</button><button>2</button><button>3</button><button>4</button></span>
           <input id="say" placeholder="自由行动：描述你想做的事（检查、追问、移动、对峙……）" />
           <span class="model">gemini-4 hydrogen</span>
           <button class="send">执行</button>
@@ -567,8 +579,8 @@
       <article class="page" data-step="brief">
         <p class="eyebrow">新案件</p>
         <h1>你想玩什么样的案子？</h1>
-        <p class="lede">可以只写一句，比如时代、地点、你想要几个人；留空就完全交给约束包随机。</p>
-        <textarea class="brief" placeholder="例如：九十年代的旧书店，雨夜；一本登记簿上出现了不存在的借阅记录。我想要三个嫌疑人，难度别太高。"></textarea>
+        <p class="lede">留空就让程序随机抽三份卷宗；自己写一段场景，就直接用这段开庭——跳过候选，案件名、人物、手法全部由真相阶段设计。</p>
+        <textarea class="brief" placeholder="例如：深秋夜里的老式机关档案室，铁皮文件柜一路排到墙尾，台灯只照亮桌角一小圈；有人说昨夜听见柜子自己滑开，也有人说只是楼下的暖气声。"></textarea>
         <div class="examples">
           <button>民国宅门里的家宴</button>
           <button>远洋货轮的冷藏舱</button>
@@ -582,8 +594,9 @@
         <div class="kvline"><span class="k">历史避重</span><span class="v">最近 110 个案件</span><span class="ok">就绪</span></div>
 
         <div class="actions">
-          <button class="primary" data-step-go="pick">生成三份卷宗</button>
-          <span class="hint">真相生成 + 独立审查 + 写开场，通常 1–2 分钟</span>
+          <button class="primary" data-go="newcase" data-step-go="pick">随机抽三份</button>
+          <button class="ghost" data-step-go="diff">用这段场景开庭</button>
+          <span class="hint">自己写场景时跳过「生成场景候选」，直接进难度</span>
         </div>
       </article>
 
@@ -603,7 +616,7 @@
       <article class="page" data-step="diff" hidden>
         <p class="eyebrow">难度</p>
         <h1>难度决定世界的容错</h1>
-        <p class="lede">《高速车厢里的空盒》· 会客厅与吧台区</p>
+        <p class="lede" id="diff-lede">《高速车厢里的空盒》· 会客厅与吧台区</p>
         <button class="prow"><span class="pt"><b>简单</b><span>线索更明显，风险带 2；长案会取更高容错。</span></span></button>
         <button class="prow" data-current="true"><span class="pt"><b>标准</b><span>误导有深度，风险带 3；需要认真核对证词与物证。</span></span><span class="check">✓</span></button>
         <button class="prow"><span class="pt"><b>困难</b><span>误导更难识破，风险带 4；上限由案件长度决定。</span></span></button>
@@ -699,14 +712,22 @@
   };
 
   let wpOn = false;
+  let wpAlpha = 0.86;
   const wp = document.getElementById('wp');
+  const wpAlphaInput = document.getElementById('wpalpha');
+  wpAlphaInput.oninput = () => {
+    wpAlpha = Number(wpAlphaInput.value);
+    document.body.style.setProperty('--bg-alpha', String(wpAlpha));
+  };
   wp.onclick = () => {
     wpOn = !wpOn;
     const url = "url('../saves/wallpapers/wmsddr6tazp8m.jpg')";
     document.body.style.setProperty('--wp', wpOn ? url : 'none');
-    document.body.style.setProperty('--wp-alpha', wpOn ? '0.6' : '0');
+    document.body.style.setProperty('--wp-alpha', wpOn ? '1' : '0');
+    document.body.style.setProperty('--bg-alpha', wpOn ? String(wpAlpha) : '1');
     document.body.dataset.wallpaper = wpOn ? 'on' : 'off';
     wp.style.color = wpOn ? 'var(--accent)' : '';
+    document.getElementById('wp-row').hidden = !wpOn;
   };
 
   const dock = document.getElementById('dock');
@@ -737,6 +758,14 @@
     b.onclick = () => {
       document.querySelectorAll('.view-newcase .page').forEach((a) => { a.hidden = a.dataset.step !== b.dataset.stepGo; });
       document.querySelector('.view-newcase').scrollTop = 0;
+      // 走「用这段场景开庭」时，难度页标题换成自定义场景（案件名由真相阶段命名）
+      const lede = document.getElementById('diff-lede');
+      if (lede) {
+        const text = document.querySelector('.view-newcase textarea').value.trim();
+        lede.textContent = b.classList.contains('ghost')
+          ? '自定义场景 · ' + (text ? text.slice(0, 20) + '……' : '（未填，将按空白场景随机）')
+          : '《高速车厢里的空盒》· 会客厅与吧台区';
+      }
     };
   });
   // Demo 用：切换选项呈现方式
