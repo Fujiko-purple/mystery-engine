@@ -81,6 +81,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
   const [onlyFailed, setOnlyFailed] = useState(false)
   const [setupOpenOverride, setSetupOpenOverride] = useState<boolean | null>(null)
   const [atBottom, setAtBottom] = useState(true)
+  const [atTop, setAtTop] = useState(true)
   const lastRunningId = useRef<string | null>(null)
 
   // 新阶段自动展开，旧阶段自动收起；用户手动点开的条目不会被后续阶段覆盖。
@@ -109,8 +110,7 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
     const el = scrollRef.current
     if (!el) return
     el.scrollTop = el.scrollHeight
-    stickRef.current = true
-    setAtBottom(true)
+    syncScrollState(el)
   }, [open])
 
   if (!open) return null
@@ -130,26 +130,23 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
     setExpanded((current) => ({ ...current, [id]: !openNow }))
   }
 
-  function onScroll(): void {
-    const el = scrollRef.current
+  function syncScrollState(el: HTMLDivElement | null = scrollRef.current): void {
     if (!el) return
     const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
     stickRef.current = bottom
     setAtBottom(bottom)
+    setAtTop(el.scrollTop <= 4)
+  }
+
+  function onScroll(): void {
+    syncScrollState()
   }
 
   function jumpTo(where: 'top' | 'bottom'): void {
     const el = scrollRef.current
     if (!el) return
-    if (where === 'bottom') {
-      el.scrollTop = el.scrollHeight
-      stickRef.current = true
-      setAtBottom(true)
-      return
-    }
-    el.scrollTop = 0
-    stickRef.current = false
-    setAtBottom(false)
+    el.scrollTop = where === 'bottom' ? el.scrollHeight : 0
+    syncScrollState(el)
   }
 
   function renderEntry(entry: ProcessEntry) {
@@ -266,6 +263,34 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
             仅失败{failedEntries.length > 0 ? ' · ' + failedEntries.length : ''}
           </FilterChip>
           <span className="ml-auto text-[9px] text-slate-600">{base.length} 条</span>
+          <div className="ml-1 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => jumpTo('top')}
+              disabled={atTop}
+              title="回到最早一条记录"
+              aria-label="回到最早一条记录"
+              className={cx(
+                'flex h-6 w-6 items-center justify-center rounded-md border transition',
+                atTop ? 'border-slate-800 text-slate-700' : 'border-slate-700 text-slate-400 hover:text-slate-100',
+              )}
+            >
+              <Icon name="arrow-right" size={11} className="-rotate-90" />
+            </button>
+            <button
+              type="button"
+              onClick={() => jumpTo('bottom')}
+              disabled={atBottom}
+              title="回到最新一条记录"
+              aria-label="回到最新一条记录"
+              className={cx(
+                'flex h-6 w-6 items-center justify-center rounded-md border transition',
+                atBottom ? 'border-slate-800 text-slate-700' : 'border-violet-400/40 bg-violet-500/10 text-violet-200 hover:bg-violet-500/20',
+              )}
+            >
+              <Icon name="arrow-right" size={11} className="rotate-90" />
+            </button>
+          </div>
         </div>
 
         <div className="relative min-h-0 flex-1">
@@ -302,29 +327,6 @@ export function ProcessPanel({ open, onClose }: { open: boolean; onClose: () => 
             )}
           </div>
 
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-end px-4">
-            <div className="pointer-events-auto flex flex-col gap-1">
-              <button
-                type="button"
-                onClick={() => jumpTo('top')}
-                title="回到最早一条记录"
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-700 bg-slate-900/90 text-slate-400 shadow-lg transition hover:text-slate-100"
-              >
-                <Icon name="arrow-right" size={12} className="-rotate-90" />
-              </button>
-              <button
-                type="button"
-                onClick={() => jumpTo('bottom')}
-                title="回到最新一条记录"
-                className={cx(
-                  'flex h-7 w-7 items-center justify-center rounded-full border shadow-lg transition',
-                  atBottom ? 'border-slate-800 bg-slate-900/60 text-slate-600' : 'border-violet-400/40 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25',
-                )}
-              >
-                <Icon name="arrow-right" size={12} className="rotate-90" />
-              </button>
-            </div>
-          </div>
         </div>
 
         <footer className="shrink-0 border-t border-slate-800 px-4 py-2 text-[9px] text-slate-600">
