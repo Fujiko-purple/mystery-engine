@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>mystery-engine · DSH 式重构 Demo</title>
+<style>
+  :root {
+    --side: 264px;
+    --dock: 0px;
+    --ui: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", SimSun, Georgia, serif;
+    --radius: 8px;
+    --accent: #4d6bfe;
+    --warm: #d9a55a;
+  }
+  html[data-theme="dark"] {
+    --bg: #151517;
+    --bg-side: #1b1b1c;
+    --bg-hover: #232324;
+    --bg-active: #2c2c2e;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.14);
+    --text: #f2f3f5;
+    --text-2: #adb2b8;
+    --text-3: #7d8187;
+    --ink: #e8e6e1;
+    --tag-bg: rgba(122, 170, 255, 0.14);
+    --tag-text: #9dbcff;
+    --danger: #ff7b72;
+    --ok: #66c98f;
+    color-scheme: dark;
+  }
+  html[data-theme="light"] {
+    --bg: #ffffff;
+    --bg-side: #f7f7f8;
+    --bg-hover: #f0f0f1;
+    --bg-active: #e8e8ea;
+    --line: rgba(0, 0, 0, 0.08);
+    --line-strong: rgba(0, 0, 0, 0.14);
+    --text: #0f1115;
+    --text-2: #61666b;
+    --text-3: #81858c;
+    --ink: #1f1f22;
+    --tag-bg: rgba(61, 90, 241, 0.1);
+    --tag-text: #3d5af1;
+    --danger: #c9342a;
+    --ok: #1d7a4a;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--ui);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  /* 壁纸层：默认很淡，可由左下角按钮开关 */
+  body::before {
+    content: "";
+    position: fixed; inset: 0;
+    background-image: var(--wp, none);
+    background-size: cover;
+    background-position: center;
+    opacity: var(--wp-alpha, 0);
+    transition: opacity .2s;
+    pointer-events: none;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 9px; border: 2px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-3); background-clip: content-box; }
+
+  .app {
+    position: relative;
+    height: 100dvh;
+    display: grid;
+    grid-template-columns: var(--side) minmax(0, 1fr) var(--dock);
+  }
+  .app[data-side="closed"] { grid-template-columns: 0 minmax(0, 1fr) var(--dock); }
+  .app[data-side="closed"] .sidebar { visibility: hidden; }
+  .app[data-dock="open"] { --dock: 300px; }
+
+  /* ============ 侧栏 ============ */
+  .sidebar {
+    min-width: 0;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background: color-mix(in srgb, var(--bg-side) 94%, transparent);
+    border-right: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .side-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 6px; }
+  .brand { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; letter-spacing: .01em; }
+  .brand-mark { width: 16px; height: 16px; border-radius: 4px; background: linear-gradient(135deg, var(--accent), #8f7bff); opacity: .9; }
+  .icon-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 6px; color: var(--text-2);
+    transition: background .12s, color .12s;
+  }
+  .icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+  .icon-btn svg { width: 15px; height: 15px; }
+
+  .new-case {
+    margin: 6px 8px 2px;
+    height: 34px; display: flex; align-items: center; gap: 8px;
+    padding: 0 10px; border-radius: var(--radius);
+    background: var(--bg-hover); color: var(--text);
+    font-size: 12.5px; transition: background .12s;
+  }
+  .new-case:hover { background: var(--bg-active); }
+  .new-case kbd {
+    margin-left: auto; font-family: var(--ui); font-size: 10px; color: var(--text-3);
+    border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px;
+  }
+  .side-nav { padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 1px; }
+  .side-nav button {
+    height: 30px; display: flex; align-items: center; gap: 9px;
+    padding: 0 8px; border-radius: 6px; color: var(--text-2); font-size: 12.5px;
+    transition: background .12s, color .12s;
+  }
+  .side-nav button:hover { background: var(--bg-hover); color: var(--text); }
+  .side-nav svg { width: 15px; height: 15px; opacity: .8; }
+
+  .side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 8px 12px; }
+  .side-label {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 8px 6px; color: var(--text-3); font-size: 11px; letter-spacing: .04em;
+  }
+  .side-label .grow { flex: 1; }
+
+  .case { margin-bottom: 2px; }
+  .case-row {
+    width: 100%; height: 30px; display: flex; align-items: center; gap: 7px;
+    padding: 0 8px; border-radius: 6px; color: var(--text); font-size: 12.5px;
+    transition: background .12s;
+  }
+  .case-row:hover { background: var(--bg-hover); }
+  .case-row .chev { width: 12px; height: 12px; color: var(--text-3); transition: transform .15s; }
+  .case[data-open="true"] .case-row .chev { transform: rotate(90deg); }
+  .case-row .folder { width: 15px; height: 15px; color: #7aaaff; opacity: .9; }
+  .case-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  .case-row .count { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+  .branches { display: none; padding: 1px 0 4px 14px; }
+  .case[data-open="true"] .branches { display: block; }
+  .branch {
+    width: 100%; display: flex; align-items: center; gap: 8px;
+    height: 30px; padding: 0 8px; border-radius: 6px; color: var(--text-2);
+    font-size: 12px; transition: background .12s, color .12s;
+  }
+  .branch:hover { background: var(--bg-hover); color: var(--text); }
+  .branch[data-current="true"] { background: var(--bg-active); color: var(--text); }
+  .branch .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: none; }
+  .branch[data-state="done"] .dot { background: var(--ok); }
+  .branch[data-state="run"] .dot { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .branch .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  .branch .meta { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+  .side-foot { border-top: 1px solid var(--line); padding: 6px 8px; display: flex; align-items: center; gap: 4px; }
+  .side-foot .who { flex: 1; min-width: 0; padding: 0 6px; color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ============ 主区 ============ */
+  .main { min-width: 0; height: 100dvh; display: flex; flex-direction: column; position: relative; background: var(--bg); }
+  /* 壁纸开着时，正文列铺一层同色 scrim：壁纸从边缘/侧栏透出来，正文仍然可读 */
+  body[data-wallpaper="on"] .main { background: color-mix(in srgb, var(--bg) 86%, transparent); }
+
+  .top {
+    height: 42px; flex: none; display: flex; align-items: center; gap: 10px;
+    padding: 0 14px; border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(6px);
+  }
+  .top .case-name { font-size: 13px; font-weight: 600; }
+  .top .sep { color: var(--text-3); }
+  .top .branch-name { font-size: 12.5px; color: var(--text-2); }
+  .top .status { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--tag-text); }
+  .top .status .pulse { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .25 } }
+  .top .grow { flex: 1; }
+  .top .risk { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .top .risk b { color: var(--text-2); font-weight: 500; }
+  .top .risk .bars { display: flex; gap: 2px; }
+  .top .risk i { width: 8px; height: 3px; border-radius: 2px; background: var(--line-strong); }
+  .top .risk i[data-on="true"] { background: var(--warm); }
+
+  .reader { flex: 1; min-height: 0; overflow-y: auto; scroll-behavior: smooth; }
+  .reader-inner { max-width: 760px; margin: 0 auto; padding: 22px 30px 40px; }
+
+  .turn { position: relative; padding: 2px 0 26px; }
+  .turn + .turn { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); padding-top: 18px; }
+  .turn-meta { display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: var(--text-3); margin-bottom: 10px; }
+  .turn-meta .stage { color: var(--text-2); font-weight: 600; letter-spacing: .04em; }
+  .turn-meta .dotsep { opacity: .5; }
+  .turn-actions { position: absolute; right: -4px; top: 14px; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+  .turn:hover .turn-actions { opacity: 1; }
+
+  .you { display: flex; justify-content: flex-end; margin: 0 0 14px; }
+  .you .bubble {
+    max-width: 78%; padding: 9px 13px; border-radius: 12px;
+    background: var(--bg-hover); color: var(--text);
+    font-size: 13px; line-height: 1.75; white-space: pre-wrap;
+  }
+  .you-actions { align-self: center; margin-right: 6px; opacity: 0; transition: opacity .12s; }
+  .you:hover .you-actions { opacity: 1; }
+
+  .prose { font-family: var(--serif); font-size: 15.5px; line-height: 1.98; color: var(--ink); letter-spacing: .01em; }
+  .prose p { margin: 0 0 12px; text-indent: 2em; }
+  .prose p:last-child { margin-bottom: 0; }
+  .prose b, .prose strong { color: var(--text); font-weight: 600; }
+  .prose .say {
+    text-indent: 0; margin: 10px 0 12px; padding: 1px 0 1px 14px;
+    position: relative; color: color-mix(in srgb, var(--ink) 92%, var(--warm));
+  }
+  .prose .say::before {
+    content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 2px; border-radius: 2px;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--warm) 70%, transparent), transparent);
+  }
+  .prose .beat { text-indent: 0; color: var(--text-2); font-size: 14.5px; }
+  .prose .dim { color: var(--text-2); }
+
+  .running { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 12px; padding: 6px 0 0; }
+  .running .spinner {
+    width: 13px; height: 13px; border-radius: 50%;
+    border: 2px solid color-mix(in srgb, var(--text-3) 35%, transparent);
+    border-top-color: var(--tag-text); animation: spin .9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg) } }
+  .running .elapsed { color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .cancel { margin-left: auto; font-size: 11px; color: var(--text-3); }
+  .cancel:hover { color: var(--danger); }
+
+  /* ============ 输入区 ============ */
+  .composer { flex: none; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(8px); }
+  .composer-inner { max-width: 760px; margin: 0 auto; padding: 8px 30px 12px; }
+  .suggests { display: flex; flex-direction: column; gap: 1px; margin-bottom: 8px; }
+  .suggest {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    padding: 5px 8px; border-radius: 6px; text-align: left;
+    color: var(--text-2); font-size: 12.5px; transition: background .12s, color .12s;
+  }
+  .suggest:hover { background: var(--bg-hover); color: var(--text); }
+  .suggest kbd {
+    width: 17px; height: 17px; flex: none; display: grid; place-items: center;
+    border: 1px solid var(--line-strong); border-radius: 4px;
+    font-family: var(--ui); font-size: 10px; color: var(--text-3);
+  }
+  .suggest span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .input-row { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 6px 8px 6px 10px; background: color-mix(in srgb, var(--bg-hover) 70%, transparent); }
+  .input-row:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); }
+  .input-row input {
+    flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text);
+    font-size: 13px; line-height: 1.6;
+  }
+  .input-row input::placeholder { color: var(--text-3); }
+  .model { font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
+  .send {
+    height: 26px; padding: 0 10px; border-radius: 7px; background: var(--accent);
+    color: #fff; font-size: 12px; font-weight: 600;
+  }
+  .send:hover { filter: brightness(1.08); }
+
+  /* ============ 右侧 dock ============ */
+  .dock {
+    min-width: 0; height: 100dvh;
+    background: var(--bg-side); border-left: 1px solid var(--line);
+    display: none; flex-direction: column; z-index: 30; overflow: hidden;
+  }
+  .app[data-dock="open"] .dock { display: flex; }
+  .dock-head { height: 42px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .dock-tab { height: 26px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; color: var(--text-3); white-space: nowrap; flex: none; }
+  .dock-tab:hover { color: var(--text); background: var(--bg-hover); }
+  .dock-tab[data-active="true"] { color: var(--text); background: var(--bg-active); }
+  .dock-head .grow { flex: 1; }
+  .dock-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 22px; }
+  .dock-section { margin-bottom: 18px; }
+  .dock-title { font-size: 10.5px; letter-spacing: .08em; color: var(--text-3); margin: 0 0 6px 2px; }
+  .row { padding: 8px 6px; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: 0; }
+  .row .r-top { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-3); margin-bottom: 3px; }
+  .row .r-title { font-size: 12.5px; color: var(--text); }
+  .row .r-text { margin-top: 3px; font-size: 11.5px; line-height: 1.7; color: var(--text-2); }
+  .tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--tag-bg); color: var(--tag-text); }
+  .kv { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; padding: 6px 2px; border-top: 1px solid var(--line); }
+  .kv:first-child { border-top: 0; }
+  .kv span:first-child { color: var(--text-3); }
+  .proc { display: flex; align-items: flex-start; gap: 8px; padding: 8px 2px; border-top: 1px solid var(--line); }
+  .proc:first-of-type { border-top: 0; }
+  .proc .pd { width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--ok); flex: none; }
+  .proc[data-s="failed"] .pd { background: var(--danger); }
+  .proc[data-s="running"] .pd { background: var(--accent); animation: pulse 1.4s infinite; }
+  .proc .pn { font-size: 12px; color: var(--text); }
+  .proc .pm { font-size: 10.5px; color: var(--text-3); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .proc .pt { margin-left: auto; font-size: 10.5px; color: var(--text-3); }
+
+  /* ===== 视图切换（大厅 / 新案件 / 对局） ===== */
+  .view { display: none; }
+  .main[data-view="game"] .view-game { display: contents; }
+  .main[data-view="lobby"] .view-lobby,
+  .main[data-view="newcase"] .view-newcase { display: flex; flex-direction: column; }
+  .view-page { position: absolute; inset: 0; overflow-y: auto; background: var(--bg); }
+  body[data-wallpaper="on"] .view-page { background: color-mix(in srgb, var(--bg) 86%, transparent); }
+  .page { width: min(700px, 100%); max-width: 700px; margin: 0 auto; padding: 44px 32px 64px; }
+  .eyebrow { font-size: 10.5px; letter-spacing: .2em; color: var(--text-3); margin: 0 0 10px; }
+  .page h1 { font-size: 23px; line-height: 1.4; margin: 0 0 10px; font-weight: 650; letter-spacing: .01em; }
+  .lede { font-size: 13px; line-height: 1.85; color: var(--text-2); margin: 0 0 24px; }
+  .sect { font-size: 10.5px; letter-spacing: .1em; color: var(--text-3); margin: 26px 0 6px; font-weight: 500; }
+  .prow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 6px; border-top: 1px solid var(--line); text-align: left; border-radius: 0; }
+  .prow:last-of-type { border-bottom: 1px solid var(--line); }
+  .prow:hover { background: var(--bg-hover); }
+  .prow .pt { flex: 1; min-width: 0; }
+  .prow .pt b { display: block; font-size: 13px; font-weight: 550; color: var(--text); }
+  .prow .pt span { display: block; margin-top: 3px; font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prow .pm { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .prow[data-current="true"] { background: var(--bg-hover); }
+  .prow[data-current="true"] .pt b { color: var(--tag-text); }
+  .prow .check { color: var(--accent); font-size: 12px; }
+  .primary { height: 34px; padding: 0 16px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 600; }
+  .primary:hover { filter: brightness(1.08); }
+  .actions { display: flex; align-items: center; gap: 12px; margin-top: 22px; }
+  .hint { font-size: 11px; color: var(--text-3); }
+  textarea.brief {
+    width: 100%; min-height: 92px; resize: vertical; outline: none;
+    border: 1px solid var(--line-strong); border-radius: 10px;
+    background: color-mix(in srgb, var(--bg-hover) 70%, transparent); color: var(--text);
+    padding: 10px 12px; font: inherit; font-size: 13px; line-height: 1.8;
+  }
+  textarea.brief:focus { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong)); }
+  .examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .examples button { font-size: 11.5px; color: var(--text-2); border: 1px solid var(--line); border-radius: 99px; padding: 3px 10px; }
+  .examples button:hover { color: var(--text); border-color: var(--line-strong); }
+  .kvline { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-2); }
+  .kvline:last-of-type { border-bottom: 1px solid var(--line); }
+  .kvline .k { width: 84px; color: var(--text-3); }
+  .kvline .v { flex: 1; }
+  .kvline .ok { color: var(--ok); font-size: 11px; }
+
+  /* ===== 选项呈现的两种方案 ===== */
+  .doc-actions { margin-top: 22px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+  .doc-actions .da-title { font-size: 10.5px; letter-spacing: .08em; color: var(--text-3); margin-bottom: 2px; }
+  .da-row { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 7px 6px; border-radius: 6px; text-align: left; font-size: 13.5px; line-height: 1.7; color: color-mix(in srgb, var(--text) 82%, var(--text-2)); }
+  .da-row:hover { background: var(--bg-hover); color: var(--text); }
+  .da-row kbd { flex: none; width: 17px; height: 17px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 4px; font-family: var(--ui); font-size: 10px; color: var(--text-3); }
+  .da-row .t { flex: 1; }
+  .main[data-opt="chips"] .doc-actions { display: none; }
+  .main[data-opt="doc"] .suggests, .main[data-opt="doc"] .chips-row { display: none; }
+  .main[data-opt="chips"] .chips-row { display: flex; }
+  .main[data-opt="chips"] .numchips { display: none; }
+  .chips-row { gap: 6px; overflow: hidden; margin-bottom: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 4px 9px; border-radius: 7px; border: 1px solid var(--line); font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip:hover { border-color: var(--line-strong); color: var(--text); background: var(--bg-hover); }
+  .chip b { color: var(--text-3); font-weight: 500; font-size: 10.5px; }
+  .numchips { display: flex; gap: 3px; flex: none; }
+  .numchips button { width: 20px; height: 20px; border-radius: 5px; border: 1px solid var(--line); font-size: 10.5px; color: var(--text-3); }
+  .numchips button:hover { color: var(--text); border-color: var(--line-strong); background: var(--bg-hover); }
+  .opt-toggle { display: flex; gap: 2px; align-items: center; }
+  .opt-toggle button { font-size: 10.5px; color: var(--text-3); padding: 3px 7px; border-radius: 5px; border: 1px solid transparent; }
+  .opt-toggle button[data-active="true"] { color: var(--text); border-color: var(--line-strong); background: var(--bg-hover); }
+  .status.idle { color: var(--text-3); }
+
+  @media (max-width: 1080px) {
+    .app { grid-template-columns: 0 minmax(0, 1fr) 0; }
+    .app[data-side="open"] { grid-template-columns: var(--side) minmax(0, 1fr) 0; }
+    .app[data-dock="open"] { --dock: 0px; }
+    .dock {
+      position: absolute; top: 0; right: 0; bottom: 0; width: min(332px, 86vw);
+      display: none; box-shadow: -18px 0 40px rgba(0, 0, 0, .28);
+    }
+    .app[data-dock="open"] .dock { display: flex; }
+    .reader-inner, .composer-inner { padding-left: 18px; padding-right: 18px; }
+    .prose { font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app" data-side="open">
+  <!-- ================= 侧栏 ================= -->
+  <aside class="sidebar">
+    <div class="side-head">
+      <span class="brand"><span class="brand-mark"></span>mystery engine</span>
+      <button class="icon-btn" id="collapse" title="收起侧栏（沉浸阅读）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+      </button>
+    </div>
+    <button class="new-case" data-go="newcase">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+      新案件
+      <kbd>Ctrl N</kbd>
+    </button>
+    <nav class="side-nav">
+      <button data-go="lobby"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>大厅</button>
+      <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v3h16v-3"/></svg>导入案件</button>
+      <button><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V22a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 20.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 2 15H2a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.3 8L4.2 8a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.3V4a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 17 5.7l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 11h.1a2 2 0 1 1 0 4H21a1.7 1.7 0 0 0-1.6 1z"/></svg>设置</button>
+    </nav>
+
+    <div class="side-scroll">
+      <div class="side-label"><span>案件</span><span class="grow"></span>
+        <button class="icon-btn" style="width:22px;height:22px" title="搜索案件">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+      </div>
+
+      <div class="case" data-open="true">
+        <button class="case-row" data-go="game">
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>
+          <svg class="folder" viewBox="0 0 24 24" fill="currentColor"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span class="name">高速车厢里的空盒</span>
+          <span class="count">5</span>
+        </button>
+        <div class="branches">
+          <button class="branch" data-go="game"><span class="dot"></span><span class="title">根分支</span><span class="meta">第0回合</span></button>
+          <button class="branch" data-go="game"><span class="dot"></span><span class="title">开场分支</span><span class="meta">第0回合</span></button>
+          <button class="branch" data-go="game"><span class="dot"></span><span class="title">开场分支</span><span class="meta">第7回合</span></button>
+          <button class="branch" data-go="game" data-state="done"><span class="dot"></span><span class="title">第5轮分支</span><span class="meta">已破案 · 19</span></button>
+          <button class="branch" data-go="game" data-current="true" data-state="done"><span class="dot"></span><span class="title">第 7 轮改写</span><span class="meta">第6回合</span></button>
+        </div>
+      </div>
+
+      <div class="case">
+        <button class="case-row">
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>
+          <svg class="folder" viewBox="0 0 24 24" fill="currentColor"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span class="name">雨夜旧书店</span>
+          <span class="count">2</span>
+        </button>
+      </div>
+      <div class="case">
+        <button class="case-row">
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 6 6 6-6 6"/></svg>
+          <svg class="folder" viewBox="0 0 24 24" fill="currentColor"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span class="name">午后的陶罐</span>
+          <span class="count">1</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="side-foot">
+      <button class="icon-btn" id="theme" title="日夜模式">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+      <button class="icon-btn" id="wp" title="壁纸">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-4 4 3 3-2 4 3"/></svg>
+      </button>
+      <span class="who">本地档案 · 225 KB</span>
+      <button class="icon-btn" title="更多">
+        <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ================= 主区 ================= -->
+  <div class="main" data-view="game" data-opt="doc">
+    <div class="view view-game">
+    <header class="top">
+      <button class="icon-btn" id="expand" title="展开侧栏" style="display:none">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+      </button>
+      <span class="case-name">高速车厢里的空盒</span>
+      <span class="sep">·</span>
+      <span class="branch-name">第 7 轮改写</span>
+      <span class="status idle">等待行动</span>
+      <span class="grow"></span>
+      <span class="risk">警戒 <b>0/4</b><span class="bars"><i></i><i></i><i></i><i></i></span></span>
+      <button class="icon-btn" data-dock="case" title="卷宗"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg></button>
+      <button class="icon-btn" data-dock="proc" title="过程"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+      <button class="icon-btn" data-dock="timeline" title="时间线"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6" cy="7" r="2"/><circle cx="18" cy="17" r="2"/><path d="M8 7h6a4 4 0 0 1 0 8H10a4 4 0 0 0 0 8"/></svg></button>
+      <button class="icon-btn" title="复盘"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 4h9l3 3v13H6z"/><path d="M9 10h6M9 14h6"/></svg></button>
+      <span class="opt-toggle" title="Demo：选项呈现方式（正式版只保留选中的一种）"><button data-optbtn="doc" data-active="true">文档内</button><button data-optbtn="chips">单行</button></span>
+      <button class="icon-btn" title="更多"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg></button>
+    </header>
+
+    <div class="reader" id="reader">
+      <div class="reader-inner">
+        <article class="turn">
+          <div class="turn-meta"><span class="stage">调查</span><span class="dotsep">·</span><span>第 5 回合</span><span class="dotsep">·</span><span>模型耗时 18.4s</span><span class="dotsep">·</span><span>gemini-4 hydrogen</span></div>
+          <div class="turn-actions">
+            <button class="icon-btn" title="从这里新建分支"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="12" r="2"/><path d="M8 6h4a4 4 0 0 1 4 4M8 18h4a4 4 0 0 0 4-4"/></svg></button>
+            <button class="icon-btn" title="重新生成这条回复"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 11a8 8 0 1 0-2 5.3"/><path d="M20 5v6h-6"/></svg></button>
+          </div>
+          <div class="you">
+            <span class="you-actions"><button class="icon-btn" title="改写并重发"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 20h4L20 8l-4-4L4 16z"/></svg></button></span>
+            <div class="bubble">先等到服务区下车，然后去个厕所；过程中顺便暗示林小满，等会下车有事情要跟她说。</div>
+          </div>
+          <div class="prose">
+            <p>你松开手，没再顺着毛巾的事往下追逼，只是顺势退开两步，在右侧的米色皮质卡座里坐了下来。折叠餐桌微凉的桌面抵着小臂，你把脊背往靠垫里一仰，摆出一副暂时歇口气、慢慢理头绪的架势。</p>
+            <p>车厢里的紧绷感随着你的沉默稍微松动了一点，却没散干净，反倒沉成了一种各怀心思的安静。</p>
+            <p>你随口朝吧台边还站着的<strong>林小满</strong>搭起话来，问她跟着跑这种夜车是不是常有的事，平时接送货物都怎么对接。林小满愣了一下，显然没料到话题突然拐去了日常寒暄。她低头顺了顺袖口，紧绷的肩线一点点放下来，重新挂回那副轻声细语的乖顺模样：</p>
+            <p class="say">「哪能挑呢……干助理不就是这样，什么杂活都得顶着。白天对接流程，夜里还得跟着押车，梁经理讲究体面，我总不能给他掉链子。」</p>
+            <p>她说着，眼角飞快地扫了一眼驾驶室的方向，又若无其事地收回来。你顺着她的话接下去，语气温和，像真的只是闲聊。</p>
+          </div>
+        </article>
+
+        <article class="turn">
+          <div class="turn-meta"><span class="stage">调查</span><span class="dotsep">·</span><span>第 6 回合</span><span class="dotsep">·</span><span>模型耗时 21.7s</span><span class="dotsep">·</span><span>gemini-4 hydrogen</span></div>
+          <div class="turn-actions">
+            <button class="icon-btn" title="从这里新建分支"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="12" r="2"/><path d="M8 6h4a4 4 0 0 1 4 4M8 18h4a4 4 0 0 0 4-4"/></svg></button>
+            <button class="icon-btn" title="重新生成这条回复"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 11a8 8 0 1 0-2 5.3"/><path d="M20 5v6h-6"/></svg></button>
+          </div>
+          <div class="you">
+            <span class="you-actions"><button class="icon-btn" title="改写并重发"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 20h4L20 8l-4-4L4 16z"/></svg></button></span>
+            <div class="bubble">清点桌上摊开的印匣与两把钥匙，当众梳理凌晨的完整经过。</div>
+          </div>
+          <div class="prose">
+            <p>你伸手掀起那道深色隐私帘，从驾驶室冷幽幽的屏幕微光里退回壁灯昏黄的会客厅。车身随高速路面的起伏微微震颤，窗外漆黑的夜色飞掠而过。</p>
+            <p>缩在卡座尽头的<strong>林小满</strong>依旧抱紧双臂贴着车窗，见你进来，眼底立刻浮起一层防备的冷意；站在衣帽钩旁的<strong>梁致远</strong>则拧着眉看过来，视线落回你身上。</p>
+            <p>你刻意在折叠餐桌外停住脚，保持着几步的距离，直接把刚从驾驶室核实来的经过，连同从吧台旁那只扎口黑色垃圾袋里翻出来的东西，一件件摊在了明面上。</p>
+            <p class="beat">凌晨一点十二分，周师傅挪信封去遮阳板夹层；一点二十分，是你借口送水拉开帘子进过驾驶室。</p>
+          </div>
+        </article>
+
+        <div class="doc-actions">
+          <div class="da-title">你现在可以</div>
+          <button class="da-row"><kbd>1</kbd><span class="t">蹲下仔细检查吧台下方那扇敞开的暗格门框与锁孔</span></button>
+          <button class="da-row"><kbd>2</kbd><span class="t">走过去翻看吧台内侧的拉篮桶和角落那只扎好口的黑色垃圾袋</span></button>
+          <button class="da-row"><kbd>3</kbd><span class="t">检查衣帽钩上挂着的两件外套口袋</span></button>
+          <button class="da-row"><kbd>4</kbd><span class="t">掀开前方深色隐私帘走进驾驶室，找周海问问情况</span></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer">
+      <div class="composer-inner">
+        <div class="chips-row">
+          <button class="chip"><b>1</b>蹲下检查吧台暗格门框与锁孔</button>
+          <button class="chip"><b>2</b>翻吧台拉篮桶和角落的垃圾袋</button>
+          <button class="chip"><b>3</b>检查衣帽钩上的外套口袋</button>
+          <button class="chip"><b>4</b>掀开隐私帘进驾驶室找周海</button>
+        </div>
+        <div class="input-row">
+          <span class="numchips"><button>1</button><button>2</button><button>3</button><button>4</button></span>
+          <input id="say" placeholder="自由行动：描述你想做的事（检查、追问、移动、对峙……）" />
+          <span class="model">gemini-4 hydrogen</span>
+          <button class="send">执行</button>
+        </div>
+      </div>
+    </div>
+    </div>
+
+    <section class="view view-lobby view-page">
+      <article class="page">
+        <p class="eyebrow">MYSTERY ENGINE</p>
+        <h1>推理游戏引擎</h1>
+        <p class="lede">AI 驱动的沉浸式文字推理。每个案件都有独立的真相、人物与证词；你只负责观察、追问、指认。</p>
+
+        <button class="prow" data-go="game" data-current="true">
+          <span class="pt"><b>继续上次调查 · 高速车厢里的空盒</b><span>第 7 轮改写 · 第 6 回合 · 18:40</span></span>
+          <span class="pm">→</span>
+        </button>
+
+        <h2 class="sect">最近案件</h2>
+        <button class="prow" data-go="game"><span class="pt"><b>雨夜旧书店</b><span>2 条分支 · 进行中 · 3 天前</span></span><span class="pm">→</span></button>
+        <button class="prow" data-go="game"><span class="pt"><b>午后的陶罐</b><span>1 条分支 · 已破案 · 6 天前</span></span><span class="pm">→</span></button>
+
+        <h2 class="sect">从这里开始</h2>
+        <div class="actions">
+          <button class="primary" data-go="newcase">新案件</button>
+          <span class="hint">或者直接在左侧选择一份卷宗</span>
+        </div>
+      </article>
+    </section>
+
+    <section class="view view-newcase view-page">
+      <article class="page" data-step="brief">
+        <p class="eyebrow">新案件</p>
+        <h1>你想玩什么样的案子？</h1>
+        <p class="lede">可以只写一句，比如时代、地点、你想要几个人；留空就完全交给约束包随机。</p>
+        <textarea class="brief" placeholder="例如：九十年代的旧书店，雨夜；一本登记簿上出现了不存在的借阅记录。我想要三个嫌疑人，难度别太高。"></textarea>
+        <div class="examples">
+          <button>民国宅门里的家宴</button>
+          <button>远洋货轮的冷藏舱</button>
+          <button>雪夜停摆的缆车</button>
+        </div>
+
+        <h2 class="sect">开局核验</h2>
+        <div class="kvline"><span class="k">约束包</span><span class="v">旧书店 · 12 个词条</span><span class="ok">就绪</span></div>
+        <div class="kvline"><span class="k">模型路由</span><span class="v">11 个阶段全部有模型</span><span class="ok">就绪</span></div>
+        <div class="kvline"><span class="k">提示词</span><span class="v">14 份 · 全部已载入</span><span class="ok">就绪</span></div>
+        <div class="kvline"><span class="k">历史避重</span><span class="v">最近 110 个案件</span><span class="ok">就绪</span></div>
+
+        <div class="actions">
+          <button class="primary" data-step-go="pick">生成三份卷宗</button>
+          <span class="hint">真相生成 + 独立审查 + 写开场，通常 1–2 分钟</span>
+        </div>
+      </article>
+
+      <article class="page" data-step="pick" hidden>
+        <p class="eyebrow">三份卷宗</p>
+        <h1>挑一份开始</h1>
+        <p class="lede">三份互不重复；选中的那份才会进入真相构建，另外两份直接丢弃。</p>
+        <button class="prow" data-step-go="diff"><span class="pt"><b>高速车厢里的空盒</b><span>跨省高速行驶中的银灰房车 · 深夜 · 三人同行</span></span><span class="pm">→</span></button>
+        <button class="prow" data-step-go="diff"><span class="pt"><b>雨夜旧书店</b><span>九十年代的旧书店 · 雨夜 · 一本登记簿</span></span><span class="pm">→</span></button>
+        <button class="prow" data-step-go="diff"><span class="pt"><b>午后的陶罐</b><span>城郊陶艺工坊 · 午后 · 一件刚出窑的陶罐</span></span><span class="pm">→</span></button>
+        <div class="actions">
+          <button class="primary" data-step-go="brief">换一批</button>
+          <span class="hint">重新抽三份；当前候选不保留</span>
+        </div>
+      </article>
+
+      <article class="page" data-step="diff" hidden>
+        <p class="eyebrow">难度</p>
+        <h1>难度决定世界的容错</h1>
+        <p class="lede">《高速车厢里的空盒》· 会客厅与吧台区</p>
+        <button class="prow"><span class="pt"><b>简单</b><span>线索更明显，风险带 2；长案会取更高容错。</span></span></button>
+        <button class="prow" data-current="true"><span class="pt"><b>标准</b><span>误导有深度，风险带 3；需要认真核对证词与物证。</span></span><span class="check">✓</span></button>
+        <button class="prow"><span class="pt"><b>困难</b><span>误导更难识破，风险带 4；上限由案件长度决定。</span></span></button>
+        <div class="actions">
+          <button class="primary" data-go="game">进入案件</button>
+          <span class="hint">进入后先写开场，约 20–40 秒</span>
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <!-- ================= 右侧 dock ================= -->
+  <aside class="dock" id="dock">
+      <div class="dock-head">
+        <button class="dock-tab" data-tab="case" data-active="true">卷宗</button>
+        <button class="dock-tab" data-tab="scene">现场</button>
+        <button class="dock-tab" data-tab="proc">过程</button>
+        <button class="dock-tab" data-tab="timeline">时间线</button>
+        <span class="grow"></span>
+        <button class="icon-btn" id="dock-close" title="收起">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="dock-body">
+        <section data-panel="case">
+          <div class="dock-section">
+            <h4 class="dock-title">证据 · 2</h4>
+            <div class="row">
+              <div class="r-top"><span class="tag">证词</span><span>来源 · 第 2 回合</span></div>
+              <div class="r-title">林小满关于车尾黑袋的说法</div>
+              <div class="r-text">她称 01:15 起夜去卫生间时暗格就已经空了，回卧区时亲眼看见梁致远弯着腰往床下储物舱塞进一个黑布袋。</div>
+            </div>
+            <div class="row">
+              <div class="r-top"><span class="tag">物证</span><span>来源 · 第 3 回合</span></div>
+              <div class="r-title">床下帆布袋与洗漱台物品</div>
+              <div class="r-text">车尾床下储物舱的黑色帆布袋只装着一双皮鞋和两瓶防震包装的礼酒；洗漱台原本叠着四条灰擦手毛巾，如今少了一条。</div>
+            </div>
+          </div>
+          <div class="dock-section">
+            <h4 class="dock-title">疑点 · 1</h4>
+            <div class="row"><div class="r-text">少掉的那条灰毛巾去哪了——是被谁带走，还是被塞进了别处？</div></div>
+          </div>
+        </section>
+
+        <section data-panel="scene" hidden>
+          <div class="dock-section">
+            <h4 class="dock-title">当前位置</h4>
+            <div class="row"><div class="r-title">会客厅与吧台区</div><div class="r-text">车头后的第一段舱室，两侧米色皮质卡座，折叠餐桌，吧台下方的暗格此刻正敞着。</div></div>
+          </div>
+          <div class="dock-section">
+            <h4 class="dock-title">风险记录</h4>
+            <div class="row"><div class="r-text">目前没有触发警戒。常规探索不增加警戒。</div></div>
+          </div>
+          <div class="dock-section">
+            <h4 class="dock-title">在场人物</h4>
+            <div class="row"><div class="r-title">梁致远 <span class="tag">戒备</span></div><div class="r-text">委托人聘请的资深代理人，负责本次古玉印匣的押运。</div></div>
+            <div class="row"><div class="r-title">林小满 <span class="tag">戒备</span></div><div class="r-text">随行商务助理，平时负责行程对接与杂物整理。</div></div>
+          </div>
+        </section>
+
+        <section data-panel="proc" hidden>
+          <div class="dock-section">
+            <h4 class="dock-title">本回合 · 第 6 回合</h4>
+            <div class="proc" data-s="done"><span class="pd"></span><div><div class="pn">推演 · submit_turn</div><div class="pm">gemini-4 hydrogen · 21.7s</div></div><span class="pt">完成</span></div>
+            <div class="proc" data-s="done"><span class="pd"></span><div><div class="pn">状态同步 · state_sync</div><div class="pm">deepseek-v4 · 2.1s</div></div><span class="pt">完成</span></div>
+            <div class="proc" data-s="failed"><span class="pd"></span><div><div class="pn">格式修复 · format_repair</div><div class="pm">deepseek-v4 · 3.4s</div></div><span class="pt">失败</span></div>
+          </div>
+        </section>
+
+        <section data-panel="timeline" hidden>
+          <div class="dock-section">
+            <h4 class="dock-title">检查点</h4>
+            <div class="row"><div class="r-top"><span>第 0 回合</span><span>·</span><span>开场</span></div><div class="r-text">读完开场，进入会客厅。</div></div>
+            <div class="row"><div class="r-top"><span>第 5 回合</span><span>·</span><span>分支点</span></div><div class="r-text">从上一检查点新建「第 7 轮改写」。</div></div>
+            <div class="row"><div class="r-top"><span class="tag">当前</span><span>第 6 回合</span></div><div class="r-text">正在推演。</div></div>
+          </div>
+        </section>
+      </div>
+  </aside>
+</div>
+
+<script>
+  const app = document.getElementById('app');
+  const main = document.querySelector('.main');
+  const expand = document.getElementById('expand');
+  const collapse = document.getElementById('collapse');
+  collapse.onclick = () => { app.dataset.side = 'closed'; expand.style.display = ''; };
+  expand.onclick = () => { app.dataset.side = 'open'; expand.style.display = 'none'; };
+
+  document.getElementById('theme').onclick = () => {
+    const el = document.documentElement;
+    el.dataset.theme = el.dataset.theme === 'dark' ? 'light' : 'dark';
+  };
+
+  let wpOn = false;
+  const wp = document.getElementById('wp');
+  wp.onclick = () => {
+    wpOn = !wpOn;
+    const url = "url('../saves/wallpapers/wmsddr6tazp8m.jpg')";
+    document.body.style.setProperty('--wp', wpOn ? url : 'none');
+    document.body.style.setProperty('--wp-alpha', wpOn ? '0.6' : '0');
+    document.body.dataset.wallpaper = wpOn ? 'on' : 'off';
+    wp.style.color = wpOn ? 'var(--accent)' : '';
+  };
+
+  const dock = document.getElementById('dock');
+  const openDock = (tab) => {
+    dock.dataset.tab = tab;
+    app.dataset.dock = 'open';
+    document.querySelectorAll('.dock-tab').forEach((t) => { t.dataset.active = String(t.dataset.tab === tab); });
+    document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
+  };
+  document.querySelectorAll('[data-dock]').forEach((b) => {
+    b.onclick = () => {
+      if (app.dataset.dock === 'open' && dock.dataset.tab === b.dataset.dock) app.dataset.dock = 'closed';
+      else openDock(b.dataset.dock);
+    };
+  });
+  document.querySelectorAll('.dock-tab').forEach((t) => { t.onclick = () => openDock(t.dataset.tab); });
+  document.getElementById('dock-close').onclick = () => { app.dataset.dock = 'closed'; };
+
+  // 视图切换：大厅 / 新案件 / 对局
+  document.querySelectorAll('[data-go]').forEach((b) => {
+    b.onclick = () => {
+      main.dataset.view = b.dataset.go;
+      document.querySelector('.view-' + (b.dataset.go === 'newcase' ? 'newcase' : b.dataset.go)).scrollTop = 0;
+    };
+  });
+  // 新案件的三步：描述 → 三份卷宗 → 难度
+  document.querySelectorAll('[data-step-go]').forEach((b) => {
+    b.onclick = () => {
+      document.querySelectorAll('.view-newcase .page').forEach((a) => { a.hidden = a.dataset.step !== b.dataset.stepGo; });
+      document.querySelector('.view-newcase').scrollTop = 0;
+    };
+  });
+  // Demo 用：切换选项呈现方式
+  document.querySelectorAll('[data-optbtn]').forEach((b) => {
+    b.onclick = () => {
+      main.dataset.opt = b.dataset.optbtn;
+      document.querySelectorAll('[data-optbtn]').forEach((x) => { x.dataset.active = String(x === b); });
+    };
+  });
+
+  const input = document.getElementById('say');
+  const optionTexts = [...document.querySelectorAll('.da-row .t')].map((n) => n.textContent.trim());
+  const fillOption = (index) => {
+    const text = optionTexts[index];
+    if (!text) return;
+    input.value = text;
+    input.focus();
+  };
+  document.querySelectorAll('.numchips button, .chips-row .chip').forEach((b, i) => { b.onclick = () => fillOption(i % 4); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { app.dataset.dock = 'closed'; return; }
+    if (document.activeElement === input) return;
+    if (e.key >= '1' && e.key <= '4') fillOption(Number(e.key) - 1);
+  });
+
+  const reader = document.getElementById('reader');
+  // 真实实现：生成中跟随底部；停下来时也停在最新一屏（行动列表就在这屏结尾）。
+  reader.scrollTop = reader.scrollHeight;
+</script>
+</body>
+</html>
