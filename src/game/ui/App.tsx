@@ -94,14 +94,24 @@ export function App() {
   }, [reviewRequest, consumeReview])
 
   useEffect(() => {
+    // 结局出现时关掉终局裁决卡：结束后不能再发起或重复确认裁决。
     if (phase === 'ended') {
-      setEndingOpen(true)
-      // 结局出现时关掉终局裁决卡：结束后不能再发起或重复确认裁决。
       setVerdictOpen(false)
       setReasoningOpen(false)
     }
     if (phase === 'lobby' || phase === 'scene-select' || phase === 'difficulty-select') setEndingOpen(false)
   }, [phase])
+
+  // 只有「这一局刚打到结局」才自动弹结算；从档案/侧栏打开已结束的案件不弹。
+  const justEnded = useGameStore((s) => s.justEnded)
+  const consumeJustEnded = useGameStore((s) => s.consumeJustEnded)
+  const currentBranchId = useGameStore((s) => s.session.branchId)
+  useEffect(() => {
+    if (!justEnded || phase !== 'ended') return
+    if (justEnded.branchId && currentBranchId && justEnded.branchId !== currentBranchId) return
+    setEndingOpen(true)
+    consumeJustEnded()
+  }, [justEnded, phase, currentBranchId, consumeJustEnded])
 
   const inGame = phase === 'playing' || phase === 'ended'
   if (!ready) {

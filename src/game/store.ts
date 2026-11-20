@@ -153,6 +153,8 @@ interface StoreState {
   checkpoints: TurnCheckpoint[]
   /** 当前 Run 的人话运行记录（calls/turns/events）；无记录时 UI 回退 transcript 时间线 */
   journal: GameJournal
+  /** 刚刚「打到结局」的那一支；只用于自动弹一次结算，读档/切换不触发。 */
+  justEnded: { branchId: string; at: number } | null
   /** 档案/分支清单版本号：任何会改变案件或分支集合的操作都 +1，供侧栏重读。 */
   casesRevision: number
   /** 当前会话的实时阶段时间线（含尚未写入 journal 的生成/审查） */
@@ -212,6 +214,7 @@ interface StoreState {
   clearNotice(): void
   /** 案件/分支清单变化后通知侧栏重读。 */
   bumpCases(): void
+  consumeJustEnded(): void
 }
 
 
@@ -554,6 +557,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       },
     }
     try {
+      const phaseBefore = session.state.phase
       await fn(session, callbacks)
       const journalError = persistJournal(session)
       const storageError = session.store.lastStorageError ?? journalError
@@ -577,6 +581,10 @@ export const useGameStore = create<StoreState>((set, get) => {
       }
       // 一次 AI 操作可能新建分支/案件，通知侧栏重读清单。
       get().bumpCases()
+      // 只有「这一局刚打到结局」才自动弹结算；读档/切分支不弹。
+      if (phaseBefore !== 'ended' && session.state.phase === 'ended' && session.branchId) {
+        set({ justEnded: { branchId: session.branchId, at: Date.now() } })
+      }
     } catch (error) {
       const journalError = persistJournal(session)
       const storageError = session.store.lastStorageError ?? journalError
@@ -787,9 +795,14 @@ export const useGameStore = create<StoreState>((set, get) => {
     checkpoints: [],
     journal: journalOf(initialSession),
     casesRevision: 0,
+    justEnded: null,
 
     bumpCases() {
       set((state) => ({ casesRevision: state.casesRevision + 1 }))
+    },
+
+    consumeJustEnded() {
+      set({ justEnded: null })
     },
 
     init() {

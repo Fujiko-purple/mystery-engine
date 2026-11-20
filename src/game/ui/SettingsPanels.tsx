@@ -1587,6 +1587,8 @@ export function SettingsFinishedArchive() {
   const [selected, setSelected] = useState<{ caseId: string; branchId: string } | null>(null)
   const [mode, setMode] = useState<'review' | 'truth'>('review')
   const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branches: number } | null>(null)
+  const [pendingBranch, setPendingBranch] = useState<{ caseId: string; branchId: string; title: string; last: boolean } | null>(null)
+  const loadCase = useGameStore((s) => s.loadCase)
   const bumpCases = useGameStore((s) => s.bumpCases)
   const initGame = useGameStore((s) => s.init)
 
@@ -1653,18 +1655,30 @@ export function SettingsFinishedArchive() {
                 {open && branches.map((branch) => {
                   const active = selected?.caseId === item.caseInstanceId && selected?.branchId === branch.branchId
                   return (
-                    <button
-                      key={branch.branchId}
-                      type="button"
-                      onClick={() => { setSelected({ caseId: item.caseInstanceId, branchId: branch.branchId }); setMode('review') }}
-                      className={cx(
-                        'mb-0.5 flex w-full items-center gap-2 rounded-md py-1.5 pl-7 pr-2 text-left text-[11.5px] transition',
-                        active ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-2)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
+                    <div key={branch.branchId} className="group/branch mb-0.5 flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => { setSelected({ caseId: item.caseInstanceId, branchId: branch.branchId }); setMode('review') }}
+                        className={cx(
+                          'flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pl-7 pr-2 text-left text-[11.5px] transition',
+                          active ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-2)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
+                        )}
+                      >
+                        <span className="min-w-0 flex-1 truncate">{branch.title}</span>
+                        <span className="shrink-0 text-[10px] text-[var(--text-3)]">{branch.endingTitle || branchStatusLabel(branch.status)}</span>
+                      </button>
+                      {branches.length > 1 && (
+                        <button
+                          type="button"
+                          title="删除这个结局分支"
+                          aria-label="删除分支"
+                          onClick={() => setPendingBranch({ caseId: item.caseInstanceId, branchId: branch.branchId, title: branch.title, last: branches.length <= 1 })}
+                          className="shrink-0 rounded-md p-1 text-[var(--text-3)] opacity-0 transition hover:text-red-300 group-hover/branch:opacity-100"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-3 w-3"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
+                        </button>
                       )}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{branch.title}</span>
-                      <span className="shrink-0 text-[10px] text-[var(--text-3)]">{branch.endingTitle || branchStatusLabel(branch.status)}</span>
-                    </button>
+                    </div>
                   )
                 })}
               </div>
@@ -1732,6 +1746,27 @@ export function SettingsFinishedArchive() {
           }
         }}
         onCancel={() => setPendingDelete(null)}
+      />
+      <ConfirmDialog
+        open={!!pendingBranch}
+        title="删除这个结局分支？"
+        message={pendingBranch ? '「' + pendingBranch.title + '」及其子分支会从案件里移除；案件与其他分支保留，不可撤销。' : ''}
+        confirmLabel="删除分支"
+        tone="danger"
+        onConfirm={() => {
+          if (!pendingBranch) return
+          try {
+            const current = useGameStore.getState().session
+            current.store.deleteBranch(pendingBranch.caseId, pendingBranch.branchId, { cascade: true })
+            bumpCases()
+            if (current.caseInstanceId === pendingBranch.caseId) loadCase(pendingBranch.caseId)
+            setSelected((value) => (value?.branchId === pendingBranch.branchId ? null : value))
+            setPendingBranch(null)
+          } catch (error) {
+            alert('删除失败：' + (error instanceof Error ? error.message : String(error)))
+          }
+        }}
+        onCancel={() => setPendingBranch(null)}
       />
     </div>
   )
