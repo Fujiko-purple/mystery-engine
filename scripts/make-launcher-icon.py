@@ -28,7 +28,11 @@ def main() -> int:
     top = (img.height - side) // 2
     img = img.crop((left, top, left + side, top + side)).resize((TARGET, TARGET), Image.LANCZOS)
     out.parent.mkdir(parents=True, exist_ok=True)
-    img.save(out, format="ICO", sizes=[(s, s) for s in SIZES])
+    try:
+        img.save(out, format="ICO", sizes=[(s, s) for s in SIZES], bitmap_format="bmp")
+    except TypeError:
+        # 老版本 Pillow 没有 bitmap_format，退回默认
+        img.save(out, format="ICO", sizes=[(s, s) for s in SIZES])
     print("已生成", out, "尺寸:", SIZES, "源:", src.name)
     return 0
 
