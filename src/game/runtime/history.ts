@@ -54,8 +54,9 @@ function caseLine(caseInstance: CaseInstance, includeScene: boolean, includeMech
   if (includeScene) {
     return [compact(caseInstance.caseType as CaseType) || '?', setting, compact(blueprint.premise?.sceneName) || '?'].join('｜')
   }
+  // 真相阶段只给「类型｜设定｜机制｜反转｜手法」：避重不需要案名，
+  // 案名里的具体名词反而会变成额外的模仿锚点（UI 里由卡片标题展示）。
   const parts = [
-    compact(caseInstance.caseName) || '未命名案件',
     compact(caseInstance.caseType as CaseType) || '?',
     setting,
     mechanism,
