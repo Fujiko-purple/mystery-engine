@@ -716,6 +716,8 @@ export function chooseScene(session: GameSession, index: number): GameState {
     sceneName: option.sceneName,
     genreHint: option.genreHint,
     playerHook: option.playerHook ?? '',
+    // 场景候选在进入难度选择后会被初始状态覆盖，这里留一份原文供「案件回顾」展示。
+    sceneDesc: option.sceneDesc,
   })
   return session.state
 }
