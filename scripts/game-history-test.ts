@@ -16,7 +16,7 @@ function caseOf(id: string, caseName: string, caseType: string, sceneName: strin
     blueprint: {
       premise: { sceneName },
       tropeFingerprint: { settingTag: setting, mechanismTag: mechanism, twistTag: twist },
-      worldTruth: { summary: 'SECRET-WORLD-TRUTH' },
+      worldTruth: { summary: 'SECRET-WORLD-TRUTH', coreMechanism: '手法摘要-X' },
       npcs: [{ secret: 'SECRET-NPC' }],
     },
   } as unknown as CaseInstance
@@ -38,7 +38,8 @@ check('场景摘要含场景名', summary.historyTopics.includes('旧书店'))
 check('场景摘要含套路标签', summary.historyTopics.includes('记录矛盾') && summary.historyTopics.includes('身份误会'))
 check('真相摘要不含场景名', summary.tropeHistory[0].includes('旧书店') && !summary.tropeHistory[0].includes('｜旧书店｜'))
 check('真相摘要含案件类型和三项标签', summary.tropeHistory[0].includes('daily') && summary.tropeHistory[0].includes('日常空间') && summary.tropeHistory[0].includes('记录矛盾') && summary.tropeHistory[0].includes('身份误会'))
-check('摘要绝不泄露 worldTruth/secret', !JSON.stringify(summary).includes('SECRET-WORLD-TRUTH') && !JSON.stringify(summary).includes('SECRET-NPC'))
+check('摘要不泄露 worldTruth 全文 / NPC secret', !JSON.stringify(summary).includes('SECRET-WORLD-TRUTH') && !JSON.stringify(summary).includes('SECRET-NPC'))
+check('真相摘要带一句手法摘要', summary.tropeHistory[0].includes('手法：手法摘要-X') && !summary.historyTopics.includes('手法摘要-X'))
 check('按配置只取最近 8 局', buildArchiveHistory([...cases, ...cases, ...cases], 8).tropeHistory.length === 8)
 check('0 表示全部已归档案件', buildArchiveHistory([...cases, ...cases, ...cases], 0).tropeHistory.length === 9)
 check('不填 limit 默认全部', buildArchiveHistory([...cases, ...cases, ...cases]).tropeHistory.length === 9)

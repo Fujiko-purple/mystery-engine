@@ -1,7 +1,11 @@
 import type { CaseType } from '../domain/blueprint'
 import type { CaseInstance } from '../domain/checkpoint'
 
-/** 紧凑的历史案件摘要；只含公开字段和套路标签，绝不含 worldTruth/secret。 */
+/**
+ * 紧凑的历史案件摘要：公开字段 + 三个套路标签；
+ * 真相阶段额外带一句 `worldTruth.coreMechanism` 的手法摘要（只进 prompt 与核验面板，不写导出）。
+ * 任何 NPC secret / worldTruth 全文都不会进入摘要。
+ */
 export interface ArchiveHistorySummary {
   /** 给场景生成用的避重摘要；每行一个案件。 */
   historyTopics: string
@@ -27,8 +31,8 @@ function compact(value: unknown): string {
 }
 
 /** 与注入 prompt 完全一致的案件行；UI 用它展示「真正发给模型的是什么」。 */
-export function historyLineFor(caseInstance: CaseInstance, includeScene: boolean): string {
-  return caseLine(caseInstance, includeScene)
+export function historyLineFor(caseInstance: CaseInstance, includeScene: boolean, includeMechanismNote = false): string {
+  return caseLine(caseInstance, includeScene, includeMechanismNote)
 }
 
 /** 该案任意已结束分支的结局标题（总档案 / 历史避重展示用），没有返回空串。 */
@@ -40,7 +44,7 @@ export function endingTitleOfCase(caseInstance: CaseInstance): string {
   return last?.gameState.ending?.title ?? ''
 }
 
-function caseLine(caseInstance: CaseInstance, includeScene: boolean): string {
+function caseLine(caseInstance: CaseInstance, includeScene: boolean, includeMechanismNote = false): string {
   const blueprint = caseInstance.blueprint
   const setting = compact(blueprint.tropeFingerprint?.settingTag) || '?'
   const mechanism = compact(blueprint.tropeFingerprint?.mechanismTag) || '?'
@@ -53,6 +57,12 @@ function caseLine(caseInstance: CaseInstance, includeScene: boolean): string {
     mechanism,
     twist,
   ].filter((part) => part.length > 0)
+  // 真相阶段需要「上一局到底怎么做的」才能实质避重：附一句核心手法摘要。
+  // 只进 prompt 与只读核验，不写档案导出、不给场景阶段。
+  if (includeMechanismNote) {
+    const method = compact(blueprint.worldTruth?.coreMechanism).slice(0, 90)
+    if (method) parts.push('手法：' + method)
+  }
   return parts.join('｜')
 }
 
@@ -70,6 +80,6 @@ export function buildArchiveHistory(
   if (recent.length === 0) return { historyTopics: '', tropeHistory: [] }
   return {
     historyTopics: recent.map((item) => caseLine(item, true)).join('\n'),
-    tropeHistory: recent.map((item) => caseLine(item, false)),
+    tropeHistory: recent.map((item) => caseLine(item, false, true)),
   }
 }

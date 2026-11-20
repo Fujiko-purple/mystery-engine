@@ -505,10 +505,11 @@ export function StartBriefingModal({
                         <div><span className="text-slate-600">设定：</span>{item.blueprint.tropeFingerprint?.settingTag || '—'}</div>
                         <div><span className="text-slate-600">机制：</span>{item.blueprint.tropeFingerprint?.mechanismTag || '—'}</div>
                         <div><span className="text-slate-600">反转：</span>{item.blueprint.tropeFingerprint?.twistTag || '—'}</div>
+                        <div><span className="text-slate-600">手法：</span>{item.blueprint.worldTruth?.coreMechanism || '—'}</div>
                         <div className="pt-1 text-slate-600">场景阶段收到（historyTopics）：</div>
                         <pre className="whitespace-pre-wrap break-all rounded bg-slate-950/80 p-2 text-[10px] leading-4 text-slate-300">{historyLineFor(item, true)}</pre>
                         <div className="pt-1 text-slate-600">真相阶段收到（tropeHistory）：</div>
-                        <pre className="whitespace-pre-wrap break-all rounded bg-slate-950/80 p-2 text-[10px] leading-4 text-slate-300">{historyLineFor(item, false)}</pre>
+                        <pre className="whitespace-pre-wrap break-all rounded bg-slate-950/80 p-2 text-[10px] leading-4 text-slate-300">{historyLineFor(item, false, true)}</pre>
                       </div>
                     </details>
                   ))}
