@@ -18,8 +18,8 @@ import { getStageToolDefs, getStageTools, STAGE_TOOL_WHITELIST, TOOL_DEFS } from
 import { FORMAT_CONTRACT_LIST } from '../engine/format-contracts'
 import { stepLabel } from './step-display'
 import { STAGE_META } from '../domain/stage-meta'
-import { formatDateTime } from './format'
 import { downloadText } from './download'
+import { CaseSummary } from './CaseSummary'
 import { buildTimelineRows } from './timeline-rows'
 
 function PanelHeader({ title, desc, icon }: { title: string; desc?: string; icon: IconName }) {
@@ -390,15 +390,15 @@ export function SettingsArchive({ onClose }: { onClose?: () => void }) {
             const active = item.caseInstanceId === session.caseInstanceId
             return (
               <li key={item.caseInstanceId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-sm text-slate-200">
-                    <span className="truncate">{item.caseName || '未命名案件'}</span>
-                    {active && <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[9px] text-violet-200">当前</span>}
-                  </div>
-                  <div className="mt-0.5 text-[10px] text-slate-500">
-                    {item.caseType} · {formatDateTime(item.createdAt)} · {branches} 分支 · {item.caseInstanceId.slice(0, 18)}
-                  </div>
-                </div>
+                <CaseSummary
+                  caseName={item.caseName}
+                  caseType={item.caseType}
+                  createdAt={item.createdAt}
+                  branchCount={branches}
+                  active={active}
+                  caseId={item.caseInstanceId}
+                  showCaseId
+                />
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"

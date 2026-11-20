@@ -6,8 +6,8 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { branchDisplayLabel, branchStatusLabel, shortBranchId } from './branch-display'
 import { stepLabel } from './step-display'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
-import { formatDateTime } from './format'
 import { downloadText } from './download'
+import { CaseSummary } from './CaseSummary'
 
 
 export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: boolean; onClose: () => void; onTimeline?: () => void; onReview?: (caseId: string, branchId: string) => void }) {
@@ -97,10 +97,13 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                   title={expanded ? '收起分支' : '展开分支'}
                   className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg px-1 py-0.5 text-left transition hover:bg-slate-900/50"
                 >
-                  <div className="min-w-0">
-                    <div className="text-sm text-slate-200">{item.caseName}</div>
-                    <div className="mt-0.5 text-[10px] text-slate-500">{item.caseType} · {formatDateTime(item.createdAt)} · {branches.length} 条分支</div>
-                  </div>
+                  <CaseSummary
+                    caseName={item.caseName}
+                    caseType={item.caseType}
+                    createdAt={item.createdAt}
+                    branchCount={branches.length}
+                    active={item.caseInstanceId === session.caseInstanceId}
+                  />
                   <span className="shrink-0 text-[10px] text-slate-500">{expanded ? '▴ 收起' : '▾ 查看分支'}</span>
                 </button>
                 {expanded && (
