@@ -282,52 +282,83 @@ export function EndingModal({ open, onClose, onTimeline, onReview }: { open: boo
   const failed = ending.outcome !== 'win'
   const epilogueMissing = !ending.epilogueText.trim()
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl sm:p-8">
-        <div className="mb-2 flex justify-end"><button type="button" disabled={busy} onClick={onClose} className="rounded px-2 py-1 text-slate-500 hover:text-slate-300 disabled:cursor-not-allowed disabled:opacity-40"><Icon name="x" size={14} className="mr-1 inline-block" />关闭</button></div>
-        <div className={cx('mb-3 text-center', meta.color)}><Icon name={meta.icon} size={50} strokeWidth={1.4} /></div>
-        <h2 className={cx('text-center text-2xl font-bold', meta.color)}>{ending.title}</h2>
-        <p className="mt-1 text-center text-sm text-slate-500">{meta.desc}</p>
-        <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4 text-sm leading-7 text-slate-300">
-          {busy
-            ? <CardBusy label="正在写后日谈…" hint="完成后会自动更新这张结局卡" />
-            : ending.epilogueText
-              ? renderAiText(ending.epilogueText)
-              : <p className="text-slate-500">后日谈尚未生成。你可以重新生成后日谈，或明确选择使用结局摘要。</p>}
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(0,0,0,0.62)] px-4 py-8 backdrop-blur-[2px]">
+      <div className="surface-side w-full max-w-[760px] rounded-xl border border-[var(--line)] shadow-2xl">
+        <header className="flex items-start justify-between gap-4 px-7 pb-2 pt-6">
+          <div className="min-w-0">
+            <p className="text-[10.5px] tracking-[0.2em] text-[var(--text-3)]">结局</p>
+            <h2 className={cx('mt-2 flex items-center gap-2.5 text-[26px] font-semibold leading-tight', meta.color)}>
+              <Icon name={meta.icon} size={24} strokeWidth={1.6} />
+              {ending.title}
+            </h2>
+            <p className="mt-1.5 text-[12.5px] text-[var(--text-2)]">{meta.desc}</p>
+          </div>
+          <button type="button" disabled={busy} onClick={onClose} className="mt-1 shrink-0 rounded-md px-2 py-1 text-[11.5px] text-[var(--text-3)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)] disabled:opacity-40">
+            关闭
+          </button>
+        </header>
+
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-7 py-3 text-[12px] text-[var(--text-3)]">
+          <span><b className="mr-1 text-[15px] font-semibold tabular-nums text-[var(--text)]">{view.turnCount}</b>回合</span>
+          <span><b className="mr-1 text-[15px] font-semibold tabular-nums text-[var(--text)]">{view.discoveredEvidence.length}</b>证据</span>
+          <span><b className="mr-1 text-[15px] font-semibold tabular-nums text-[var(--text)]">{ending.missedEvidenceCount}</b>漏掉</span>
+          <span className="ml-auto text-[11px]">{view.caseName || ''}</span>
         </div>
-        {!busy && epilogueMissing && (
-          <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
-            <p className="font-medium">后日谈生成失败</p>
-            <p className="mt-1 text-xs leading-6 text-amber-200/80">结局已经保留。你可以重新生成后日谈，或直接使用结局摘要结束。</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={() => { void regenerateEpilogue() }} className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-3 py-2 text-xs font-semibold text-amber-100 transition hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-50">
-                {busy ? '正在重新生成…' : '重新生成后日谈'}
-              </button>
-              <button type="button" disabled={busy} onClick={acceptEndingSummary} className="rounded-lg border border-slate-600 px-3 py-2 text-xs text-slate-300 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-50">
-                使用结局摘要
-              </button>
+
+        <div className="border-t border-[var(--line)] px-7 py-5">
+          {busy
+            ? <CardBusy label="正在写后日谈…" hint="完成后会自动更新这一页" />
+            : ending.epilogueText
+              ? <div className="prose prose-indent max-h-[46vh] overflow-y-auto pr-1 text-[var(--text)]">{renderAiText(ending.epilogueText)}</div>
+              : <p className="text-[12.5px] leading-6 text-[var(--text-3)]">后日谈尚未生成。你可以重新生成后日谈，或明确选择使用结局摘要。</p>}
+          {!busy && epilogueMissing && (
+            <div className="mt-4 border-t border-[var(--line)] pt-4">
+              <p className="text-[12px] font-medium text-[var(--warm)]">后日谈生成失败</p>
+              <p className="mt-1 text-[11px] leading-5 text-[var(--text-3)]">结局已经保留。可以重新生成后日谈，或直接使用结局摘要结束。</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" disabled={busy} onClick={() => { void regenerateEpilogue() }} className="rounded-md border border-[var(--warm)] px-3 py-1.5 text-[11.5px] text-[var(--warm)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">
+                  {busy ? '正在重新生成…' : '重新生成后日谈'}
+                </button>
+                <button type="button" disabled={busy} onClick={acceptEndingSummary} className="rounded-md border border-[var(--line-strong)] px-3 py-1.5 text-[11.5px] text-[var(--text-2)] transition hover:text-[var(--text)] disabled:opacity-50">
+                  使用结局摘要
+                </button>
+              </div>
             </div>
+          )}
+        </div>
+
+        {failed && !ending.truthRevealedToPlayer && (
+          <div className="border-t border-[var(--line)] px-7 py-4">
+            <button type="button" disabled={busy} onClick={reveal} className="rounded-md border border-[var(--warm)] px-3 py-1.5 text-[11.5px] text-[var(--warm)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50">
+              揭晓完整真相档案
+            </button>
           </div>
         )}
-        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-          <Stat label="回合" value={view.turnCount} />
-          <Stat label="证据" value={view.discoveredEvidence.length} />
-          <Stat label="漏掉" value={ending.missedEvidenceCount} />
-        </div>
-        {failed && !ending.truthRevealedToPlayer && <button type="button" disabled={busy} onClick={reveal} className="mt-5 w-full rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20">揭晓完整真相档案</button>}
-        {truth && <div className="mt-4 rounded-xl border border-amber-500/25 bg-amber-500/5 p-4"><div className="text-[10px] font-semibold tracking-[0.18em] text-amber-300">完整真相</div><p className="mt-2 text-sm leading-7 text-slate-300">{truth.worldTruth.summary}</p><p className="mt-1 text-xs leading-6 text-slate-500">机制：{truth.worldTruth.coreMechanism}</p><p className="mt-1 text-xs leading-6 text-slate-500">成因：{truth.worldTruth.motiveOrRootCause}</p></div>}
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button type="button" disabled={busy} onClick={() => { init(); onClose() }} className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"><Icon name="refresh" size={14} className="mr-1 inline-block" />新游戏</button>
-          {onReview && <button type="button" disabled={busy} onClick={() => { onClose(); onReview() }} className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-300 hover:border-slate-500 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-50"><Icon name="book" size={14} className="mr-1 inline-block" />查看完整记录</button>}
-          <button type="button" disabled={busy} onClick={() => { onClose(); onTimeline() }} className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-300 hover:border-slate-500 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-50"><Icon name="network" size={14} className="mr-1 inline-block" />从关键回合分支</button>
-        </div>
+        {truth && (
+          <div className="border-t border-[var(--line)] px-7 py-4">
+            <div className="text-[10.5px] tracking-[0.16em] text-[var(--text-3)]">完整真相</div>
+            <p className="mt-2 text-[13px] leading-7 text-[var(--text-2)]">{truth.worldTruth.summary}</p>
+            <p className="mt-1.5 text-[11.5px] leading-6 text-[var(--text-3)]">机制：{truth.worldTruth.coreMechanism}</p>
+            <p className="mt-1 text-[11.5px] leading-6 text-[var(--text-3)]">成因：{truth.worldTruth.motiveOrRootCause}</p>
+          </div>
+        )}
+
+        <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--line)] px-7 py-4">
+          <button type="button" disabled={busy} onClick={() => { onClose(); onTimeline() }} className="rounded-md border border-[var(--line)] px-3.5 py-2 text-[12px] text-[var(--text-2)] transition hover:border-[var(--line-strong)] hover:text-[var(--text)] disabled:opacity-50">
+            从关键回合分支
+          </button>
+          {onReview && (
+            <button type="button" disabled={busy} onClick={() => { onClose(); onReview() }} className="rounded-md border border-[var(--line)] px-3.5 py-2 text-[12px] text-[var(--text-2)] transition hover:border-[var(--line-strong)] hover:text-[var(--text)] disabled:opacity-50">
+              查看完整记录
+            </button>
+          )}
+          <button type="button" disabled={busy} onClick={() => { init(); onClose() }} className="rounded-md bg-[var(--accent)] px-4 py-2 text-[12px] font-semibold text-white transition hover:brightness-110 disabled:opacity-50">
+            新游戏
+          </button>
+        </footer>
       </div>
     </div>
   )
-}
-
-function Stat({ label, value }: { label: string; value: number }) {
-  return <div className="rounded-lg border border-slate-800 bg-slate-950/40 py-2"><div className="text-lg font-bold text-slate-200">{value}</div><div className="text-[10px] text-slate-500">{label}</div></div>
 }
 
 export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => void }) {

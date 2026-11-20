@@ -409,4 +409,5 @@ export function startCustomCase(session: GameSession, premise: string): GameStat
 6. 字号缩放开始作用于阅读正文与行动文本（`.prose` / `.next-action` 用 `calc(px * var(--font-scale))`）；设置页、dock 等外壳文字保持固定，避免布局抖动。
 7. 输入区四个入口（推理 / 揭晓真相 / 时间线 / 复盘）统一成同一套中性按钮，不再用暖色区分；去掉「数字键 1–4 选择行动」提示（行动列表里已有）。
 9. 右侧 dock 独立成一整列（和窗口等高，直到底部），输入区只占左列——之前 dock 在输入区上方结束，底部留出一条空带；`ProcessPanel` 内嵌时去掉自身底色，改为透明继承 dock 表面。
+10. 结算页（结局）重构：从「弹窗里再套一张卡」改成一份结算文档——左侧结局标题/判定/统计，中间后日谈用正文衬线排版，下面是完整真相与三个出口；所有底色用 `surface-side`，与外壳同一套 token。
 8. 面板底色统一成三个共享类：`.surface-base`（正文/主区）、`.surface-side`（侧栏/设置/档案）、`.surface-card`（需要一层卡的场景），都按 `--bg-alpha` 透出壁纸；右侧 dock 去掉写死的 86%，也不再叠在 main 的第二层底色上（之前两层叠加导致只有约 3% 壁纸可见，看起来像实心）。
