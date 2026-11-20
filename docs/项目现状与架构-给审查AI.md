@@ -637,7 +637,7 @@ content/constraint-packs/
 - npm run typecheck:all：通过。
 - npm test：22 个测试脚本全部通过 / 0 失败（domain、分支树、reducer、Prompt、流式、Journal、checkpoint、controller、格式修复、集成、约束包等）。
 - 2026-11-20 本轮重构后：typecheck:all / npm test（22 脚本）/ build 通过；浏览器 live 与真实模型 E2E 本轮未复跑。
-- npm run build：通过；主包约 249 KB，懒加载 chunk 均在 80 KB 以下，无超大 chunk 警告。
+- npm run build：通过（2026-11-21 实测）。首屏是两块压缩前 271.5 KB + 308.1 KB 的 chunk（gzip 81.8 KB + 100.3 KB）：后者文件名来自共享入口 `branch-display`，实际装的是 React 运行时，不是页面代码；其余懒加载 chunk 均在 100 KB 以下。文件名会随构建变化，判断体积看这两块即可。
 
 ### 11.2 真实模型 E2E
 
