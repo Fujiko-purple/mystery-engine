@@ -24,6 +24,7 @@ import { downloadText } from './download'
 import { CaseSummary } from './CaseSummary'
 import { buildTimelineRows } from './timeline-rows'
 import { StoryReviewModal } from './StoryReviewModal'
+import { CaseBlueprintPanel } from './CaseBlueprintPanel'
 import { listFinishedCases } from '../runtime/history'
 import type { CaseInstance } from '../domain/checkpoint'
 
@@ -1584,6 +1585,7 @@ export function SettingsFinishedArchive() {
   const casesRevision = useGameStore((s) => s.casesRevision)
   const [openId, setOpenId] = useState<string | null>(null)
   const [selected, setSelected] = useState<{ caseId: string; branchId: string } | null>(null)
+  const [mode, setMode] = useState<'review' | 'truth'>('review')
 
   const rows = useMemo(() => {
     void casesRevision
@@ -1640,7 +1642,7 @@ export function SettingsFinishedArchive() {
                     <button
                       key={branch.branchId}
                       type="button"
-                      onClick={() => setSelected({ caseId: item.caseInstanceId, branchId: branch.branchId })}
+                      onClick={() => { setSelected({ caseId: item.caseInstanceId, branchId: branch.branchId }); setMode('review') }}
                       className={cx(
                         'mb-0.5 flex w-full items-center gap-2 rounded-md py-1.5 pl-7 pr-2 text-left text-[11.5px] transition',
                         active ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-2)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
@@ -1655,20 +1657,45 @@ export function SettingsFinishedArchive() {
             )
           })}
         </div>
-        <div className="min-w-0 flex-1 pl-3">
-          {selected ? (
-            <StoryReviewModal
-              embedded
-              open
-              caseId={selected.caseId}
-              branchId={selected.branchId}
-              onClose={() => setSelected(null)}
-            />
-          ) : (
-            <div className="flex h-full items-center justify-center px-6 text-center text-[12px] leading-6 text-[var(--text-3)]">
-              左边选一个已结束的分支，这里会显示它的完整回顾。
-            </div>
-          )}
+        <div className="flex min-w-0 flex-1 flex-col pl-3">
+          <div className="mb-2 flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setMode('review')}
+              className={cx('h-[26px] rounded-md px-2 text-[11.5px] transition', mode === 'review' ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]')}
+            >
+              案件回顾
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('truth')}
+              className={cx('h-[26px] rounded-md px-2 text-[11.5px] transition', mode === 'truth' ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]')}
+            >
+              预生成真相
+            </button>
+            <span className="ml-2 text-[10.5px] text-[var(--text-3)]">蓝图是 truth_generate 落盘的那一份，未再加工</span>
+          </div>
+          <div className="min-h-0 flex-1">
+            {mode === 'truth' ? (
+              (selected?.caseId || openId || rows[0]?.case.caseInstanceId) ? (
+                <CaseBlueprintPanel caseId={(selected?.caseId || openId || rows[0]?.case.caseInstanceId) as string} />
+              ) : (
+                <div className="flex h-full items-center justify-center px-6 text-center text-[12px] leading-6 text-[var(--text-3)]">左边选一个案件，这里会显示它的预生成真相。</div>
+              )
+            ) : selected ? (
+              <StoryReviewModal
+                embedded
+                open
+                caseId={selected.caseId}
+                branchId={selected.branchId}
+                onClose={() => setSelected(null)}
+              />
+            ) : (
+              <div className="flex h-full items-center justify-center px-6 text-center text-[12px] leading-6 text-[var(--text-3)]">
+                左边选一个已结束的分支，这里会显示它的完整回顾。
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
