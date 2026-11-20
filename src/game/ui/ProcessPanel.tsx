@@ -229,7 +229,7 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
   }
 
   const body = (
-      <aside data-process-panel className={cx('flex h-full w-full min-h-0 flex-col bg-[var(--bg-side)]', embedded ? '' : 'max-w-[480px] border-l border-slate-700/80 shadow-2xl')} onClick={embedded ? undefined : (event) => event.stopPropagation()}>
+      <aside data-process-panel className={cx('flex h-full w-full min-h-0 flex-col', embedded ? 'bg-transparent' : 'max-w-[480px] border-l border-slate-700/80 bg-[var(--bg-side)] shadow-2xl')} onClick={embedded ? undefined : (event) => event.stopPropagation()}>
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-800 px-4 py-3">
           <div className="min-w-0">
             <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100"><Icon name="scroll" size={16} className="text-violet-300" />推理过程</h2>

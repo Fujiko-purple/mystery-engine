@@ -664,58 +664,59 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   // 生成可能发生在别的分支上：那种情况下故事流不该显示加载块。
   const busyHere = busy && (!busyBranchId || busyBranchId === session.branchId)
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-0 flex-1">
+    <div className="flex h-full min-h-0">
+      {/* 左列：故事流 + 输入区；右侧 dock 独立成一列，和窗口一样高 */}
+      <div className="flex min-w-0 flex-1 flex-col">
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex w-full min-h-0 flex-col overflow-hidden"><Story view={view} busy={busyHere} streamText={streamText} /></div>
         </main>
-        {dock && (
-          <aside
-            data-dock={dock}
-            style={{ width: 'min(' + dockWidth + 'px, 92vw)' }}
-            className={cx(
-              'relative flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-[var(--line)]',
-              'max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:shadow-2xl',
-            )}
-          >
-            <div
-              onPointerDown={(event) => {
-                event.preventDefault()
-                const startX = event.clientX
-                const startWidth = dockWidth
-                const move = (moveEvent: PointerEvent) => setDockWidth(startWidth + (startX - moveEvent.clientX))
-                const up = () => {
-                  window.removeEventListener('pointermove', move)
-                  window.removeEventListener('pointerup', up)
-                }
-                window.addEventListener('pointermove', move)
-                window.addEventListener('pointerup', up)
-              }}
-              title="拖动调整面板宽度"
-              className="absolute inset-y-0 left-0 z-10 w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40"
-            />
-            <div className="flex h-[38px] shrink-0 items-center gap-1 border-b border-[var(--line)] px-2">
-              <DockTab active={dock === 'case'} onClick={() => setDock('case')} label="卷宗" />
-              <DockTab active={dock === 'scene'} onClick={() => setDock('scene')} label="现场" />
-              <DockTab active={dock === 'proc'} onClick={() => setDock('proc')} label="过程" />
-              <span className="flex-1" />
-              <button type="button" onClick={() => setDock(null)} title="收起面板" className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-3)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
-                <Icon name="x" size={13} />
-              </button>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              {dock === 'case' && <Notebook view={view} />}
-              {dock === 'scene' && <ScenePanel view={view} fillDraft={fillDraft} />}
-              {dock === 'proc' && (
-                <Suspense fallback={null}>
-                  <ProcessPanel open embedded onClose={() => setDock(null)} />
-                </Suspense>
-              )}
-            </div>
-          </aside>
-        )}
+        <Dock onReasoning={onReasoning} onVerdict={onVerdict} onTimeline={onTimeline} onEnding={onEnding} onLog={onLog} />
       </div>
-      <Dock onReasoning={onReasoning} onVerdict={onVerdict} onTimeline={onTimeline} onEnding={onEnding} onLog={onLog} />
+      {dock && (
+        <aside
+          data-dock={dock}
+          style={{ width: 'min(' + dockWidth + 'px, 92vw)' }}
+          className={cx(
+            'relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden border-l border-[var(--line)]',
+            'max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:shadow-2xl',
+          )}
+        >
+          <div
+            onPointerDown={(event) => {
+              event.preventDefault()
+              const startX = event.clientX
+              const startWidth = dockWidth
+              const move = (moveEvent: PointerEvent) => setDockWidth(startWidth + (startX - moveEvent.clientX))
+              const up = () => {
+                window.removeEventListener('pointermove', move)
+                window.removeEventListener('pointerup', up)
+              }
+              window.addEventListener('pointermove', move)
+              window.addEventListener('pointerup', up)
+            }}
+            title="拖动调整面板宽度"
+            className="absolute inset-y-0 left-0 z-10 w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40"
+          />
+          <div className="flex h-[38px] shrink-0 items-center gap-1 border-b border-[var(--line)] px-2">
+            <DockTab active={dock === 'case'} onClick={() => setDock('case')} label="卷宗" />
+            <DockTab active={dock === 'scene'} onClick={() => setDock('scene')} label="现场" />
+            <DockTab active={dock === 'proc'} onClick={() => setDock('proc')} label="过程" />
+            <span className="flex-1" />
+            <button type="button" onClick={() => setDock(null)} title="收起面板" className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-3)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+              <Icon name="x" size={13} />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {dock === 'case' && <Notebook view={view} />}
+            {dock === 'scene' && <ScenePanel view={view} fillDraft={fillDraft} />}
+            {dock === 'proc' && (
+              <Suspense fallback={null}>
+                <ProcessPanel open embedded onClose={() => setDock(null)} />
+              </Suspense>
+            )}
+          </div>
+        </aside>
+      )}
     </div>
   )
 }
