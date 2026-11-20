@@ -8,6 +8,7 @@
 
 import type { JournalCall } from '../governance/journal'
 import { TOOL_DEFS } from '../engine/tool-defs'
+import { JOURNAL_MAX_TEXT } from '../runtime/journal-store'
 
 export interface CallCharStats {
   request: number
@@ -70,7 +71,8 @@ export function callCharsLabel(call: JournalCall): string {
 /** 记录被落盘截断时给详情面板用的说明；没截断返回 undefined。 */
 export function truncatedNotice(call: JournalCall): string | undefined {
   if (!callCharStats(call).truncated) return undefined
+  const cap = JOURNAL_MAX_TEXT
   return call.charStats
-    ? '这条记录落盘时把超长内容截到了 6000 字：上面的字数是调用当时的真实值，展开的原文不完整。'
-    : '这条记录来自旧版本（当时没存真实字数），落盘时把超长内容截到了 6000 字：显示的字数偏小，展开的原文也不完整。'
+    ? '这条记录落盘时把超长内容截到了 ' + cap + ' 字：上面的字数是调用当时的真实值，展开的原文不完整。'
+    : '这条记录来自更早的版本（当时上限 6000 字、也不存真实字数）：显示的字数偏小，展开的原文也不完整。'
 }

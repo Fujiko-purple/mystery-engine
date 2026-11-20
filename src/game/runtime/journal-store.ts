@@ -23,7 +23,15 @@ export const JOURNAL_MAX_RUNS = 8
 const MAX_CALLS = 160
 const MAX_TURNS = 100
 const MAX_EVENTS = 100
-const MAX_TEXT = 6000
+/**
+ * 单条消息的落盘上限：只用来挡住异常超长内容，正常请求要完整保存。
+ *
+ * 早期这里是 6000——正好把每个调用里 1.2 万字的 system 提示词截掉一半，
+ * 而 system 恰恰是复盘时最想看的东西。实测一局完整记录约 0.6–1.8 MB（8 局上限约 10–14 MB），
+ * IndexedDB 完全放得下，没有为了省空间牺牲完整性的必要。
+ */
+export const JOURNAL_MAX_TEXT = 40000
+const MAX_TEXT = JOURNAL_MAX_TEXT
 
 export interface JournalBundle {
   calls: JournalCall[]

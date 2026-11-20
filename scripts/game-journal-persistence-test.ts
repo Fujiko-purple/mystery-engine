@@ -5,6 +5,7 @@ import {
   journalKey,
   JOURNAL_STORAGE_KEY,
   JOURNAL_MAX_RUNS,
+  JOURNAL_MAX_TEXT,
   type JournalBundle,
   type JournalStorage,
 } from '../src/game/runtime/journal-store'
@@ -55,8 +56,8 @@ console.log('\n── 1. 保存 / 读取 ──')
   check('turnId 保留', loaded?.turns[0]?.turnId === 'run:turn:1')
   check('stateBefore 被剥离', loaded?.turns[0]?.stateBefore === null)
   check('stateAfter 被剥离', loaded?.turns[0]?.stateAfter === null)
-  check('request 长文本被截断', (loaded?.calls[0]?.request?.messages[0]?.content ?? '').length <= 6100)
-  check('response 长文本被截断', (loaded?.calls[0]?.response?.content?.length ?? 0) <= 6100)
+  check('1 万字 request 完整保留', (loaded?.calls[0]?.request?.messages[0]?.content ?? '').length === '系统'.repeat(5000).length)
+  check('1 万字 response 完整保留', (loaded?.calls[0]?.response?.content?.length ?? 0) === '正文'.repeat(5000).length)
 }
 {
   const storage = fakeStorage()
@@ -102,7 +103,7 @@ console.log('\n── 3. 损坏隔离 / 清理 ──')
   check('空 run 保存 false', saveGameJournal(bundle(), 'case-1', '', { storage }) === false)
 }
 
-console.log('\n── 3b. 字数统计不受落盘截断影响 ──')
+console.log('\n── 3b. 完整保存 + 字数统计不受落盘影响 ──')
 {
   const storage = fakeStorage()
   const big = bundle('字')
@@ -113,11 +114,23 @@ console.log('\n── 3b. 字数统计不受落盘截断影响 ──')
   const loaded = loadGameJournal('case-1', 'run-1', { storage })!
   const call = loaded.calls[0]
   check('落盘仍保存 charStats', call.charStats?.request === systemChars + 1)
-  check('落盘确实截断了正文', String(call.request?.messages?.[0].content ?? '').length < systemChars)
-  const stats = callCharStats(call)
-  check('统计优先用存下来的真实字数', stats.request === systemChars + 1)
-  check('统计能识别出记录被截断', stats.truncated === true)
+  check('1 万字的 system 完整保留，不再被 6000 截断', String(call.request?.messages?.[0].content ?? '').length === systemChars)
+  check('没被截断时不打截断标记', callCharStats(call).truncated === false)
+  check('统计用存下来的真实字数', callCharStats(call).request === systemChars + 1)
   check('没存字数的旧记录仍能现算', callCharStats({ ...call, charStats: undefined }).request > 0)
+}
+{
+  // 只有异常超长（4 万字以上）才走兜底截断
+  const storage = fakeStorage()
+  const huge = bundle('字')
+  huge.calls[0].request = { messages: [{ role: 'system', content: 'S'.repeat(50000) }] }
+  huge.calls[0].response = { content: null, reasoning: null, toolCalls: [] }
+  huge.calls[0].charStats = { request: 50000, tools: 0, response: 0 }
+  saveGameJournal(huge, 'case-1', 'run-1', { storage })
+  const call = loadGameJournal('case-1', 'run-1', { storage })!.calls[0]
+  check('超长消息按 40000 字兜底截断', String(call.request?.messages?.[0].content ?? '').length === JOURNAL_MAX_TEXT + '…[truncated]'.length)
+  check('极长记录的字数仍是真实值', callCharStats(call).request === 50000)
+  check('极长记录标注为截断', callCharStats(call).truncated === true)
 }
 
 console.log('\n── 4. 序列化稳定性 ──')
