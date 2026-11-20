@@ -1667,17 +1667,15 @@ export function SettingsFinishedArchive() {
                         <span className="min-w-0 flex-1 truncate">{branch.title}</span>
                         <span className="shrink-0 text-[10px] text-[var(--text-3)]">{branch.endingTitle || branchStatusLabel(branch.status)}</span>
                       </button>
-                      {branches.length > 1 && (
-                        <button
-                          type="button"
-                          title="删除这个结局分支"
-                          aria-label="删除分支"
-                          onClick={() => setPendingBranch({ caseId: item.caseInstanceId, branchId: branch.branchId, title: branch.title, last: branches.length <= 1 })}
-                          className="shrink-0 rounded-md p-1 text-[var(--text-3)] opacity-0 transition hover:text-red-300 group-hover/branch:opacity-100"
-                        >
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-3 w-3"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        title={branches.length <= 1 ? '这是该案最后一个分支，删除会连同案件文件一起删' : '删除这个结局分支'}
+                        aria-label="删除分支"
+                        onClick={() => setPendingBranch({ caseId: item.caseInstanceId, branchId: branch.branchId, title: branch.title, last: branches.length <= 1 })}
+                        className="shrink-0 rounded-md p-1 text-[var(--text-3)] opacity-40 transition hover:text-red-300 group-hover/branch:opacity-100"
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="h-3 w-3"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
+                      </button>
                     </div>
                   )
                 })}
@@ -1749,17 +1747,28 @@ export function SettingsFinishedArchive() {
       />
       <ConfirmDialog
         open={!!pendingBranch}
-        title="删除这个结局分支？"
-        message={pendingBranch ? '「' + pendingBranch.title + '」及其子分支会从案件里移除；案件与其他分支保留，不可撤销。' : ''}
-        confirmLabel="删除分支"
+        title={pendingBranch?.last ? '删除案件文件？' : '删除这个结局分支？'}
+        message={pendingBranch
+          ? (pendingBranch.last
+            ? '「' + pendingBranch.title + '」是该案最后一个分支，删除它会连同整个案件文件、正文与记录一起删除，不可撤销。'
+            : '「' + pendingBranch.title + '」及其子分支会从案件里移除；案件与其他分支保留，不可撤销。')
+          : ''}
+        confirmLabel={pendingBranch?.last ? '删除整个案件' : '删除分支'}
         tone="danger"
         onConfirm={() => {
           if (!pendingBranch) return
           try {
             const current = useGameStore.getState().session
-            current.store.deleteBranch(pendingBranch.caseId, pendingBranch.branchId, { cascade: true })
-            bumpCases()
-            if (current.caseInstanceId === pendingBranch.caseId) loadCase(pendingBranch.caseId)
+            if (pendingBranch.last) {
+              current.store.deleteCase(pendingBranch.caseId)
+              bumpCases()
+              if (current.caseInstanceId === pendingBranch.caseId) initGame()
+              setOpenId((value) => (value === pendingBranch.caseId ? null : value))
+            } else {
+              current.store.deleteBranch(pendingBranch.caseId, pendingBranch.branchId, { cascade: true })
+              bumpCases()
+              if (current.caseInstanceId === pendingBranch.caseId) loadCase(pendingBranch.caseId)
+            }
             setSelected((value) => (value?.branchId === pendingBranch.branchId ? null : value))
             setPendingBranch(null)
           } catch (error) {

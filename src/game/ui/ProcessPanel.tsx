@@ -154,7 +154,7 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
     if (entry.stage === 'branch') {
       return (
         <li key={entry.id} className="relative pl-9">
-          <span className="absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-violet-400/50 bg-slate-950 text-violet-300">
+          <span className="absolute left-1.5 top-0 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-violet-400/50 bg-slate-950 text-violet-300">
             <Icon name="network" size={13} />
           </span>
           <div className="rounded-xl border border-violet-500/25 bg-violet-500/5 px-3 py-2 text-[10px] leading-5 text-violet-200/90">
@@ -175,7 +175,7 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
           onClick={() => toggle(entry.id, isOpen)}
           aria-expanded={isOpen}
           title={isOpen ? '收起本轮' : '展开本轮'}
-          className={cx('absolute left-1.5 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', appearance.node)}
+          className={cx('absolute left-1.5 top-0 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', appearance.node)}
         >
           <Icon name={entryIcon} size={13} className={processTagIconClass(entry.tagMode)} />
         </button>
