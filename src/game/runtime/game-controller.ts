@@ -405,6 +405,7 @@ async function runStageValidation<T>(input: RunStageInput<T>): Promise<StageVali
   const request: FormatRepairRequest<T> = {
     stage: input.stage,
     label: contract?.validator ?? input.stage + ' 格式校验',
+    title: contract?.title ?? input.stage,
     tools: input.tools,
     messages: input.messages,
     systemPrompt: promptText('format-repair'),

@@ -3,7 +3,9 @@
  *
  * 职责边界：
  * - 只处理「格式错误」：JSON/工具调用缺失、字段缺失/类型错、枚举非法、候选数量不对、
- *   补丁结构不对、正文为空；
+ *   补丁结构不对、结构化字段里正文为空；
+ * - 不处理「模型什么都没返回」：空返回是生成失败（EmptyGenerationError），
+ *   修复模型没有可搬运的正文，让它「补齐」等于让它代写正文；
  * - 不处理语义错误（真相是否成立、NPC 是否全知、文风）——那仍归 truth-review / truth-revise；
  * - 修复调用由 runtime 注入（callRepair），本文件不 import runtime，方便纯 Node 测试。
  *
@@ -50,6 +52,25 @@ export function stageOutputOf(result: {
     content: String(result.content ?? ''),
     reasoning: result.reasoning ?? undefined,
     toolCalls: result.toolCalls.map((call) => ({ name: call.name, args: call.args })),
+  }
+}
+
+/**
+ * 没有任何可交付内容：正文为空，且没有工具调用。
+ *
+ * 只有思考、没有正文也没有工具调用时同样算空——叙事正文只能来自 content 或工具参数，
+ * 这类返回没有任何可搬运的素材，属于生成失败，不是格式错误。
+ */
+export function isEmptyStageOutput(output: StageOutput): boolean {
+  return String(output.content ?? '').trim().length === 0 && output.toolCalls.length === 0
+}
+
+/** 空返回统一错误码，供过程面板与失败提示复用。 */
+export function emptyOutputIssue(stage: string): FormatIssue {
+  return {
+    code: stage + '.empty_output',
+    message: '模型没有返回正文，也没有调用工具：这一阶段没有生成结果',
+    hint: '这是生成失败，不是格式错误；重新生成这一阶段，不要让修复模型代写正文',
   }
 }
 
@@ -111,6 +132,8 @@ export interface FormatRepairRequest<T> {
   stage: string
   /** 人话校验名，例如「修正蓝图结构校验」。 */
   label: string
+  /** 阶段人话标题，例如「行动回合」；空返回时用于失败提示。 */
+  title?: string
   /** 当前阶段允许的工具；无工具阶段为空。 */
   tools: GameToolDef[]
   /** 原阶段的 system/user 消息；修复调用不改写这些上下文。 */
@@ -180,6 +203,26 @@ export class FormatRepairNeededError<T = unknown> extends Error {
   }
 }
 
+/**
+ * 模型没有交付任何内容（正文为空且没有工具调用）。
+ *
+ * 这是生成失败，不是格式错误：格式修复只能搬运已有正文，输入为空时它只会替作者新写正文。
+ * 所以这里直接放弃修复，把「重新生成」的决定权交回玩家。
+ */
+export class EmptyGenerationError extends Error {
+  /** 原阶段 id，例如 turn。 */
+  readonly stage: string
+  /** 阶段人话标题，例如「行动回合」。 */
+  readonly title: string
+
+  constructor(input: { stage: string; title: string }) {
+    super(input.title + '：模型没有返回正文，也没有调用工具，这一阶段没有生成结果。这是生成失败，不是格式错误；请重新生成。')
+    this.name = 'EmptyGenerationError'
+    this.stage = input.stage
+    this.title = input.title
+  }
+}
+
 const REPAIR_IMPOSSIBLE = /(^|\n)\s*REPAIR_IMPOSSIBLE\b/i
 
 /** 修复模型明确表示无法在保持事实不变的前提下修复。 */
@@ -244,7 +287,10 @@ export function buildFormatRepairMessages(input: RepairMessageInput): PromptMess
   } else {
     lines.push('输出方式：只输出该阶段要求的纯文本或纯 JSON；不要输出解释、Markdown 或工具调用。')
   }
-  if (input.preserveFields.length > 0) {
+  if (isEmptyStageOutput(input.illegal)) {
+    lines.push('注意：上一条输出完全为空，没有正文，也没有工具调用；这里没有任何可以原样搬运的内容。')
+    lines.push('禁止新写正文、选项、台词、证据或事实：只输出单独一行 REPAIR_IMPOSSIBLE，并在下一行写明缺少什么。')
+  } else if (input.preserveFields.length > 0) {
     lines.push('必须原样保留：' + input.preserveFields.join('、') + '。不得改写这些字段指向的正文或事实。')
   }
   lines.push('校验错误：')
@@ -256,18 +302,22 @@ export function buildFormatRepairMessages(input: RepairMessageInput): PromptMess
   return messages
 }
 
-function report(req: FormatRepairRequest<unknown>, validation: FormatValidation<unknown>, suffix = ''): void {
+function reportRaw(req: FormatRepairRequest<unknown>, input: FormatValidationReport): void {
   try {
-    req.onValidation?.({
-      label: req.label + suffix,
-      ok: validation.ok,
-      errors: issueLines(validation.issues),
-      warnings: validation.warnings,
-      detail: validation.ok ? '通过' : issueSummary(validation.issues),
-    })
+    req.onValidation?.(input)
   } catch (error) {
     console.warn('[game] 格式校验回调失败：', error instanceof Error ? error.message : error)
   }
+}
+
+function report(req: FormatRepairRequest<unknown>, validation: FormatValidation<unknown>, suffix = ''): void {
+  reportRaw(req, {
+    label: req.label + suffix,
+    ok: validation.ok,
+    errors: issueLines(validation.issues),
+    warnings: validation.warnings,
+    detail: validation.ok ? '通过' : issueSummary(validation.issues),
+  })
 }
 
 interface RepairAttempt<T> {
@@ -281,6 +331,20 @@ async function repairOnce<T>(
   issues: readonly FormatIssue[],
   illegal: StageOutput,
 ): Promise<RepairAttempt<T>> {
+  // 兜底：空返回没有可搬运的内容。真调模型只会得到一篇新写的正文，直接判不可修复。
+  if (isEmptyStageOutput(illegal)) {
+    return {
+      output: illegal,
+      validation: {
+        ok: false,
+        issues: [{
+          code: 'repair.empty_input',
+          message: '没有可修复的内容：上一次调用没有返回正文或工具调用。格式修复不能替模型写正文',
+          hint: '重新生成这一阶段，或更换模型后重试',
+        }],
+      },
+    }
+  }
   const messages = buildFormatRepairMessages({
     messages: req.messages,
     systemPrompt: req.systemPrompt,
@@ -342,6 +406,17 @@ function neededError<T>(
 export async function runWithFormatRepair<T>(req: FormatRepairRequest<T>): Promise<FormatRepairRun<T>> {
   if (req.signal?.aborted) throw new Error('已取消')
   const primaryOutput = await req.primary()
+  // 空返回不进格式修复：修复模型没有可搬运的正文，只会替叙事模型新写一回合。
+  if (isEmptyStageOutput(primaryOutput)) {
+    const issue = emptyOutputIssue(req.stage)
+    reportRaw(req, {
+      label: '生成结果检查',
+      ok: false,
+      errors: issueLines([issue]),
+      detail: '模型没有返回正文或工具调用；按生成失败处理，不进入格式修复',
+    })
+    throw new EmptyGenerationError({ stage: req.stage, title: req.title ?? req.label })
+  }
   const primary = req.validate(primaryOutput)
   report(req, primary)
   if (primary.ok && primary.value !== undefined) {

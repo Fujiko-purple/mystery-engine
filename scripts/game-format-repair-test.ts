@@ -4,12 +4,21 @@
  * 覆盖：
  * - 每个阶段 validator 的合法/非法输入与错误码；
  * - 通用执行器：自动修复 1 次、再修复、REPAIR_IMPOSSIBLE、失败不静默；
+ * - 空返回是生成失败（EmptyGenerationError），不进格式修复，修复模型不代写正文；
  * - controller 接线：场景 / 真相 / 修正 / 开场 / 回合 / State-Sync / 推理 / 裁决 / 后日谈；
  * - 修复调用仍只用原阶段工具，没有第七个工具。
  */
 
 import { __setChatTransportForTest, type ChatResult } from '../src/game/runtime/llm-http'
-import { runWithFormatRepair, FormatRepairNeededError, type StageOutput, type FormatValidation } from '../src/game/engine/format-repair'
+import {
+  runWithFormatRepair,
+  buildFormatRepairMessages,
+  isEmptyStageOutput,
+  EmptyGenerationError,
+  FormatRepairNeededError,
+  type StageOutput,
+  type FormatValidation,
+} from '../src/game/engine/format-repair'
 import {
   FORMAT_CONTRACT_LIST,
   validateBlueprintOutput,
@@ -29,6 +38,7 @@ import {
   generateBlueprint,
   newGameSession,
   prepareVerdict,
+  regenerateEpilogue,
   requestSceneOptions,
   startGame,
   submitHypothesis,
@@ -151,7 +161,10 @@ check('回合 submit_turn 通过', turnOk.ok && turnOk.value?.usedTool === true)
 const turnContent = validateSubmitTurnOutput(out('正文在 content'))
 check('回合正文-only 通过并记 warning', turnContent.ok && turnContent.value?.usedTool === false && (turnContent.warnings?.length ?? 0) > 0)
 const turnEmpty = validateSubmitTurnOutput(out(''))
-check('回合空正文报 turn.missing_body', !turnEmpty.ok && turnEmpty.issues.some((i) => i.code === 'turn.missing_body'))
+check('回合完全空返回报 turn.empty_output', !turnEmpty.ok && turnEmpty.issues.some((i) => i.code === 'turn.empty_output'))
+check('空返回不当成 body 缺字段', !turnEmpty.ok && turnEmpty.issues.every((i) => i.code !== 'turn.missing_body'))
+const turnNoBody = validateSubmitTurnOutput(out('', [{ name: 'submit_turn', args: { options: ['a'] } }]))
+check('有 submit_turn 但 body 空报 turn.missing_body', !turnNoBody.ok && turnNoBody.issues.some((i) => i.code === 'turn.missing_body'))
 
 const allowed = { evidenceIds: ['ev-1'], npcIds: ['npc-1'], locationIds: ['loc-1'] }
 const syncBad = validateStateSyncOutput(out('不是 JSON'), allowed)
@@ -237,6 +250,56 @@ const noAuto = simpleReq([out('bad')], [out('OK')], 0)
 let noAutoError: FormatRepairNeededError | null = null
 try { await runWithFormatRepair(noAuto.req) } catch (error) { noAutoError = error as FormatRepairNeededError }
 check('autoRepairLimit=0 时直接交玩家', noAutoError?.attempts === 0)
+/* ------------------------------------------------------------------ */
+/* 2b. 空返回 = 生成失败，不是格式错误                                  */
+/* ------------------------------------------------------------------ */
+
+console.log('\n=== 2b. 空返回 = 生成失败 ===')
+{
+  const empty = simpleReq([out('')], [out('OK')])
+  let emptyThrew: unknown = null
+  try { await runWithFormatRepair(empty.req) } catch (error) { emptyThrew = error }
+  check('主调用完全空返回 -> EmptyGenerationError', emptyThrew instanceof EmptyGenerationError)
+  check('空返回不调修复模型', !empty.reports.some((item) => item.startsWith('单元校验')))
+  check('空返回记一条「生成结果检查」失败', empty.reports.includes('生成结果检查:fail'))
+
+  const reasoningOnly = simpleReq([{ content: '', reasoning: '我想想…', toolCalls: [] }], [out('OK')])
+  let reasoningThrew: unknown = null
+  try { await runWithFormatRepair(reasoningOnly.req) } catch (error) { reasoningThrew = error }
+  check('只有思考、没有正文与工具调用也算空返回', reasoningThrew instanceof EmptyGenerationError)
+
+  check('isEmptyStageOutput 认为空白 content 是空', isEmptyStageOutput(out('   ')) === true)
+  check('isEmptyStageOutput 认为有工具调用不是空', isEmptyStageOutput(out('', [{ name: 'submit_turn', args: {} }])) === false)
+
+  // 修复模型自己空手而归：玩家点「再修复」必须短路，不能让它写正文
+  const base = simpleReq([out('bad')], [out('')])
+  let repairCalls = 0
+  const counted = { ...base.req, callRepair: async () => { repairCalls += 1; return out('') } }
+  let emptyRepairError: FormatRepairNeededError | null = null
+  try { await runWithFormatRepair(counted) } catch (error) { emptyRepairError = error as FormatRepairNeededError }
+  check('修复空手而归仍交玩家', emptyRepairError instanceof FormatRepairNeededError)
+  const callsAfterFirst = repairCalls
+  let shortCircuitError: FormatRepairNeededError | null = null
+  try { await emptyRepairError!.retry!() } catch (error) { shortCircuitError = error as FormatRepairNeededError }
+  check('再修复遇空输入直接短路，不再调模型', repairCalls === callsAfterFirst)
+  check('短路给出 repair.empty_input', shortCircuitError?.issues.some((i) => i.code === 'repair.empty_input') === true)
+
+  const emptyMessages = buildFormatRepairMessages({
+    messages: [{ role: 'system', content: '原始 system' }],
+    systemPrompt: '共享修复规则',
+    stage: 'turn',
+    label: '行动输出格式校验',
+    tool: 'submit_turn',
+    preserveFields: ['正文 body'],
+    issues: [{ code: 'turn.empty_output', message: '什么都没生成' }],
+    attempt: 1,
+    illegal: out(''),
+  })
+  const repairUser = String(emptyMessages[emptyMessages.length - 1].content ?? '')
+  check('空输入的修复指令只准报不可修复', repairUser.includes('REPAIR_IMPOSSIBLE') && repairUser.includes('禁止新写正文'))
+  check('空输入的修复指令不再要求原样保留', !repairUser.includes('必须原样保留'))
+}
+
 
 /* ------------------------------------------------------------------ */
 /* 3. controller 接线                                                  */
@@ -405,6 +468,21 @@ resetQueues()
   check('修复后仍走 reducer 解锁证据', !!session.state.discoveredEvidence['ev-1'])
 }
 
+console.log('\n=== 8b. 行动回合空返回 -> 生成失败，修复模型不代写 ===')
+resetQueues()
+{
+  const session = await playingSession()
+  const transcriptBefore = session.transcript.length
+  enqueue('turn', { content: null, reasoning: null, toolCalls: [] })
+  let failure: unknown = null
+  try { await act(session, '检查柜台下的借书登记', callbacks()) } catch (error) { failure = error }
+  check('行动回合空返回判为生成失败', failure instanceof EmptyGenerationError)
+  check('空返回不触发格式修复调用', !calls.some((c) => c.promptId === 'format-repair'))
+  check('空返回不落回合、不改 transcript', session.state.turnCount === 0 && session.transcript.length === transcriptBefore)
+  check('空返回在过程面板记一条生成结果检查', validations.some((item) => item.startsWith('生成结果检查:fail')))
+  console.log('    （失败提示：' + (failure instanceof Error ? failure.message : String(failure)) + '）')
+}
+
 console.log('\n=== 9. State-Sync 补丁格式修复 ===')
 resetQueues()
 {
@@ -440,17 +518,23 @@ resetQueues()
   check('裁决修复记录 format-repair', calls.some((c) => c.stage === 'accuse' && c.promptId === 'format-repair'))
 }
 
-console.log('\n=== 12. 后日谈修复 ===')
+console.log('\n=== 12. 后日谈空返回 -> 生成失败，不再由修复模型代写 ===')
 resetQueues()
 {
   const session = await playingSession()
   enqueue('accuse', toolResult('submit_verdict', { targetText: '借书登记错行', conclusionText: '登记写错导致误拿。', verdict: 'win', reason: '证据成立', citedEvidenceIds: ['ev-1'] }))
   enqueue('epilogue', textResult(''))
-  enqueue('epilogue:repair', textResult('雨停时，老周把登记本合上，低声说了一句「是我写错了」。'))
+  enqueue('epilogue:repair', textResult('修复模型擅自写的后日谈正文。'))
   await prepareVerdict(session, '登记写错了。', [], callbacks())
-  await confirmVerdict(session, callbacks())
-  check('后日谈空正文 -> 修复后落盘', (session.state.ending?.epilogueText ?? '').includes('是我写错了'))
-  check('后日谈修复记录 format-repair', calls.some((c) => c.stage === 'epilogue' && c.promptId === 'format-repair'))
+  let failure: unknown = null
+  try { await confirmVerdict(session, callbacks()) } catch (error) { failure = error }
+  check('后日谈空返回判为生成失败', failure instanceof EmptyGenerationError)
+  check('后日谈空返回不再调修复模型', !calls.some((c) => c.stage === 'epilogue' && c.promptId === 'format-repair'))
+  check('后日谈空返回不落空正文', !(session.state.ending?.epilogueText ?? '').trim())
+  // 玩家选「重新生成后日谈」：只重跑后日谈这一阶段
+  enqueue('epilogue', textResult('雨停时，老周把登记本合上，低声说了一句「是我写错了」。'))
+  await regenerateEpilogue(session, callbacks())
+  check('重新生成后日谈成功落盘', (session.state.ending?.epilogueText ?? '').includes('是我写错了'))
 }
 
 console.log('\n========================================')

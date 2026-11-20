@@ -429,12 +429,22 @@ export function validateSubmitTurnOutput(output: StageOutput): FormatValidation<
     issues.push({ code: 'turn.multiple_tool_calls', message: '返回了多个 submit_turn 调用，期望恰好一个', hint: '只调用一次 submit_turn' })
   }
   if (!body) {
-    issues.push({
-      code: 'turn.missing_body',
-      field: 'body',
-      message: '本回合没有正文：submit_turn.body 与 content 都为空',
-      hint: '如果正文已经写过，原样放进 submit_turn.body；不要新写正文',
-    })
+    // 两种「没有正文」性质完全不同：什么都没生成 vs 生成了但没放进 body。
+    if (toolCalls.length === 0) {
+      issues.push({
+        code: 'turn.empty_output',
+        field: 'body',
+        message: '本回合什么都没生成：content 为空，也没有 submit_turn 调用',
+        hint: '这是生成失败，不是格式错误：重新生成这一回合，不要让修复模型代写正文',
+      })
+    } else {
+      issues.push({
+        code: 'turn.missing_body',
+        field: 'body',
+        message: 'submit_turn 已调用，但 body 与 content 都为空',
+        hint: '如果正文已经写过，原样放进 submit_turn.body；不要新写正文',
+      })
+    }
   }
   if (issues.length > 0) return { ok: false, issues }
   if (!args) {

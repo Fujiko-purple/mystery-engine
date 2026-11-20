@@ -199,6 +199,7 @@ src/game/
 - 展示层基础：阶段与结局文案各有一份注册表（stage-meta / outcome-meta），浏览器存储、时间/下载、案件摘要均已收口。
 - 玩家身份两阶段生成（场景 playerHook + 蓝图 protagonist）与时间线案件栏/分支树已落地；旧档只读兼容，不补写身份。
 - 统一格式校验与修复层已落地：11 个阶段共享 format-repair system，自动修复 1 次，失败后玩家可再修 / 重新生成 / 取消；State-Sync 保留独立语义契约。
+- 2026-11-21 修正：**空返回不再算格式错误**。主调用没有正文也没有工具调用时抛 `EmptyGenerationError`，直接交给玩家「重新生成」；修复调用遇到空输入短路、不调模型（防止修复模型代替叙事模型写正文）。行动回合校验器把 `turn.empty_output`（生成失败）与 `turn.missing_body`（有工具调用但 body 空）拆开。
 - 终局裁决失败分支已落地：planVerdict 纯门控 + accusation_rebound 阶段（后果 AI 判 Risk）+ failed_accusation 步骤 + 全量过程记录（含裁决）。真实模型已跑通「单人指错→回弹」「0 NPC 指错→自我复核回弹」「正确主张→win」；过程面板已在浏览器验收；公开多人 social_fail 与 maxRisk=2 困难场景待跑。
 - 当前重点不是继续加机制，而是验收、提示词质量、失败恢复和文档对齐。
 
