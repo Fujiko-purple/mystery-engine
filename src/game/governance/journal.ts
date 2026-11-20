@@ -8,6 +8,8 @@
  * - 原始 JSON 只在 formatCallForDisplay 的不可解析分支兜底，markdown 不输出 JSON 墙。
  */
 
+import { OUTCOME_META } from '../domain/outcome-meta'
+
 export type JournalStepType =
   | 'opening'
   | 'turn'
@@ -325,14 +327,12 @@ const STEP_ORDER: Record<JournalStepType, number> = {
   unknown: 6,
 }
 
-export const STATUS_BADGES: Record<RunStatus, { icon: string; label: string; tone: string }> = {
-  win: { icon: '✓', label: '破案成功', tone: 'success' },
-  lose_wrong_target: { icon: '✗', label: '裁决失败 · 指认错误', tone: 'danger' },
-  lose_insufficient: { icon: '✗', label: '裁决失败 · 证据不足', tone: 'danger' },
-  social_fail: { icon: '⚠', label: '社交崩盘', tone: 'warning' },
-  playing: { icon: '⏳', label: '进行中', tone: 'info' },
-  abandoned: { icon: '⚪', label: '未入局试跑', tone: 'muted' },
-}
+const RUN_STATUSES = ['win', 'lose_wrong_target', 'lose_insufficient', 'social_fail', 'playing', 'abandoned'] as const
+
+/** 复盘徽章：文案与图标来自 outcome-meta，和分支状态共用同一套说法。 */
+export const STATUS_BADGES: Record<RunStatus, { icon: string; label: string; tone: string }> = Object.fromEntries(
+  RUN_STATUSES.map((status) => [status, { icon: OUTCOME_META[status].icon, label: OUTCOME_META[status].label, tone: OUTCOME_META[status].tone }]),
+) as Record<RunStatus, { icon: string; label: string; tone: string }>
 
 const STATUS_ALIASES: Record<string, RunStatus> = {
   win: 'win',

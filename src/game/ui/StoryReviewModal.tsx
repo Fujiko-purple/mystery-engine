@@ -92,7 +92,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
     lines.push('# ' + caseInstance.caseName)
     lines.push('')
     lines.push('- 分支：' + title)
-    lines.push('- 结局：' + (ending ? branchStatusLabel(caseBranch.status) : '未结束'))
+    lines.push('- 结局：' + (ending ? branchStatusLabel(caseBranch.status, ending.outcome) : '未结束'))
     lines.push('- 难度：' + (difficulty || '未记录'))
     lines.push('- 回合：' + actions.length)
     if (ending) {
@@ -201,7 +201,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
             <span className="text-slate-600">·</span>
             <span className="truncate">{title}</span>
             <span className="text-slate-600">·</span>
-            <span>{ending ? branchStatusLabel(branch.status) : '未结束'}</span>
+            <span>{ending ? branchStatusLabel(branch.status, ending.outcome) : '未结束'}</span>
             <span className="text-slate-600">·</span>
             <span>{actions.length} 回合</span>
           </div>
@@ -242,7 +242,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
                 ref={(node) => { sectionRefs.current.ending = node }}
                 className="scroll-mt-4 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3.5"
               >
-                <div className="text-[10px] font-semibold tracking-[0.18em] text-amber-300/90">结案 · {branchStatusLabel(branch.status)}</div>
+                <div className="text-[10px] font-semibold tracking-[0.18em] text-amber-300/90">结案 · {branchStatusLabel(branch.status, ending?.outcome)}</div>
                 <h2 className="mt-1 text-lg font-medium text-amber-100">{ending.title}</h2>
                 <p className="mt-1.5 text-[12px] leading-6 text-slate-400">{ending.summary}</p>
               </section>

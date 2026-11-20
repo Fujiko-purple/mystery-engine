@@ -17,6 +17,7 @@ import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { getStageToolDefs, getStageTools, STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 import { FORMAT_CONTRACT_LIST } from '../engine/format-contracts'
 import { stepLabel } from './step-display'
+import { branchStatusLabel } from './branch-display'
 import { STAGE_META, isStageId, stageShortName } from '../domain/stage-meta'
 import { downloadText } from './download'
 import { CaseSummary } from './CaseSummary'
@@ -441,6 +442,12 @@ export function SettingsVersions() {
       }).inheritedCount
     : 0
   const checkpoints = currentBranch?.checkpoints ?? session.checkpoints
+  /** 分支行显示精确失败原因：取该分支最后一个快照的 ending.outcome。 */
+  function endingOutcomeOf(branchId: string): string | undefined {
+    if (!caseId) return undefined
+    const list = session.store.getCheckpoints(caseId, branchId)
+    return list[list.length - 1]?.gameState.ending?.outcome
+  }
   const [pendingBranch, setPendingBranch] = useState<{ turnId: string; title: string } | null>(null)
   return (
     <div>
@@ -460,7 +467,7 @@ export function SettingsVersions() {
                   (item.branchId === session.branchId ? 'border-amber-400/50 bg-amber-400/10 text-amber-200' : 'border-slate-700 text-slate-400 hover:text-slate-200')
                 }
               >
-                {item.title || (index === 0 ? '原始分支' : '分支 ' + (index + 1))} · {item.status}
+                {item.title || (index === 0 ? '原始分支' : '分支 ' + (index + 1))} · {branchStatusLabel(item.status, endingOutcomeOf(item.branchId))}
               </button>
             ))}
           </div>

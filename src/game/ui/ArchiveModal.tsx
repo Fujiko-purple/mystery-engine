@@ -140,7 +140,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                               </div>
                             )}
                             <div className="mt-0.5 text-[9px] text-slate-600">
-                              {branchStatusLabel(branch.status)} · {checkpoints} 个快照 · {branch.forkFromTurnId ? '从历史节点分支' : branch.parentBranchId ? '从开场前分支' : '根分支'} · <span className="font-mono text-slate-500" title={branch.branchId}>{shortBranchId(branch.branchId)}</span>
+                              {branchStatusLabel(branch.status, last?.gameState.ending?.outcome)} · {checkpoints} 个快照 · {branch.forkFromTurnId ? '从历史节点分支' : branch.parentBranchId ? '从开场前分支' : '根分支'} · <span className="font-mono text-slate-500" title={branch.branchId}>{shortBranchId(branch.branchId)}</span>
                               <span className="ml-1 text-slate-500">{last ? '最后：' + stepLabel(last.stepType) + ' · 第' + last.turnNumber + '回合' : '尚无快照'}</span>
                             </div>
                           </div>

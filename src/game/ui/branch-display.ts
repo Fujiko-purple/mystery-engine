@@ -1,4 +1,5 @@
 import type { BranchStatus } from '../domain/checkpoint'
+import { OUTCOME_META, branchStatusText, outcomeStatusOfBranch, type OutcomeTone } from '../domain/outcome-meta'
 
 /** 分支 ID 的稳定短码；只用于展示，不参与任何数据引用。 */
 export function shortBranchId(branchId: string | null | undefined): string {
@@ -7,33 +8,35 @@ export function shortBranchId(branchId: string | null | undefined): string {
   return 'b-' + raw.slice(-6)
 }
 
-/** 分支状态展示名；只在 tooltip / 图例里出现，不在每个节点重复「进行中」。 */
+/** 分支状态短名；只在 tooltip / 图例里出现，不在每个节点重复「进行中」。 */
 export const BRANCH_STATUS_LABEL: Record<BranchStatus, string> = {
-  active: '进行中',
-  win: '已破案',
-  lose: '裁决失败',
-  social_fail: '调查中断',
-  abandoned: '已放弃',
+  active: OUTCOME_META.playing.short,
+  win: OUTCOME_META.win.short,
+  lose: OUTCOME_META.lose.short,
+  social_fail: OUTCOME_META.social_fail.short,
+  abandoned: OUTCOME_META.abandoned.short,
 }
 
-export function branchStatusLabel(status: string): string {
-  return BRANCH_STATUS_LABEL[status as BranchStatus] ?? status
+/**
+ * 分支状态文案。
+ * 传入该分支最后一次 ending.outcome 时，失败局会显示更精确的原因
+ * （裁决失败 · 指认错误 / 证据不足）；没有结束信息时退回短名。
+ */
+export function branchStatusLabel(status: string, outcome?: string | null): string {
+  return branchStatusText(status, outcome)
 }
 
-/** 状态点颜色：用颜色 + tooltip 表达状态，避免整块胶囊和重复文字。 */
-export function branchStatusDotClass(status: string): string {
-  switch (status) {
-    case 'win':
-      return 'bg-emerald-400'
-    case 'lose':
-      return 'bg-red-400'
-    case 'social_fail':
-      return 'bg-slate-400'
-    case 'abandoned':
-      return 'bg-slate-600'
-    default:
-      return 'bg-amber-300'
-  }
+const OUTCOME_DOT_CLASS: Record<OutcomeTone, string> = {
+  success: 'bg-emerald-400',
+  danger: 'bg-red-400',
+  warning: 'bg-slate-400',
+  info: 'bg-amber-300',
+  muted: 'bg-slate-600',
+}
+
+/** 状态点颜色：和标签共用同一张 tone 表，不再各写一套 switch。 */
+export function branchStatusDotClass(status: string, outcome?: string | null): string {
+  return OUTCOME_DOT_CLASS[OUTCOME_META[outcomeStatusOfBranch(status, outcome)].tone]
 }
 
 /** 时间线渲染需要的最小分支字段；BranchSummary 与测试夹具都可直接传入。 */

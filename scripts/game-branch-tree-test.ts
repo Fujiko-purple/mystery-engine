@@ -11,6 +11,8 @@ import { buildTimelineRows } from '../src/game/ui/timeline-rows'
 import type { TurnCheckpoint } from '../src/game/domain/checkpoint'
 import { STAGE_ICON, processIconOf, validationIconOf } from '../src/game/ui/process-icons'
 import { STAGE_META, STEP_META, TAG_META } from '../src/game/domain/stage-meta'
+import { OUTCOME_META } from '../src/game/domain/outcome-meta'
+import { getStatusBadge } from '../src/game/governance/journal'
 import { FORMAT_CONTRACTS } from '../src/game/engine/format-contracts'
 import { PROMPT_DEFS } from '../src/game/prompts'
 import { STAGE_TOOL_WHITELIST, getStageTools } from '../src/game/engine/tool-defs'
@@ -102,6 +104,14 @@ console.log('\n── 4. 展示辅助 ──')
   check('已知状态有中文名', branchStatusLabel('win') === '已破案' && branchStatusLabel('social_fail') === '调查中断')
   check('未知状态原样返回', branchStatusLabel('custom') === 'custom')
   check('状态点颜色非空', branchStatusDotClass('active').length > 0 && branchStatusDotClass('win') !== branchStatusDotClass('lose'))
+  check('失败局可显示精确原因', branchStatusLabel('lose', 'lose_wrong_target') === '裁决失败 · 指认错误' && branchStatusLabel('lose', 'lose_insufficient') === '裁决失败 · 证据不足')
+  check('没有 ending 时失败局退回粗文案', branchStatusLabel('lose') === '裁决失败')
+  check('胜利局保持短名', branchStatusLabel('win', 'win') === '已破案')
+  check('未知分支状态原样返回', branchStatusLabel('custom') === 'custom')
+  check('状态点按 tone 取色', branchStatusDotClass('win') === 'bg-emerald-400' && branchStatusDotClass('social_fail') === 'bg-slate-400' && branchStatusDotClass('active') === 'bg-amber-300')
+  check('结局注册表覆盖复盘与分支两种说法', OUTCOME_META.win.label === '破案成功' && OUTCOME_META.win.short === '已破案' && OUTCOME_META.social_fail.label === '社交崩盘' && OUTCOME_META.social_fail.short === '调查中断')
+  check('复盘徽章与结局注册表同源', getStatusBadge('lose_insufficient').label === '裁决失败 · 证据不足' && getStatusBadge('win').icon === '✓')
+
   check('分支短码稳定', shortBranchId('branch-abcdef123456').length === 8 && shortBranchId(null) === '—')
   check('步骤名覆盖断点与叙事', stepLabel('opening') === '开场' && stepLabel('epilogue') === '后日谈')
   check('旧 verdict 步骤名兼容', stepLabel('verdict') === '裁决')
