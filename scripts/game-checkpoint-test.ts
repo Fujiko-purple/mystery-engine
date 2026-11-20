@@ -534,7 +534,8 @@ function storeSection(): void {
 
   const grand = store.forkBranch(instance, 'case-child-turn-2', 'run-grand', '孙分支')
   check('孙分支:父分支链正确', grand.parentBranchId === child.branchId && grand.forkFromTurnId === 'case-child-turn-2')
-  check('孙分支:继承两段前缀', grand.transcript.length === 2 && grand.checkpoints.length === 1)
+  check('孙分支:继承完整前缀快照', grand.transcript.length === 2 && grand.checkpoints.length === 2, grand.checkpoints.length + ' 个快照')
+  check('孙分支:最前面那份来自祖先', grand.checkpoints[0].turnId === 'case-turn-1')
 
   let runConflict: unknown
   try {

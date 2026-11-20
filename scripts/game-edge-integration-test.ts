@@ -560,7 +560,7 @@ async function testBranchIsolation(): Promise<void> {
   checkEqual('fork 共享 caseInstanceId', branched.caseInstanceId, caseInstanceId)
   checkEqual('fork 状态回到第 2 回合', branched.state.turnCount, 2)
   checkEqual('fork transcript 截到第 2 回合', branched.transcript.length, 3)
-  checkEqual('fork checkpoint 只保留 1 个', branched.checkpoints.length, 1)
+  checkEqual('fork 继承到分叉点的全部快照', branched.checkpoints.length, 3)
   check('fork 共享同一份 blueprint 引用', branched.blueprint === session.blueprint)
 
   await act(branched, '分支调查一')

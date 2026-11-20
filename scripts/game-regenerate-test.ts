@@ -88,44 +88,54 @@ async function playingSession() {
   return session
 }
 
-console.log('\n=== 1. 分叉后的分支只保存分叉点快照 ===')
+console.log('\n=== 1. 分叉继承完整家谱（分叉点之前的快照一起复制）===')
 installTransport()
 const session = await playingSession()
 const actions = session.transcript.filter((entry) => entry.stepType === 'action')
 check('根分支有两回合行动', actions.length === 2, String(actions.length))
+check('根分支有开场 + 两回合快照', session.checkpoints.length === 3, String(session.checkpoints.length))
 const forked = branchFromCheckpoint(session, actions[1].turnId, '测试分支')
-check('分叉点之后的新分支只有 1 个快照', forked.checkpoints.length === 1, String(forked.checkpoints.length))
-check('被继承来的回复不在新分支快照里', forked.checkpoints.every((cp) => cp.turnId !== actions[0].turnId))
+check('新分支继承全部快照', forked.checkpoints.length === session.checkpoints.length, forked.checkpoints.length + ' vs ' + session.checkpoints.length)
+check('被继承来的回复也在新分支快照里', forked.checkpoints.some((cp) => cp.turnId === actions[0].turnId))
+check('新分支状态仍是分叉点那份', forked.state.turnCount === 2, String(forked.state.turnCount))
+check('新分支对话与根分支等长', forked.transcript.length === session.transcript.length)
 
-console.log('\n=== 2. 整案里能查到继承来的回复前面的快照 ===')
-const found = forked.store.findCheckpointByTurn(forked.caseInstanceId!, actions[0].turnId)
-check('findCheckpointByTurn 找得到', !!found)
-check('它前面还有一份快照（index > 0）', !!found && found.index > 0, String(found?.index))
-
-console.log('\n=== 3. 在继承来的回复上再分叉（旧代码会抛错）===')
+console.log('\n=== 2. 从分叉点再往前分叉（继承来的快照也能用）===')
 let branched: ReturnType<typeof branchFromCheckpoint> | null = null
 let branchError = ''
 try { branched = branchFromCheckpoint(forked, actions[0].turnId, '继承回复分支') } catch (error) { branchError = error instanceof Error ? error.message : String(error) }
 check('能基于继承来的快照开新分支', !!branched, branchError)
-check('新分支状态回到那条回复之前', !!branched && branched.transcript.length === 2, String(branched?.transcript.length))
+check('新分支回到那条回复之前', !!branched && branched.transcript.length === 2, String(branched?.transcript.length))
+check('它的快照也带上了开场', !!branched && branched.checkpoints.length === 2, String(branched?.checkpoints.length))
 
-console.log('\n=== 4. store.regenerateTurn：在分支里重跑继承来的回复 ===')
-const store = useGameStore.getState()
-useGameStore.setState({ session: forked, view: undefined as never })
-const beforeBranches = Object.keys(forked.store.getCase(forked.caseInstanceId!)!.branches).length
+console.log('\n=== 3. 老数据兼容：只有分叉点一个快照的分支仍可重新生成 ===')
+installTransport()
+const legacySession = await playingSession()
+const legacyActions = legacySession.transcript.filter((entry) => entry.stepType === 'action')
+const legacy = branchFromCheckpoint(legacySession, legacyActions[1].turnId, '旧式分支')
+// 模拟升级前建出来的分支：库里只留分叉点那一个快照
+const liveBranch = legacy.store.getBranch(legacy.caseInstanceId!, legacy.branchId!)
+liveBranch.checkpoints.splice(0, liveBranch.checkpoints.length - 1)
+legacy.checkpoints = [...liveBranch.checkpoints]
+check('模拟出「只有 1 个快照」的旧分支', legacy.checkpoints.length === 1, String(legacy.checkpoints.length))
+const predecessor = legacy.store.findPredecessorOfTurn(legacy.caseInstanceId!, legacyActions[1].turnId)
+check('能在别的分支里找到它的前一份快照', !!predecessor)
+
+console.log('\n=== 4. store.regenerateTurn：在这条旧分支上重跑最后一回合 ===')
+useGameStore.setState({ session: legacy })
+const beforeBranches = Object.keys(legacy.store.getCase(legacy.caseInstanceId!)!.branches).length
 let regenError = ''
 try {
-  await useGameStore.getState().regenerateTurn(actions[1].turnId)
+  await useGameStore.getState().regenerateTurn(legacyActions[1].turnId)
 } catch (error) {
   regenError = error instanceof Error ? error.message : String(error)
 }
 const state = useGameStore.getState()
-check('重新生成没有再报「缺少可回溯的检查点」', !String(state.error ?? '').includes('检查点'), String(state.error ?? regenError))
+check('不再报「缺少可回溯的检查点」', !String(state.error ?? '').includes('检查点'), String(state.error ?? regenError))
 check('确实新开了一条分支', Object.keys(state.session.store.getCase(state.session.caseInstanceId!)!.branches).length > beforeBranches)
 check('新分支里多出一回合正文', (state.session.transcript[state.session.transcript.length - 1]?.narratorBody ?? '').includes('重跑出来的第'))
-// Node 测试环境没有真正的 localStorage/IndexedDB，运行记录可能保存失败；这里只要求不是业务失败。
 check('没有留下业务错误（只允许本地存储类提示）', !state.error || String(state.error).includes('本地存储'), String(state.error ?? ''))
-void store
+
 
 __setChatTransportForTest(null)
 console.log('\n========================================')

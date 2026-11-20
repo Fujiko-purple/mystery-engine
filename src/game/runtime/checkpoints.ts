@@ -730,6 +730,28 @@ export class CaseStore {
   }
 
   /**
+   * 找某条回复的「前一份快照」，用来从它前面重新生成。
+   *
+   * 优先当前活跃分支；早期分支只存了分叉点一个快照，活跃分支里可能没有前一份，
+   * 那就去别的分支找——只要那条回复在某个分支里带完整家谱。
+   */
+  findPredecessorOfTurn(handle: CaseHandle, turnId: string): { predecessor: TurnCheckpoint; turnNumber: number } | null {
+    const record = this.resolve(handle)
+    const instance = record.instance
+    const active = instance.branches[instance.activeBranchId]
+    const ordered = active
+      ? [active, ...Object.values(instance.branches).filter((branch) => branch.branchId !== active.branchId)]
+      : Object.values(instance.branches)
+    for (const branch of ordered) {
+      const index = branch.checkpoints.findIndex((item) => item.turnId === turnId)
+      if (index > 0) {
+        return { predecessor: branch.checkpoints[index - 1], turnNumber: branch.checkpoints[index].turnNumber }
+      }
+    }
+    return null
+  }
+
+  /**
    * 在整案（所有分支）里按 turnId 找快照。
    *
    * 新分支只保存「分叉点及之后」的快照，被继承来的回复在本分支里没有快照；
@@ -1053,6 +1075,12 @@ export class CaseStore {
       caseInstanceId: instance.caseInstanceId,
     }
     const seqs = record.branchSeqs[source.branchId].slice(0, checkpoint.transcriptLength)
+    // 分叉点之前的所有快照一并继承。
+    // 只留分叉点一个快照的话，新分支里「分叉前那些回复」没有前一份快照，
+    // 重新生成 / 再分叉都会失败；继承完整家谱后新分支在自己内部就能回溯。
+    // 状态是按内容寻址共享的（stateSeq 指向 stateJournal），这里只复制元数据，不复制状态。
+    const forkIndex = source.checkpoints.findIndex((item) => item.turnId === checkpoint.turnId)
+    const inherited = source.checkpoints.slice(0, forkIndex + 1).map((item) => ({ ...item }))
     const child: Branch = {
       branchId,
       runId,
@@ -1060,7 +1088,7 @@ export class CaseStore {
       forkFromTurnId: checkpoint.turnId,
       manifest,
       status: 'active',
-      checkpoints: [cloneCheckpoint(instance, checkpoint)],
+      checkpoints: inherited.length > 0 ? inherited : [cloneCheckpoint(instance, checkpoint)],
       transcript: seqs.map((seq) => record.journal[seq]),
     }
     instance.branches[branchId] = child

@@ -746,17 +746,16 @@ export const useGameStore = create<StoreState>((set, get) => {
     let before = index > 0 ? session.checkpoints[index - 1] : null
     let round = index >= 0 ? session.checkpoints[index].turnNumber : Math.max(1, entry.turnSeq - 1)
     if (!before) {
-      // 分支只保存「分叉点及之后」的快照：这条回复是从父分支继承来的，
-      // 要去整案里找它前面那一份，否则会误报「缺少可回溯的检查点」。
+      // 早期分支只存了分叉点一个快照。这条回复是从父分支继承来的，本分支没有它前面的快照，
+      // 就去整案里找（新分叉已经完整继承家谱，正常不会走到这里）。
       const found = session.caseInstanceId
         ? (() => {
-            try { return session.store.findCheckpointByTurn(session.caseInstanceId!, input.turnId) } catch { return null }
+            try { return session.store.findPredecessorOfTurn(session.caseInstanceId!, input.turnId) } catch { return null }
           })()
         : null
-      if (found && found.index > 0) {
-        const list = session.store.getCheckpoints(session.caseInstanceId!, found.branchId)
-        before = list[found.index - 1] ?? null
-        round = found.checkpoint.turnNumber
+      if (found) {
+        before = found.predecessor
+        round = found.turnNumber
       }
     }
     if (!before) {

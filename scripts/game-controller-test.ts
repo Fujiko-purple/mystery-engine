@@ -193,7 +193,7 @@ check('分支有新 runId', branched.runId !== session.runId)
 check('分支保留 ev-1', !!branched.state.discoveredEvidence['ev-1'])
 check('分支 transcript 截断到检查点', branched.transcript.length === 2)
 check('原 session 未被分支修改', session.state.phase === 'ended')
-check('分支 checkpoint 只有 1 个', branched.checkpoints.length === 1)
+check('分支继承到分叉点的快照', branched.checkpoints.length === 2)
 
 __setChatTransportForTest(async (_messages, _tools, opts) => {
   if (opts.stage === 'turn') {
