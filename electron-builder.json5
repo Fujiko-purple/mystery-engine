@@ -7,13 +7,14 @@
   appId: 'com.mystery.engine',
   productName: 'Mystery Engine',
   copyright: 'Copyright © 2026 Mystery Engine',
-  directories: { output: 'release', buildResources: 'build' },
+  // buildResources 指向 assets：图标只有一份（assets/mystery-engine.ico），不再复制到 build/
+  directories: { output: 'release', buildResources: 'assets' },
   files: ['dist/**', 'electron/**', 'server/**', 'package.json', '!node_modules/**'],
   extraResources: [{ from: 'content', to: 'content' }],
   asar: true,
   npmRebuild: false,
   win: {
-    icon: 'build/icon.ico',
+    icon: 'assets/mystery-engine.ico',
     target: [
       { target: 'nsis', arch: ['x64'] },
       { target: 'portable', arch: ['x64'] },

@@ -1,5 +1,9 @@
 /**
- * 本地 /api 服务：dev server（vite.config.ts）与桌面客户端（electron/main.mjs）共用同一份实现。
+ * 本地 /api 服务：dev server（vite.config.ts）与桌面客户端（electron/main.cjs）共用同一份实现。
+ *
+ * ⚠️ 本文件是纯 JS（Electron 主进程直接 require/import 它，不经过 tsc）；
+ *    对外签名只由同目录的 api.d.mts 描述 —— 改导出（新增/改名/改参数）必须同步那份声明，
+ *    否则 vite.config.ts 与 scripts/ 下的调用会静默失配。
  *
  * 为什么要抽出来：以前这些处理函数写死在 vite.config.ts 里，目录是模块顶层的常量
  * （fileURLToPath(new URL('./saves', import.meta.url))），打包成客户端后会把存档写进

@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath } from 'node:url'
 import { createApiHandler } from './server/api.mjs'
 
-// dev 的目录就是仓库根目录；打包成客户端后由 electron/main.mjs 注入用户数据目录。
+// dev 的目录就是仓库根目录；打包成客户端后由 electron/main.cjs 注入用户数据目录。
 const LOG_DIR = fileURLToPath(new URL('./logs', import.meta.url))
 const SAVES_DIR = fileURLToPath(new URL('./saves', import.meta.url))
 const CONTENT_DIR = fileURLToPath(new URL('./content', import.meta.url))

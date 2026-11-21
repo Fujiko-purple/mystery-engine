@@ -85,6 +85,22 @@ async function main() {
   }
   check('缺目录参数时明确报错（不再有模块常量兜底）', threw)
 
+  console.log('\n=== 1.2 对外导出与调用方依赖的选项名（对应 server/api.d.mts）===')
+  check('导出 createApiHandler', typeof createApiHandler === 'function')
+  check('导出 createStaticHandler', typeof createStaticHandler === 'function')
+  check('导出 isLocalOrigin', typeof isLocalOrigin === 'function')
+  // vite.config.ts 只传 4 个键，electron/main.cjs 会多传 defaultLlmBase/defaultKey/reveal；
+  // 这里把"全量选项"跑一遍，防止哪天改了选项名而调用方没跟着改。
+  const fullOptions = createApiHandler({
+    savesDir,
+    contentDir,
+    logsDir,
+    defaultLlmBase: 'https://example.com',
+    defaultKey: 'k',
+    reveal: () => true,
+  })
+  check('全量选项（defaultLlmBase/defaultKey/reveal）可构造', typeof fullOptions === 'function')
+
   console.log('\n=== 2. /api/saves：文件就是权威 ===')
   const written = await post('/api/saves', { action: 'write', path: '一声入水-abc123/case.json', data: '{"id":"c1"}' })
   check('写入案件文件', (written.body as { ok?: boolean } | null)?.ok === true, written.raw)
