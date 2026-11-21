@@ -135,6 +135,7 @@ export function Sidebar() {
                     <Icon name="chevron" size={12} strokeWidth={2} className={cx('shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')} />
                     <Icon name="folder" size={15} className="shrink-0 text-[#7aaaff] opacity-90" />
                     <span className="min-w-0 flex-1 truncate">{item.caseName}</span>
+                    {item.branches.some((branch) => branch.branchId === busyBranchId) && <RowSpinner size={10} />}
                     <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--text-3)]">{item.branches.length}</span>
                   </button>
                   <button
@@ -214,7 +215,9 @@ export function Sidebar() {
                               title={branchStatusLabel(branch.status, branch.outcome)}
                               className={cx('flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px] transition', current ? 'text-[var(--text)]' : 'text-[var(--text-2)] hover:text-[var(--text)]')}
                             >
-                              <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', generating ? 'bg-[var(--accent)]' : branchStatusDotClass(branch.status, branch.outcome))} />
+                              {generating
+                                ? <RowSpinner />
+                                : <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', branchStatusDotClass(branch.status, branch.outcome))} />}
                               <span className="min-w-0 flex-1 truncate">{branch.title}</span>
                               <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--text-3)]">
                                 {generating ? '生成中' : branch.turn > 0 ? '第' + branch.turn + '回合' : '未开始'}
@@ -332,6 +335,19 @@ export function Sidebar() {
         onCancel={() => setPendingDeleteCase(null)}
       />
     </div>
+  )
+}
+
+/** 行内的生成中转圈：DSH 那种空心圆圈。 */
+function RowSpinner({ size = 11 }: { size?: number }) {
+  return (
+    <span
+      role="status"
+      aria-label="生成中"
+      title="生成中"
+      className="shrink-0 animate-spin rounded-full border-[1.5px] border-[var(--accent)] border-t-transparent"
+      style={{ width: size, height: size }}
+    />
   )
 }
 
