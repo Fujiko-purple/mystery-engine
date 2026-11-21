@@ -224,10 +224,16 @@ export function StartBriefingModal({
   open,
   onClose,
   onConfirm,
+  confirmLabel = '确认，抽取三份卷宗',
+  note = '只读核验，不发请求；确认后开始抽取三份卷宗。',
 }: {
   open: boolean
   onClose: () => void
   onConfirm: () => void
+  /** 主按钮文案（自定义场景时改成「确认，用这段场景开庭」）。 */
+  confirmLabel?: string
+  /** 底部说明文案。 */
+  note?: string
 }) {
   const openSettings = useShellStore((s) => s.openSettings)
   const [routes, setRoutes] = useState<LlmStageRoute[]>(() => readRoutes())
@@ -554,7 +560,7 @@ export function StartBriefingModal({
           </ul>
         )}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-[10px] leading-4 text-slate-600">只读核验，不发请求；确认后开始抽取三份卷宗。</p>
+          <p className="text-[10px] leading-4 text-slate-600">{note}</p>
           <div className="flex gap-2">
             <button
               type="button"
@@ -569,7 +575,7 @@ export function StartBriefingModal({
               onClick={onConfirm}
               className="flex-1 rounded-lg bg-gradient-to-r from-rose-300 to-pink-400 px-4 py-2 text-xs font-bold tracking-wide text-rose-950 transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
             >
-              确认，抽取三份卷宗
+              {confirmLabel}
             </button>
           </div>
         </div>

@@ -8,6 +8,7 @@ import { downloadText } from '../download'
 import { cx } from '../../../ui/cx'
 import { Icon } from '../../../ui/Icon'
 import { BrandMark } from './BrandMark'
+import { SpinRing } from '../LoadingSpinner'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useBranchDeletion } from '../branch-delete'
 import { caseFolderOf, revealCaseFolder } from '../../runtime/case-store-file'
@@ -314,16 +315,12 @@ export function Sidebar() {
   )
 }
 
-/** 行内的生成中转圈：DSH 那种空心圆圈。 */
+/** 行内的生成中转圈：与过程面板、生成进度卡共用同一个 SpinRing。 */
 function RowSpinner({ size = 11 }: { size?: number }) {
   return (
-    <span
-      role="status"
-      aria-label="生成中"
-      title="生成中"
-      className="shrink-0 animate-spin rounded-full border-[1.5px] border-[var(--accent)] border-t-transparent"
-      style={{ width: size, height: size }}
-    />
+    <span role="status" aria-label="生成中" title="生成中" className="shrink-0">
+      <SpinRing size={size} thickness={1.5} color="var(--accent)" />
+    </span>
   )
 }
 

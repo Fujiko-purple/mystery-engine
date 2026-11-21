@@ -9,6 +9,7 @@ import { stageName } from '../domain/stage-meta'
 import { formatClock, formatDateTime, formatDuration } from './format'
 import { cx } from '../../ui/cx'
 import { ElapsedTime } from './ElapsedTime'
+import { SpinRing } from './LoadingSpinner'
 import { shortBranchId } from './branch-display'
 
 function labelOf(entry: ProcessEntry): string {
@@ -179,6 +180,7 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
           className={cx('absolute left-1.5 top-0 z-10 flex h-7 w-7 items-center justify-center rounded-full border bg-slate-950 transition hover:scale-105', appearance.node)}
         >
           <Icon name={entryIcon} size={13} className={processTagIconClass(entry.tagMode)} />
+          {isRunning && <SpinRing className="absolute -inset-[2px]" thickness={2} color="rgb(167 139 250)" />}
         </button>
         <div className={cx('rounded-xl border bg-slate-900/50', isRunning ? 'border-violet-500/30' : 'border-slate-800/80')}>
           <div className="flex items-start gap-2 px-3 pt-2.5">

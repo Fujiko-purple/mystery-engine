@@ -6,7 +6,9 @@ import { Icon, type IconName } from '../../../ui/Icon'
 import { describeLlmStageRoute } from '../../../config'
 import { PROMPT_IDS } from '../../prompts/ids'
 import { loadActiveConstraintPackId } from '../../runtime/constraint-pack-settings'
-import { LoadingSpinner } from '../LoadingSpinner'
+import { LoadingSpinner, SpinRing } from '../LoadingSpinner'
+import { loadHistoryLimit } from '../../runtime/history-settings'
+import { listFinishedCases } from '../../runtime/history'
 import { ElapsedTime } from '../ElapsedTime'
 
 /** 开局会调用模型的阶段（与核验面板一致）；只用来统计「有没有漏配模型」。 */
@@ -38,11 +40,16 @@ export function NewCaseView() {
   const busy = useGameStore((s) => s.busy)
   const busyStartedAt = useGameStore((s) => s.busyStartedAt)
   const process = useGameStore((s) => s.process)
+  const session = useGameStore((s) => s.session)
+  const casesRevision = useGameStore((s) => s.casesRevision)
   const setView = useShellStore((s) => s.setView)
   const [premise, setPremise] = useState('')
   const [briefing, setBriefing] = useState<null | 'scene' | 'custom'>(null)
   const trimmed = premise.trim()
-  const canCustom = trimmed.length >= 10 && !busy
+  // 有内容就能开庭（太短也能用，只是模型会自己补；确认卡里会说明）
+  const canCustom = trimmed.length > 0 && !busy
+  /** 写了场景 = 走自定义路线：场景候选会被跳过。 */
+  const customIntent = trimmed.length > 0
 
   const checklist = useMemo(() => {
     let missingStages = 0
@@ -60,6 +67,19 @@ export function NewCaseView() {
       promptCount: PROMPT_IDS.length,
     }
   }, [])
+
+  /** 本局会带进提示词的历史案件数（历史避重只统计玩到结局的案件）。 */
+  const history = useMemo(() => {
+    void casesRevision
+    try {
+      const instances = session.store.listCases()
+        .map((item) => session.store.getCase(item.caseInstanceId))
+        .filter((item): item is NonNullable<typeof item> => !!item)
+      return { finished: listFinishedCases(instances).length, limit: loadHistoryLimit() }
+    } catch {
+      return { finished: 0, limit: 0 }
+    }
+  }, [session, casesRevision])
 
   /** 每一步的实时状态：过程面板里同一阶段的最新条目说了算。 */
   function stepState(stage: string): StepState {
@@ -104,9 +124,13 @@ export function NewCaseView() {
             className="mt-2.5 min-h-[128px] w-full resize-y rounded-lg border border-[var(--line-strong)] bg-[color-mix(in_srgb,var(--bg-hover)_70%,transparent)] px-3 py-2.5 text-[13px] leading-7 text-[var(--text)] outline-none placeholder:text-[var(--text-3)] focus:border-[var(--accent)] disabled:opacity-60"
           />
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {['深秋的机关档案室', '跨省夜班房车', '老印刷铺的雨夜'].map((item) => (
-              <button key={item} type="button" disabled={busy} onClick={() => setPremise(item + '：')} className="rounded-full border border-[var(--line)] px-2.5 py-1 text-[11.5px] text-[var(--text-2)] transition hover:border-[var(--line-strong)] hover:text-[var(--text)] disabled:opacity-40">
-                {item}
+            {[
+              { label: '深秋的机关档案室', text: '深秋夜里的老式机关档案室，铁皮文件柜一路排到墙尾，值班员说昨夜听见柜子自己滑开，也有人说只是楼下的暖气声。' },
+              { label: '跨省夜班房车', text: '跨省夜班房车上，深夜的服务区只剩你和三名同事，有人发现储物柜里那只黑色袋子不见了，而车门一直没开过。' },
+              { label: '老印刷铺的雨夜', text: '老印刷铺的雨夜，机器早停了，油墨味还很重；老板说账本最后一页被人撕掉了，可店门整晚只开过一次。' },
+            ].map((item) => (
+              <button key={item.label} type="button" disabled={busy} onClick={() => setPremise(item.text)} className="rounded-full border border-[var(--line)] px-2.5 py-1 text-[11.5px] text-[var(--text-2)] transition hover:border-[var(--line-strong)] hover:text-[var(--text)] disabled:opacity-40">
+                {item.label}
               </button>
             ))}
           </div>
@@ -134,7 +158,7 @@ export function NewCaseView() {
             </button>
           </div>
           <p className="mt-2.5 text-[11px] leading-5 text-[var(--text-3)]">
-            两个入口都会先打开「开局核验」确认一次，再开始生成。
+            两个入口都会先打开「开局核验」确认一次，再开始生成；用了自己写的场景，就会跳过「场景候选」直接进真相阶段。
           </p>
         </section>
 
@@ -144,25 +168,29 @@ export function NewCaseView() {
             <h2 className="text-[11px] tracking-[0.08em] text-[var(--text-3)]">{busy ? '生成进度' : '生成顺序'}</h2>
             <ol className="mt-2.5 space-y-2.5">
               {STEPS.map((step, index) => {
+                const skipped = index === 0 && customIntent && stepState(STEP_STAGES[index]) === 'pending'
                 const state = stepState(STEP_STAGES[index])
                 const optional = STEP_STAGES[index] === 'truth_revise'
-                const dimmed = state === 'pending' && (optional || (activeStep >= 0 && index > activeStep)) && !busy
+                const dimmed = state === 'pending' && (optional || skipped || (activeStep >= 0 && index > activeStep)) && !busy
                 return (
                   <li key={step.title} className="flex gap-2.5">
                     <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
                       {state === 'running'
-                        ? <LoadingSpinner size={14} />
+                        ? <SpinRing size={14} thickness={2} color="rgb(167 139 250)" />
                         : state === 'done'
                           ? <Icon name="check" size={13} className="text-[var(--accent)]" />
                           : state === 'failed'
                             ? <Icon name="alert" size={13} className="text-red-300" />
-                            : <span className={'flex h-5 w-5 items-center justify-center rounded-full border border-[var(--line-strong)] text-[9.5px] tabular-nums text-[var(--text-3)]' + (dimmed || optional ? ' opacity-60' : '')}>{index + 1}</span>}
+                            : skipped
+                              ? <Icon name="x" size={12} className="text-[var(--text-3)]" />
+                              : <span className={'flex h-5 w-5 items-center justify-center rounded-full border border-[var(--line-strong)] text-[9.5px] tabular-nums text-[var(--text-3)]' + (dimmed || optional ? ' opacity-60' : '')}>{index + 1}</span>}
                     </span>
                     <span className="min-w-0">
                       <span className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text)]">
                         <Icon name={step.icon} size={12} className="text-[var(--text-3)]" />
                         {step.title}
                         {optional && <span className="rounded border border-[var(--line)] px-1 text-[9px] text-[var(--text-3)]">按需</span>}
+                        {skipped && <span className="rounded border border-[var(--line)] px-1 text-[9px] text-[var(--text-3)]">自定义场景已跳过</span>}
                       </span>
                       <span className="mt-0.5 block text-[10.5px] leading-4 text-[var(--text-3)]">{step.desc}</span>
                     </span>
@@ -189,6 +217,17 @@ export function NewCaseView() {
                 <dt className="text-[var(--text-3)]">提示词</dt>
                 <dd className="text-[var(--text-2)]">{checklist.promptCount} 份</dd>
               </div>
+              <div
+                className="flex items-baseline justify-between gap-2"
+                title={history.limit > 0 ? '历史避重范围：最多读取最近 ' + history.limit + ' 个已破案件（设置里可改）' : '历史避重范围：全部已破案件（设置里可改）'}
+              >
+                <dt className="text-[var(--text-3)]">历史避重</dt>
+                <dd className="min-w-0 truncate text-[var(--text-2)]">
+                  {history.finished > 0
+                    ? (history.limit > 0 && history.limit < history.finished ? Math.min(history.limit, history.finished) : history.finished) + ' 个已破案件进提示词'
+                    : '暂无已破案件'}
+                </dd>
+              </div>
             </dl>
             <button
               type="button"
@@ -204,6 +243,10 @@ export function NewCaseView() {
 
       <StartBriefingModal
         open={briefing !== null}
+        confirmLabel={briefing === 'custom' ? '确认，用这段场景开庭' : '确认，抽取三份卷宗'}
+        note={briefing === 'custom'
+          ? '只读核验，不发请求；确认后直接用这段场景进入真相阶段（跳过场景候选）。'
+          : '只读核验，不发请求；确认后开始抽取三份卷宗。'}
         onClose={() => setBriefing(null)}
         onConfirm={() => {
           const mode = briefing

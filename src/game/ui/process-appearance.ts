@@ -39,7 +39,7 @@ export const PROCESS_STATUS: Record<ProcessStatus, ProcessStatusAppearance> = {
     label: '进行中',
     pendingLabel: '生成中',
     pill: 'border-violet-400/40 bg-violet-500/10 text-violet-200',
-    node: 'process-node-spin border-violet-400/60 text-violet-200',
+    node: 'border-violet-400/60 text-violet-200',
     dot: 'animate-pulse bg-violet-400',
     text: 'text-violet-300',
   },
