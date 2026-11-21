@@ -559,8 +559,9 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
         ) : (
           <>
             <div className="mb-2 flex flex-wrap items-center gap-1">
-              <ComposerAction onClick={onReasoning} label="推理" />
-              <ComposerAction onClick={onVerdict} label={view.uiTerminology.actionLabel} primary />
+              {/* 正文还在生成时不能开新模型请求：推理与终局主张都要等这一回合结束 */}
+              <ComposerAction onClick={onReasoning} label="推理" disabled={busy} title={busy ? '本回合还在生成，等它结束再推理' : undefined} />
+              <ComposerAction onClick={onVerdict} label={view.uiTerminology.actionLabel} primary disabled={busy} title={busy ? '本回合还在生成，等它结束再提交主张' : undefined} />
               <ComposerAction onClick={onTimeline} label="时间线" />
               <ComposerAction onClick={onLog} label="复盘" />
               <span className="ml-auto flex items-center gap-1.5 text-[10.5px] text-[var(--text-3)]">
@@ -599,14 +600,17 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   )
 }
 
-function ComposerAction({ onClick, label, primary }: { onClick: () => void; label: string; primary?: boolean }) {
+function ComposerAction({ onClick, label, primary, disabled, title }: { onClick: () => void; label: string; primary?: boolean; disabled?: boolean; title?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
+      title={title}
       className={cx(
         'rounded-md border border-[var(--line)] px-2 py-1 text-[11px] transition hover:border-[var(--line-strong)] hover:bg-[var(--bg-hover)]',
         primary ? 'text-[var(--text)]' : 'text-[var(--text-2)] hover:text-[var(--text)]',
+        disabled && 'cursor-not-allowed opacity-40 hover:border-[var(--line)] hover:bg-transparent',
       )}
     >
       {label}

@@ -19,7 +19,11 @@ import { endingDisplayOf } from './outcome-display'
 export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const view = useGameStore((s) => s.view)
   const busy = useGameStore((s) => s.busy)
+  const lastOperation = useGameStore((s) => s.lastOperation)
   const pending = useGameStore((s) => s.pendingUnderstanding)
+  // 只有「这次弹层自己在跑（理解主张 / 裁决）」才锁关闭；
+  // 别的阶段在生成（例如正文还没回来）时，不该被这个弹层扣住。
+  const ownBusy = busy && lastOperation?.stage === 'accuse'
   const prepare = useGameStore((s) => s.prepareAccusation)
   const confirm = useGameStore((s) => s.confirmAccusation)
   const cancel = useGameStore((s) => s.cancelAccusation)
@@ -33,7 +37,7 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
   }
   /** 关闭即放弃这次主张：不留「重新打开还能直接确认」的半截裁决；生成中不允许关闭。 */
   function close(): void {
-    if (busy) return
+    if (ownBusy) return
     if (pending && !ended) cancel()
     onClose()
   }
@@ -44,10 +48,10 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
           <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-amber-200"><Icon name="scale" size={16} />{view.uiTerminology.actionLabel}</h3>
           <p className="mt-1 text-[11px] text-slate-500">确认后可能被驳回并提高 Risk，不一定直接结束；{view.uiTerminology.targetLabel}与{view.uiTerminology.conclusionLabel}都需要说清楚。</p>
         </div>
-        <button type="button" disabled={busy} onClick={close} className="shrink-0 rounded px-2 py-1 text-xs text-slate-500 transition hover:text-slate-200 disabled:cursor-not-allowed disabled:opacity-40">关闭</button>
+        <button type="button" disabled={ownBusy} onClick={close} className="shrink-0 rounded px-2 py-1 text-xs text-slate-500 transition hover:text-slate-200 disabled:cursor-not-allowed disabled:opacity-40">关闭</button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        {busy ? (
+        {ownBusy ? (
           <CardBusy
             label={pending ? '正在裁决…' : '正在整理主张…'}
             hint="生成中不能关闭；可以打开「过程」查看已发送内容"
