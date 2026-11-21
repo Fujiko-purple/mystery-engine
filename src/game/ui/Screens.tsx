@@ -9,6 +9,7 @@ import { listFinishedCases } from '../runtime/history'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { GenerationProgress, type GenerationStep } from './GenerationProgress'
+import { PrepFailureCard } from './PrepFailureCard'
 import { stageName } from '../domain/stage-meta'
 
 const SCENE_STEPS: GenerationStep[] = [
@@ -192,6 +193,7 @@ export function SceneSelect() {
         <button type="button" onClick={() => { clearPrepDraft(); init(); setView('newcase') }} className="h-7 rounded-md border border-[var(--line)] px-3 text-[11.5px] text-[var(--text-3)] transition hover:text-[var(--text)]">返回（放弃这次候选）</button>
         <span className="text-[11px] text-[var(--text-3)]">选中的那份才会进入真相构建，另外两份丢弃</span>
       </div>
+      <PrepFailureCard />
       <div className="mt-5">
         {state.sceneOptions.map((option, index) => (
           <button
@@ -259,6 +261,7 @@ export function DifficultySelect() {
           </button>
         ))}
       </div>
+      <PrepFailureCard />
       <div className="mt-6 flex items-center gap-3">
         <button type="button" disabled={busy || !picked} onClick={() => picked && void chooseDifficulty(picked)}
           className="h-8 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-white transition disabled:opacity-40">

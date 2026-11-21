@@ -143,6 +143,8 @@ interface StoreState {
   lobbyBusyStartedAt: number | null
   /** 大厅阶段任务当前所在的阶段 id（例如 scene_generate），用于按钮上的转圈归属。 */
   lobbyStage: string | null
+  /** 大厅阶段最近一次失败（阶段 + 原因）：就地显示在生成进度旁边，不弹顶部横幅。 */
+  prepError: { stage: string; message: string } | null
   /** 正在生成的分支：和 session.branchId 不同就说明「别的分支在生成」，进度 UI 不该显示成本分支。 */
   busyBranchId: string | null
   /** 正在生成的分支展示名，跨分支提示用。 */
@@ -363,6 +365,8 @@ export const useGameStore = create<StoreState>((set, get) => {
     branchTitle: string | null
     abort: AbortController
     startedAt: number
+    /** 大厅阶段任务记一下阶段 id，失败时能对上「哪一步」 */
+    stage?: string
   }
 
   /**
@@ -457,7 +461,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         ? [...new Set([...state.busyBranchIds, target.branchId])]
         : state.busyBranchIds,
       ...(target.branchId === null
-        ? { lobbyBusy: true, lobbyBusyStartedAt: startedAt, lobbyStage: operation?.stage ?? null }
+        ? { lobbyBusy: true, lobbyBusyStartedAt: startedAt, lobbyStage: operation?.stage ?? null, prepError: null }
         : {}),
     }))
     const session = target
@@ -473,7 +477,14 @@ export const useGameStore = create<StoreState>((set, get) => {
     }
     const abort = new AbortController()
     const branchTitle = branchTitleOf(session)
-    const task: RunningTask = { caseInstanceId: session.caseInstanceId, branchId: session.branchId, branchTitle, abort, startedAt }
+    const task: RunningTask = {
+      caseInstanceId: session.caseInstanceId,
+      branchId: session.branchId,
+      branchTitle,
+      abort,
+      startedAt,
+      ...(session.branchId === null ? { stage: operation?.stage } : {}),
+    }
     activeTasks.push(task)
     if (viewing) set({ busyBranchId: task.branchId, busyBranchTitle: branchTitle })
     // 只有玩家还停在任务所属分支上时才刷新界面；切走后继续跑，但不把内容串到别的分支。
@@ -632,7 +643,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       const storageError = session.store.lastStorageError ?? journalError
       clearPendingTurn(session.caseInstanceId, session.branchId)
       if (viewingTask(task)) {
-        set({ ...safeSnapshot(session), error: storageError, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' })
+        set({ ...safeSnapshot(session), error: storageError, ...(task.branchId === null ? { prepError: null } : {}), thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' })
       } else {
         // 别的分支跑完：不抢当前视图，只提示；busy 由 finally 按「当前分支是否还有任务」重算。
         set({ notice: '分支「' + (branchTitle || '其他分支') + '」已完成，切回该分支即可看到新回合' })
@@ -705,6 +716,10 @@ export const useGameStore = create<StoreState>((set, get) => {
           error: message,
         })
       }
+      if (task.branchId === null) {
+        // 大厅阶段（抽卷宗 / 建案）：不弹顶部横幅，把原因留在「生成进度」那一屏就地重试
+        set({ prepError: canceled ? null : { stage: task.stage ?? '', message } })
+      }
       if (!viewingTask(task)) {
         // 失败发生在别的分支上：不动当前界面（也不清它的流式状态），只留提示。
         set({ notice: '分支「' + (branchTitle || '其他分支') + '」' + (canceled ? '已停止' : '生成失败：' + message) + '，切回该分支可重新生成' })
@@ -732,8 +747,12 @@ export const useGameStore = create<StoreState>((set, get) => {
           process,
           busy: false,
           pendingRepair: pending,
-          // 有未提交行动时，失败原因直接写在这条消息下面；不再弹顶部红色大横幅。
-          error: currentPending ? null : (canceled ? null : (storageError ? message + '；' + storageError : message)),
+          // 大厅阶段（抽卷宗 / 建案）的失败不再弹顶部横幅：
+          // 失败信息直接显示在「生成进度」对应那一行的说明里，点那一行就能重试。
+          // 游戏内失败仍按原规则：有未提交行动时写在消息下面，否则走顶部提示。
+          error: task.branchId === null
+            ? null
+            : currentPending ? null : (canceled ? null : (storageError ? message + '；' + storageError : message)),
           pendingTurn: state.pendingTurn
             ? {
                 ...state.pendingTurn,
@@ -843,6 +862,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     lobbyBusy: false,
     lobbyBusyStartedAt: null,
     lobbyStage: null,
+    prepError: null,
     busyBranchId: null,
     busyBranchTitle: null,
     error: null,
