@@ -2,7 +2,7 @@
 
 LLM 驱动的文字推理游戏引擎：AI 只负责写故事与做判断，所有状态（phase、risk、NPC 态度、证据、笔记、结局）由确定性代码管理，双方通过 6 个原子工具协作。
 
-> 当前版本：2026-11-18 重构后的游戏引擎。旧 AP 引擎与旧 UI 已删除；本文只描述当前实现。
+> 文档基线：2026-11-22。旧 AP 引擎与旧 UI 已在 2026-11-18 的重构中删除；本文只描述当前实现。
 
 ## 快速开始
 
@@ -14,6 +14,14 @@ npm run dev
 打开终端提示的地址（默认 http://localhost:5173）。Windows 上双击 `启动游戏.bat` 等价于这一步：它会先看 5173 上是不是本游戏（是就直接开浏览器，不重复起服务），否则新起一个服务并**等它真的能应答**再打开浏览器；服务窗口标题是 `Mystery Engine Server`，关掉那个窗口才会停服务。`启动游戏.bat check` 只打印状态：`STATE=ours`（已在跑）/ `other`（端口被别的程序占用）/ `none`（没在跑）。
 
 端口固定在 5173（`vite.config.ts` 里 `strictPort: true`）：被占用会直接报错，不会静默换端口，避免浏览器打开的不是本游戏。
+
+想在桌面上有个图标（双击 = 运行 `启动游戏.bat`），在项目根目录跑一次：
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\create-shortcut.ps1
+~~~
+
+快捷方式直接指向系统自带的 `cmd.exe /c 启动游戏.bat`：不弹「未知发布者」，也不需要另外编译启动器。重复运行会先删掉旧的同名快捷方式再重建；脚本本身只含 ASCII，Windows PowerShell 5.1 下中文名不会乱码。
 
 首次使用：
 
@@ -38,7 +46,7 @@ npm run app:dist   # 产出安装包 + 免安装版到 release/
 - 想把仓库里的旧存档搬进客户端：首次启动前设 `MYSTERY_ENGINE_IMPORT_DIR=<仓库路径>`，只导入一次（写 `.imported-from-dev.json` 标记）。
 - 排障：窗口里 `F12` 开 DevTools、`F5` 刷新；启动日志会打印实际数据目录与本地服务端口。
 - **别把程序装进 agent 会话的工作区目录**（如 `Desktop\游戏记录\…`）：那类目录带沙箱 ACL，Electron 会静默退出。用默认位置 `%LOCALAPPDATA%\Programs\Mystery Engine`。
-- 双击没有任何反应时：先在命令行跑一次 `"Mystery Engine.exe"` 看是否打印运行形态/端口，再试 `--no-sandbox` 对照。
+- 双击没有任何反应时：先在命令行跑一次安装目录里的 `"Mystery Engine.exe"`，看是否打印运行形态/端口，再试 `--no-sandbox` 对照。
 - 打包细节、易错点与验收清单见 [docs/桌面客户端打包方案.md](docs/桌面客户端打包方案.md)。
 
 ## 存档放在哪
@@ -55,6 +63,7 @@ saves/cases/<案件名>-<短码>/
 - 每回合只重写变化的文件（临时文件 + 改名，避免半截文件）；
 - 直接复制整个 `saves/` 目录就是完整备份；删掉某条分支的文件就等于删掉那条分支；
 - 浏览器里的 IndexedDB/localStorage 只在「本地文件服务不可用」时兜底；首次启用文件后端时会把已有数据自动搬过来。
+- 模型配置（Base URL / Key）、提示词覆盖、壁纸选择存在浏览器 localStorage，不在 `saves/` 里：换浏览器或清站点数据后需要重新配置。
 
 ## 这是什么
 
@@ -88,6 +97,9 @@ src/
     ui/                        # 界面：大厅/游戏/过程/档案/时间线/设置
     store.ts                   # Zustand 唯一桥；UI 只读 PlayerView
     prompts/                   # 提示词源码镜像 + prompts.generated.ts
+server/
+  api.mjs                      # /api 实现（存档/提示词/约束包/日志），dev server 与桌面客户端共用
+electron/                      # 桌面客户端主进程：main.cjs / preload.cjs / data-dir.mjs
 content/
   prompts/<promptId>/<version>.md + active.txt
   constraint-packs/<name>.json
@@ -139,10 +151,10 @@ npm test
 npm run build
 ~~~
 
-当前基线（2026-11-18）：
+最近记录的基线：
 
-- npm test：15 个测试脚本，1181 条断言通过 / 0 失败。
-- npm run build：主包 479.82 KB（低于 500 KB 警告线）；ProcessPanel / ArchiveModal / Modals / SettingsModal 独立拆包。
+- npm test：29 个测试脚本（`scripts/` 下所有 `*-test.ts` 都已接入）。2026-11-21 全量 1388 项通过，之后桌面客户端又新增 `game-api-test`（33 条）与 `game-app-data-test`（17 条）；断言总数以最新一次输出为准。
+- npm run build：主包须低于 500 KB 警告线（2026-11-18 为 479.82 KB）；ProcessPanel / ArchiveModal / Modals / SettingsModal 独立拆包。
 - 真实模型已通过：完整生成 → 5 回合 → win → 后日谈；0 NPC 日常 win；连续鲁莽 social_fail；错误主张「结论有误」；单 NPC 激怒后转物证。
 - 浏览器已通过：过程面板（含程序校验节点）/阶段实时进度/流式正文/失败重试/档案/时间线/分支管理/IndexedDB；故事流玩家发言独立气泡、回复结尾分支/重新生成图标、右侧无文字发言跳转轨；断网/500/超时回滚；State-Sync 漏调与漏填；分支导出 → 清库 → 导入 → 刷新继续。
 - 长局已签收：真实模型 25 回合 + Turn 3 分支 PASS（25 回合、26 条 transcript、23 个 checkpoint、state 28.9KB，父分支不变）；真实模型推理复盘 PASS（过程面板可见程序校验）。
@@ -162,6 +174,8 @@ npx tsx scripts/game-live-cancel.ts       # 取消按钮 / 取消后重试
 npx tsx scripts/game-live-importexport.ts # 分支导出 / 清库 / 导入 / 刷新
 ~~~
 
+其余 `scripts/game-live-*.ts`（长局、推理、裁决、回弹、社交失败等）同样需要先起 dev server；其中不需要浏览器、只调真实模型的见 AGENTS.md「验证」一节。
+
 真实模型 E2E（需要本机 Key，仓库不保存 Key）：
 
 ~~~bash
@@ -171,8 +185,8 @@ npx tsx scripts/game-live-full-e2e.ts
 ## 数据与 Git 边界
 
 - **入库**：源码、content/prompts、content/constraint-packs、文档、测试脚本。
-- **不入库**：logs/、saves/、screenshots/、tmp/、dist/、.env*、IndexedDB 中的案件/分支/运行记录。
-- 案件与分支存在浏览器 IndexedDB：mystery-cases-idb；Journal 在 mystery-journals-v2。旧版本数据已完成迁移，当前只读取新键。
+- **不入库**：logs/、saves/、screenshots/、tmp/、dist/、release/、.env*。
+- 案件、分支与运行记录以明文文件存在 `saves/cases/`（经 `server/api.mjs` 的 `/api/saves` 读写，见上文「存档放在哪」）。浏览器 IndexedDB（`mystery-cases-idb`、`mystery-journals-v2`）只在本地文件服务不可用时兜底。
 - 导出分支 JSON 可在另一台机器导入；导入不覆盖同 ID 案件，需要先清理或换库。
 
 ## 文档
@@ -184,6 +198,9 @@ npx tsx scripts/game-live-full-e2e.ts
 - [全链路运行文档](docs/全链路运行文档.md)：从点击开始到结局归档的真实运行链路。
 - [提示词全集-当前运行版](docs/提示词全集-当前运行版.md)：当前进入模型的提示词、阶段组装与可优化点。
 - [经验与教训](docs/经验与教训.md)：踩坑记录，改机制/提示词前先搜。
+- [桌面客户端打包方案](docs/桌面客户端打包方案.md)：Electron 客户端的设计、易错点、验收与排障。
+
+全部文档（含已实施的设计方案）的索引见 [docs/README.md](docs/README.md)。
 
 历史 V2、旧 QA、迁移审计、二轮修正等记录已删除；需要追溯时看 git 历史。
 
@@ -191,6 +208,6 @@ npx tsx scripts/game-live-full-e2e.ts
 
 - 真实模型长局：25 回合已通过；transcript 永久保留、不压缩、不做上下文占比提示，模型能接受多少由模型和端点决定。
 - 生成慢：真相/审查/修正都是推理调用，一局可能数分钟；可以取消当前请求，但不会自动换模型。
-- 内容 API 依赖 Vite 本地服务；静态部署需要等价后端，否则只能读内置默认。
+- `/api`（存档、提示词、约束包、日志）由 `server/api.mjs` 提供，dev server 与桌面客户端共用；纯静态部署没有这层服务，只能读内置默认、存档退回浏览器 IndexedDB。
 - 设置里的「输出 Schema」只是只读查看器；不打算做 Schema 编辑 UI。Schema 是代码契约，需要调整时直接改 `tool-defs.ts` 并跑测试，比让玩家在 UI 里改更安全。
 - 设置页/过程抽屉/档案页已拆包；主包接近 500 KB，新增主包 UI 需要留意体积。
