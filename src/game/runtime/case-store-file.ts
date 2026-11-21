@@ -265,20 +265,31 @@ export function createJournalMirror(api: SavesApi) {
  */
 export function createFileWriter(api: SavesApi = fetchSavesApi()) {
   const written = new Map<string, string>()
+  let chain: Promise<void> = Promise.resolve()
+
+  async function writeOnce(db: StoredDatabase): Promise<void> {
+    const files = splitDatabase(db)
+    const next = new Set<string>()
+    for (const file of files) {
+      next.add(file.path)
+      if (written.get(file.path) === file.data) continue
+      if (await api.write(file.path, file.data)) written.set(file.path, file.data)
+    }
+    for (const stale of [...written.keys()]) {
+      if (next.has(stale)) continue
+      if (stale.endsWith('.json') && stale.includes('/branches/')) await api.remove(stale)
+      written.delete(stale)
+    }
+  }
+
   return {
-    async write(db: StoredDatabase): Promise<void> {
-      const files = splitDatabase(db)
-      const next = new Set<string>()
-      for (const file of files) {
-        next.add(file.path)
-        if (written.get(file.path) === file.data) continue
-        if (await api.write(file.path, file.data)) written.set(file.path, file.data)
-      }
-      for (const stale of [...written.keys()]) {
-        if (next.has(stale)) continue
-        if (stale.endsWith('.json') && stale.includes('/branches/')) await api.remove(stale)
-        written.delete(stale)
-      }
+    /**
+     * 写整库快照。**必须串行**：两个分支同时生成时，两次快照交错会让后写的旧快照
+     * 覆盖先写的新内容；排队后每次写的都是它自己那一刻的完整快照。
+     */
+    write(db: StoredDatabase): Promise<void> {
+      chain = chain.then(() => writeOnce(db)).catch(() => { /* 单次失败不影响后续写入 */ })
+      return chain
     },
     /** 测试/诊断：已经写过的文件数。 */
     size(): number { return written.size },

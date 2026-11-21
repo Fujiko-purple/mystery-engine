@@ -568,6 +568,14 @@ content/constraint-packs/
 | 日志 | logs/*.jsonl | trace / turns / flow / latest-game / prompts；fail-open |
 | 模型配置 | localStorage | 多提供商/模型路由；不预置 Key |
 
+### 9.1b 分支级并行生成（2026-11-21）
+
+- 同一案件的不同分支可以**同时**发起生成：`store` 从「单任务」改成 `activeTasks`（按分支身份），同一分支不允许并发两次。
+- `busy` 表示「当前查看的分支是否在生成」；`busyBranchIds` 供侧栏显示多条转圈。
+- 只有界面停在任务所属分支时，流式文字与过程条目才写入 store（沿用 `guardedSet` 的分支判定）；后台分支跑完只弹提示、不抢当前视图。
+- 文件后端整库快照写改为**串行队列**（`createFileWriter`），避免两条任务并发写时旧快照覆盖新快照。
+- 取消按钮只中止「当前分支」的任务。
+
 ### 9.2 事务
 
 - 回合前 beginTransaction，克隆 state / transcript / checkpoint 指针。

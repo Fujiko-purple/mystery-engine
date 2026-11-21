@@ -16,7 +16,7 @@ export function Sidebar() {
   const init = useGameStore((s) => s.init)
   const bumpCases = useGameStore((s) => s.bumpCases)
   const casesRevision = useGameStore((s) => s.casesRevision)
-  const busyBranchId = useGameStore((s) => s.busyBranchId)
+  const busyBranchIds = useGameStore((s) => s.busyBranchIds)
   const theme = useShellStore((s) => s.theme)
   const setTheme = useShellStore((s) => s.setTheme)
   const toggleSidebar = useShellStore((s) => s.toggleSidebar)
@@ -135,7 +135,7 @@ export function Sidebar() {
                     <Icon name="chevron" size={12} strokeWidth={2} className={cx('shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')} />
                     <Icon name="folder" size={15} className="shrink-0 text-[#7aaaff] opacity-90" />
                     <span className="min-w-0 flex-1 truncate">{item.caseName}</span>
-                    {item.branches.some((branch) => branch.branchId === busyBranchId) && <RowSpinner size={10} />}
+                    {item.branches.some((branch) => busyBranchIds.includes(branch.branchId)) && <RowSpinner size={10} />}
                     <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--text-3)]">{item.branches.length}</span>
                   </button>
                   <button
@@ -186,7 +186,7 @@ export function Sidebar() {
                 <div className="pb-1 pl-3.5">
                   {item.branches.map((branch) => {
                     const current = item.caseInstanceId === currentCaseId && branch.branchId === currentBranchId
-                    const generating = branch.branchId === busyBranchId
+                    const generating = busyBranchIds.includes(branch.branchId)
                     const isRenaming = renamingBranch?.branchId === branch.branchId && renamingBranch.caseInstanceId === item.caseInstanceId
                     return (
                       <div key={branch.branchId} className="group/branch relative">

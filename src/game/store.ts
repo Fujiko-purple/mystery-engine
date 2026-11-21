@@ -134,6 +134,8 @@ interface StoreState {
   view: PlayerView | null
   history: TranscriptEntry[]
   busy: boolean
+  /** 所有正在生成的分支（可并行多条）；侧栏用它显示多条转圈。 */
+  busyBranchIds: string[]
   /** 正在生成的分支：和 session.branchId 不同就说明「别的分支在生成」，进度 UI 不该显示成本分支。 */
   busyBranchId: string | null
   /** 正在生成的分支展示名，跨分支提示用。 */
@@ -342,8 +344,37 @@ function snapshot(session: GameSession) {
 const initialSession = newGameSession()
 
 export const useGameStore = create<StoreState>((set, get) => {
-  /** 当前进行中的 AI 请求；带分支身份，切走分支不会中止，只在回到该分支时更新界面。 */
-  let activeTask: { caseInstanceId: string | null; branchId: string | null; abort: AbortController } | null = null
+  interface RunningTask {
+    caseInstanceId: string | null
+    branchId: string | null
+    branchTitle: string | null
+    abort: AbortController
+    startedAt: number
+  }
+
+  /**
+   * 进行中的 AI 请求（可同时有多条：同一案件的不同分支可以并行生成）。
+   * 每条任务带分支身份：切走分支不会中止，只有界面停在该分支时才把流式/过程状态写进 store。
+   */
+  const activeTasks: RunningTask[] = []
+
+  /** 某条分支是否已经有任务在跑（同一分支不允许并发两次）。 */
+  function branchHasTask(caseInstanceId: string | null, branchId: string | null): boolean {
+    return activeTasks.some((task) => task.caseInstanceId === caseInstanceId && task.branchId === branchId)
+  }
+
+  /** 让 busy / busyBranchId / busyBranchIds 跟上「当前分支还有没有任务」。 */
+  function syncViewBusy(): void {
+    const current = get().session
+    const viewTask = activeTasks.find((task) => task.caseInstanceId === current.caseInstanceId && task.branchId === current.branchId) ?? null
+    set({
+      busy: viewTask !== null,
+      busyStartedAt: viewTask?.startedAt ?? null,
+      busyBranchId: viewTask?.branchId ?? null,
+      busyBranchTitle: viewTask?.branchTitle ?? null,
+      busyBranchIds: [...new Set(activeTasks.map((task) => task.branchId).filter((id): id is string => !!id))],
+    })
+  }
 
   /** 当前界面是否就停在任务所属分支上；不是时不写流式/过程状态，避免串到别的分支。 */
   function viewingTask(task: { caseInstanceId: string | null; branchId: string | null }): boolean {
@@ -366,7 +397,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     const stored = loadPendingTurn(session.caseInstanceId, session.branchId)
     if (!stored) return null
     // 该分支确实还在生成（切走再切回）：保持 running，不误报「生成已中断」。
-    const live = !!activeTask && activeTask.caseInstanceId === session.caseInstanceId && activeTask.branchId === session.branchId
+    const live = branchHasTask(session.caseInstanceId, session.branchId)
     const restored = resolvePendingRestore({ storedStatus: stored.status, storedError: stored.error, live })
     return {
       text: stored.text,
@@ -381,27 +412,35 @@ export const useGameStore = create<StoreState>((set, get) => {
   async function run(
     fn: (session: GameSession, callbacks: GameCallbacks) => Promise<unknown>,
     operation?: AiOperation,
-    options?: { pendingTurn?: PendingAction },
+    options?: { pendingTurn?: PendingAction; session?: GameSession },
   ): Promise<void> {
-    if (get().busy || activeTask) return
+    const target = options?.session ?? get().session
+    // 同一条分支不允许并发两次；不同分支可以同时跑（各自有独立存档与流式缓冲）。
+    if (branchHasTask(target.caseInstanceId, target.branchId)) return
     const startedAt = Date.now()
+    const viewing = viewingTask({ caseInstanceId: target.caseInstanceId, branchId: target.branchId })
     set((state) => ({
-      busy: true,
-      busyStartedAt: startedAt,
-      error: null,
-      notice: null,
-      lastOperation: operation ?? state.lastOperation,
-      // 乐观回显只在行动回合出现；其它操作开始时清掉上一轮的残留。
-      pendingTurn: options?.pendingTurn ?? null,
-      pendingRepair: null,
-      thinkingStream: '',
-      streamText: '',
-      toolStream: '',
-      streamStage: null,
-      stageLabel: '准备中…',
-      process: state.process.map((entry) => entry.status === 'running' ? { ...entry, status: 'failed' as const, endedAt: Date.now() } : entry),
+      ...(viewing ? {
+        busy: true,
+        busyStartedAt: startedAt,
+        error: null,
+        notice: null,
+        lastOperation: operation ?? state.lastOperation,
+        // 乐观回显只在行动回合出现；其它操作开始时清掉上一轮的残留。
+        pendingTurn: options?.pendingTurn ?? null,
+        pendingRepair: null,
+        thinkingStream: '',
+        streamText: '',
+        toolStream: '',
+        streamStage: null,
+        stageLabel: '准备中…',
+        process: state.process.map((entry) => entry.status === 'running' ? { ...entry, status: 'failed' as const, endedAt: Date.now() } : entry),
+      } : {}),
+      busyBranchIds: target.branchId
+        ? [...new Set([...state.busyBranchIds, target.branchId])]
+        : state.busyBranchIds,
     }))
-    const session = get().session
+    const session = target
     if (options?.pendingTurn) {
       savePendingTurn(session.caseInstanceId, session.branchId, {
         text: options.pendingTurn.text,
@@ -413,10 +452,10 @@ export const useGameStore = create<StoreState>((set, get) => {
       clearPendingTurn(session.caseInstanceId, session.branchId)
     }
     const abort = new AbortController()
-    const task = { caseInstanceId: session.caseInstanceId, branchId: session.branchId, abort }
     const branchTitle = branchTitleOf(session)
-    activeTask = task
-    set({ busyBranchId: task.branchId, busyBranchTitle: branchTitle })
+    const task: RunningTask = { caseInstanceId: session.caseInstanceId, branchId: session.branchId, branchTitle, abort, startedAt }
+    activeTasks.push(task)
+    if (viewing) set({ busyBranchId: task.branchId, busyBranchTitle: branchTitle })
     // 只有玩家还停在任务所属分支上时才刷新界面；切走后继续跑，但不把内容串到别的分支。
     const guardedSet = (partial: StoreState | Partial<StoreState> | ((state: StoreState) => StoreState | Partial<StoreState>)) => {
       if (viewingTask(task)) set(partial as never)
@@ -570,21 +609,10 @@ export const useGameStore = create<StoreState>((set, get) => {
       const storageError = session.store.lastStorageError ?? journalError
       clearPendingTurn(session.caseInstanceId, session.branchId)
       if (viewingTask(task)) {
-        set({ ...safeSnapshot(session), busy: false, busyBranchId: null, busyBranchTitle: null, error: storageError, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' })
+        set({ ...safeSnapshot(session), error: storageError, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' })
       } else {
-        // 玩家已经切到别的分支：结果已按分支落盘，这里只解除锁定并提示，不抢当前视图。
-        set({
-          busy: false,
-          busyBranchId: null,
-          busyBranchTitle: null,
-          error: null,
-          thinkingStream: '',
-          streamText: '',
-          toolStream: '',
-          streamStage: null,
-          stageLabel: '',
-          notice: '分支「' + (branchTitle || '其他分支') + '」已完成，切回该分支即可看到新回合',
-        })
+        // 别的分支跑完：不抢当前视图，只提示；busy 由 finally 按「当前分支是否还有任务」重算。
+        set({ notice: '分支「' + (branchTitle || '其他分支') + '」已完成，切回该分支即可看到新回合' })
       }
       // 一次 AI 操作可能新建分支/案件，通知侧栏重读清单。
       get().bumpCases()
@@ -655,20 +683,8 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
       }
       if (!viewingTask(task)) {
-        // 失败发生在已经切走的分支上：不动当前界面，只把该分支的失败记录与提示留下。
-        set({
-          busy: false,
-          busyBranchId: null,
-          busyBranchTitle: null,
-          pendingRepair: null,
-          thinkingStream: '',
-          streamText: '',
-          toolStream: '',
-          streamStage: null,
-          stageLabel: '',
-          error: null,
-          notice: '分支「' + (branchTitle || '其他分支') + '」' + (canceled ? '已停止' : '生成失败：' + message) + '，切回该分支可重新生成',
-        })
+        // 失败发生在别的分支上：不动当前界面（也不清它的流式状态），只留提示。
+        set({ notice: '分支「' + (branchTitle || '其他分支') + '」' + (canceled ? '已停止' : '生成失败：' + message) + '，切回该分支可重新生成' })
         return
       }
       set((state) => {
@@ -710,7 +726,9 @@ export const useGameStore = create<StoreState>((set, get) => {
         }
       })
     } finally {
-      if (activeTask === task) activeTask = null
+      const index = activeTasks.indexOf(task)
+      if (index >= 0) activeTasks.splice(index, 1)
+      syncViewBusy()
     }
   }
 
@@ -731,8 +749,8 @@ export const useGameStore = create<StoreState>((set, get) => {
     missingMessage: string
   }): Promise<void> {
     const session = get().session
-    if (get().busy || activeTask) {
-      set({ notice: '当前还在生成，等这一回合结束后再试' })
+    if (branchHasTask(session.caseInstanceId, session.branchId)) {
+      set({ notice: '这条分支还在生成，等它结束后再试' })
       return
     }
     if (session.state.ending) {
@@ -795,6 +813,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     view: playerView(initialSession),
     history: [],
     busy: false,
+    busyBranchIds: [],
     busyBranchId: null,
     busyBranchTitle: null,
     error: null,
@@ -826,7 +845,7 @@ export const useGameStore = create<StoreState>((set, get) => {
 
     init() {
       const session = newGameSession()
-      set({ ...snapshot(session), process: [], lastOperation: null, pendingRepair: null, busy: false, error: null, notice: null, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '', busyStartedAt: null })
+      set({ ...snapshot(session), process: [], lastOperation: null, pendingRepair: null, busy: false, busyBranchIds: [], error: null, notice: null, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '', busyStartedAt: null })
     },
 
     restoreLatest() {
@@ -847,18 +866,17 @@ export const useGameStore = create<StoreState>((set, get) => {
       try {
         if (branchId) current.store.switchBranch(caseInstanceId, branchId)
         const restored = resumeCase(current, caseInstanceId, branchId)
-        const enteringTask = !!activeTask && restored.caseInstanceId === activeTask.caseInstanceId && restored.branchId === activeTask.branchId
+        const enteringTask = branchHasTask(restored.caseInstanceId, restored.branchId)
         set({
           ...snapshot(restored),
           process: processFromJournal(restored.journal),
           lastOperation: null,
-          // 别的分支还在生成时保持锁定，避免同时开第二个任务。
-          busy: get().busy,
           error: null,
           notice: null,
           pendingTurn: restorePendingTurn(restored),
           ...(enteringTask ? {} : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
         })
+        syncViewBusy()
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -1178,7 +1196,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       try {
         const switched = switchGameBranch(session, branchId)
-        const enteringTask = !!activeTask && switched.caseInstanceId === activeTask.caseInstanceId && switched.branchId === activeTask.branchId
+        const enteringTask = branchHasTask(switched.caseInstanceId, switched.branchId)
         set({
           ...snapshot(switched),
           process: processFromJournal(switched.journal),
@@ -1188,6 +1206,7 @@ export const useGameStore = create<StoreState>((set, get) => {
           // 离开正在生成的分支时清掉流式残留；回到正在生成的分支则保留，接着显示这一段。
           ...(enteringTask ? {} : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
         })
+        syncViewBusy()
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -1218,9 +1237,10 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     cancelCurrentRequest() {
-      const controller = activeTask?.abort
-      if (!controller || controller.signal.aborted) return
-      controller.abort()
+      const current = get().session
+      const task = activeTasks.find((item) => item.caseInstanceId === current.caseInstanceId && item.branchId === current.branchId)
+      if (!task || task.abort.signal.aborted) return
+      task.abort.abort()
     },
 
     clearError() {

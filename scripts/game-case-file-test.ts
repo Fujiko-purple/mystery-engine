@@ -122,6 +122,19 @@ console.log('\n=== 3. 增量写入与陈旧文件清理 ===')
   check('删除走的是 remove 而不是留垃圾', [...files.keys()].every((path) => !path.includes('b-branch2')))
 }
 
+console.log('\n=== 3b. 并发写会排队（两条分支同时生成时）===')
+{
+  const { api, files } = fakeApi()
+  const writer = createFileWriter(api)
+  const first = fixtureDatabase()
+  const second = fixtureDatabase()
+  second.cases[0].branches[0] = { ...second.cases[0].branches[0], title: '第二次写入的标题' }
+  await Promise.all([writer.write(first), writer.write(second)])
+  const head = [...files.entries()].find(([path]) => path.includes('/branches/') && path.includes('b-branch1'))?.[1] ?? ''
+  check('两次并发写都完成，最后一份生效', head.includes('第二次写入的标题'))
+  check('并发写没有破坏 case.json', [...files.keys()].some((path) => path.endsWith('/case.json')))
+}
+
 console.log('\n=== 4. 从文件读整库 ===')
 {
   const { api } = fakeApi()
