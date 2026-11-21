@@ -32,7 +32,7 @@ export function Sidebar() {
   const [pendingDeleteCase, setPendingDeleteCase] = useState<{ caseInstanceId: string; caseName: string } | null>(null)
   const [branchMenu, setBranchMenu] = useState<string | null>(null)
   const [renamingBranch, setRenamingBranch] = useState<{ caseInstanceId: string; branchId: string; value: string } | null>(null)
-  const [pendingDeleteBranch, setPendingDeleteBranch] = useState<{ caseInstanceId: string; branchId: string; title: string; subtreeSize: number } | null>(null)
+  const [pendingDeleteBranch, setPendingDeleteBranch] = useState<{ caseInstanceId: string; caseName: string; branchId: string; title: string; subtreeSize: number; deletesCase: boolean } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const tree = useMemo(() => {
@@ -263,12 +263,18 @@ export function Sidebar() {
                                 type="button"
                                 onClick={() => {
                                   setBranchMenu(null)
-                                  setPendingDeleteBranch({
-                                    caseInstanceId: item.caseInstanceId,
-                                    branchId: branch.branchId,
-                                    title: branch.title || item.caseName,
-                                    subtreeSize: branchSubtreeIds(item.branches, branch.branchId).length,
-                                  })
+                                  {
+                                    const subtreeSize = branchSubtreeIds(item.branches, branch.branchId).length
+                                    setPendingDeleteBranch({
+                                      caseInstanceId: item.caseInstanceId,
+                                      caseName: item.caseName,
+                                      branchId: branch.branchId,
+                                      title: branch.title || item.caseName,
+                                      subtreeSize,
+                                      // 删到最后一个分支 = 删掉整个案件（含存档目录）
+                                      deletesCase: subtreeSize === item.branches.length,
+                                    })
+                                  }
                                 }}
                                 className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-red-300 transition hover:bg-red-500/10"
                               >
@@ -299,11 +305,13 @@ export function Sidebar() {
 
       <ConfirmDialog
         open={Boolean(pendingDeleteBranch)}
-        title="删除分支？"
+        title={pendingDeleteBranch?.deletesCase ? '删除整个案件？' : '删除分支？'}
         message={pendingDeleteBranch
-          ? '「' + pendingDeleteBranch.title + '」'
-            + (pendingDeleteBranch.subtreeSize > 1 ? '及其 ' + (pendingDeleteBranch.subtreeSize - 1) + ' 个子分支' : '')
-            + '会从档案里移除，对应文件也会删掉；案件和其它分支保留。此操作不可撤销。'
+          ? pendingDeleteBranch.deletesCase
+            ? '「' + pendingDeleteBranch.title + '」是该案最后一个分支：删除会连同整个案件「' + pendingDeleteBranch.caseName + '」及其存档目录一起删除。此操作不可撤销。'
+            : '「' + pendingDeleteBranch.title + '」'
+              + (pendingDeleteBranch.subtreeSize > 1 ? '及其 ' + (pendingDeleteBranch.subtreeSize - 1) + ' 个子分支' : '')
+              + '会从档案里移除，对应文件也会删掉；案件和其它分支保留。此操作不可撤销。'
           : ''}
         confirmLabel="删除分支"
         onConfirm={() => {
@@ -311,6 +319,10 @@ export function Sidebar() {
           setPendingDeleteBranch(null)
           if (!target) return
           try {
+            if (target.deletesCase) {
+              void deleteCase(target.caseInstanceId)
+              return
+            }
             const deletingCurrent = target.branchId === session.branchId
             session.store.deleteBranch(target.caseInstanceId, target.branchId, { cascade: true })
             bumpCases()

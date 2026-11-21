@@ -15,6 +15,9 @@ import { branchRows, branchSubtreeIds } from './case-meta'
 export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: boolean; onClose: () => void; onTimeline?: () => void; onReview?: (caseId: string, branchId: string) => void }) {
   const session = useGameStore((s) => s.session)
   const loadCase = useGameStore((s) => s.loadCase)
+  const deleteCase = useGameStore((s) => s.deleteCase)
+  // 案件被删除/改名后要重读清单
+  const casesRevision = useGameStore((s) => s.casesRevision)
   const recordArchive = useGameStore((s) => s.recordArchive)
   const bumpCases = useGameStore((s) => s.bumpCases)
   const openSettings = useShellStore((s) => s.openSettings)
@@ -23,10 +26,11 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
   const [historyLimit, setHistoryLimit] = useState(() => loadHistoryLimit())
   const [historyDraft, setHistoryDraft] = useState(() => { const value = loadHistoryLimit(); return value === 0 ? '' : String(value) })
   const [expandedCase, setExpandedCase] = useState<string | null>(null)
-  const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branchId: string; title: string; subtreeSize: number } | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branchId: string; title: string; subtreeSize: number; deletesCase: boolean } | null>(null)
   const [renaming, setRenaming] = useState<{ caseId: string; branchId: string; value: string } | null>(null)
   const [storageNote, setStorageNote] = useState('')
   if (!open) return null
+  void casesRevision
   const cases = session.store.listCases()
   const storageKb = Math.round(session.store.getStorageBytes() / 1024)
   function saveRename() {
@@ -107,7 +111,8 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                       const active = branch.branchId === instance?.activeBranchId
                       const doomedIds = branchSubtreeIds(rows, branch.branchId)
                       const hasChildren = doomedIds.length > 1
-                      const canDelete = rows.length > doomedIds.length
+                      // 删到最后一个分支时等于删掉整个案件（含存档目录），不再禁用按钮
+                      const deletesCase = doomedIds.length === rows.length
                       const isRenaming = renaming?.caseId === item.caseInstanceId && renaming.branchId === branch.branchId
                       return (
                         <div key={branch.branchId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/70 bg-slate-900/30 px-2.5 py-1.5">
@@ -147,7 +152,15 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                                 <button type="button" onClick={() => { loadCase(item.caseInstanceId, branch.branchId); onClose(); onTimeline?.() }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200" title="切换到该分支并查看时间线">时间线</button>
                                 <button type="button" onClick={() => setRenaming({ caseId: item.caseInstanceId, branchId: branch.branchId, value: branch.title || item.caseName })} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">重命名</button>
                                 <button type="button" onClick={() => { const json = session.store.exportBranchJson(item.caseInstanceId, branch.branchId); recordArchive(branch.title || item.caseName, { caseInstanceId: item.caseInstanceId, branchId: branch.branchId }); downloadText((branch.title || item.caseName) + '.json', json) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
-                                <button type="button" disabled={!canDelete} title={hasChildren ? '删除该分支及其 ' + (doomedIds.length - 1) + ' 个子分支' : rows.length <= 1 ? '最后一个分支不能删除' : active ? '删除当前分支并回到父分支' : '删除该分支'} onClick={() => setPendingDelete({ caseId: item.caseInstanceId, caseName: item.caseName, branchId: branch.branchId, title: branch.title || item.caseName, subtreeSize: doomedIds.length })} className="rounded-md border border-red-500/30 px-2 py-1 text-[10px] text-red-300 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-30">删除</button>
+                                <button
+                                  type="button"
+                                  title={deletesCase
+                                    ? '这是该案最后一个分支：删除会连同整个案件与存档目录一起删除'
+                                    : hasChildren ? '删除该分支及其 ' + (doomedIds.length - 1) + ' 个子分支'
+                                      : active ? '删除当前分支并回到父分支' : '删除该分支'}
+                                  onClick={() => setPendingDelete({ caseId: item.caseInstanceId, caseName: item.caseName, branchId: branch.branchId, title: branch.title || item.caseName, subtreeSize: doomedIds.length, deletesCase })}
+                                  className="rounded-md border border-red-500/30 px-2 py-1 text-[10px] text-red-300 hover:bg-red-500/10"
+                                >删除</button>
                               </>
                             )}
                           </div>
@@ -163,12 +176,22 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
       </div>
       <ConfirmDialog
         open={Boolean(pendingDelete)}
-        title="删除分支？"
-        message={pendingDelete ? '「' + pendingDelete.title + '」' + (pendingDelete.subtreeSize > 1 ? '及其 ' + (pendingDelete.subtreeSize - 1) + ' 个子分支' : '') + '会从档案中移除；案件和其他分支保留。此操作不可撤销。' : ''}
-        confirmLabel="删除分支"
+        title={pendingDelete?.deletesCase ? '删除整个案件？' : '删除分支？'}
+        message={pendingDelete
+          ? pendingDelete.deletesCase
+            ? '「' + pendingDelete.title + '」是该案最后一个分支：删除会连同整个案件「' + pendingDelete.caseName + '」及其存档目录一起删除。此操作不可撤销。'
+            : '「' + pendingDelete.title + '」' + (pendingDelete.subtreeSize > 1 ? '及其 ' + (pendingDelete.subtreeSize - 1) + ' 个子分支' : '') + '会从档案中移除；案件和其他分支保留。此操作不可撤销。'
+          : ''}
+        confirmLabel={pendingDelete?.deletesCase ? '删除案件' : '删除分支'}
         onConfirm={() => {
           if (!pendingDelete) return
           try {
+            if (pendingDelete.deletesCase) {
+              // 最后一个分支 = 整个案件：走删案件（连带存档目录与浏览器副本）
+              void deleteCase(pendingDelete.caseId)
+              setPendingDelete(null)
+              return
+            }
             const caseRows = branchRows(session.store, pendingDelete.caseId)
             const deletingActive = branchSubtreeIds(caseRows, pendingDelete.branchId).includes(session.branchId ?? '')
               || pendingDelete.branchId === session.branchId
