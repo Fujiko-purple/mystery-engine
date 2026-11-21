@@ -37,6 +37,8 @@ npm run app:dist   # 产出安装包 + 免安装版到 release/
 - 首次启动只复制「缺失」的内容（提示词/约束包），**不覆盖**用户改过的文件；覆盖升级同理。
 - 想把仓库里的旧存档搬进客户端：首次启动前设 `MYSTERY_ENGINE_IMPORT_DIR=<仓库路径>`，只导入一次（写 `.imported-from-dev.json` 标记）。
 - 排障：窗口里 `F12` 开 DevTools、`F5` 刷新；启动日志会打印实际数据目录与本地服务端口。
+- **别把程序装进 agent 会话的工作区目录**（如 `Desktop\游戏记录\…`）：那类目录带沙箱 ACL，Electron 会静默退出。用默认位置 `%LOCALAPPDATA%\Programs\Mystery Engine`。
+- 双击没有任何反应时：先在命令行跑一次 `"Mystery Engine.exe"` 看是否打印运行形态/端口，再试 `--no-sandbox` 对照。
 - 打包细节、易错点与验收清单见 [docs/桌面客户端打包方案.md](docs/桌面客户端打包方案.md)。
 
 ## 存档放在哪
