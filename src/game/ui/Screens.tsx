@@ -225,10 +225,12 @@ export function DifficultySelect() {
   const chooseDifficulty = useGameStore((s) => s.chooseDifficulty)
   const backToScenes = useGameStore((s) => s.backToScenes)
   const backToNewCase = useGameStore((s) => s.backToNewCase)
+  const writeOpening = useGameStore((s) => s.writeOpening)
   const lastOperation = useGameStore((s) => s.lastOperation)
   const setView = useShellStore((s) => s.setView)
   const [picked, setPicked] = useState<string | null>(null)
-  const regeneratingOpening = lastOperation?.label === '重写开场'
+  // 只重跑开场的两种入口：重写开场（新分支）/ 补写开场（真相已锁定、开场缺失）
+  const openingRunLabel = lastOperation?.label === '重写开场' || lastOperation?.label === '补写开场' ? lastOperation.label : null
   const difficulty = [
     { id: '简单', desc: '线索更明显，风险带 ' + riskBandText('简单') + '；长案会取更高容错。' },
     { id: '标准', desc: '误导有深度，风险带 ' + riskBandText('标准') + '；需要认真核对证词与物证。' },
@@ -238,11 +240,38 @@ export function DifficultySelect() {
     return (
       <div className="flex min-h-[60vh] items-center justify-center px-4">
         <GenerationProgress
-          title={regeneratingOpening ? '正在重写开场' : '正在构建《' + (session.selectedCaseName ?? '未命名案件') + '》'}
-          subtitle={regeneratingOpening ? '从开场前快照新建分支，原分支完整保留。' : '真相生成、独立审查、必要时修正，最后才写开场。'}
-          steps={regeneratingOpening ? OPENING_STEPS : CASE_STEPS}
-          footer={regeneratingOpening ? '重写过程会作为新一轮追加在过程面板末尾；失败重试也只重跑开场，不再新建分支。' : '阶段按实际调用顺序实时出现；审查未通过会先记录失败/意见，再进入修正，不会直接跳到写开场。'}
+          title={openingRunLabel ? '正在' + openingRunLabel : '正在构建《' + (session.selectedCaseName ?? '未命名案件') + '》'}
+          subtitle={openingRunLabel === '重写开场' ? '从开场前快照新建分支，原分支完整保留。' : openingRunLabel ? '真相已锁定，只重跑第一幕，不会重新生成案件。' : '真相生成、独立审查、必要时修正，最后才写开场。'}
+          steps={openingRunLabel ? OPENING_STEPS : CASE_STEPS}
+          footer={openingRunLabel ? '过程会作为新一轮追加在过程面板末尾；失败重试也只重跑开场，不再新建分支。' : '阶段按实际调用顺序实时出现；审查未通过会先记录失败/意见，再进入修正，不会直接跳到写开场。'}
         />
+      </div>
+    )
+  }
+  // 建案后中断（真相已锁定、开场没写成功）再读回来：只补写开场，不重新生成真相
+  const lockedWithoutOpening = !!session.caseInstanceId && !!session.blueprint && session.transcript.length === 0
+  if (lockedWithoutOpening) {
+    const lockedName = session.blueprint?.caseName ?? session.selectedCaseName ?? '这份卷宗'
+    return (
+      <div className="mx-auto w-full max-w-[700px] px-2 py-7">
+        <p className="text-[10.5px] tracking-[0.2em] text-[var(--text-3)]">继续这局</p>
+        <h1 className="mt-2 text-[23px] font-semibold leading-snug text-[var(--text)]">《{lockedName}》的真相已经锁定，只差开场</h1>
+        <p className="mt-2 max-w-[58ch] text-[12.5px] leading-6 text-[var(--text-3)]">
+          上次写开场时中断了。这里只补写第一幕：不会重新生成真相，也不会新建案件或分支；补写完直接进行动回合。
+        </p>
+        <PrepFailureCard />
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => { void writeOpening() }}
+            className="h-8 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-white transition disabled:opacity-40"
+          >
+            补写开场
+          </button>
+          <span className="text-[11px] text-[var(--text-3)]">约 20–40 秒</span>
+          <ProcessLink tone="strong" className="ml-auto self-center" title="查看这次补写开场的调用" />
+        </div>
       </div>
     )
   }

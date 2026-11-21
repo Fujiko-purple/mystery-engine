@@ -8,11 +8,14 @@
  * 这里锁三件事：
  * 1) 同一轮开局内切走再切回：过程记录 / 最近操作 / 失败原因都保留；
  * 2) 已经进过案件再点「新案件」：从干净状态开始，不带上一局的过程记录；
- * 3) 没有正在跑的任务时，busy 必须是 false（不能被上次的残留卡成生成中）。
+ * 3) 没有正在跑的任务时，busy 必须是 false（不能被上次的残留卡成生成中）；
+ * 4) 建案（truth_locked）会中途把 caseInstanceId / branchId 从 null 变成真实值，
+ *    「写开场」的进度必须继续进界面（任务身份按 runId 认，不按 case/branch id）。
  */
 
 import { newGameSession } from '../src/game/runtime/game-controller'
 import { loadPrepDraft, savePrepDraft } from '../src/game/runtime/prep-draft'
+import { createInitialGameState } from '../src/game/domain/state'
 import { __setChatTransportForTest, type ChatResult } from '../src/game/runtime/llm-http'
 import { createAiOperation } from '../src/game/runtime/ai-operation'
 import type { ProcessEntry } from '../src/game/store'
@@ -185,6 +188,98 @@ console.log('\n=== 7. 改成「随机抽三份」后不再被当成自定义场�
   check('进入候选页', after.session.state.phase === 'scene-select', after.session.state.phase)
   check('自定义场景原文被清掉（否则难度页会显示「自定义场景 · …」）', after.session.customPremise === null, String(after.session.customPremise))
   check('三份候选都在', after.session.state.sceneOptions.length === 3)
+  __setChatTransportForTest(null)
+}
+
+console.log('\n=== 8. 建案后写开场：进度仍然进界面（任务身份按 runId） ===')
+{
+  const blueprint = {
+    caseId: 'case-prep', caseType: 'mystery', caseName: '准备期案件', scale: 'standard',
+    uiTerminology: { actionLabel: '揭晓谜底', targetLabel: '核心症结', conclusionLabel: '真实经过' },
+    premise: {
+      sceneName: '旧书店', sceneDesc: '雨夜。', openingHook: '车票为什么在这里？', initialLocationId: 'loc-1',
+      protagonist: { role: '临时店员', connection: '老邻居介绍', stake: '弄清车票', access: '可以整理柜台', limits: '不知道夜班安排' },
+    },
+    worldTruth: { summary: '登记写错行。', coreMechanism: '登记错行。', motiveOrRootCause: '误会。', timeline: [{ time: '傍晚', event: '常客借书', actors: ['npc-1'] }] },
+    locations: [
+      { id: 'loc-1', name: '旧书店', publicDesc: '潮湿的旧书。', hiddenDetails: '柜台下有登记。', connectedIds: ['loc-2'] },
+      { id: 'loc-2', name: '后巷', publicDesc: '雨水。', hiddenDetails: '收据。', connectedIds: ['loc-1'] },
+    ],
+    npcs: [{ id: 'npc-1', name: '老周', publicIdentity: '店主', initialLocationId: 'loc-1', personality: { traits: ['谨慎'], speechStyle: '慢', valuesAndFears: '名声' }, secret: '登记写错行。', knowledgeScope: '登记。', initialAttitude: 'guarded', pressureRule: { calm: '敷衍', pressed: '搓手', exposed: '承认', wronglyAccused: '赶人' }, relationships: [] }],
+    keyEvidence: [{ id: 'ev-1', title: '登记错行', category: '记录', evidence: '第七行与第八行写反。', pointsTo: '常客借走。', isRedHerring: false, accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查登记', requiredLocationId: 'loc-1' }] }],
+    riskRules: { maxRisk: 3, protectedActions: ['常规探索'], triggers: ['无据污蔑'] },
+    verdictSpec: { target: '登记错行', coreConclusion: '常客误拿', validProofPaths: [{ description: '找到错行', requiredEvidenceIds: ['ev-1'] }], minEvidenceFloor: 1 },
+    tropeFingerprint: { settingTag: '旧书店', mechanismTag: '登记错误', twistTag: '误会' },
+  }
+  const scenes = [
+    { caseName: '雨夜旧书店', sceneName: '旧书店', sceneDesc: '雨夜，一本旧书里夹着陌生人的车票。', genreHint: '悬疑', playerHook: '你是受托整理旧书的临时店员。' },
+    { caseName: '午后的猫', sceneName: '社团教室', sceneDesc: '放学后，教室里的猫粮少了一半。', genreHint: '日常', playerHook: '你是留下来补值日的学生。' },
+    { caseName: '最后一班车', sceneName: '公交总站', sceneDesc: '末班车回站时，座位上多了一只湿透的箱子。', genreHint: '犯罪', playerHook: '你是负责清点失物的夜班站务员。' },
+  ]
+  const sceneCall: ChatResult = {
+    content: null, reasoning: null,
+    toolCalls: [{ id: 'c1', name: 'set_scene_options', args: { intro: '三份卷宗在雨声里等你翻开。', options: scenes }, raw: { id: 'c1', type: 'function', function: { name: 'set_scene_options', arguments: '{}' } } }],
+  }
+  const blueprintCall: ChatResult = {
+    content: null, reasoning: null,
+    toolCalls: [{ id: 'c2', name: 'save_case_outline', args: blueprint, raw: { id: 'c2', type: 'function', function: { name: 'save_case_outline', arguments: '{}' } } }],
+  }
+  const openingCall: ChatResult = {
+    content: null, reasoning: null,
+    toolCalls: [{ id: 'c3', name: 'start_game', args: { body: '开场正文：雨水顺着门缝漫进来。', options: ['检查登记', '问老周', '去后巷'], unlockedEvidenceIds: [], notes: [], suspicions: [], sceneLocationId: 'loc-1' }, raw: { id: 'c3', type: 'function', function: { name: 'start_game', arguments: '{}' } } }],
+  }
+  __setChatTransportForTest(async (_messages, _tools, opts) => {
+    if (opts.stage === 'scene_generate') return sceneCall
+    if (opts.stage === 'truth_generate') return blueprintCall
+    if (opts.stage === 'truth_review') return { content: '审查结论:PASS\n修改意见:', reasoning: null, toolCalls: [] }
+    if (opts.stage === 'opening') return openingCall
+    throw new Error('unexpected stage ' + opts.stage)
+  })
+  memory.clear()
+  useGameStore.getState().init()
+  await useGameStore.getState().requestScenes()
+  useGameStore.getState().chooseScene(0)
+  await useGameStore.getState().chooseDifficulty('标准')
+  const after = useGameStore.getState()
+  check('建案成功（caseInstanceId 已生成）', !!after.session.caseInstanceId, String(after.session.caseInstanceId))
+  check('进入游玩阶段', after.session.state.phase === 'playing', after.session.state.phase)
+  check('过程面板有「写开场」条目（回归：建案后不再丢进度）', after.process.some((entry) => entry.stage === 'opening'), after.process.map((entry) => entry.stage).join(','))
+  check('「写开场」条目是完成态', after.process.some((entry) => entry.stage === 'opening' && entry.status === 'done'))
+  check('正文进了故事流', after.session.transcript.some((entry) => entry.stepType === 'opening' && entry.narratorBody.includes('开场正文')))
+  check('busy 归零', after.busy === false, String(after.busy))
+  check('没有残留错误', after.error === null, String(after.error))
+
+  // 9. 建案后中断：从档案读回来（真相已锁定、开场缺失）只补写开场
+  const locked = after.session
+  const recoverRunId = 'run-recover-test'
+  const recoverManifest = { ...locked.manifest!, runId: recoverRunId, caseInstanceId: 'case-recover-test' }
+  const instance = locked.store.createCaseInstance(locked.blueprint!, {
+    manifest: recoverManifest,
+    runId: recoverRunId,
+    caseInstanceId: 'case-recover-test',
+    branchId: 'branch-recover-test',
+  })
+  const restored = {
+    ...locked,
+    runId: recoverRunId,
+    caseInstanceId: instance.caseInstanceId,
+    branchId: instance.activeBranchId,
+    manifest: recoverManifest,
+    state: { ...createInitialGameState(locked.blueprint!, null), phase: 'difficulty-select' as const },
+    transcript: [],
+    checkpoints: [],
+    turnSeq: 0,
+    journal: { calls: [], turns: [], events: [] },
+  }
+  useGameStore.setState({ session: restored, process: [], busy: false, error: null, lastOperation: null })
+  await useGameStore.getState().writeOpening()
+  const recovered = useGameStore.getState()
+  check('补写开场后进入游玩阶段', recovered.session.state.phase === 'playing', recovered.session.state.phase)
+  check('过程面板记录了这次开场', recovered.process.some((entry) => entry.stage === 'opening' && entry.status === 'done'))
+  check('故事流里有开场正文', recovered.session.transcript.some((entry) => entry.stepType === 'opening'))
+  check('沿用同一个案件（没有新建案件）', recovered.session.caseInstanceId === instance.caseInstanceId, String(recovered.session.caseInstanceId))
+  check('沿用同一条分支（没有新建分支）', recovered.session.branchId === instance.activeBranchId, String(recovered.session.branchId))
+  check('补写后分支只有一条', Object.keys(recovered.session.store.getCase(instance.caseInstanceId)!.branches).length === 1)
   __setChatTransportForTest(null)
 }
 

@@ -196,6 +196,8 @@ interface StoreState {
   chooseDifficulty(difficulty: '简单' | '标准' | '复杂' | '困难' | string): Promise<void>
   /** 从开场前开新分支，重新生成开场；原分支完整保留。 */
   regenerateOpening(): Promise<void>
+  /** 真相已锁定但开场没写成功（建案后中断 / 刷新回来）：只补写开场，不重新生成真相。 */
+  writeOpening(): Promise<void>
   act(text: string, meta?: ProcessTagMeta): Promise<void>
   /** 恢复到「还没建案」的准备期页面（场景候选 / 难度）；没有草稿返回 false。 */
   resumePrepPage(): boolean
@@ -365,6 +367,12 @@ const initialSession = newGameSession()
 
 export const useGameStore = create<StoreState>((set, get) => {
   interface RunningTask {
+    /**
+     * 任务所属 run。caseInstanceId / branchId 在开局阶段会「运行中途才出现」
+     * （truth_locked 时建案），用它们判断「界面看的是不是这个任务」会在建案后失效，
+     * 导致写开场那一阶段的进度不再进界面。runId 从任务开始到结束都不变。
+     */
+    runId: string
     caseInstanceId: string | null
     branchId: string | null
     branchTitle: string | null
@@ -380,15 +388,19 @@ export const useGameStore = create<StoreState>((set, get) => {
    */
   const activeTasks: RunningTask[] = []
 
-  /** 某条分支是否已经有任务在跑（同一分支不允许并发两次）。 */
-  function branchHasTask(caseInstanceId: string | null, branchId: string | null): boolean {
-    return activeTasks.some((task) => task.caseInstanceId === caseInstanceId && task.branchId === branchId)
+  /**
+   * 某条分支是否已经有任务在跑（同一分支不允许并发两次）。
+   * 只比 branchId：分支 id 全局唯一，准备期任务的 branchId 是 null；
+   * 若连 caseInstanceId 一起比，建案后这条任务就对不上了。
+   */
+  function branchHasTask(branchId: string | null): boolean {
+    return activeTasks.some((task) => task.branchId === branchId)
   }
 
   /** 让 busy / busyBranchId / busyBranchIds 跟上「当前分支还有没有任务」。 */
   function syncViewBusy(): void {
     const current = get().session
-    const viewTask = activeTasks.find((task) => task.caseInstanceId === current.caseInstanceId && task.branchId === current.branchId) ?? null
+    const viewTask = activeTasks.find((task) => task.runId === current.runId) ?? null
     const lobbyTask = activeTasks.find((task) => task.branchId === null) ?? null
     set({
       busy: viewTask !== null,
@@ -402,10 +414,13 @@ export const useGameStore = create<StoreState>((set, get) => {
     })
   }
 
-  /** 当前界面是否就停在任务所属分支上；不是时不写流式/过程状态，避免串到别的分支。 */
-  function viewingTask(task: { caseInstanceId: string | null; branchId: string | null }): boolean {
-    const current = get().session
-    return current.caseInstanceId === task.caseInstanceId && current.branchId === task.branchId
+  /**
+   * 当前界面是否就停在任务所属那一局（run）上；不是时不写流式/过程状态，避免串到别的分支。
+   * 用 runId 而不是 case/branch id：建案（truth_locked）会把 caseInstanceId / branchId
+   * 从 null 变成真实值，用 id 判断的话从那一刻起「写开场」的进度就再也进不了界面。
+   */
+  function viewingTask(task: { runId: string }): boolean {
+    return get().session.runId === task.runId
   }
 
   /** 分支展示名；取不到返回 null，提示文案回退成「其他分支」。 */
@@ -423,7 +438,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     const stored = loadPendingTurn(session.caseInstanceId, session.branchId)
     if (!stored) return null
     // 该分支确实还在生成（切走再切回）：保持 running，不误报「生成已中断」。
-    const live = branchHasTask(session.caseInstanceId, session.branchId)
+    const live = branchHasTask(session.branchId)
     const restored = resolvePendingRestore({ storedStatus: stored.status, storedError: stored.error, live })
     return {
       text: stored.text,
@@ -442,9 +457,9 @@ export const useGameStore = create<StoreState>((set, get) => {
   ): Promise<void> {
     const target = options?.session ?? get().session
     // 同一条分支不允许并发两次；不同分支可以同时跑（各自有独立存档与流式缓冲）。
-    if (branchHasTask(target.caseInstanceId, target.branchId)) return
+    if (branchHasTask(target.branchId)) return
     const startedAt = Date.now()
-    const viewing = viewingTask({ caseInstanceId: target.caseInstanceId, branchId: target.branchId })
+    const viewing = viewingTask({ runId: target.runId })
     set((state) => ({
       ...(viewing ? {
         busy: true,
@@ -483,6 +498,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     const abort = new AbortController()
     const branchTitle = branchTitleOf(session)
     const task: RunningTask = {
+      runId: session.runId,
       caseInstanceId: session.caseInstanceId,
       branchId: session.branchId,
       branchTitle,
@@ -796,7 +812,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     missingMessage: string
   }): Promise<void> {
     const session = get().session
-    if (branchHasTask(session.caseInstanceId, session.branchId)) {
+    if (branchHasTask(session.branchId)) {
       set({ notice: '这条分支还在生成，等它结束后再试' })
       return
     }
@@ -962,7 +978,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       try {
         if (branchId) current.store.switchBranch(caseInstanceId, branchId)
         const restored = resumeCase(current, caseInstanceId, branchId)
-        const enteringTask = branchHasTask(restored.caseInstanceId, restored.branchId)
+        const enteringTask = branchHasTask(restored.branchId)
         set({
           ...snapshot(restored),
           process: processFromJournal(restored.journal),
@@ -1047,6 +1063,27 @@ export const useGameStore = create<StoreState>((set, get) => {
           }
           return get().chooseDifficulty(difficulty)
         },
+      }))
+    },
+
+    async writeOpening() {
+      const session = get().session
+      if (get().busy) return
+      if (!session.blueprint || !session.caseInstanceId) {
+        set({ error: '当前没有已锁定的案件，无法补写开场' })
+        return
+      }
+      if (session.transcript.length > 0) {
+        set({ error: '这条分支已经有开场了' })
+        return
+      }
+      // 真相已锁定、只差开场：直接在当前案件上写第一幕，不重新生成真相、不新建分支
+      await run((target, callbacks) => startGame(target, callbacks), createAiOperation({
+        label: '补写开场',
+        stage: 'opening',
+        tag: '补写开场',
+        mode: 'regenerate',
+        retry: () => get().writeOpening(),
       }))
     },
 
@@ -1313,7 +1350,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       try {
         const switched = switchGameBranch(session, branchId)
-        const enteringTask = branchHasTask(switched.caseInstanceId, switched.branchId)
+        const enteringTask = branchHasTask(switched.branchId)
         set({
           ...snapshot(switched),
           process: processFromJournal(switched.journal),
