@@ -9,6 +9,7 @@ import {
   fileBackendAvailable,
   loadDatabaseFromFiles,
   loadJournalsFromFiles,
+  mergeCases,
   type SavesApi,
 } from './case-store-file'
 
@@ -121,21 +122,21 @@ async function useFileBackend(store: ReturnType<typeof getCaseStore>, db: Stored
   const folders = new Map(db.cases.map((item) => [item.caseInstanceId, caseFolderOf(item)]))
   setJournalCaseFolders(folders)
   setJournalFileMirror(createJournalMirror(api))
-  const records = await loadJournalsFromFiles(api, [...folders.values()])
-  let loaded = hydrateJournalRecords(records as never)
-  if (loaded === 0) {
-    // 首次启用文件后端：把浏览器里已有的运行记录也搬过来，过程面板才不会只剩新的
-    let moved = 0
-    for (const record of exportJournalRecords()) {
-      const folder = folders.get(record.caseInstanceId)
-      if (!folder) continue
-      if (await api.write(folder + '/journals/' + record.runId + '.json', JSON.stringify(record))) moved += 1
-    }
-    if (moved > 0) {
-      loaded = hydrateJournalRecords((await loadJournalsFromFiles(api, [...folders.values()])) as never)
-      console.info('[cases] 已把浏览器里的 ' + moved + ' 份运行记录搬到 saves/cases')
+  const records = (await loadJournalsFromFiles(api, [...folders.values()])) as Array<{ caseInstanceId: string; runId: string }>
+  // 运行记录同样做并集：文件里的优先，浏览器里多出来的（老记录/别的浏览器）补写进文件
+  const knownRun = new Set(records.map((item) => item.caseInstanceId + ':' + item.runId))
+  let moved = 0
+  for (const record of exportJournalRecords()) {
+    const folder = folders.get(record.caseInstanceId)
+    if (!folder || knownRun.has(record.caseInstanceId + ':' + record.runId)) continue
+    if (await api.write(folder + '/journals/' + record.runId + '.json', JSON.stringify(record))) {
+      records.push(record)
+      knownRun.add(record.caseInstanceId + ':' + record.runId)
+      moved += 1
     }
   }
+  const loaded = hydrateJournalRecords(records as never)
+  if (moved > 0) console.info('[cases] 已把浏览器里的 ' + moved + ' 份运行记录补进 saves/cases')
   console.info('[cases] 存档目录：saves/cases（' + db.cases.length + ' 案 / ' + loaded + ' 份运行记录）')
   return 'file'
 }
@@ -153,7 +154,17 @@ export function initializeCaseStore(): Promise<CaseStoreMode> {
 
     if (typeof fetch === 'function' && await fileBackendAvailable(api)) {
       const fromFiles = await loadDatabaseFromFiles(api)
-      if (fromFiles && fromFiles.cases.length > 0) return useFileBackend(store, fromFiles, api)
+      if (fromFiles && fromFiles.cases.length > 0) {
+        // 文件是权威，但浏览器里可能还有更早/别的浏览器的案件：并集补进来，避免「记录凭空消失」。
+        const legacy = await readLegacyCases()
+        const merged = mergeCases(fromFiles.cases, legacy)
+        if (merged.added > 0 || merged.upgraded > 0) {
+          console.info('[cases] 从浏览器存储补回 ' + merged.added + ' 个文件里没有的案件，'
+            + merged.upgraded + ' 个案件用浏览器里更新的进度覆盖文件版本')
+          return useFileBackend(store, { ...fromFiles, cases: merged.cases }, api)
+        }
+        return useFileBackend(store, fromFiles, api)
+      }
       const legacy = await readLegacyCases()
       if (legacy.length > 0) {
         const db: StoredDatabase = { schemaVersion: CASE_SCHEMA_VERSION, savedAt: new Date().toISOString(), cases: legacy }

@@ -13,6 +13,7 @@ import {
   createFileWriter,
   joinCase,
   loadDatabaseFromFiles,
+  mergeCases,
   splitDatabase,
   type SavesApi,
 } from '../src/game/runtime/case-store-file'
@@ -147,6 +148,28 @@ console.log('\n=== 5. 坏文件被忽略 ===')
     JSON.parse(JSON.stringify({ kind: 'mystery-engine-case', caseInstanceId: 'case-a', blueprint: {}, journal: [], stateJournal: [] })),
     [{ kind: 'mystery-engine-branch', caseInstanceId: 'case-b', branch: { branchId: 'b1' } }],
   ) === null)
+}
+
+console.log('\n=== 6. 浏览器老数据合并（并集，不让记录凭空消失）===')
+{
+  const inFiles = fixtureCase()
+  const browserOnly: StoredCase = { ...fixtureCase(), caseInstanceId: 'case-other-1234', caseName: '只在浏览器里的案件' }
+  const newer: StoredCase = {
+    ...fixtureCase(),
+    branches: [
+      ...fixtureCase().branches,
+      { ...fixtureCase().branches[0], branchId: 'b-branch3' },
+    ],
+  }
+  const merged = mergeCases([inFiles], [browserOnly])
+  check('文件里没有的案件被补进来', merged.added === 1 && merged.cases.length === 2)
+  check('同名不同 ID 不互相覆盖', merged.cases.map((item) => item.caseInstanceId).sort().join(',') === 'case-mwot8vjr-h1ilfu,case-other-1234')
+
+  const same = mergeCases([inFiles], [newer])
+  check('同一案件取快照更多的版本', same.upgraded === 1 && same.cases[0].branches.length === 3, String(same.cases[0].branches.length))
+
+  const older = mergeCases([newer], [inFiles])
+  check('不会用更旧的版本覆盖', older.upgraded === 0 && older.cases[0].branches.length === 3)
 }
 
 console.log('\n========================================')

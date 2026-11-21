@@ -109,6 +109,34 @@ export function joinCase(caseJson: unknown, branchJsons: unknown[]): StoredCase 
   }
 }
 
+/**
+ * 把「浏览器存储里还有、文件里没有」的案件补进来。
+ *
+ * 文件是权威，但浏览器里可能留着更早的数据（例如另一个浏览器/换设备前存下的），
+ * 直接以文件为准会让这些案件凭空消失——所以启动时做一次并集，文件里的版本优先。
+ */
+export function mergeCases(base: readonly StoredCase[], extra: readonly StoredCase[]): { cases: StoredCase[]; added: number; upgraded: number } {
+  const count = (item: StoredCase): number => item.branches.reduce((sum, branch) => sum + branch.checkpoints.length, 0)
+  const byId = new Map(base.map((item) => [item.caseInstanceId, item]))
+  let added = 0
+  let upgraded = 0
+  for (const item of extra) {
+    if (!item || typeof item.caseInstanceId !== 'string') continue
+    const existing = byId.get(item.caseInstanceId)
+    if (!existing) {
+      byId.set(item.caseInstanceId, item)
+      added += 1
+      continue
+    }
+    // 同一案件两边都有：取快照更多的那份（更可能是较新的进度），避免把进度回退
+    if (count(item) > count(existing)) {
+      byId.set(item.caseInstanceId, item)
+      upgraded += 1
+    }
+  }
+  return { cases: [...byId.values()], added, upgraded }
+}
+
 /** 增量写入器用到的文件接口；浏览器走 /api/saves，测试可注入假实现。 */
 export interface SavesApi {
   listDirs(): Promise<string[]>
