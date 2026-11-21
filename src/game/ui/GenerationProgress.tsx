@@ -69,6 +69,7 @@ export function GenerationProgress({ title, subtitle, steps, footer }: Generatio
   const streamStage = useGameStore((s) => s.streamStage)
   const session = useGameStore((s) => s.session)
   const openProcess = useShellStore((s) => s.openProcess)
+  const cancelCurrentRequest = useGameStore((s) => s.cancelCurrentRequest)
   const ended = !!session.state.ending
   const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({})
   const entries = busyStartedAt == null ? process : process.filter((entry) => entry.startedAt >= busyStartedAt)
@@ -90,9 +91,17 @@ export function GenerationProgress({ title, subtitle, steps, footer }: Generatio
               <span>{busy ? '生成中' : '已结束'}{totalAttempts > 0 ? ' · ' + totalAttempts + ' 次模型调用' : ''}</span>
             </div>
           </div>
-          <button type="button" onClick={openProcess} className="shrink-0 rounded-lg border border-violet-400/30 bg-violet-500/10 px-2.5 py-1.5 text-[10px] text-violet-200 transition hover:bg-violet-500/20">
-            查看过程
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button type="button" onClick={openProcess} className="rounded-lg border border-violet-400/30 bg-violet-500/10 px-2.5 py-1.5 text-[10px] text-violet-200 transition hover:bg-violet-500/20">
+              查看过程
+            </button>
+            {/* 生成中就在这里给中断：切案件被拦下时，提示让点的就是这颗按钮 */}
+            {busy && (
+              <button type="button" onClick={cancelCurrentRequest} title="中止这次生成；已提交的结果不回滚" className="rounded-lg border border-amber-400/40 px-2.5 py-1.5 text-[10px] text-amber-200 transition hover:bg-amber-400/10">
+                中断
+              </button>
+            )}
+          </div>
         </div>
         <ol className="px-5 py-4">
           {visibleSteps.map((step, index) => {

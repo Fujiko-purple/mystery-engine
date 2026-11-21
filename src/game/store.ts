@@ -1001,7 +1001,7 @@ export const useGameStore = create<StoreState>((set, get) => {
 
     loadCase(caseInstanceId, branchId) {
       if (get().lobbyBusy) {
-        set({ notice: '正在生成卷宗：点「中断」或等它结束，再切换案件' })
+        set({ notice: '正在生成卷宗：点生成进度卡上的「中断」，或等它结束再切换案件' })
         return
       }
       const current = get().session
