@@ -30,6 +30,7 @@ npm run app:dist     # 打 Windows 安装包 + portable 到 release/（electron-
 - `src/game/domain`：纯类型/纯函数，零 React/网络。
 - `src/game/engine`：投影、状态归约、6 工具 Schema、prompt builder、State-Sync、蓝图校验。
 - `src/game/runtime`：LLM 适配、GameController、CaseInstance 仓库、事务。
+  - `game-controller.ts` / `checkpoints.ts` / `ui/SettingsPanels.tsx` 是对外入口：实现分别在 `runtime/controller/`、`runtime/case-store/`、`ui/settings/`。调用方和测试一律从入口文件导入；新增导出时在入口补再导出，子文件之间不要互相循环引用（`turn` 与 `verdict` 共用的工具放 `controller/normalize.ts`）。
 - `src/game/store.ts`：Zustand 唯一桥；UI 只读 PlayerView。
 - 旧 V2 引擎/旧 store/旧 UI/旧测试已物理删除；不要恢复旧路径，所有新机制只写 `src/game/`（shared 仅 config/log、通用 UI 组件）。
 - `/api` 的实现在 `server/api.mjs`（dev server 与桌面客户端共用，目录由调用方注入）；新增接口改这里，不要往 `vite.config.ts` 里写。

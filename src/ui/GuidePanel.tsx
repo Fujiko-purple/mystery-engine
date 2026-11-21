@@ -32,7 +32,7 @@ export function GuidePanel() {
 
         <Section title="设置页地图">
           <p>概览：当前案件、回合、证据与 Risk 快照。</p>
-          <p>提示词：12 份提示词的覆盖、版本与恢复（只写浏览器 localStorage）。</p>
+          <p>提示词：14 份提示词的版本文件，可新建、启用、重命名、删除与导入导出（存在 content/prompts/）。</p>
           <p>输出 Schema：只读查看六个工具的字段契约；硬校验在 state-reducer / executor，不能在这里改。</p>
           <p>外观：壁纸库、明暗度、卡片透明度与日夜主题。</p>
           <p>档案：顶部「档案」统一管理本机案件、分支、时间线与导入导出。</p>
@@ -48,8 +48,8 @@ export function GuidePanel() {
 
         <Section title="模型与提示词">
           <p>游玩时在顶部模型切换器选择「档案 + 模型」，下一回合生效。</p>
-          <p>提示词覆盖保存在浏览器 localStorage，不写旧 config 文件。</p>
-          <p>提示词没生效时，先确认 提示词页是否保存了覆盖，再刷新重试。</p>
+          <p>提示词保存为 content/prompts/&lt;提示词&gt;/&lt;版本&gt;.md，active.txt 决定生效版本；浏览器里的旧覆盖只在读不到 content 目录时兜底。</p>
+          <p>提示词没生效时，先确认提示词页里启用的是你改的那个版本，再刷新重试。</p>
         </Section>
 
         <Section title="常见问题">

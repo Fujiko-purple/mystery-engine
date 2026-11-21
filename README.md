@@ -63,7 +63,7 @@ saves/cases/<案件名>-<短码>/
 - 每回合只重写变化的文件（临时文件 + 改名，避免半截文件）；
 - 直接复制整个 `saves/` 目录就是完整备份；删掉某条分支的文件就等于删掉那条分支；
 - 浏览器里的 IndexedDB/localStorage 只在「本地文件服务不可用」时兜底；首次启用文件后端时会把已有数据自动搬过来。
-- 模型配置（Base URL / Key）、提示词覆盖、壁纸选择存在浏览器 localStorage，不在 `saves/` 里：换浏览器或清站点数据后需要重新配置。
+- 模型配置（Base URL / Key）与当前壁纸选择存在浏览器 localStorage，不在 `saves/` 里：换浏览器或清站点数据后需要重新配置。提示词是 `content/prompts/` 下的文件，不受影响（浏览器里的旧提示词覆盖只在读不到 content 目录时兜底）。
 
 ## 这是什么
 
@@ -94,8 +94,11 @@ src/
     domain/                    # 纯类型/纯函数：蓝图、状态、checkpoint、transcript
     engine/                    # 投影、状态归约、6 工具 Schema、prompt builder、State-Sync、蓝图校验
     runtime/                   # LLM 适配、GameController、案件仓库、事务、内容文件
+      game-controller.ts       #   对外入口（只做再导出）；实现按阶段在 controller/（prep/opening/turn/verdict/epilogue/branches…）
+      checkpoints.ts           #   CaseStore；记录形状/校验/序列化在 case-store/
     ui/                        # 界面：大厅/游戏/过程/档案/时间线/设置
-    store.ts                   # Zustand 唯一桥；UI 只读 PlayerView
+      SettingsPanels.tsx       #   对外入口（只做再导出）；每个设置面板一个文件在 settings/
+    store.ts                   # Zustand 唯一桥；UI 只读 PlayerView（过程条目/快照辅助在 store-process.ts、store-snapshot.ts）
     prompts/                   # 提示词源码镜像 + prompts.generated.ts
 server/
   api.mjs                      # /api 实现（存档/提示词/约束包/日志），dev server 与桌面客户端共用
@@ -153,7 +156,7 @@ npm run build
 
 最近记录的基线：
 
-- npm test：29 个测试脚本（`scripts/` 下所有 `*-test.ts` 都已接入）。2026-11-21 全量 1388 项通过，之后桌面客户端又新增 `game-api-test`（33 条）与 `game-app-data-test`（17 条）；断言总数以最新一次输出为准。
+- npm test：29 个测试脚本（`scripts/` 下所有 `*-test.ts` 都已接入）。2026-11-21 全量 1388 项通过，之后桌面客户端又新增 `game-api-test`（现 37 条）与 `game-app-data-test`（17 条）；断言总数以最新一次输出为准。
 - npm run build：主包须低于 500 KB 警告线（2026-11-18 为 479.82 KB）；ProcessPanel / ArchiveModal / Modals / SettingsModal 独立拆包。
 - 真实模型已通过：完整生成 → 5 回合 → win → 后日谈；0 NPC 日常 win；连续鲁莽 social_fail；错误主张「结论有误」；单 NPC 激怒后转物证。
 - 浏览器已通过：过程面板（含程序校验节点）/阶段实时进度/流式正文/失败重试/档案/时间线/分支管理/IndexedDB；故事流玩家发言独立气泡、回复结尾分支/重新生成图标、右侧无文字发言跳转轨；断网/500/超时回滚；State-Sync 漏调与漏填；分支导出 → 清库 → 导入 → 刷新继续。
