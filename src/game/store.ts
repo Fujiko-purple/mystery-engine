@@ -324,6 +324,28 @@ function processFromJournal(journal: GameJournal): ProcessEntry[] {
   )
 }
 
+/**
+ * 每个 run 最近一次的「实时过程条目」。
+ *
+ * 抽屉里的过程既包含已完成调用（journal 里有），也包含**正在进行**的那一条
+ * （journal 要等调用结束才记）。换分支 / 换案件再回来时，如果只按 journal 重建，
+ * 正在进行的那段就凭空消失了；这里按 runId 留一份内存快照，回来时接着显示。
+ * 只在同一个页面会话里有效（刷新后由 journal 重建），条目数按 run 做上限。
+ */
+const liveProcessByRun = new Map<string, ProcessEntry[]>()
+const MAX_LIVE_PROCESS_RUNS = 12
+
+function rememberLiveProcess(runId: string, entries: ProcessEntry[]): void {
+  if (!runId) return
+  liveProcessByRun.delete(runId)
+  liveProcessByRun.set(runId, entries)
+  while (liveProcessByRun.size > MAX_LIVE_PROCESS_RUNS) {
+    const oldest = liveProcessByRun.keys().next().value
+    if (!oldest) break
+    liveProcessByRun.delete(oldest)
+  }
+}
+
 function journalOf(session: GameSession): GameJournal {
   return {
     calls: [...session.journal.calls],
@@ -421,6 +443,16 @@ export const useGameStore = create<StoreState>((set, get) => {
    */
   function viewingTask(task: { runId: string }): boolean {
     return get().session.runId === task.runId
+  }
+
+  /**
+   * 恢复某个会话的过程条目：该分支还有任务在跑时用实时快照（含"进行中"那一条），
+   * 否则按 journal 重建（后台跑完的调用会出现在 journal 里，避免显示成永远"进行中"）。
+   */
+  function processForRun(session: GameSession): ProcessEntry[] {
+    const live = liveProcessByRun.get(session.runId)
+    if (live && branchHasTask(session.branchId)) return live
+    return processFromJournal(session.journal)
   }
 
   /** 分支展示名；取不到返回 null，提示文案回退成「其他分支」。 */
@@ -959,7 +991,7 @@ export const useGameStore = create<StoreState>((set, get) => {
           if (get().resumePrepPage()) return true
           return false
         }
-        set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null, notice: null, pendingTurn: restorePendingTurn(restored) })
+        set({ ...snapshot(restored), process: processForRun(restored), lastOperation: null, busy: false, error: null, notice: null, pendingTurn: restorePendingTurn(restored) })
         return true
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -981,7 +1013,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         const enteringTask = branchHasTask(restored.branchId)
         set({
           ...snapshot(restored),
-          process: processFromJournal(restored.journal),
+          process: processForRun(restored),
           lastOperation: null,
           error: null,
           notice: null,
@@ -1353,7 +1385,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         const enteringTask = branchHasTask(switched.branchId)
         set({
           ...snapshot(switched),
-          process: processFromJournal(switched.journal),
+          process: processForRun(switched),
           lastOperation: null,
           error: null,
           pendingTurn: restorePendingTurn(switched),
@@ -1412,6 +1444,15 @@ export const useGameStore = create<StoreState>((set, get) => {
       set({ notice: null })
     },
   }
+})
+
+/**
+ * 过程条目一有变化就按 runId 记一份实时快照；换分支/换案件回来时由 processForRun 取用。
+ * 订阅放在 store 创建之后：只观察、不写 store，不会触发额外渲染。
+ */
+useGameStore.subscribe((state, previous) => {
+  if (state.process === previous.process) return
+  rememberLiveProcess(state.session.runId, state.process)
 })
 
 /** 便捷选择器：只给 UI 的玩家视图。 */

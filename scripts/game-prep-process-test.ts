@@ -283,6 +283,84 @@ console.log('\n=== 8. 建案后写开场：进度仍然进界面（任务身份�
   __setChatTransportForTest(null)
 }
 
+console.log('\n=== 10. 生成中切走再回来：过程抽屉里「进行中」那一条不能丢 ===')
+{
+  // 完整开局（复用第 8 节的夹具蓝图）
+  const blueprint = {
+    caseId: 'case-live', caseType: 'mystery', caseName: '进行中案件', scale: 'standard',
+    uiTerminology: { actionLabel: '揭晓谜底', targetLabel: '核心症结', conclusionLabel: '真实经过' },
+    premise: {
+      sceneName: '旧书店', sceneDesc: '雨夜。', openingHook: '车票为什么在这里？', initialLocationId: 'loc-1',
+      protagonist: { role: '临时店员', connection: '老邻居介绍', stake: '弄清车票', access: '可以整理柜台', limits: '不知道夜班安排' },
+    },
+    worldTruth: { summary: '登记写错行。', coreMechanism: '登记错行。', motiveOrRootCause: '误会。', timeline: [{ time: '傍晚', event: '常客借书', actors: ['npc-1'] }] },
+    locations: [
+      { id: 'loc-1', name: '旧书店', publicDesc: '潮湿的旧书。', hiddenDetails: '柜台下有登记。', connectedIds: ['loc-2'] },
+      { id: 'loc-2', name: '后巷', publicDesc: '雨水。', hiddenDetails: '收据。', connectedIds: ['loc-1'] },
+    ],
+    npcs: [{ id: 'npc-1', name: '老周', publicIdentity: '店主', initialLocationId: 'loc-1', personality: { traits: ['谨慎'], speechStyle: '慢', valuesAndFears: '名声' }, secret: '登记写错行。', knowledgeScope: '登记。', initialAttitude: 'guarded', pressureRule: { calm: '敷衍', pressed: '搓手', exposed: '承认', wronglyAccused: '赶人' }, relationships: [] }],
+    keyEvidence: [{ id: 'ev-1', title: '登记错行', category: '记录', evidence: '第七行与第八行写反。', pointsTo: '常客借走。', isRedHerring: false, accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查登记', requiredLocationId: 'loc-1' }] }],
+    riskRules: { maxRisk: 3, protectedActions: ['常规探索'], triggers: ['无据污蔑'] },
+    verdictSpec: { target: '登记错行', coreConclusion: '常客误拿', validProofPaths: [{ description: '找到错行', requiredEvidenceIds: ['ev-1'] }], minEvidenceFloor: 1 },
+    tropeFingerprint: { settingTag: '旧书店', mechanismTag: '登记错误', twistTag: '误会' },
+  }
+  const scenes = [
+    { caseName: '雨夜旧书店', sceneName: '旧书店', sceneDesc: '雨夜，一本旧书里夹着陌生人的车票。', genreHint: '悬疑', playerHook: '你是受托整理旧书的临时店员。' },
+    { caseName: '午后的猫', sceneName: '社团教室', sceneDesc: '放学后，教室里的猫粮少了一半。', genreHint: '日常', playerHook: '你是留下来补值日的学生。' },
+    { caseName: '最后一班车', sceneName: '公交总站', sceneDesc: '末班车回站时，座位上多了一只湿透的箱子。', genreHint: '犯罪', playerHook: '你是负责清点失物的夜班站务员。' },
+  ]
+  const tool = (name: string, args: Record<string, unknown>): ChatResult => ({
+    content: null, reasoning: null,
+    toolCalls: [{ id: 'c-' + name, name, args, raw: { id: 'c-' + name, type: 'function', function: { name, arguments: '{}' } } }],
+  })
+  let releaseTurn: (() => void) | null = null
+  __setChatTransportForTest(async (_messages, _tools, opts) => {
+    if (opts.stage === 'scene_generate') return tool('set_scene_options', { intro: '三份卷宗在雨声里等你翻开。', options: scenes })
+    if (opts.stage === 'truth_generate') return tool('save_case_outline', JSON.parse(JSON.stringify(blueprint)))
+    if (opts.stage === 'truth_review') return { content: '审查结论:PASS\n修改意见:', reasoning: null, toolCalls: [] }
+    if (opts.stage === 'opening') return tool('start_game', { body: '开场正文。', options: ['检查登记', '问老周', '去后巷'], unlockedEvidenceIds: [], notes: [], suspicions: [], sceneLocationId: 'loc-1' })
+    if (opts.stage === 'turn') {
+      // 卡住这一回合，模拟「正文还在生成」
+      await new Promise<void>((resolve) => { releaseTurn = resolve })
+      return tool('submit_turn', { body: '卡住后才回来的正文。', options: ['继续观察', '问老周', '查看登记'], unlockedEvidenceIds: [], notes: [], suspicions: [], npcDeltas: [], riskDelta: { delta: 0, reason: '' }, sceneLocationId: 'loc-1' })
+    }
+    throw new Error('unexpected stage ' + opts.stage)
+  })
+  memory.clear()
+  useGameStore.getState().init()
+  await useGameStore.getState().requestScenes()
+  useGameStore.getState().chooseScene(0)
+  await useGameStore.getState().chooseDifficulty('标准')
+  const caseId = useGameStore.getState().session.caseInstanceId!
+  const branchId = useGameStore.getState().session.branchId!
+  check('开局完成', useGameStore.getState().session.state.phase === 'playing')
+
+  // 发起一回合，卡在模型调用里
+  const pending = useGameStore.getState().act('去门口看看')
+  const deadline = Date.now() + 3000
+  while (Date.now() < deadline) {
+    if (useGameStore.getState().process.some((entry) => entry.stage === 'turn' && entry.status === 'running')) break
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  const runningEntry = useGameStore.getState().process.find((entry) => entry.stage === 'turn' && entry.status === 'running')
+  check('生成中：抽屉里有「行动回合」进行中条目', !!runningEntry)
+
+  // 模拟切走再切回（同一条分支重新载入）
+  useGameStore.getState().loadCase(caseId, branchId)
+  const afterSwitch = useGameStore.getState()
+  check('切回来后仍在生成中', afterSwitch.busy === true)
+  check('切回来后「进行中」那一条还在（不是只剩 journal 里的旧记录）', afterSwitch.process.some((entry) => entry.id === runningEntry?.id && entry.status === 'running'), afterSwitch.process.map((entry) => entry.stage + ':' + entry.status).join(','))
+
+  // TS 会把回调里赋值的 releaseTurn 收窄成 null，这里显式放宽再调用
+  const release = releaseTurn as null | (() => void)
+  release?.()
+  await pending
+  const done = useGameStore.getState()
+  check('这一回合正常收尾', done.busy === false && done.session.state.phase === 'playing')
+  check('过程里那一回合变成完成态', done.process.some((entry) => entry.stage === 'turn' && entry.status === 'done'))
+  __setChatTransportForTest(null)
+}
+
 console.log('\n========================================')
 console.log('结果: ' + pass + ' 通过 / ' + fail + ' 失败（共 ' + (pass + fail) + ' 条断言）')
 if (fail > 0) { console.error('失败: ' + fail); process.exit(1) }
