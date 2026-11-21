@@ -14,571 +14,77 @@
  * - 导出/导入自带 schema 校验，可跨浏览器携带。
  */
 
-import type { CaseBlueprint, CaseType } from '../domain/blueprint'
-import { isCaseType } from '../domain/blueprint'
-import type {
-  Branch,
-  BranchRef,
-  BranchStatus,
-  CaseInstance,
-  CaseRef,
-  CheckpointStepType,
-  RunManifest,
-  TurnCheckpoint,
+import type { CaseBlueprint } from '../domain/blueprint'
+import {
+  type Branch,
+  type BranchStatus,
+  type CaseInstance,
+  type CaseRef,
+  isBranchStatus,
+  type RunManifest,
+  toBranchRef,
+  toCaseRef,
+  type TurnCheckpoint,
 } from '../domain/checkpoint'
-import { isBranchStatus, isCheckpointStepType, toBranchRef, toCaseRef } from '../domain/checkpoint'
 import type { GameState } from '../domain/state'
-import { isGamePhase } from '../domain/state'
 import type { TranscriptEntry } from '../domain/transcript'
-import { isTranscriptStepType } from '../domain/transcript'
+import {
+  cloneCheckpoint,
+  defaultStorage,
+  deserializeRecord,
+  normalizeStateForCase,
+  serializeRecord,
+} from './case-store/serialize'
+import {
+  type BranchSummary,
+  CASE_SCHEMA_VERSION,
+  CASE_STORAGE_KEY,
+  type CaseExport,
+  type CaseHandle,
+  type CaseRecord,
+  type CaseStats,
+  type CaseStoreOptions,
+  type CreateCaseOptions,
+  type ForkBranchOptions,
+  type ImportCaseOptions,
+  type JournalViewEntry,
+  type LoadReport,
+  type StorageLike,
+  type StoredDatabase,
+  StoreError,
+} from './case-store/types'
+import {
+  isRecord,
+  makeId,
+  messageOf,
+  NARRATIVE_STEP_TYPES,
+  stateKey,
+  validateBlueprint,
+  validateCheckpointCore,
+  validateStoredCase,
+  validateTranscriptEntry,
+} from './case-store/validate'
 
-/** localStorage 键：独立命名空间，绝不与旧引擎 checkpoint 混存 */
-export const CASE_STORAGE_KEY = 'mystery-cases-v1'
-
-/** 持久化格式版本（结构变更必须 +1，导入时严格比对） */
-export const CASE_SCHEMA_VERSION = 1
-
-/* ------------------------------------------------------------------ */
-/* 存储与记录形状                                                      */
-/* ------------------------------------------------------------------ */
-
-export interface StorageLike {
-  getItem(key: string): string | null
-  setItem(key: string, value: string): void
-  removeItem?(key: string): void
-}
-
-/** 落盘后的 checkpoint：**没有 gameState**，只有 stateSeq 指针 */
-export interface StoredCheckpoint {
-  turnId: string
-  parentTurnId: string | null
-  stepType: CheckpointStepType
-  turnNumber: number
-  actionSummary: string
-  transcriptLength: number
-  createdAt: string
-  /** 文本真源指针（非叙事步骤如 scene_select / truth_locked 可以没有） */
-  journalSeq?: number
-  /** 状态真源指针（必有） */
-  stateSeq: number
-}
-
-/** 落盘后的分支：只保留 transcript 引用列表，不复制正文 */
-export interface StoredBranch {
-  branchId: string
-  runId: string
-  parentBranchId: string | null
-  forkFromTurnId: string | null
-  title: string
-  manifest: RunManifest
-  status: BranchStatus
-  transcriptSeqs: number[]
-  checkpoints: StoredCheckpoint[]
-}
-
-/** 落盘后的单个案件（导出 JSON 里的 case 就是它） */
-export interface StoredCase {
-  schemaVersion: number
-  caseInstanceId: string
-  caseName: string
-  caseType: CaseType
-  createdAt: string
-  activeBranchId: string
-  blueprint: CaseBlueprint
-  journal: TranscriptEntry[]
-  stateJournal: GameState[]
-  branches: StoredBranch[]
-}
-
-/** 整库落盘信封 */
-export interface StoredDatabase {
-  schemaVersion: number
-  savedAt: string
-  cases: StoredCase[]
-}
-
-/** 单案导出信封（跨浏览器携带） */
-export interface CaseExport {
-  schemaVersion: number
-  exportedAt: string
-  case: StoredCase
-}
-
-/** 内存记录：CaseInstance 是 domain 类型（不含 journal），日志/索引放在这里，domain 类型保持纯 */
-interface CaseRecord {
-  instance: CaseInstance
-  /** 全案唯一文本真源，seq = 数组下标 */
-  journal: TranscriptEntry[]
-  /** 全案状态真源，stateSeq = 数组下标；相同状态去重 */
-  stateJournal: GameState[]
-  /** stateKey -> stateJournal 下标 */
-  stateIndex: Map<string, number>
-  /** branchId -> 该分支消费的 journal seq 列表（与 branch.transcript 下标一一对应） */
-  branchSeqs: Record<string, number[]>
-  /** branchId -> 分支标题（domain Branch 无 title 字段，运行层补） */
-  titles: Record<string, string>
-}
-
-export type CaseHandle = CaseInstance | string
-
-export interface CreateCaseOptions {
-  manifest: RunManifest
-  runId: string
-  /** 可选固定 ID（导入/测试用）；缺省自动生成 */
-  caseInstanceId?: string
-  branchId?: string
-  createdAt?: string
-}
-
-export interface ForkBranchOptions {
-  /** 不传则复制父分支 manifest，仅把 runId 换成新 Run */
-  manifest?: RunManifest
-  branchId?: string
-}
-
-export interface ImportCaseOptions {
-  /** 同 caseInstanceId 已存在时是否覆盖 */
-  overwrite?: boolean
-}
-
-export interface CaseStoreOptions {
-  /** 缺省用 globalThis.localStorage（Node 测试请显式注入） */
-  storage?: StorageLike | null
-  key?: string
-  /** 构造时是否立即读取本地数据（默认 true） */
-  autoLoad?: boolean
-  /** 内存为空但本地有数据时是否仍允许写入（默认 false：拒绝覆盖） */
-  overwriteGuard?: boolean
-}
-
-export interface LoadReport {
-  storageKey: string
-  loaded: number
-  skipped: number
-  warnings: string[]
-  /** 本地有内容但整段不是合法 JSON（此时自动写入会被拒绝） */
-  hasUnreadableStorage: boolean
-}
-
-export interface JournalViewEntry extends TranscriptEntry {
-  /** 在案件 journal 里的全局序号（= checkpoint.journalSeq） */
-  seq: number
-  /** 哪些分支的 transcript 包含这一条（时间轴按分支过滤用） */
-  branchIds: string[]
-}
-
-export interface BranchSummary extends BranchRef {
-  title: string
-}
-
-export interface CaseStats {
-  branches: number
-  checkpoints: number
-  journalEntries: number
-  stateEntries: number
-}
-
-/* ------------------------------------------------------------------ */
-/* 错误                                                                */
-/* ------------------------------------------------------------------ */
-
-export type StoreErrorCode =
-  | 'case_not_found'
-  | 'case_exists'
-  | 'branch_not_found'
-  | 'branch_exists'
-  | 'turn_not_found'
-  | 'duplicate_turn'
-  | 'unknown_parent'
-  | 'turn_id_mismatch'
-  | 'blueprint_mismatch'
-  | 'invalid_blueprint'
-  | 'invalid_checkpoint'
-  | 'invalid_payload'
-  | 'manifest_mismatch'
-  | 'storage_blocked'
-  /** 叙事步骤没有对应正文（会导致刷新后丢正文） */
-  | 'missing_transcript'
-
-export class StoreError extends Error {
-  readonly code: StoreErrorCode
-  readonly details: string[]
-
-  constructor(code: StoreErrorCode, message: string, details: string[] = []) {
-    super(message)
-    this.name = 'StoreError'
-    this.code = code
-    this.details = details
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* 基础守卫与校验                                                      */
-/* ------------------------------------------------------------------ */
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0
-}
-
-function isInt(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value)
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
-/** 叙事步骤：必须在 journal 里有对应正文，否则落盘后无法重建 */
-const NARRATIVE_STEP_TYPES: readonly CheckpointStepType[] = ['opening', 'action', 'reasoning', 'accuse', 'failed_accusation']
-
-function makeId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-}
-
-function cloneStateValue(state: GameState): GameState {
-  if (typeof structuredClone === 'function') return structuredClone(state)
-  return JSON.parse(JSON.stringify(state)) as GameState
-}
-
-/** 状态去重键：剥掉蓝图（蓝图在案件级只存一份，且引用必然共享） */
-function stateKey(state: GameState): string {
-  return JSON.stringify({ ...state, caseBlueprint: null })
-}
-
-function validateBlueprint(raw: unknown): string[] {
-  const errors: string[] = []
-  if (!isRecord(raw)) return ['blueprint 缺失或不是对象']
-  if (!isNonEmptyString(raw.caseId)) errors.push('blueprint.caseId 非法')
-  if (!isNonEmptyString(raw.caseName)) errors.push('blueprint.caseName 非法')
-  if (!isCaseType(raw.caseType)) errors.push('blueprint.caseType 非法')
-  if (!isRecord(raw.premise)) errors.push('blueprint.premise 缺失')
-  if (!Array.isArray(raw.locations)) errors.push('blueprint.locations 必须是数组')
-  if (!Array.isArray(raw.npcs)) errors.push('blueprint.npcs 必须是数组')
-  if (!Array.isArray(raw.keyEvidence)) errors.push('blueprint.keyEvidence 必须是数组')
-  if (!isRecord(raw.riskRules)) errors.push('blueprint.riskRules 缺失')
-  if (!isRecord(raw.verdictSpec)) errors.push('blueprint.verdictSpec 缺失')
-  return errors
-}
-
-function validateTranscriptEntry(raw: unknown): string[] {
-  const errors: string[] = []
-  if (!isRecord(raw)) return ['不是对象']
-  if (!isNonEmptyString(raw.turnId)) errors.push('turnId 非法')
-  if (!isTranscriptStepType(raw.stepType)) errors.push('stepType 非法')
-  if (!isInt(raw.turnSeq) || (raw.turnSeq as number) < 0) errors.push('turnSeq 非法')
-  if (typeof raw.playerInput !== 'string') errors.push('playerInput 必须是字符串')
-  if (typeof raw.narratorBody !== 'string') errors.push('narratorBody 必须是字符串')
-  if (!isNonEmptyString(raw.timestamp)) errors.push('timestamp 非法')
-  return errors
-}
-
-/** 输入 checkpoint 的公共字段校验（不含状态指针/范围） */
-function validateCheckpointCore(raw: unknown): string[] {
-  const errors: string[] = []
-  if (!isRecord(raw)) return ['不是对象']
-  if (!isNonEmptyString(raw.turnId)) errors.push('turnId 非法')
-  if (raw.parentTurnId !== null && !isNonEmptyString(raw.parentTurnId)) errors.push('parentTurnId 必须是 null 或非空字符串')
-  if (!isCheckpointStepType(raw.stepType)) errors.push('stepType 非法')
-  if (!isInt(raw.turnNumber) || (raw.turnNumber as number) < 0) errors.push('turnNumber 非法')
-  if (typeof raw.actionSummary !== 'string') errors.push('actionSummary 必须是字符串')
-  if (typeof raw.createdAt !== 'string' || !raw.createdAt.trim()) errors.push('createdAt 非法')
-  return errors
-}
-
-function validateManifest(raw: unknown): string[] {
-  const errors: string[] = []
-  if (!isRecord(raw)) return ['manifest 缺失']
-  for (const key of ['runId', 'caseInstanceId', 'engineVersion', 'provider', 'model', 'topologyHash', 'blueprintHash', 'createdAt']) {
-    if (!isNonEmptyString(raw[key])) errors.push(`manifest.${key} 非法`)
-  }
-  for (const key of ['routingSnapshot', 'promptHashes', 'schemaHashes']) {
-    if (!isRecord(raw[key])) errors.push(`manifest.${key} 必须是对象`)
-  }
-  return errors
-}
-
-function validateStoredCheckpoint(
-  raw: unknown,
-  context: { journalLength: number; stateCount: number; seqs: Set<number> },
-): string[] {
-  const errors = validateCheckpointCore(raw)
-  if (!isRecord(raw)) return errors
-  if (!isInt(raw.transcriptLength) || (raw.transcriptLength as number) < 0) errors.push('transcriptLength 非法')
-  if (raw.journalSeq !== undefined) {
-    if (!isInt(raw.journalSeq) || (raw.journalSeq as number) < 0 || (raw.journalSeq as number) >= context.journalLength) {
-      errors.push('journalSeq 越界')
-    } else if (!context.seqs.has(raw.journalSeq as number)) {
-      errors.push('journalSeq 不在本分支 transcript 中')
-    }
-  }
-  if (!isInt(raw.stateSeq) || (raw.stateSeq as number) < 0 || (raw.stateSeq as number) >= context.stateCount) {
-    errors.push('stateSeq 越界')
-  }
-  return errors
-}
-
-/**
- * 校验一条落盘案件（导入与加载共用）。
- * 只做结构/引用检查，不重建对象；失败时返回全部错误（最多 20 条），供隔离日志。
- */
-export function validateStoredCase(
-  raw: unknown,
-): { ok: true; value: StoredCase } | { ok: false; errors: string[] } {
-  const errors: string[] = []
-  if (!isRecord(raw)) return { ok: false, errors: ['案件记录不是对象'] }
-  if (raw.schemaVersion !== CASE_SCHEMA_VERSION) {
-    errors.push(`schemaVersion 必须是 ${CASE_SCHEMA_VERSION}`)
-  }
-  if (!isNonEmptyString(raw.caseInstanceId)) errors.push('caseInstanceId 非法')
-  if (!isNonEmptyString(raw.caseName)) errors.push('caseName 非法')
-  if (!isCaseType(raw.caseType)) errors.push('caseType 非法')
-  if (!isNonEmptyString(raw.createdAt)) errors.push('createdAt 非法')
-  if (!isNonEmptyString(raw.activeBranchId)) errors.push('activeBranchId 非法')
-  for (const error of validateBlueprint(raw.blueprint)) errors.push(error)
-
-  const journal: unknown[] = Array.isArray(raw.journal) ? raw.journal : []
-  if (!Array.isArray(raw.journal)) errors.push('journal 必须是数组')
-  const journalTurnIds = new Set<string>()
-  journal.forEach((entry, index) => {
-    for (const error of validateTranscriptEntry(entry)) errors.push(`journal[${index}] ${error}`)
-    if (isRecord(entry) && isNonEmptyString(entry.turnId)) {
-      if (journalTurnIds.has(entry.turnId)) errors.push(`journal[${index}] turnId 重复：${entry.turnId}`)
-      journalTurnIds.add(entry.turnId)
-    }
-  })
-
-  const stateJournal: unknown[] = Array.isArray(raw.stateJournal) ? raw.stateJournal : []
-  if (!Array.isArray(raw.stateJournal)) errors.push('stateJournal 必须是数组')
-  stateJournal.forEach((state, index) => {
-    if (!isRecord(state)) {
-      errors.push(`stateJournal[${index}] 不是对象`)
-      return
-    }
-    if (!isGamePhase(state.phase)) errors.push(`stateJournal[${index}].phase 非法`)
-    if (typeof state.risk !== 'number' || typeof state.maxRisk !== 'number') errors.push(`stateJournal[${index}] 缺 risk/maxRisk`)
-  })
-
-  const branches: unknown[] = Array.isArray(raw.branches) ? raw.branches : []
-  if (!Array.isArray(raw.branches) || branches.length === 0) errors.push('branches 必须是非空数组')
-
-  const branchIds = new Set<string>()
-  const turnIdsByBranch = new Map<string, Set<string>>()
-  const allTurnIds = new Set<string>()
-
-  branches.forEach((branch, index) => {
-    if (!isRecord(branch)) {
-      errors.push(`branches[${index}] 不是对象`)
-      return
-    }
-    const branchId = branch.branchId
-    if (!isNonEmptyString(branchId)) {
-      errors.push(`branches[${index}].branchId 非法`)
-      return
-    }
-    if (branchIds.has(branchId)) errors.push(`branches[${index}].branchId 重复：${branchId}`)
-    branchIds.add(branchId)
-    if (!isNonEmptyString(branch.runId)) errors.push(`branches[${index}].runId 非法`)
-    if (branch.parentBranchId !== null && !isNonEmptyString(branch.parentBranchId)) {
-      errors.push(`branches[${index}].parentBranchId 必须是 null 或非空字符串`)
-    }
-    if (branch.forkFromTurnId !== null && !isNonEmptyString(branch.forkFromTurnId)) {
-      errors.push(`branches[${index}].forkFromTurnId 必须是 null 或非空字符串`)
-    }
-    if (branch.title !== undefined && typeof branch.title !== 'string') errors.push(`branches[${index}].title 必须是字符串`)
-    for (const error of validateManifest(branch.manifest)) errors.push(`branches[${index}].${error}`)
-    if (!isBranchStatus(branch.status)) errors.push(`branches[${index}].status 非法`)
-
-    const seqs: number[] = Array.isArray(branch.transcriptSeqs) ? (branch.transcriptSeqs as number[]) : []
-    if (!Array.isArray(branch.transcriptSeqs)) errors.push(`branches[${index}].transcriptSeqs 必须是数组`)
-    const seqSet = new Set<number>()
-    seqs.forEach((seq, seqIndex) => {
-      if (!isInt(seq) || seq < 0 || seq >= journal.length) {
-        errors.push(`branches[${index}].transcriptSeqs[${seqIndex}] 越界`)
-        return
-      }
-      if (seqSet.has(seq)) errors.push(`branches[${index}].transcriptSeqs[${seqIndex}] 重复引用 ${seq}`)
-      seqSet.add(seq)
-    })
-
-    const checkpoints: unknown[] = Array.isArray(branch.checkpoints) ? branch.checkpoints : []
-    if (!Array.isArray(branch.checkpoints)) errors.push(`branches[${index}].checkpoints 必须是数组`)
-    const turnIds = new Set<string>()
-    checkpoints.forEach((checkpoint, cpIndex) => {
-      for (const error of validateStoredCheckpoint(checkpoint, {
-        journalLength: journal.length,
-        stateCount: stateJournal.length,
-        seqs: seqSet,
-      })) {
-        errors.push(`branches[${index}].checkpoints[${cpIndex}] ${error}`)
-      }
-      if (isRecord(checkpoint) && isNonEmptyString(checkpoint.turnId)) {
-        if (turnIds.has(checkpoint.turnId)) errors.push(`branches[${index}].checkpoints[${cpIndex}] turnId 重复`)
-        turnIds.add(checkpoint.turnId)
-        allTurnIds.add(checkpoint.turnId)
-      }
-    })
-    turnIdsByBranch.set(branchId, turnIds)
-  })
-
-  branches.forEach((branch, index) => {
-    if (!isRecord(branch) || !isNonEmptyString(branch.branchId)) return
-    const branchId = branch.branchId
-    if (isNonEmptyString(branch.parentBranchId) && !branchIds.has(branch.parentBranchId)) {
-      errors.push(`branches[${index}].parentBranchId 指向不存在的分支`)
-    }
-    if (isNonEmptyString(branch.forkFromTurnId)) {
-      const own = turnIdsByBranch.get(branchId) ?? new Set<string>()
-      if (!own.has(branch.forkFromTurnId)) errors.push(`branches[${index}].forkFromTurnId 不在该分支 checkpoints 中`)
-    }
-    if (isRecord(branch.manifest)) {
-      if (branch.manifest.caseInstanceId !== raw.caseInstanceId) errors.push(`branches[${index}].manifest.caseInstanceId 不属于本案件`)
-      if (branch.manifest.runId !== branch.runId) errors.push(`branches[${index}].manifest.runId 与分支 runId 不一致`)
-    }
-    const checkpoints: unknown[] = Array.isArray(branch.checkpoints) ? branch.checkpoints : []
-    checkpoints.forEach((checkpoint, cpIndex) => {
-      if (!isRecord(checkpoint)) return
-      if (isNonEmptyString(checkpoint.parentTurnId) && !allTurnIds.has(checkpoint.parentTurnId)) {
-        errors.push(`branches[${index}].checkpoints[${cpIndex}].parentTurnId 找不到`)
-      }
-    })
-  })
-
-  if (isNonEmptyString(raw.activeBranchId) && !branchIds.has(raw.activeBranchId)) {
-    errors.push('activeBranchId 指向不存在的分支')
-  }
-
-  if (errors.length > 0) return { ok: false, errors: errors.slice(0, 20) }
-  return { ok: true, value: raw as unknown as StoredCase }
-}
-
-/* ------------------------------------------------------------------ */
-/* 序列化 / 反序列化                                                    */
-/* ------------------------------------------------------------------ */
-
-function serializeRecord(record: CaseRecord): StoredCase {
-  const instance = record.instance
-  return {
-    schemaVersion: CASE_SCHEMA_VERSION,
-    caseInstanceId: instance.caseInstanceId,
-    caseName: instance.caseName,
-    caseType: instance.caseType,
-    createdAt: instance.createdAt,
-    activeBranchId: instance.activeBranchId,
-    blueprint: instance.blueprint,
-    journal: record.journal.map((entry) => ({ ...entry })),
-    stateJournal: record.stateJournal.map((state) => ({ ...state, caseBlueprint: null })),
-    branches: Object.values(instance.branches).map((branch) => ({
-      branchId: branch.branchId,
-      runId: branch.runId,
-      parentBranchId: branch.parentBranchId,
-      forkFromTurnId: branch.forkFromTurnId,
-      title: record.titles[branch.branchId] ?? '',
-      manifest: { ...branch.manifest },
-      status: branch.status,
-      transcriptSeqs: [...(record.branchSeqs[branch.branchId] ?? [])],
-      checkpoints: branch.checkpoints.map((checkpoint) => {
-        if (checkpoint.stateSeq === undefined) {
-          // 不变量：落进仓库的 checkpoint 必须有状态指针，否则重建时无法回填 gameState
-          throw new StoreError('invalid_payload', `checkpoint ${checkpoint.turnId} 缺少 stateSeq，无法落盘`)
-        }
-        return {
-          turnId: checkpoint.turnId,
-          parentTurnId: checkpoint.parentTurnId,
-          stepType: checkpoint.stepType,
-          turnNumber: checkpoint.turnNumber,
-          actionSummary: checkpoint.actionSummary,
-          transcriptLength: checkpoint.transcriptLength,
-          createdAt: checkpoint.createdAt,
-          ...(checkpoint.journalSeq !== undefined ? { journalSeq: checkpoint.journalSeq } : {}),
-          stateSeq: checkpoint.stateSeq,
-        }
-      }),
-    })),
-  }
-}
-
-function deserializeRecord(stored: StoredCase): CaseRecord {
-  const blueprint = stored.blueprint
-  const journal: TranscriptEntry[] = stored.journal.map((entry) => ({ ...entry }))
-  const stateJournal: GameState[] = stored.stateJournal.map((state) => ({ ...state, caseBlueprint: blueprint }))
-  const branches: Record<string, Branch> = {}
-  const branchSeqs: Record<string, number[]> = {}
-  const titles: Record<string, string> = {}
-  for (const storedBranch of stored.branches) {
-    const seqs = [...storedBranch.transcriptSeqs]
-    const transcript = seqs.map((seq) => journal[seq])
-    const checkpoints: TurnCheckpoint[] = storedBranch.checkpoints.map((storedCheckpoint) => ({
-      turnId: storedCheckpoint.turnId,
-      parentTurnId: storedCheckpoint.parentTurnId,
-      stepType: storedCheckpoint.stepType,
-      turnNumber: storedCheckpoint.turnNumber,
-      actionSummary: storedCheckpoint.actionSummary,
-      gameState: stateJournal[storedCheckpoint.stateSeq],
-      transcriptLength: storedCheckpoint.transcriptLength,
-      createdAt: storedCheckpoint.createdAt,
-      ...(storedCheckpoint.journalSeq !== undefined ? { journalSeq: storedCheckpoint.journalSeq } : {}),
-      stateSeq: storedCheckpoint.stateSeq,
-    }))
-    branches[storedBranch.branchId] = {
-      branchId: storedBranch.branchId,
-      runId: storedBranch.runId,
-      parentBranchId: storedBranch.parentBranchId,
-      forkFromTurnId: storedBranch.forkFromTurnId,
-      manifest: { ...storedBranch.manifest },
-      status: storedBranch.status,
-      checkpoints,
-      transcript,
-    }
-    branchSeqs[storedBranch.branchId] = seqs
-    titles[storedBranch.branchId] = storedBranch.title
-  }
-  const instance: CaseInstance = {
-    caseInstanceId: stored.caseInstanceId,
-    caseName: stored.caseName,
-    caseType: stored.caseType,
-    blueprint,
-    createdAt: stored.createdAt,
-    branches,
-    activeBranchId: stored.activeBranchId,
-  }
-  const stateIndex = new Map<string, number>()
-  stateJournal.forEach((state, index) => {
-    const key = stateKey(state)
-    if (!stateIndex.has(key)) stateIndex.set(key, index)
-  })
-  return { instance, journal, stateJournal, stateIndex, branchSeqs, titles }
-}
-
-function cloneCheckpoint(instance: CaseInstance, checkpoint: TurnCheckpoint): TurnCheckpoint {
-  const state = cloneStateValue(checkpoint.gameState)
-  state.caseBlueprint = instance.blueprint
-  return { ...checkpoint, gameState: state }
-}
-
-/**
- * 把 checkpoint 的状态挂到案件蓝图引用上（蓝图不可变、全分支共享）。
- * 引用了别的案件蓝图说明调用方串案子了，直接拒绝而不是静默覆盖。
- */
-function normalizeStateForCase(instance: CaseInstance, raw: GameState): GameState {
-  if (raw.caseBlueprint != null && raw.caseBlueprint.caseId !== instance.blueprint.caseId) {
-    throw new StoreError(
-      'blueprint_mismatch',
-      `checkpoint 状态引用了别的案件蓝图：${raw.caseBlueprint.caseId} ≠ ${instance.blueprint.caseId}`,
-    )
-  }
-  const cloned = cloneStateValue(raw)
-  cloned.caseBlueprint = instance.blueprint
-  return cloned
-}
-
-function defaultStorage(): StorageLike | null {
-  const candidate = (globalThis as { localStorage?: StorageLike }).localStorage
-  return candidate ?? null
-}
+export { CASE_STORAGE_KEY, CASE_SCHEMA_VERSION, StoreError } from './case-store/types'
+export type {
+  StorageLike,
+  StoredCheckpoint,
+  StoredBranch,
+  StoredCase,
+  StoredDatabase,
+  CaseExport,
+  CaseHandle,
+  CreateCaseOptions,
+  ForkBranchOptions,
+  ImportCaseOptions,
+  CaseStoreOptions,
+  LoadReport,
+  JournalViewEntry,
+  BranchSummary,
+  CaseStats,
+  StoreErrorCode,
+} from './case-store/types'
+export { validateStoredCase } from './case-store/validate'
 
 /* ------------------------------------------------------------------ */
 /* Store                                                              */
