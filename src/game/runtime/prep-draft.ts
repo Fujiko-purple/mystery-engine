@@ -30,6 +30,8 @@ export interface PrepDraft {
   selectedPlayerHook: string | null
   customPremise: string | null
   sceneRejects: string[]
+  /** 候选导语原文：选中场景后 state.lastText 会被换成场景描述，返回候选页时要还原。 */
+  sceneIntroText: string | null
   /**
    * 本次采样得到的约束组合（渲染后的文本）。
    * 存下来是为了「失败重试」能复用**同一份**约束——重试和换一批的区别就在这里。
@@ -67,6 +69,7 @@ export function savePrepDraft(session: GameSession): void {
       selectedPlayerHook: session.selectedPlayerHook,
       customPremise: session.customPremise,
       sceneRejects: [...(session.sceneRejects ?? [])],
+      sceneIntroText: session.sceneIntroText ?? (phase === 'scene-select' ? session.state.lastText : null),
       sceneConstraintText: session.sceneConstraintText ?? null,
     }
     writeRaw(PREP_DRAFT_KEY, JSON.stringify(draft))
@@ -98,6 +101,7 @@ export function loadPrepDraft(): PrepDraft | null {
       customPremise: parsed.customPremise ?? null,
       sceneRejects: Array.isArray(parsed.sceneRejects) ? parsed.sceneRejects.map(String) : [],
       sceneConstraintText: typeof parsed.sceneConstraintText === 'string' ? parsed.sceneConstraintText : null,
+      sceneIntroText: typeof parsed.sceneIntroText === 'string' ? parsed.sceneIntroText : null,
     }
   } catch {
     return null
@@ -128,6 +132,8 @@ export function applyPrepDraft(session: GameSession, draft: PrepDraft): void {
   session.selectedPlayerHook = draft.selectedPlayerHook
   session.customPremise = draft.customPremise
   session.sceneRejects = draft.sceneRejects
+  // 难度页恢复后点「返回三份卷宗」时，导语要还原成候选导语而不是场景描述
+  session.sceneIntroText = draft.sceneIntroText ?? undefined
   // 恢复同一次采样：这样「重试」仍是同一份请求，不会悄悄换一组约束
   session.sceneConstraintText = draft.sceneConstraintText ?? undefined
 }

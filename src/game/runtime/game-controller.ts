@@ -147,6 +147,11 @@ export interface GameSession {
   sceneConstraintText?: string
   /** 本次会话已丢弃的场景候选（只用于避重，不进档案） */
   sceneRejects?: string[]
+  /**
+   * 上一批候选的导语原文。
+   * 选中场景后 state.lastText 会被换成场景描述，玩家从难度页退回候选页时用它还原导语。
+   */
+  sceneIntroText?: string
   /** 人话运行记录：callStage 产出的调用 + 控制器写入的回合/事件 */
   journal: GameJournal
 }
@@ -625,6 +630,9 @@ export async function requestSceneOptions(
   requestOptions: { reroll?: boolean } = {},
 ): Promise<GameState> {
   refreshArchiveHistory(session)
+  // 抽卷宗 = 走随机候选路线：清掉可能残留的自定义场景原文，
+  // 否则难度页会把它当成「自定义场景 · …」显示。
+  session.customPremise = null
   if (requestOptions.reroll) {
     const previous = session.state.sceneOptions.map((item) => item.caseName + '｜' + item.sceneName + '｜' + (item.genreHint || '未标注'))
     session.sceneRejects = [...new Set([...(session.sceneRejects ?? []), ...previous])].slice(-12)
@@ -694,6 +702,8 @@ export async function requestSceneOptions(
 export function chooseScene(session: GameSession, index: number): GameState {
   const option = session.state.sceneOptions[index]
   if (!option) throw new Error('场景下标越界')
+  // 选中后 lastText 会变成场景描述；先存一份导语，难度页「返回候选」时还原
+  if (session.state.phase === 'scene-select') session.sceneIntroText = session.state.lastText
   session.selectedCaseName = option.caseName
   session.selectedGenreHint = option.genreHint || null
   session.selectedPlayerHook = option.playerHook || null
@@ -714,6 +724,30 @@ export function chooseScene(session: GameSession, index: number): GameState {
     // 场景候选在进入难度选择后会被初始状态覆盖，这里留一份原文供「案件回顾」展示。
     sceneDesc: option.sceneDesc,
   })
+  return session.state
+}
+
+/**
+ * 从难度页退回场景候选：候选列表、导语、已丢弃记录都还在，选中的场景清空。
+ *
+ * 只是「换一份卷宗」，不重新调用模型；自定义场景没有候选，不允许退回。
+ */
+export function backToSceneSelect(session: GameSession): GameState {
+  if (session.state.phase !== 'difficulty-select') throw new Error('当前阶段不能返回场景候选')
+  if (session.state.sceneOptions.length === 0) throw new Error('这一轮没有场景候选（自定义场景），请回大厅重新开始')
+  session.selectedCaseName = null
+  session.selectedGenreHint = null
+  session.selectedPlayerHook = null
+  session.customPremise = null
+  session.state = {
+    ...session.state,
+    phase: 'scene-select',
+    difficulty: null,
+    sceneName: '',
+    sceneDesc: '',
+    lastText: session.sceneIntroText ?? '',
+    lastAction: '',
+  }
   return session.state
 }
 

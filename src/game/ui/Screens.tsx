@@ -223,7 +223,10 @@ export function DifficultySelect() {
   const session = useGameStore((s) => s.session)
   const busy = useGameStore((s) => s.busy)
   const chooseDifficulty = useGameStore((s) => s.chooseDifficulty)
+  const backToScenes = useGameStore((s) => s.backToScenes)
+  const backToNewCase = useGameStore((s) => s.backToNewCase)
   const lastOperation = useGameStore((s) => s.lastOperation)
+  const setView = useShellStore((s) => s.setView)
   const [picked, setPicked] = useState<string | null>(null)
   const regeneratingOpening = lastOperation?.label === '重写开场'
   const difficulty = [
@@ -264,7 +267,28 @@ export function DifficultySelect() {
         ))}
       </div>
       <PrepFailureCard />
-      <div className="mt-6 flex items-center gap-3">
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        {session.state.sceneOptions.length > 0 ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={backToScenes}
+            title="回到刚才那三份卷宗重新挑一份——不会重新调用模型，候选和导语都还在"
+            className="h-8 rounded-md border border-[var(--line)] px-3 text-[12px] text-[var(--text-3)] transition hover:text-[var(--text)] disabled:opacity-40"
+          >
+            ← 返回三份卷宗
+          </button>
+        ) : session.customPremise ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => { backToNewCase(); setView('newcase') }}
+            title="带着刚才那段场景回到新案件页，改完再开庭（原文已经填回输入框）"
+            className="h-8 rounded-md border border-[var(--line)] px-3 text-[12px] text-[var(--text-3)] transition hover:text-[var(--text)] disabled:opacity-40"
+          >
+            ← 重写场景
+          </button>
+        ) : null}
         <button type="button" disabled={busy || !picked} onClick={() => picked && void chooseDifficulty(picked)}
           className="h-8 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-white transition disabled:opacity-40">
           进入案件

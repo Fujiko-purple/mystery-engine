@@ -16,6 +16,7 @@ import {
   newGameSession,
   playerView,
   requestSceneOptions,
+  backToSceneSelect as backToSceneSelectController,
   chooseScene as chooseSceneController,
   startCustomCase as startCustomCaseController,
   chooseDifficulty as chooseDifficultyController,
@@ -186,6 +187,10 @@ interface StoreState {
   /** 换一批：重新采样约束并覆盖旧候选，不建分支。 */
   rerollScenes(): Promise<void>
   chooseScene(index: number): void
+  /** 从难度页退回三份卷宗（不重新生成）；自定义场景没有候选时按钮不出现。 */
+  backToScenes(): void
+  /** 自定义场景走岔了：带着原文回到「新案件」页重写（草稿保留，不清空）。 */
+  backToNewCase(): void
   /** 玩家自定义场景：跳过场景候选，直接进难度选择。 */
   startCustomCase(premise: string): void
   chooseDifficulty(difficulty: '简单' | '标准' | '复杂' | '困难' | string): Promise<void>
@@ -995,6 +1000,25 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       chooseSceneController(session, index)
       set({ ...snapshot(session) })
+      savePrepDraft(session)
+    },
+
+    backToScenes() {
+      const session = get().session
+      try {
+        backToSceneSelectController(session)
+        set({ ...snapshot(session), error: null })
+        savePrepDraft(session)
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
+    },
+
+    backToNewCase() {
+      const session = get().session
+      // 自定义场景原文留在 session（新案件页会回填输入框），草稿也留着，刷新还能接着改
+      session.state = { ...session.state, phase: 'lobby' }
+      set({ ...snapshot(session), error: null })
       savePrepDraft(session)
     },
 

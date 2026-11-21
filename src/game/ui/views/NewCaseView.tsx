@@ -48,7 +48,8 @@ export function NewCaseView() {
   const casesRevision = useGameStore((s) => s.casesRevision)
   const replayLastOperation = useGameStore((s) => s.replayLastOperation)
   const setView = useShellStore((s) => s.setView)
-  const [premise, setPremise] = useState('')
+  // 从难度页「重写场景」退回来时，把刚才那段原文填回去（不用重打一遍）
+  const [premise, setPremise] = useState(() => session.customPremise ?? '')
   const [briefing, setBriefing] = useState<null | 'scene' | 'custom'>(null)
   // 哪一次生成是哪个按钮发起的：转圈画在对应按钮上，而不是拉一条横幅
   const [pendingMode, setPendingMode] = useState<null | 'scene' | 'custom'>(null)

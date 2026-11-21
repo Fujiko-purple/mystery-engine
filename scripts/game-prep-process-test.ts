@@ -12,7 +12,8 @@
  */
 
 import { newGameSession } from '../src/game/runtime/game-controller'
-import { savePrepDraft } from '../src/game/runtime/prep-draft'
+import { loadPrepDraft, savePrepDraft } from '../src/game/runtime/prep-draft'
+import { __setChatTransportForTest, type ChatResult } from '../src/game/runtime/llm-http'
 import { createAiOperation } from '../src/game/runtime/ai-operation'
 import type { ProcessEntry } from '../src/game/store'
 
@@ -105,6 +106,86 @@ console.log('\n=== 3. 没有草稿时 resumePrepPage 不动现场 ===')
   const after = useGameStore.getState()
   check('返回 false（调用方会走 init）', resumed === false)
   check('过程记录原样不动', after.process.length === 1)
+}
+
+console.log('\n=== 4. 难度页「返回三份卷宗」 ===')
+{
+  memory.clear()
+  useGameStore.setState({ session: prepSession(), process: [], busy: false, error: null })
+  useGameStore.getState().chooseScene(1)
+  const picked = useGameStore.getState().session
+  check('选场景后进入难度页', picked.state.phase === 'difficulty-select', picked.state.phase)
+  check('难度页的正文换成了这份场景描述', picked.state.lastText === '描述乙', picked.state.lastText)
+  check('草稿记成难度页', loadPrepDraft()?.phase === 'difficulty-select')
+
+  useGameStore.getState().backToScenes()
+  const back = useGameStore.getState()
+  check('回到候选页', back.session.state.phase === 'scene-select', back.session.state.phase)
+  check('导语还原成候选导语（不是上一份的场景描述）', back.session.state.lastText === '三份卷宗在等你', back.session.state.lastText)
+  check('三份候选仍然在', back.session.state.sceneOptions.length === 3)
+  check('选中的案件名清空', back.session.selectedCaseName === null, String(back.session.selectedCaseName))
+  check('难度清空', back.session.state.difficulty === null, String(back.session.state.difficulty))
+  check('草稿跟着回到候选页', loadPrepDraft()?.phase === 'scene-select')
+  check('草稿里存的是候选导语', loadPrepDraft()?.sceneIntroText === '三份卷宗在等你', String(loadPrepDraft()?.sceneIntroText))
+
+  useGameStore.getState().chooseScene(2)
+  const again = useGameStore.getState().session
+  check('可以改选另一份', again.selectedCaseName === '丙案' && again.state.phase === 'difficulty-select', String(again.selectedCaseName))
+}
+
+console.log('\n=== 5. 自定义场景没有候选：不提供返回，误调也只给提示 ===')
+{
+  memory.clear()
+  const custom = newGameSession()
+  custom.state = { ...custom.state, phase: 'difficulty-select', sceneOptions: [], sceneName: '自定义现场', sceneDesc: '自定义描述' }
+  custom.customPremise = '深秋夜里的旧档案室，铁皮柜排到墙尾。'
+  useGameStore.setState({ session: custom, process: [], busy: false, error: null })
+  useGameStore.getState().backToScenes()
+  const after = useGameStore.getState()
+  check('阶段仍是难度页', after.session.state.phase === 'difficulty-select', after.session.state.phase)
+  check('给出可读原因', String(after.error ?? '').includes('没有场景候选'), String(after.error))
+}
+
+console.log('\n=== 6. 自定义场景走岔了：带原文回「新案件」重写 ===')
+{
+  memory.clear()
+  const custom = newGameSession()
+  custom.state = { ...custom.state, phase: 'difficulty-select', sceneOptions: [], sceneName: '自定义现场', sceneDesc: '自定义描述' }
+  custom.customPremise = '深秋夜里的旧档案室，铁皮文件柜一路排到墙尾。'
+  useGameStore.setState({ session: custom, error: null })
+  useGameStore.getState().backToNewCase()
+  const after = useGameStore.getState()
+  check('回到新案件阶段（lobby）', after.session.state.phase === 'lobby', after.session.state.phase)
+  check('场景原文还在（输入框会回填）', after.session.customPremise === '深秋夜里的旧档案室，铁皮文件柜一路排到墙尾。')
+  check('草稿也留着原文', loadPrepDraft()?.customPremise === '深秋夜里的旧档案室，铁皮文件柜一路排到墙尾。')
+  check('没有报错', after.error === null, String(after.error))
+}
+
+console.log('\n=== 7. 改成「随机抽三份」后不再被当成自定义场景 ===')
+{
+  memory.clear()
+  const scenes = [
+    { caseName: '雨夜旧书店', sceneName: '旧书店', sceneDesc: '雨夜，一本旧书里夹着陌生人的车票。', genreHint: '悬疑', playerHook: '你以受托整理旧书的临时店员身份进店盘点。' },
+    { caseName: '午后的猫', sceneName: '社团教室', sceneDesc: '放学后，教室里的猫粮少了一半。', genreHint: '日常', playerHook: '你是留下来补值日的学生，发现教室后门没锁。' },
+    { caseName: '最后一班车', sceneName: '公交总站', sceneDesc: '末班车回站时，座位上多了一只湿透的箱子。', genreHint: '犯罪', playerHook: '你是负责清点失物的夜班站务员。' },
+  ]
+  const toolCall: ChatResult = {
+    content: null, reasoning: null,
+    toolCalls: [{ id: 'c', name: 'set_scene_options', args: { intro: '三份卷宗在雨声里等你翻开。', options: scenes }, raw: { id: 'c', type: 'function', function: { name: 'set_scene_options', arguments: '{}' } } }],
+  }
+  __setChatTransportForTest(async (_messages, _tools, opts) => {
+    if (opts.stage !== 'scene_generate') throw new Error('unexpected stage ' + opts.stage)
+    return toolCall
+  })
+  const custom = newGameSession()
+  custom.customPremise = '刚才写了一半的旧档案室。'
+  useGameStore.setState({ session: custom, process: [], error: null })
+  await useGameStore.getState().requestScenes()
+  const after = useGameStore.getState()
+  check('进入候选页', after.session.state.phase === 'scene-select', after.session.state.phase)
+  check('自定义场景原文被清掉（否则难度页会显示「自定义场景 · …」）', after.session.customPremise === null, String(after.session.customPremise))
+  check('三份候选都在', after.session.state.sceneOptions.length === 3)
+  __setChatTransportForTest(null)
 }
 
 console.log('\n========================================')
