@@ -6,6 +6,8 @@ import { Icon, type IconName } from '../../../ui/Icon'
 import { describeLlmStageRoute } from '../../../config'
 import { PROMPT_IDS } from '../../prompts/ids'
 import { loadActiveConstraintPackId } from '../../runtime/constraint-pack-settings'
+import { LoadingSpinner } from '../LoadingSpinner'
+import { ElapsedTime } from '../ElapsedTime'
 
 /** 开局会调用模型的阶段（与核验面板一致）；只用来统计「有没有漏配模型」。 */
 const STAGE_IDS = [
@@ -13,7 +15,13 @@ const STAGE_IDS = [
   'turn', 'state_sync', 'reasoning', 'accuse', 'accusation_rebound', 'epilogue',
 ]
 
+type StepState = 'pending' | 'running' | 'done' | 'failed'
+
+/** 生成顺序的五个实际阶段（「必要时修正」按需出现）。 */
+const STEP_STAGES = ['scene_generate', 'truth_generate', 'truth_review', 'truth_revise', 'opening'] as const
+
 const STEPS: Array<{ icon: IconName; title: string; desc: string }> = [
+  { icon: 'scan', title: '场景候选', desc: '按约束包采样三份互不重复的卷宗' },
   { icon: 'blueprint', title: '真相生成', desc: '模型提交完整蓝图（真相 / 人物 / 证据 / 判定）' },
   { icon: 'checklist', title: '独立审查', desc: '另一路按八条契约审一遍，零剧透、身份、可达性' },
   { icon: 'shield', title: '必要时修正', desc: '审查不过就带着意见重写，最多两次' },
@@ -28,9 +36,11 @@ export function NewCaseView() {
   const requestScenes = useGameStore((s) => s.requestScenes)
   const startCustomCase = useGameStore((s) => s.startCustomCase)
   const busy = useGameStore((s) => s.busy)
+  const busyStartedAt = useGameStore((s) => s.busyStartedAt)
+  const process = useGameStore((s) => s.process)
   const setView = useShellStore((s) => s.setView)
   const [premise, setPremise] = useState('')
-  const [briefingOpen, setBriefingOpen] = useState(false)
+  const [briefing, setBriefing] = useState<null | 'scene' | 'custom'>(null)
   const trimmed = premise.trim()
   const canCustom = trimmed.length >= 10 && !busy
 
@@ -51,6 +61,19 @@ export function NewCaseView() {
     }
   }, [])
 
+  /** 每一步的实时状态：过程面板里同一阶段的最新条目说了算。 */
+  function stepState(stage: string): StepState {
+    const entries = process.filter((entry) => entry.stage === stage)
+    const last = entries[entries.length - 1]
+    if (!last) return 'pending'
+    if (last.status === 'running') return 'running'
+    if (last.status === 'failed') return 'failed'
+    return 'done'
+  }
+
+  const activeStep = STEPS.findIndex((_, index) => stepState(STEP_STAGES[index]) === 'running')
+  const busyStage = process.find((entry) => entry.status === 'running')?.label ?? ''
+
   return (
     <div className="mx-auto w-full max-w-[880px] px-2 py-8">
       <p className="text-[10px] tracking-[0.24em] text-[var(--text-3)]">新案件</p>
@@ -62,6 +85,13 @@ export function NewCaseView() {
       <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
         {/* 左：写场景 / 直接开庭 */}
         <section className="self-start rounded-2xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-hover)_55%,transparent)] p-4">
+          {busy && (
+            <div className="mb-3 flex items-center gap-2 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/8 px-3 py-2 text-[12px] text-[var(--text)]">
+              <LoadingSpinner size={16} />
+              <span className="min-w-0 flex-1 truncate">{busyStage || '正在生成…'}</span>
+              {busyStartedAt ? <ElapsedTime startedAt={busyStartedAt} /> : null}
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <h2 className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text)]"><Icon name="pencil" size={13} className="text-[var(--text-3)]" />写一段场景（可留空）</h2>
             <span className="text-[10.5px] tabular-nums text-[var(--text-3)]">{trimmed.length} 字{trimmed.length > 0 && trimmed.length < 10 ? ' · 至少 10 字' : ''}</span>
@@ -69,12 +99,13 @@ export function NewCaseView() {
           <textarea
             value={premise}
             onChange={(event) => setPremise(event.target.value)}
+            disabled={busy}
             placeholder="例如：深秋夜里的老式机关档案室，铁皮文件柜一路排到墙尾，台灯只照亮桌角一小圈；有人说昨夜听见柜子自己滑开，也有人说只是楼下的暖气声。"
-            className="mt-2.5 min-h-[128px] w-full resize-y rounded-lg border border-[var(--line-strong)] bg-[color-mix(in_srgb,var(--bg-hover)_70%,transparent)] px-3 py-2.5 text-[13px] leading-7 text-[var(--text)] outline-none placeholder:text-[var(--text-3)] focus:border-[var(--accent)]"
+            className="mt-2.5 min-h-[128px] w-full resize-y rounded-lg border border-[var(--line-strong)] bg-[color-mix(in_srgb,var(--bg-hover)_70%,transparent)] px-3 py-2.5 text-[13px] leading-7 text-[var(--text)] outline-none placeholder:text-[var(--text-3)] focus:border-[var(--accent)] disabled:opacity-60"
           />
           <div className="mt-2 flex flex-wrap gap-1.5">
             {['深秋的机关档案室', '跨省夜班房车', '老印刷铺的雨夜'].map((item) => (
-              <button key={item} type="button" onClick={() => setPremise(item + '：')} className="rounded-full border border-[var(--line)] px-2.5 py-1 text-[11.5px] text-[var(--text-2)] transition hover:border-[var(--line-strong)] hover:text-[var(--text)]">
+              <button key={item} type="button" disabled={busy} onClick={() => setPremise(item + '：')} className="rounded-full border border-[var(--line)] px-2.5 py-1 text-[11.5px] text-[var(--text-2)] transition hover:border-[var(--line-strong)] hover:text-[var(--text)] disabled:opacity-40">
                 {item}
               </button>
             ))}
@@ -84,7 +115,7 @@ export function NewCaseView() {
             <button
               type="button"
               disabled={busy}
-              onClick={() => { void requestScenes() }}
+              onClick={() => setBriefing('scene')}
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-white transition hover:brightness-110 disabled:opacity-50"
             >
               <Icon name="sparkles" size={14} />随机抽三份
@@ -92,7 +123,7 @@ export function NewCaseView() {
             <button
               type="button"
               disabled={!canCustom}
-              onClick={() => startCustomCase(premise)}
+              onClick={() => setBriefing('custom')}
               title={canCustom ? '用这段场景直接进入真相阶段' : '至少写 10 个字'}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--line-strong)] px-3.5 text-[12.5px] text-[var(--text-2)] transition hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -103,24 +134,41 @@ export function NewCaseView() {
             </button>
           </div>
           <p className="mt-2.5 text-[11px] leading-5 text-[var(--text-3)]">
-            自己写场景时跳过「生成场景候选」，直接进难度；玩家写的只当作场景，不当作真相。
+            两个入口都会先打开「开局核验」确认一次，再开始生成。
           </p>
         </section>
 
-        {/* 右：这一局会怎么跑 + 核验入口 */}
+        {/* 右：生成进度 + 核验入口 */}
         <aside className="space-y-3">
           <section className="rounded-2xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-hover)_45%,transparent)] p-3.5">
-            <h2 className="text-[11px] tracking-[0.08em] text-[var(--text-3)]">生成顺序</h2>
+            <h2 className="text-[11px] tracking-[0.08em] text-[var(--text-3)]">{busy ? '生成进度' : '生成顺序'}</h2>
             <ol className="mt-2.5 space-y-2.5">
-              {STEPS.map((step, index) => (
-                <li key={step.title} className="flex gap-2.5">
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--line-strong)] text-[9.5px] tabular-nums text-[var(--text-3)]">{index + 1}</span>
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text)]"><Icon name={step.icon} size={12} className="text-[var(--text-3)]" />{step.title}</span>
-                    <span className="mt-0.5 block text-[10.5px] leading-4 text-[var(--text-3)]">{step.desc}</span>
-                  </span>
-                </li>
-              ))}
+              {STEPS.map((step, index) => {
+                const state = stepState(STEP_STAGES[index])
+                const optional = STEP_STAGES[index] === 'truth_revise'
+                const dimmed = state === 'pending' && (optional || (activeStep >= 0 && index > activeStep)) && !busy
+                return (
+                  <li key={step.title} className="flex gap-2.5">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
+                      {state === 'running'
+                        ? <LoadingSpinner size={14} />
+                        : state === 'done'
+                          ? <Icon name="check" size={13} className="text-[var(--accent)]" />
+                          : state === 'failed'
+                            ? <Icon name="alert" size={13} className="text-red-300" />
+                            : <span className={'flex h-5 w-5 items-center justify-center rounded-full border border-[var(--line-strong)] text-[9.5px] tabular-nums text-[var(--text-3)]' + (dimmed || optional ? ' opacity-60' : '')}>{index + 1}</span>}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text)]">
+                        <Icon name={step.icon} size={12} className="text-[var(--text-3)]" />
+                        {step.title}
+                        {optional && <span className="rounded border border-[var(--line)] px-1 text-[9px] text-[var(--text-3)]">按需</span>}
+                      </span>
+                      <span className="mt-0.5 block text-[10.5px] leading-4 text-[var(--text-3)]">{step.desc}</span>
+                    </span>
+                  </li>
+                )
+              })}
             </ol>
           </section>
 
@@ -144,8 +192,9 @@ export function NewCaseView() {
             </dl>
             <button
               type="button"
-              onClick={() => setBriefingOpen(true)}
-              className="mt-2.5 inline-flex w-full items-center justify-center gap-1 rounded-md border border-[var(--line-strong)] py-1.5 text-[11px] text-[var(--text-2)] transition hover:text-[var(--text)]"
+              disabled={busy}
+              onClick={() => setBriefing('scene')}
+              className="mt-2.5 inline-flex w-full items-center justify-center gap-1 rounded-md border border-[var(--line-strong)] py-1.5 text-[11px] text-[var(--text-2)] transition hover:text-[var(--text)] disabled:opacity-40"
             >
               查看核验面板<Icon name="chevron" size={11} className="opacity-60" />
             </button>
@@ -154,9 +203,14 @@ export function NewCaseView() {
       </div>
 
       <StartBriefingModal
-        open={briefingOpen}
-        onClose={() => setBriefingOpen(false)}
-        onConfirm={() => { setBriefingOpen(false); void requestScenes() }}
+        open={briefing !== null}
+        onClose={() => setBriefing(null)}
+        onConfirm={() => {
+          const mode = briefing
+          setBriefing(null)
+          if (mode === 'custom') startCustomCase(premise)
+          else void requestScenes()
+        }}
       />
     </div>
   )

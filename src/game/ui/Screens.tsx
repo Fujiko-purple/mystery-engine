@@ -3,6 +3,7 @@ import { useGameStore } from '../store'
 import { useShellStore } from './shell-store'
 import { riskBandText } from '../domain/blueprint'
 import { Icon } from '../../ui/Icon'
+import { BrandMark } from './shell/BrandMark'
 import { branchRows, caseTypeLabel } from './case-meta'
 import { listFinishedCases } from '../runtime/history'
 import { cx } from '../../ui/cx'
@@ -64,7 +65,7 @@ export function Lobby() {
   return (
     <div className="mx-auto w-full max-w-[780px] px-2 py-8">
       <div className="flex items-start gap-3.5">
-        <img src="/brand.png" alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-[var(--line)]" />
+        <BrandMark size={48} rounded={12} ring />
         <div className="min-w-0">
           <p className="text-[10px] tracking-[0.24em] text-[var(--text-3)]">MYSTERY ENGINE</p>
           <h1 className="mt-1 text-[24px] font-semibold leading-snug text-[var(--text)]">推理游戏引擎</h1>

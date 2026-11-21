@@ -3,9 +3,11 @@ import { useGameStore } from '../../store'
 import { useShellStore } from '../shell-store'
 import { branchStatusDotClass, branchStatusLabel } from '../branch-display'
 import { branchRows } from '../case-meta'
+import { branchDisplayLabel } from '../branch-display'
 import { downloadText } from '../download'
 import { cx } from '../../../ui/cx'
 import { Icon } from '../../../ui/Icon'
+import { BrandMark } from './BrandMark'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useBranchDeletion } from '../branch-delete'
 import { caseFolderOf, revealCaseFolder } from '../../runtime/case-store-file'
@@ -68,7 +70,7 @@ export function Sidebar() {
     <div className="surface-side flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-2 px-2.5 pb-1.5 pt-2.5">
         <span className="flex min-w-0 items-center gap-2 text-[12.5px] font-semibold text-[var(--text)]">
-          <img src="/brand.png" alt="" className="h-[18px] w-[18px] shrink-0 rounded-[4px] object-cover transition-transform duration-150 hover:scale-125" />
+          <BrandMark size={18} rounded={4} />
           <span className="truncate">mystery engine</span>
         </span>
         <span className="flex-1" />
@@ -212,7 +214,11 @@ export function Sidebar() {
                               {generating
                                 ? <RowSpinner />
                                 : <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', branchStatusDotClass(branch.status, branch.outcome))} />}
-                              <span className="min-w-0 flex-1 truncate">{branch.title}</span>
+                              <span className="min-w-0 flex-1 truncate">{branchDisplayLabel(
+                                branch.title,
+                                branch.parentBranchId ? item.branches.find((row) => row.branchId === branch.parentBranchId)?.title : undefined,
+                                item.caseName,
+                              )}</span>
                               <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--text-3)]">
                                 {generating ? '生成中' : branch.turn > 0 ? '第' + branch.turn + '回合' : '未开始'}
                               </span>
