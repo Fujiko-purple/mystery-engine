@@ -15,11 +15,11 @@ call :checkServer
 if "%STATE%"=="ours" goto ready
 if "%STATE%"=="other" goto portTaken
 
-rem ----- 2. start it in a window whose errors you can actually read -----
+rem ----- 2. start the server minimized: this launcher stays the only visible window -----
 where node >nul 2>nul
 if errorlevel 1 goto noNode
 echo Starting game server...
-start "Mystery Engine Server - keep this window open" cmd /k "npm run dev"
+start "Mystery Engine Server - keep this window open" /min cmd /k "npm run dev"
 
 rem ----- 3. wait until it really answers, then open the browser -----
 set /a TRIES=0
@@ -35,7 +35,7 @@ goto wait
 start "" "%BASE%/"
 echo.
 echo Game is running: %BASE%/
-echo To stop it, close the "Mystery Engine Server" window.
+echo To stop it, close the "Mystery Engine Server" window (minimized in the taskbar).
 echo You can close this window.
 echo.
 pause
