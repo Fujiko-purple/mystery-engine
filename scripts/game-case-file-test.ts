@@ -150,26 +150,19 @@ console.log('\n=== 5. 坏文件被忽略 ===')
   ) === null)
 }
 
-console.log('\n=== 6. 浏览器老数据合并（并集，不让记录凭空消失）===')
+console.log('\n=== 6. 浏览器老数据合并（只补缺失，不让删除被还原）===')
 {
   const inFiles = fixtureCase()
   const browserOnly: StoredCase = { ...fixtureCase(), caseInstanceId: 'case-other-1234', caseName: '只在浏览器里的案件' }
-  const newer: StoredCase = {
-    ...fixtureCase(),
-    branches: [
-      ...fixtureCase().branches,
-      { ...fixtureCase().branches[0], branchId: 'b-branch3' },
-    ],
-  }
   const merged = mergeCases([inFiles], [browserOnly])
   check('文件里没有的案件被补进来', merged.added === 1 && merged.cases.length === 2)
-  check('同名不同 ID 不互相覆盖', merged.cases.map((item) => item.caseInstanceId).sort().join(',') === 'case-mwot8vjr-h1ilfu,case-other-1234')
+  check('不同 ID 的案件各留一份', merged.cases.map((item) => item.caseInstanceId).sort().join(',') === 'case-mwot8vjr-h1ilfu,case-other-1234')
 
-  const same = mergeCases([inFiles], [newer])
-  check('同一案件取快照更多的版本', same.upgraded === 1 && same.cases[0].branches.length === 3, String(same.cases[0].branches.length))
-
-  const older = mergeCases([newer], [inFiles])
-  check('不会用更旧的版本覆盖', older.upgraded === 0 && older.cases[0].branches.length === 3)
+  // 两边都有同一案件：以文件为准（否则 UI 里删掉的分支会被旧副本还原）
+  const stale = { ...fixtureCase(), branches: [...fixtureCase().branches, { ...fixtureCase().branches[0], branchId: 'b-branch3' }] }
+  const same = mergeCases([inFiles], [stale])
+  check('同一案件不被浏览器旧副本覆盖', same.added === 0 && same.cases[0].branches.length === 2, String(same.cases[0].branches.length))
+  check('旧副本里多出来的分支不会复活', !same.cases[0].branches.some((item) => item.branchId === 'b-branch3'))
 }
 
 console.log('\n========================================')

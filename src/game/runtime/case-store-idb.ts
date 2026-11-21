@@ -1,5 +1,5 @@
 import { CASE_SCHEMA_VERSION, CASE_STORAGE_KEY, getCaseStore, type StoredCase, type StoredDatabase } from './checkpoints'
-import { removeRaw } from './browser-storage'
+import { readRaw, removeRaw, writeRaw } from './browser-storage'
 import { exportJournalRecords, hydrateJournalRecords, setJournalCaseFolders, setJournalFileMirror } from './journal-store'
 import {
   caseFolderOf,
@@ -13,6 +13,7 @@ import {
   type SavesApi,
 } from './case-store-file'
 
+const MERGED_KEY = 'mystery-saves-merged'
 const DB_NAME = 'mystery-cases-idb'
 const DB_VERSION = 1
 const STORE_NAME = 'cases'
@@ -109,6 +110,29 @@ async function readLegacyCases(): Promise<StoredCase[]> {
   }
 }
 
+/** 浏览器老数据只合并一次：之后文件是唯一真源，删除才不会被旧副本还原。 */
+function mergeAlreadyDone(): boolean {
+  try { return readRaw(MERGED_KEY) === '1' } catch { return false }
+}
+
+function markMergeDone(): void {
+  try { writeRaw(MERGED_KEY, '1') } catch { /* 存不下也不影响，只是下次会再合并一次 */ }
+}
+
+/** UI 删除案件时同步删掉浏览器库里的那份，避免下次启动被合并回来。 */
+export async function syncCaseDeletionToBrowser(caseInstanceId: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
+  try {
+    const db = await openDatabase()
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    const done = transactionDone(tx)
+    tx.objectStore(STORE_NAME).delete(caseInstanceId)
+    await done
+  } catch {
+    // 删不掉就算了：合并标记已经保证不会再被读回来
+  }
+}
+
 /** 文件后端接管：内存库挂上增量写文件，并让运行记录也镜像到同一目录。 */
 async function useFileBackend(store: ReturnType<typeof getCaseStore>, db: StoredDatabase, api: SavesApi): Promise<CaseStoreMode> {
   store.hydrateDatabase(db)
@@ -155,19 +179,23 @@ export function initializeCaseStore(): Promise<CaseStoreMode> {
     if (typeof fetch === 'function' && await fileBackendAvailable(api)) {
       const fromFiles = await loadDatabaseFromFiles(api)
       if (fromFiles && fromFiles.cases.length > 0) {
-        // 文件是权威，但浏览器里可能还有更早/别的浏览器的案件：并集补进来，避免「记录凭空消失」。
-        const legacy = await readLegacyCases()
-        const merged = mergeCases(fromFiles.cases, legacy)
-        if (merged.added > 0 || merged.upgraded > 0) {
-          console.info('[cases] 从浏览器存储补回 ' + merged.added + ' 个文件里没有的案件，'
-            + merged.upgraded + ' 个案件用浏览器里更新的进度覆盖文件版本')
-          return useFileBackend(store, { ...fromFiles, cases: merged.cases }, api)
+        // 浏览器里「文件没有」的案件只补一次：之后文件是唯一真源，
+        // 否则 UI 里删掉的案件/分支会被浏览器旧副本还原。
+        if (!mergeAlreadyDone()) {
+          const legacy = await readLegacyCases()
+          const merged = mergeCases(fromFiles.cases, legacy)
+          markMergeDone()
+          if (merged.added > 0) {
+            console.info('[cases] 从浏览器存储补回 ' + merged.added + ' 个文件里没有的案件')
+            return useFileBackend(store, { ...fromFiles, cases: merged.cases }, api)
+          }
         }
         return useFileBackend(store, fromFiles, api)
       }
       const legacy = await readLegacyCases()
       if (legacy.length > 0) {
         const db: StoredDatabase = { schemaVersion: CASE_SCHEMA_VERSION, savedAt: new Date().toISOString(), cases: legacy }
+        markMergeDone()
         console.info('[cases] 首次启用本地文件存档：把浏览器里的 ' + legacy.length + ' 个案件搬到 saves/cases')
         return useFileBackend(store, db, api)
       }

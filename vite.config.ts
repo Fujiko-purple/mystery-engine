@@ -449,13 +449,21 @@ async function handleSaves(req: import('node:http').IncomingMessage, res: import
       if (!rel) return json(res, 400, { error: '路径非法' })
       const target = join(SAVES_CASES_DIR, rel)
       if (!existsSync(target)) return json(res, 200, { ok: false, error: '目录不存在' })
-      try {
-        // 只在本机打开资源管理器，不执行用户给的命令
-        spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' }).unref()
-        return json(res, 200, { ok: true })
-      } catch {
-        return json(res, 200, { ok: false })
+      // 只在本机打开资源管理器，不执行用户给的命令；两条路都试一遍（explorer 直开 / cmd start）
+      const attempts: Array<() => void> = [
+        () => { spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' }).unref() },
+        () => { spawn('cmd.exe', ['/c', 'start', '', target], { detached: true, stdio: 'ignore', windowsHide: true }).unref() },
+      ]
+      let lastError = ''
+      for (const run of attempts) {
+        try {
+          run()
+          return json(res, 200, { ok: true })
+        } catch (error) {
+          lastError = error instanceof Error ? error.message : String(error)
+        }
       }
+      return json(res, 200, { ok: false, error: lastError || '无法调用资源管理器' })
     }
     return json(res, 400, { error: '未知 action' })
   }

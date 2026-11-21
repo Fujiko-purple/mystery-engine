@@ -115,26 +115,13 @@ export function joinCase(caseJson: unknown, branchJsons: unknown[]): StoredCase 
  * 文件是权威，但浏览器里可能留着更早的数据（例如另一个浏览器/换设备前存下的），
  * 直接以文件为准会让这些案件凭空消失——所以启动时做一次并集，文件里的版本优先。
  */
-export function mergeCases(base: readonly StoredCase[], extra: readonly StoredCase[]): { cases: StoredCase[]; added: number; upgraded: number } {
-  const count = (item: StoredCase): number => item.branches.reduce((sum, branch) => sum + branch.checkpoints.length, 0)
-  const byId = new Map(base.map((item) => [item.caseInstanceId, item]))
-  let added = 0
-  let upgraded = 0
-  for (const item of extra) {
-    if (!item || typeof item.caseInstanceId !== 'string') continue
-    const existing = byId.get(item.caseInstanceId)
-    if (!existing) {
-      byId.set(item.caseInstanceId, item)
-      added += 1
-      continue
-    }
-    // 同一案件两边都有：取快照更多的那份（更可能是较新的进度），避免把进度回退
-    if (count(item) > count(existing)) {
-      byId.set(item.caseInstanceId, item)
-      upgraded += 1
-    }
-  }
-  return { cases: [...byId.values()], added, upgraded }
+export function mergeCases(base: readonly StoredCase[], extra: readonly StoredCase[]): { cases: StoredCase[]; added: number } {
+  const known = new Set(base.map((item) => item.caseInstanceId))
+  const added = extra.filter((item) => item && typeof item.caseInstanceId === 'string' && !known.has(item.caseInstanceId))
+  for (const item of added) known.add(item.caseInstanceId)
+  // 只补「文件里完全没有」的案件：两边都有时以文件为准——
+  // 否则 UI 里删掉的分支/案件会被浏览器里的旧副本悄悄还原。
+  return { cases: [...base, ...added], added: added.length }
 }
 
 /** 增量写入器用到的文件接口；浏览器走 /api/saves，测试可注入假实现。 */
@@ -189,18 +176,18 @@ export function fetchSavesApi(): SavesApi {
 }
 
 /** 在资源管理器里打开某个案件目录（侧栏「在文件夹显示」用）。 */
-export async function revealCaseFolder(folder: string): Promise<boolean> {
+export async function revealCaseFolder(folder: string): Promise<{ ok: boolean; error?: string }> {
   try {
     const response = await fetch(SAVES_API, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'reveal', path: folder }),
     })
-    if (!response.ok) return false
-    const data = await response.json() as { ok?: unknown }
-    return data.ok === true
-  } catch {
-    return false
+    if (!response.ok) return { ok: false, error: '本地服务没有响应（HTTP ' + response.status + '）' }
+    const data = await response.json() as { ok?: unknown; error?: unknown }
+    return data.ok === true ? { ok: true } : { ok: false, error: String(data.error ?? '打不开资源管理器') }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
 }
 

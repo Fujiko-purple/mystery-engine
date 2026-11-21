@@ -47,6 +47,7 @@ import { createAiOperation, type AiOperation } from './runtime/ai-operation'
 import { FormatRepairNeededError, type FailureOption, type FormatIssue } from './engine/format-repair'
 import { contractOf } from './engine/format-contracts'
 import { caseFolderOf, removeCaseFolder } from './runtime/case-store-file'
+import { syncCaseDeletionToBrowser } from './runtime/case-store-idb'
 
 export interface ProcessEntry {
   id: string
@@ -216,6 +217,7 @@ interface StoreState {
   /** 中止当前 AI 请求；已提交的状态保持不变，失败会作为可重试记录保留。 */
   cancelCurrentRequest(): void
   clearError(): void
+  setNotice(text: string): void
   clearNotice(): void
   /** 案件/分支清单变化后通知侧栏重读。 */
   bumpCases(): void
@@ -995,6 +997,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       try {
         session.store.deleteCase(caseInstanceId)
         void removeCaseFolder(folder)
+        void syncCaseDeletionToBrowser(caseInstanceId)
         get().bumpCases()
         if (session.caseInstanceId === caseInstanceId) get().init()
       } catch (error) {
@@ -1223,6 +1226,10 @@ export const useGameStore = create<StoreState>((set, get) => {
     clearError() {
       // 关闭错误提示不丢弃修复入口：修复卡仍在，玩家可以再修或重新生成。
       set({ error: null })
+    },
+
+    setNotice(text) {
+      set({ notice: text })
     },
 
     clearNotice() {

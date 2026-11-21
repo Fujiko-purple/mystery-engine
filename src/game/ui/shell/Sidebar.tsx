@@ -2,7 +2,8 @@ import { useMemo, useRef, useState } from 'react'
 import { useGameStore } from '../../store'
 import { useShellStore } from '../shell-store'
 import { branchStatusDotClass, branchStatusLabel } from '../branch-display'
-import { branchRows } from '../case-meta'
+import { branchRows, branchSubtreeIds } from '../case-meta'
+import { downloadText } from '../download'
 import { cx } from '../../../ui/cx'
 import { Icon } from '../../../ui/Icon'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -29,6 +30,9 @@ export function Sidebar() {
   const [caseMenu, setCaseMenu] = useState<string | null>(null)
   const [renamingCase, setRenamingCase] = useState<{ caseInstanceId: string; value: string } | null>(null)
   const [pendingDeleteCase, setPendingDeleteCase] = useState<{ caseInstanceId: string; caseName: string } | null>(null)
+  const [branchMenu, setBranchMenu] = useState<string | null>(null)
+  const [renamingBranch, setRenamingBranch] = useState<{ caseInstanceId: string; branchId: string; value: string } | null>(null)
+  const [pendingDeleteBranch, setPendingDeleteBranch] = useState<{ caseInstanceId: string; branchId: string; title: string; subtreeSize: number } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const tree = useMemo(() => {
@@ -160,6 +164,7 @@ export function Sidebar() {
                       onClick={() => {
                         setCaseMenu(null)
                         void revealCaseFolder(caseFolderOf({ caseName: item.caseName, caseInstanceId: item.caseInstanceId }))
+                          .then((result) => { if (!result.ok) useGameStore.getState().setNotice('打不开文件夹：' + (result.error ?? '未知原因')) })
                       }}
                       className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-[var(--text-2)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
                     >
@@ -181,23 +186,95 @@ export function Sidebar() {
                   {item.branches.map((branch) => {
                     const current = item.caseInstanceId === currentCaseId && branch.branchId === currentBranchId
                     const generating = branch.branchId === busyBranchId
+                    const isRenaming = renamingBranch?.branchId === branch.branchId && renamingBranch.caseInstanceId === item.caseInstanceId
                     return (
-                      <button
-                        key={branch.branchId}
-                        type="button"
-                        onClick={() => { loadCase(item.caseInstanceId, branch.branchId); setView('game') }}
-                        title={branchStatusLabel(branch.status, branch.outcome)}
-                        className={cx(
-                          'flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-left text-[12px] transition',
-                          current ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-2)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
+                      <div key={branch.branchId} className="group/branch relative">
+                        {isRenaming ? (
+                          <div className="flex h-[30px] items-center gap-2 rounded-md px-2">
+                            <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', branchStatusDotClass(branch.status, branch.outcome))} />
+                            <input
+                              autoFocus
+                              value={renamingBranch.value}
+                              onChange={(event) => setRenamingBranch({ ...renamingBranch, value: event.target.value })}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  try { session.store.renameBranch(item.caseInstanceId, branch.branchId, renamingBranch.value); bumpCases() } catch (error) { alert('重命名失败：' + (error instanceof Error ? error.message : String(error))) }
+                                  setRenamingBranch(null)
+                                }
+                                if (event.key === 'Escape') setRenamingBranch(null)
+                              }}
+                              className="min-w-0 flex-1 rounded border border-[var(--line-strong)] bg-[var(--bg-hover)] px-1.5 py-0.5 text-[11.5px] text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                            />
+                          </div>
+                        ) : (
+                          <div className={cx('flex h-[30px] items-center rounded-md transition', current ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]')}>
+                            <button
+                              type="button"
+                              onClick={() => { loadCase(item.caseInstanceId, branch.branchId); setView('game') }}
+                              title={branchStatusLabel(branch.status, branch.outcome)}
+                              className={cx('flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px] transition', current ? 'text-[var(--text)]' : 'text-[var(--text-2)] hover:text-[var(--text)]')}
+                            >
+                              <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', generating ? 'bg-[var(--accent)]' : branchStatusDotClass(branch.status, branch.outcome))} />
+                              <span className="min-w-0 flex-1 truncate">{branch.title}</span>
+                              <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--text-3)]">
+                                {generating ? '生成中' : branch.turn > 0 ? '第' + branch.turn + '回合' : '未开始'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="分支操作"
+                              title="分支操作"
+                              onClick={(event) => { event.stopPropagation(); setBranchMenu(branchMenu === branch.branchId ? null : branch.branchId) }}
+                              className="mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-3)] opacity-0 transition hover:bg-[var(--bg-active)] hover:text-[var(--text)] group-hover/branch:opacity-100"
+                            >
+                              <span className="text-[12px] leading-none">···</span>
+                            </button>
+                          </div>
                         )}
-                      >
-                        <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', generating ? 'bg-[var(--accent)]' : branchStatusDotClass(branch.status, branch.outcome))} />
-                        <span className="min-w-0 flex-1 truncate">{branch.title}</span>
-                        <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--text-3)]">
-                          {generating ? '生成中' : branch.turn > 0 ? '第' + branch.turn + '回合' : '未开始'}
-                        </span>
-                      </button>
+                        {branchMenu === branch.branchId && (
+                          <>
+                            <div className="fixed inset-0 z-40" onClick={() => setBranchMenu(null)} />
+                            <div className="absolute right-1 top-[28px] z-50 w-[168px] overflow-hidden rounded-lg border border-[var(--line-strong)] bg-[var(--bg-hover)] py-1 shadow-2xl backdrop-blur">
+                              <button
+                                type="button"
+                                onClick={() => { setBranchMenu(null); setRenamingBranch({ caseInstanceId: item.caseInstanceId, branchId: branch.branchId, value: branch.title }) }}
+                                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-[var(--text-2)] transition hover:bg-[var(--bg-active)] hover:text-[var(--text)]"
+                              >
+                                <Icon name="pencil" size={12} />重命名
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBranchMenu(null)
+                                  try {
+                                    const json = session.store.exportBranchJson(item.caseInstanceId, branch.branchId)
+                                    downloadText((branch.title || item.caseName) + '.json', json)
+                                  } catch (error) { alert('导出失败：' + (error instanceof Error ? error.message : String(error))) }
+                                }}
+                                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-[var(--text-2)] transition hover:bg-[var(--bg-active)] hover:text-[var(--text)]"
+                              >
+                                <Icon name="download" size={12} />导出这条分支
+                              </button>
+                              <div className="my-1 h-px bg-[var(--line)]" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBranchMenu(null)
+                                  setPendingDeleteBranch({
+                                    caseInstanceId: item.caseInstanceId,
+                                    branchId: branch.branchId,
+                                    title: branch.title || item.caseName,
+                                    subtreeSize: branchSubtreeIds(item.branches, branch.branchId).length,
+                                  })
+                                }}
+                                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-red-300 transition hover:bg-red-500/10"
+                              >
+                                <Icon name="trash" size={12} />删除分支
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
                     )
                   })}
                 </div>
@@ -217,6 +294,30 @@ export function Sidebar() {
         <span className="ml-1 min-w-0 flex-1 truncate text-[10.5px] text-[var(--text-3)]">本地档案 · {Math.max(1, Math.round(session.store.getStorageBytes() / 1024))} KB</span>
       </div>
 
+      <ConfirmDialog
+        open={Boolean(pendingDeleteBranch)}
+        title="删除分支？"
+        message={pendingDeleteBranch
+          ? '「' + pendingDeleteBranch.title + '」'
+            + (pendingDeleteBranch.subtreeSize > 1 ? '及其 ' + (pendingDeleteBranch.subtreeSize - 1) + ' 个子分支' : '')
+            + '会从档案里移除，对应文件也会删掉；案件和其它分支保留。此操作不可撤销。'
+          : ''}
+        confirmLabel="删除分支"
+        onConfirm={() => {
+          const target = pendingDeleteBranch
+          setPendingDeleteBranch(null)
+          if (!target) return
+          try {
+            const deletingCurrent = target.branchId === session.branchId
+            session.store.deleteBranch(target.caseInstanceId, target.branchId, { cascade: true })
+            bumpCases()
+            if (deletingCurrent) loadCase(target.caseInstanceId)
+          } catch (error) {
+            alert('删除失败：' + (error instanceof Error ? error.message : String(error)))
+          }
+        }}
+        onCancel={() => setPendingDeleteBranch(null)}
+      />
       <ConfirmDialog
         open={Boolean(pendingDeleteCase)}
         title="删除案件？"
