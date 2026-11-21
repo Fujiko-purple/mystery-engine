@@ -169,6 +169,7 @@ export function SceneSelect() {
   const rerollScenes = useGameStore((s) => s.rerollScenes)
   const init = useGameStore((s) => s.init)
   const setView = useShellStore((s) => s.setView)
+  const clearPrepDraft = useGameStore((s) => s.clearPrepDraft)
   if (busy) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center px-4">
@@ -188,7 +189,7 @@ export function SceneSelect() {
       {state.lastText && <div className="mt-2 text-[13px] leading-7 text-[var(--text-2)]">{renderAiText(state.lastText)}</div>}
       <div className="mt-3 flex items-center gap-2">
         <button type="button" disabled={busy} onClick={() => { void rerollScenes() }} className="h-7 rounded-md border border-[var(--line-strong)] px-3 text-[11.5px] text-[var(--text-2)] transition hover:text-[var(--text)] disabled:opacity-40">换一批</button>
-        <button type="button" onClick={() => { init(); setView('newcase') }} className="h-7 rounded-md border border-[var(--line)] px-3 text-[11.5px] text-[var(--text-3)] transition hover:text-[var(--text)]">返回</button>
+        <button type="button" onClick={() => { clearPrepDraft(); init(); setView('newcase') }} className="h-7 rounded-md border border-[var(--line)] px-3 text-[11.5px] text-[var(--text-3)] transition hover:text-[var(--text)]">返回（放弃这次候选）</button>
         <span className="text-[11px] text-[var(--text-3)]">选中的那份才会进入真相构建，另外两份丢弃</span>
       </div>
       <div className="mt-5">

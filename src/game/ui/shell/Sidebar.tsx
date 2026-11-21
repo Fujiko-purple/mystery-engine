@@ -21,6 +21,7 @@ export function Sidebar() {
   const bumpCases = useGameStore((s) => s.bumpCases)
   const casesRevision = useGameStore((s) => s.casesRevision)
   const lobbyBusy = useGameStore((s) => s.lobbyBusy)
+  const resumePrepPage = useGameStore((s) => s.resumePrepPage)
   const busyBranchIds = useGameStore((s) => s.busyBranchIds)
   const theme = useShellStore((s) => s.theme)
   const setTheme = useShellStore((s) => s.setTheme)
@@ -83,8 +84,17 @@ export function Sidebar() {
 
       <nav className="flex shrink-0 flex-col gap-px px-2 pb-2 pt-1">
         {/* 大厅阶段正在生成时不要重开会话：保留它，切回来还能看到进度 */}
-        <SideRow icon={<Icon name="home" size={15} strokeWidth={1.7} />} label="大厅" onClick={() => { if (!lobbyBusy) init(); setView('lobby') }} />
-        <SideRow icon={<Icon name="plus" size={15} strokeWidth={1.8} />} label="新案件" hint="Ctrl N" onClick={() => { if (!lobbyBusy) init(); setView('newcase') }} />
+        <SideRow
+          icon={<Icon name="home" size={15} strokeWidth={1.7} />}
+          label="大厅"
+          onClick={() => { if (!resumePrepPage() && !lobbyBusy) init(); setView('lobby') }}
+        />
+        <SideRow
+          icon={<Icon name="plus" size={15} strokeWidth={1.8} />}
+          label="新案件"
+          hint="Ctrl N"
+          onClick={() => { if (!resumePrepPage() && !lobbyBusy) init(); setView('newcase') }}
+        />
         <SideRow icon={<Icon name="upload" size={15} strokeWidth={1.7} />} label="导入案件" onClick={() => fileRef.current?.click()} />
         <SideRow icon={<Icon name="cog" size={15} strokeWidth={1.7} />} label="设置" onClick={() => openSettings('overview')} />
       </nav>

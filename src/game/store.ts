@@ -47,6 +47,7 @@ import { createAiOperation, type AiOperation } from './runtime/ai-operation'
 import { FormatRepairNeededError, type FailureOption, type FormatIssue } from './engine/format-repair'
 import { contractOf } from './engine/format-contracts'
 import { caseFolderOf, removeCaseFolder } from './runtime/case-store-file'
+import { applyPrepDraft, clearPrepDraft, loadPrepDraft, savePrepDraft } from './runtime/prep-draft'
 import { syncCaseDeletionToBrowser } from './runtime/case-store-idb'
 
 export interface ProcessEntry {
@@ -189,6 +190,10 @@ interface StoreState {
   /** 从开场前开新分支，重新生成开场；原分支完整保留。 */
   regenerateOpening(): Promise<void>
   act(text: string, meta?: ProcessTagMeta): Promise<void>
+  /** 恢复到「还没建案」的准备期页面（场景候选 / 难度）；没有草稿返回 false。 */
+  resumePrepPage(): boolean
+  /** 放弃准备期草稿（例如场景候选页点「返回」）。 */
+  clearPrepDraft(): void
   /** 改案件显示名：只改案件标题（蓝图里的原名不可变），存档目录跟着改名。 */
   renameCase(caseInstanceId: string, name: string): Promise<void>
   /** 删除整个案件：所有分支、存档目录一起删。 */
@@ -748,6 +753,8 @@ export const useGameStore = create<StoreState>((set, get) => {
       if (index >= 0) activeTasks.splice(index, 1)
       if (task.branchId === null) set({ lobbyStage: null })
       syncViewBusy()
+      // 准备期的进度（候选 / 难度 / 生成完成）随手存一份草稿
+      savePrepDraft(session)
     }
   }
 
@@ -865,6 +872,35 @@ export const useGameStore = create<StoreState>((set, get) => {
       set({ justEnded: null })
     },
 
+    resumePrepPage() {
+      const draft = loadPrepDraft()
+      if (!draft) return false
+      const session = newGameSession()
+      applyPrepDraft(session, draft)
+      set({
+        ...snapshot(session),
+        process: [],
+        lastOperation: null,
+        pendingRepair: null,
+        busy: false,
+        busyBranchIds: [],
+        error: null,
+        notice: null,
+        thinkingStream: '',
+        streamText: '',
+        toolStream: '',
+        streamStage: null,
+        stageLabel: '',
+        busyStartedAt: null,
+        pendingTurn: null,
+      })
+      return true
+    },
+
+    clearPrepDraft() {
+      clearPrepDraft()
+    },
+
     init() {
       const session = newGameSession()
       set({ ...snapshot(session), process: [], lastOperation: null, pendingRepair: null, busy: false, busyBranchIds: [], error: null, notice: null, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '', busyStartedAt: null })
@@ -874,7 +910,11 @@ export const useGameStore = create<StoreState>((set, get) => {
       const current = get().session
       try {
         const restored = resumeLatestCase(current)
-        if (!restored) return false
+        if (!restored) {
+          // 没有可恢复的案件：如果之前停在场景候选/难度，回到那一屏
+          if (get().resumePrepPage()) return true
+          return false
+        }
         set({ ...snapshot(restored), process: processFromJournal(restored.journal), lastOperation: null, busy: false, error: null, notice: null, pendingTurn: restorePendingTurn(restored) })
         return true
       } catch (error) {
@@ -889,6 +929,8 @@ export const useGameStore = create<StoreState>((set, get) => {
         return
       }
       const current = get().session
+      // 离开准备期页面（场景候选/难度）时先存一份草稿，切回来还能接着选
+      savePrepDraft(current)
       try {
         if (branchId) current.store.switchBranch(caseInstanceId, branchId)
         const restored = resumeCase(current, caseInstanceId, branchId)
@@ -930,6 +972,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       chooseSceneController(session, index)
       set({ ...snapshot(session) })
+      savePrepDraft(session)
     },
 
     startCustomCase(premise) {
@@ -938,6 +981,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         startCustomCaseController(session, premise)
         persistJournal(session)
         set({ ...snapshot(session), error: null })
+        savePrepDraft(session)
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
