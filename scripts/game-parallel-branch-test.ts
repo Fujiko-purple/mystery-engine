@@ -104,12 +104,14 @@ await startGame(base)
 await act(base, '行动一')
 gating = true
 
-// 从开场前的检查点分叉出第二条分支（两条分支互不依赖）
+// 从开场前的检查点分叉出第二、第三条分支（互不依赖）
 const forkPoint = base.checkpoints[0].turnId
 const forked = branchFromCheckpoint(base, forkPoint, '并行分支B')
+const forkedC = branchFromCheckpoint(base, forkPoint, '并行分支C')
 // 回到第一分支（base 是原分支的 session，store 的 activeBranch 已被 in 分支改过，这里显式切回）
 const branchA = base.branchId!
 const branchB = forked.branchId!
+const branchC = forkedC.branchId!
 store.switchBranch(base.caseInstanceId!, branchA)
 
 console.log('\n=== 1. 两条分支同时发行动 ===')
@@ -130,13 +132,23 @@ const releaseB = await waitForTurn(runIdB)
 check('B 分支也开始后 busy=true', useGameStore.getState().busy)
 check('两条分支都在跑', useGameStore.getState().busyBranchIds.length === 2, JSON.stringify(useGameStore.getState().busyBranchIds))
 
+// 第三条分支 C 也发一条（切过去发，和 A、B 同时在线）
+useGameStore.getState().loadCase(base.caseInstanceId!, branchC)
+const runIdC = useGameStore.getState().session.runId
+const pendingC = useGameStore.getState().act('行动 C')
+const releaseC = await waitForTurn(runIdC)
+check('三条分支同时在跑', useGameStore.getState().busyBranchIds.length === 3, JSON.stringify(useGameStore.getState().busyBranchIds))
+check('当前视图（C）busy=true', useGameStore.getState().busy === true)
+
 console.log('\n=== 2. 同一分支不允许重复并发 ===')
 const duplicate = useGameStore.getState().act('重复请求')
 await new Promise((r) => setTimeout(r, 20))
-check('重复请求被忽略（不新增任务）', useGameStore.getState().busyBranchIds.length === 2)
+check('重复请求被忽略（不新增任务）', useGameStore.getState().busyBranchIds.length === 3)
 await duplicate
 
 console.log('\n=== 3. 分别放行两条响应 ===')
+releaseC('C 分支的正文：他把登记本翻到最后一页。')
+await pendingC
 releaseB('B 分支的正文：她在洗手间门口停下。')
 await pendingB
 releaseA('A 分支的正文：他站在吧台后没有动。')
@@ -148,7 +160,7 @@ check('busyBranchIds 清空', useGameStore.getState().busyBranchIds.length === 0
 console.log('\n=== 4. 各自落盘，正文不串 ===')
 const caseId = base.caseInstanceId!
 const branches = store.listBranches(caseId)
-check('案件现在有 2 条分支', branches.length === 2, String(branches.length))
+check('案件现在有 3 条分支', branches.length === 3, String(branches.length))
 const cpA = store.getCheckpoints(caseId, branchA)
 const cpB = store.getCheckpoints(caseId, branchB)
 check('A 分支在原有 2 个快照上多出 1 个', cpA.length === 3, String(cpA.length))
@@ -160,6 +172,10 @@ check('A 分支正文来自 A 的响应', lastOf(aBranch).includes('吧台后没
 check('B 分支正文来自 B 的响应', lastOf(bBranch).includes('洗手间门口停下'), lastOf(bBranch))
 check('A 分支没有混入 B 的正文', !lastOf(aBranch).includes('洗手间'))
 check('B 分支没有混入 A 的正文', !lastOf(bBranch).includes('吧台后'))
+const cBranch = store.getBranch(caseId, branchC)
+check('C 分支多出 1 个快照', store.getCheckpoints(caseId, branchC).length === 2, String(store.getCheckpoints(caseId, branchC).length))
+check('C 分支正文来自 C 的响应', lastOf(cBranch).includes('最后一页'), lastOf(cBranch))
+check('C 分支没有混入 A/B 的正文', !lastOf(cBranch).includes('吧台后') && !lastOf(cBranch).includes('洗手间'))
 
 __setChatTransportForTest(null)
 console.log('\n========================================')
