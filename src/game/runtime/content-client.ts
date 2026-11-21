@@ -5,9 +5,20 @@ export interface ContentFileInfo {
   updatedAt?: string
 }
 
+/** 最近一次写内容文件失败的原因（服务端会回一句中文原因，例如「非法内容」）。 */
+let lastContentError = ''
+
+export function getLastContentError(): string {
+  return lastContentError
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init)
-  if (!response.ok) throw new Error('内容接口失败：' + response.status)
+  if (!response.ok) {
+    // 服务端失败会回一句纯文本原因（如「非法内容」「active 是保留名」），带出来给面板显示
+    const reason = await response.text().catch(() => '')
+    throw new Error('内容接口失败：' + response.status + (reason ? ' ' + reason.trim().slice(0, 120) : ''))
+  }
   const text = await response.text()
   if (!text) return undefined as T
   try { return JSON.parse(text) as T } catch { return text as unknown as T }
@@ -32,6 +43,7 @@ export async function readContentFile(kind: ContentKind, id: string): Promise<st
 }
 
 export async function writeContentFile(kind: ContentKind, id: string, content: string, promptId = ''): Promise<boolean> {
+  lastContentError = ''
   try {
     await request('/api/content', {
       method: 'POST',
@@ -39,7 +51,8 @@ export async function writeContentFile(kind: ContentKind, id: string, content: s
       body: JSON.stringify({ type: kind, promptId, id, content }),
     })
     return true
-  } catch {
+  } catch (error) {
+    lastContentError = error instanceof Error ? error.message : String(error)
     return false
   }
 }
