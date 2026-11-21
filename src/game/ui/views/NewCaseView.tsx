@@ -10,6 +10,7 @@ import { SpinRing } from '../LoadingSpinner'
 import { loadHistoryLimit } from '../../runtime/history-settings'
 import { listFinishedCases } from '../../runtime/history'
 import { ElapsedTime } from '../ElapsedTime'
+import { ProcessLink } from '../ProcessLink'
 
 /** 开局会调用模型的阶段（与核验面板一致）；只用来统计「有没有漏配模型」。 */
 const STAGE_IDS = [
@@ -42,7 +43,6 @@ export function NewCaseView() {
   const lobbyBusyStartedAt = useGameStore((s) => s.lobbyBusyStartedAt)
   const cancelCurrentRequest = useGameStore((s) => s.cancelCurrentRequest)
   const lobbyStage = useGameStore((s) => s.lobbyStage)
-  const openProcess = useShellStore((s) => s.openProcess)
   const process = useGameStore((s) => s.process)
   const session = useGameStore((s) => s.session)
   const casesRevision = useGameStore((s) => s.casesRevision)
@@ -186,13 +186,9 @@ export function NewCaseView() {
               <h2 className="text-[11px] tracking-[0.08em] text-[var(--text-3)]">{lobbyBusy ? '生成进度' : '生成顺序'}</h2>
               {lobbyBusy && lobbyBusyStartedAt ? <ElapsedTime startedAt={lobbyBusyStartedAt} className="text-[10px] text-[var(--text-3)]" /> : null}
               <span className="flex-1" />
-              {lobbyBusy ? (
-                <>
-                  <button type="button" onClick={openProcess} className="rounded border border-[var(--line-strong)] px-1.5 py-0.5 text-[10px] text-[var(--text-2)] transition hover:text-[var(--text)]">查看过程</button>
-                  <button type="button" onClick={cancelCurrentRequest} className="rounded border border-amber-400/40 px-1.5 py-0.5 text-[10px] text-amber-200 transition hover:bg-amber-400/10">中断</button>
-                </>
-              ) : (
-                <button type="button" onClick={openProcess} className="rounded border border-[var(--line)] px-1.5 py-0.5 text-[10px] text-[var(--text-3)] transition hover:text-[var(--text)]">过程</button>
+              <ProcessLink tone={lobbyBusy ? 'strong' : 'quiet'} label={lobbyBusy ? '查看过程' : '过程'} />
+              {lobbyBusy && (
+                <button type="button" onClick={cancelCurrentRequest} className="rounded border border-amber-400/40 px-1.5 py-0.5 text-[10px] text-amber-200 transition hover:bg-amber-400/10">中断</button>
               )}
             </div>
             <ol className="mt-2.5 space-y-2.5">

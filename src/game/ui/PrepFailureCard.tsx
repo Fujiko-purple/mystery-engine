@@ -5,8 +5,8 @@ import { stageName, isStageId } from '../domain/stage-meta'
 /**
  * 准备期（还没建案）的失败提示：就地显示在页面里，配合「重试」按钮。
  *
- * 这里刻意不用顶部错误横幅：场景/真相阶段的失败属于"这一步没成"，
- * 就地重试最直接；横幅留给真正的系统级错误（存储失败、参数非法等）。
+ * 失败原因同时会回到顶部居中横幅（全站唯一出口，见 ErrorBanner）；这里负责
+ * 「是哪一步失败 + 就地重试」——重试只对这一步有意义，放到别处就会跑偏。
  */
 export function PrepFailureCard() {
   const prepError = useGameStore((s) => s.prepError)

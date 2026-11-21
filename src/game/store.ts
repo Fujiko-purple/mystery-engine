@@ -892,25 +892,31 @@ export const useGameStore = create<StoreState>((set, get) => {
     resumePrepPage() {
       const draft = loadPrepDraft()
       if (!draft) return false
+      const current = get()
+      // 还停在准备期（没有案件）时切走再切回：这是**同一次开局**，
+      // 过程记录和「最近一次操作」都要留着，否则「查看过程」只剩一句空话，
+      // 失败后切页面回来也没法就地重试。
+      const samePrepRun = !current.session.caseInstanceId
       const session = newGameSession()
       applyPrepDraft(session, draft)
       set({
         ...snapshot(session),
-        process: [],
-        lastOperation: null,
+        process: samePrepRun ? current.process : [],
+        lastOperation: samePrepRun ? current.lastOperation : null,
+        prepError: samePrepRun ? current.prepError : null,
         pendingRepair: null,
         busy: false,
         busyBranchIds: [],
         error: null,
         notice: null,
-        thinkingStream: '',
-        streamText: '',
-        toolStream: '',
-        streamStage: null,
-        stageLabel: '',
+        // 任务还在跑时保留流式文本与阶段名：切回来能接着看，不用等下一次回调
+        ...(current.lobbyBusy ? {} : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
         busyStartedAt: null,
         pendingTurn: null,
       })
+      // 准备期的任务可能还在跑（换一批 / 建案）：按真实任务重算 busy，
+      // 别把「正在重新抽取」的进度条变成旧的候选列表。
+      syncViewBusy()
       return true
     },
 

@@ -10,6 +10,7 @@ import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { GenerationProgress, type GenerationStep } from './GenerationProgress'
 import { PrepFailureCard } from './PrepFailureCard'
+import { ProcessLink } from './ProcessLink'
 import { stageName } from '../domain/stage-meta'
 
 const SCENE_STEPS: GenerationStep[] = [
@@ -188,10 +189,11 @@ export function SceneSelect() {
       <p className="text-[10.5px] tracking-[0.2em] text-[var(--text-3)]">三份卷宗</p>
       <h1 className="mt-2 text-[23px] font-semibold leading-snug text-[var(--text)]">选择一份卷宗</h1>
       {state.lastText && <div className="mt-2 text-[13px] leading-7 text-[var(--text-2)]">{renderAiText(state.lastText)}</div>}
-      <div className="mt-3 flex items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" disabled={busy} onClick={() => { void rerollScenes() }} className="h-7 rounded-md border border-[var(--line-strong)] px-3 text-[11.5px] text-[var(--text-2)] transition hover:text-[var(--text)] disabled:opacity-40">换一批</button>
         <button type="button" onClick={() => { clearPrepDraft(); init(); setView('newcase') }} className="h-7 rounded-md border border-[var(--line)] px-3 text-[11.5px] text-[var(--text-3)] transition hover:text-[var(--text)]">返回（放弃这次候选）</button>
         <span className="text-[11px] text-[var(--text-3)]">选中的那份才会进入真相构建，另外两份丢弃</span>
+        <ProcessLink tone="strong" className="ml-auto self-center" title="看看这三份卷宗是怎么来的：本轮约束包、发送给模型的输入、模型回复" />
       </div>
       <PrepFailureCard />
       <div className="mt-5">
@@ -268,6 +270,7 @@ export function DifficultySelect() {
           进入案件
         </button>
         <span className="text-[11px] text-[var(--text-3)]">进入后先写开场，约 20–40 秒</span>
+        <ProcessLink tone="strong" className="ml-auto self-center" title="查看场景候选那次调用的输入与回复" />
       </div>
     </div>
   )

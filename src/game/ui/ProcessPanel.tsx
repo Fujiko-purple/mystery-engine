@@ -77,7 +77,8 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
   const currentBranch = session.caseInstanceId
     ? session.store.listBranches(session.caseInstanceId).find((branch) => branch.branchId === session.branchId)
     : null
-  const caseName = session.blueprint?.caseName || session.selectedCaseName || '未命名案件'
+  // 还没建案（抽卷宗 / 选场景 / 选难度）时没有案件名，标题别写成「未命名案件」
+  const caseName = session.blueprint?.caseName || session.selectedCaseName || (session.caseInstanceId ? '未命名案件' : '开局筹备中')
   const branchTitle = currentBranch?.title || '—'
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [helpOpen, setHelpOpen] = useState(false)
@@ -238,9 +239,13 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
             <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100"><Icon name="scroll" size={16} className="text-violet-300" />推理过程</h2>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-5 text-slate-500">
               <span className="text-slate-300">案件：{caseName}</span>
-              <span className="text-slate-600">·</span>
-              <span>分支：{branchTitle}</span>
-              <span className="rounded border border-slate-700 px-1 font-mono text-[9px] text-slate-500" title={session.branchId || undefined}>{shortBranchId(session.branchId)}</span>
+              {session.caseInstanceId && (
+                <>
+                  <span className="text-slate-600">·</span>
+                  <span>分支：{branchTitle}</span>
+                  <span className="rounded border border-slate-700 px-1 font-mono text-[9px] text-slate-500" title={session.branchId || undefined}>{shortBranchId(session.branchId)}</span>
+                </>
+              )}
             </div>
             {helpOpen && (
               <p className="mt-1 text-[11px] leading-5 text-slate-500">按发生顺序展示阶段；点击左侧节点或标题可收起整轮。失败调用会保留为独立条目，重试不会覆盖。发送给模型的输入、工具 Schema、模型思考、工具调用、模型回复分别是独立条目，默认折叠，展开可能剧透。</p>
@@ -298,7 +303,13 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
 
         <div className="relative min-h-0 flex-1">
           <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto px-4 py-4">
-            {entries.length === 0 && <div className="rounded-xl border border-dashed border-slate-800 px-4 py-8 text-center text-xs leading-6 text-slate-500">还没有过程记录。开始生成案件或行动后，这里会按阶段显示。</div>}
+            {entries.length === 0 && (
+              <div className="rounded-xl border border-dashed border-slate-800 px-4 py-8 text-center text-xs leading-6 text-slate-500">
+                {session.caseInstanceId
+                  ? '还没有过程记录。开始行动后，这里会按阶段显示。'
+                  : '这次开局还没有过程记录。记录只留在本次会话里，刷新页面会清掉；重新抽一次或继续生成就能看到新的调用。'}
+              </div>
+            )}
 
             {setupEntries.length > 0 && (
               <section className="mb-3">
