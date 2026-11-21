@@ -77,16 +77,9 @@ export function Sidebar() {
         </button>
       </div>
 
-      <div className="shrink-0 px-2 pb-1 pt-1.5">
-        <button type="button" onClick={() => { init(); setView('newcase') }} className="flex h-[34px] w-full items-center gap-2 rounded-md bg-[var(--bg-hover)] px-2.5 text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-active)]">
-          <Icon name="plus" size={15} strokeWidth={1.8} />
-          <span>新案件</span>
-          <span className="ml-auto rounded border border-[var(--line)] px-1 text-[10px] text-[var(--text-3)]">Ctrl N</span>
-        </button>
-      </div>
-
-      <nav className="flex shrink-0 flex-col gap-px px-2 pb-2">
+      <nav className="flex shrink-0 flex-col gap-px px-2 pb-2 pt-1">
         <SideRow icon={<Icon name="home" size={15} strokeWidth={1.7} />} label="大厅" onClick={() => { init(); setView('lobby') }} />
+        <SideRow icon={<Icon name="plus" size={15} strokeWidth={1.8} />} label="新案件" hint="Ctrl N" onClick={() => { init(); setView('newcase') }} />
         <SideRow icon={<Icon name="upload" size={15} strokeWidth={1.7} />} label="导入案件" onClick={() => fileRef.current?.click()} />
         <SideRow icon={<Icon name="cog" size={15} strokeWidth={1.7} />} label="设置" onClick={() => openSettings('overview')} />
       </nav>
@@ -328,11 +321,12 @@ function RowSpinner({ size = 11 }: { size?: number }) {
   )
 }
 
-function SideRow({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
+function SideRow({ icon, label, hint, onClick }: { icon: React.ReactNode; label: string; hint?: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="flex h-[30px] items-center gap-2.5 rounded-md px-2 text-[12.5px] text-[var(--text-2)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
+    <button type="button" onClick={onClick} className="flex h-[30px] items-center gap-2.5 rounded-md px-2 text-left text-[12.5px] text-[var(--text-2)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
       <span className="flex h-4 w-4 shrink-0 items-center justify-center opacity-80">{icon}</span>
-      {label}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {hint && <span className="shrink-0 rounded border border-[var(--line)] px-1 text-[9.5px] text-[var(--text-3)]">{hint}</span>}
     </button>
   )
 }

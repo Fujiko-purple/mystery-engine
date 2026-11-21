@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useGameStore } from '../store'
 import { useShellStore } from './shell-store'
 import { riskBandText } from '../domain/blueprint'
+import { Icon } from '../../ui/Icon'
+import { branchRows, caseTypeLabel } from './case-meta'
+import { listFinishedCases } from '../runtime/history'
 import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { GenerationProgress, type GenerationStep } from './GenerationProgress'
@@ -24,79 +27,136 @@ const OPENING_STEPS: GenerationStep[] = [
 
 export function Lobby() {
   const session = useGameStore((s) => s.session)
+  const casesRevision = useGameStore((s) => s.casesRevision)
   const restoreLatest = useGameStore((s) => s.restoreLatest)
   const loadCase = useGameStore((s) => s.loadCase)
   const setView = useShellStore((s) => s.setView)
-  const cases = session.store.listCases()
-  const latest = cases[0] ?? null
-  const latestBranch = latest ? session.store.listBranches(latest.caseInstanceId)[0] : null
+  const openSettings = useShellStore((s) => s.openSettings)
+
+  const data = useMemo(() => {
+    void casesRevision
+    try {
+      const cases = session.store.listCases()
+      const instances = cases
+        .map((item) => session.store.getCase(item.caseInstanceId))
+        .filter((item): item is NonNullable<typeof item> => !!item)
+      const finished = listFinishedCases(instances)
+      const rows = cases.map((item) => {
+        const branches = branchRows(session.store, item.caseInstanceId)
+        const lastTurn = branches.reduce((max, branch) => Math.max(max, branch.turn), 0)
+        const ended = branches.filter((branch) => branch.status !== 'active').length
+        return { item, branches, lastTurn, ended }
+      })
+      return {
+        cases,
+        rows,
+        totalCases: cases.length,
+        totalBranches: rows.reduce((sum, row) => sum + row.branches.length, 0),
+        finished: finished.length,
+        playing: cases.length - finished.length,
+        latest: rows[0] ?? null,
+      }
+    } catch {
+      return { cases: [], rows: [], totalCases: 0, totalBranches: 0, finished: 0, playing: 0, latest: null }
+    }
+  }, [session, casesRevision])
 
   return (
-    <div className="mx-auto w-full max-w-[700px] px-2 py-7">
-      <p className="text-[10.5px] tracking-[0.2em] text-[var(--text-3)]">MYSTERY ENGINE</p>
-      <h1 className="mt-2 text-[23px] font-semibold leading-snug text-[var(--text)]">推理游戏引擎</h1>
-      <p className="mt-2 text-[13px] leading-7 text-[var(--text-2)]">
-        AI 驱动的沉浸式文字推理。每个案件都有独立的真相、人物与证词；你只负责观察、追问、指认。
+    <div className="mx-auto w-full max-w-[780px] px-2 py-8">
+      <div className="flex items-start gap-3.5">
+        <img src="/brand.png" alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-[var(--line)]" />
+        <div className="min-w-0">
+          <p className="text-[10px] tracking-[0.24em] text-[var(--text-3)]">MYSTERY ENGINE</p>
+          <h1 className="mt-1 text-[24px] font-semibold leading-snug text-[var(--text)]">推理游戏引擎</h1>
+        </div>
+      </div>
+      <p className="mt-3 max-w-[62ch] text-[13px] leading-7 text-[var(--text-2)]">
+        每份卷宗都有自己的真相、人物与证词。你只负责观察、追问、指认——AI 负责叙事，程序负责事实。
       </p>
 
-      {latest && (
+      <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[
+          { label: '案件', value: data.totalCases },
+          { label: '分支', value: data.totalBranches },
+          { label: '进行中', value: data.playing },
+          { label: '已破案', value: data.finished },
+        ].map((stat) => (
+          <div key={stat.label} className="rounded-xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-hover)_60%,transparent)] px-3 py-2.5">
+            <div className="text-[18px] font-semibold leading-none tabular-nums text-[var(--text)]">{stat.value}</div>
+            <div className="mt-1.5 text-[10.5px] tracking-[0.08em] text-[var(--text-3)]">{stat.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {data.latest && (
         <button
           type="button"
           onClick={() => { restoreLatest(); setView('game') }}
-          className="mt-6 flex w-full items-center gap-3 rounded-lg border border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-hover)_70%,transparent)] px-3.5 py-3 text-left transition hover:border-[var(--line-strong)]"
+          className="group mt-4 flex w-full items-center gap-3 rounded-xl border border-[var(--line-strong)] bg-[color-mix(in_srgb,var(--bg-hover)_75%,transparent)] px-4 py-3.5 text-left transition hover:border-[var(--accent)]/60"
         >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)]/12 text-[var(--accent)]"><Icon name="book" size={16} /></span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] font-semibold text-[var(--text)]">{latest.caseName}</span>
+            <span className="flex items-center gap-2">
+              <span className="truncate text-[14.5px] font-semibold text-[var(--text)]">{data.latest.item.caseName}</span>
+              <span className="shrink-0 rounded-full border border-[var(--line)] px-1.5 py-[1px] text-[9.5px] text-[var(--text-3)]">{caseTypeLabel(data.latest.item.caseType)}</span>
+            </span>
             <span className="mt-1 block truncate text-[11.5px] text-[var(--text-3)]">
-              上次停在 {latestBranch?.title || '未命名分支'} · {cases.length} 个案件
+              上次停在第 {Math.max(1, data.latest.lastTurn)} 回合 · {data.latest.branches.length} 条分支 · {data.latest.ended > 0 ? '已有结局' : '进行中'}
             </span>
           </span>
-          <span className="shrink-0 rounded-md bg-[var(--accent)] px-3 py-1.5 text-[11.5px] font-semibold text-white">继续 →</span>
+          <span className="shrink-0 rounded-md bg-[var(--accent)] px-3 py-1.5 text-[11.5px] font-semibold text-white transition group-hover:brightness-110">继续 →</span>
         </button>
       )}
 
-      {cases.length > 0 && (
+      {data.rows.length > 1 && (
         <>
-          <h2 className="mt-7 text-[10.5px] tracking-[0.1em] text-[var(--text-3)]">最近案件</h2>
-          <div className="mt-1">
-            {cases.slice(0, 4).map((item, index) => {
-              const branches = session.store.listBranches(item.caseInstanceId)
-              return (
-                <button
-                  key={item.caseInstanceId}
-                  type="button"
-                  onClick={() => { loadCase(item.caseInstanceId); setView('game') }}
-                  className={cx(
-                    'flex w-full items-center gap-3 py-2.5 text-left transition hover:bg-[var(--bg-hover)]',
-                    index === 0 ? 'border-t border-[var(--line)]' : 'border-t border-[var(--line)]',
-                    'border-b border-[var(--line)]',
-                  )}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium text-[var(--text)]">{item.caseName}</span>
-                    <span className="mt-0.5 block truncate text-[11px] text-[var(--text-3)]">
-                      {branches.length} 条分支 · {branches.some((b) => b.status !== 'active') ? '已有结局' : '进行中'}
-                    </span>
-                  </span>
-                  <span className="shrink-0 text-[11px] text-[var(--text-3)]">→</span>
-                </button>
-              )
-            })}
+          <h2 className="mt-7 text-[10.5px] tracking-[0.1em] text-[var(--text-3)]">全部案件</h2>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {data.rows.slice(0, 4).map((row) => (
+              <button
+                key={row.item.caseInstanceId}
+                type="button"
+                onClick={() => { loadCase(row.item.caseInstanceId); setView('game') }}
+                className="rounded-xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-hover)_55%,transparent)] px-3.5 py-3 text-left transition hover:border-[var(--line-strong)] hover:bg-[var(--bg-hover)]"
+              >
+                <span className="flex items-center gap-2">
+                  <span className="truncate text-[13px] font-medium text-[var(--text)]">{row.item.caseName}</span>
+                  <span className="shrink-0 rounded-full border border-[var(--line)] px-1.5 py-[1px] text-[9.5px] text-[var(--text-3)]">{caseTypeLabel(row.item.caseType)}</span>
+                </span>
+                <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-3)]">
+                  <span>{row.branches.length} 条分支</span>
+                  <span className="text-[var(--text-3)]/50">·</span>
+                  <span>第 {row.lastTurn} 回合</span>
+                  <span className="text-[var(--text-3)]/50">·</span>
+                  <span className={row.ended > 0 ? 'text-amber-200/70' : ''}>{row.ended > 0 ? row.ended + ' 个结局' : '进行中'}</span>
+                </span>
+              </button>
+            ))}
           </div>
         </>
       )}
 
       <h2 className="mt-7 text-[10.5px] tracking-[0.1em] text-[var(--text-3)]">从这里开始</h2>
-      <div className="mt-3 flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => setView('newcase')}
-          className="h-8 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-white transition hover:brightness-110"
-        >
-          新案件
-        </button>
-        <span className="text-[11px] text-[var(--text-3)]">或者直接在左侧选择一份卷宗</span>
+      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+        {[
+          { icon: 'sparkles' as const, title: '随机抽三份卷宗', desc: '按约束包采样，三选一', onClick: () => setView('newcase') },
+          { icon: 'pencil' as const, title: '写一段场景', desc: '自己设定开头，直接开庭', onClick: () => setView('newcase') },
+          { icon: 'scan' as const, title: '操作手册', desc: '玩法、界面、常见问题', onClick: () => openSettings('guide') },
+        ].map((tile) => (
+          <button
+            key={tile.title}
+            type="button"
+            onClick={tile.onClick}
+            className="rounded-xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-hover)_55%,transparent)] px-3.5 py-3 text-left transition hover:border-[var(--accent)]/50 hover:bg-[var(--bg-hover)]"
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--bg-active)] text-[var(--text-2)]"><Icon name={tile.icon} size={14} /></span>
+            <span className="mt-2 block text-[12.5px] font-medium text-[var(--text)]">{tile.title}</span>
+            <span className="mt-0.5 block text-[11px] text-[var(--text-3)]">{tile.desc}</span>
+          </button>
+        ))}
       </div>
+
+      <p className="mt-6 text-[11px] leading-5 text-[var(--text-3)]">也可以直接点左侧的案件文件夹，从某条分支继续。</p>
     </div>
   )
 }
