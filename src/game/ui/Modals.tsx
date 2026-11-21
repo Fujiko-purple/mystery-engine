@@ -6,11 +6,12 @@ import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { buildRunJournal, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
 import { StageTraceDetails, processEntryFromCall } from './ProcessTraceDetails'
-import { CaseRail, BranchTree, SnapshotTimeline } from './TimelineParts'
+import { SnapshotTimeline } from './TimelineParts'
 import { CardBusy } from './CardBusy'
 import { downloadText } from './download'
 import { buildTimelineRows } from './timeline-rows'
-import { buildBranchTree, flattenBranchTree } from './branch-display'
+import { branchDisplayLabel } from './branch-display'
+import { branchRows as branchRowsOf } from './case-meta'
 import { endingDisplayOf } from './outcome-display'
 
 /** 结局卡的图标、配色与定性文案统一取自 ui/outcome-display；语义仍在 domain/outcome-meta。 */
@@ -130,27 +131,21 @@ export function ReasoningModal({ open, onClose }: { open: boolean; onClose: () =
 
 export function TimelineModal({ open, onClose, backLabel, onBack }: { open: boolean; onClose: () => void; backLabel?: string; onBack?: () => void }) {
   const session = useGameStore((s) => s.session)
-  const switchBranch = useGameStore((s) => s.switchBranch)
-  const loadCase = useGameStore((s) => s.loadCase)
-  const busy = useGameStore((s) => s.busy)
   const [selected, setSelected] = useState<string | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(true)
-  function resetSnapshotView(): void {
-    setSelected(null)
-    setDetailsOpen(true)
-  }
   useEffect(() => {
     if (!open) return
-    resetSnapshotView()
+    setSelected(null)
+    setDetailsOpen(true)
   }, [open])
   if (!open) return null
   const caseId = session.caseInstanceId
-  const cases = session.store.listCases()
   const instance = caseId ? session.store.getCase(caseId) : null
   const branches = caseId ? session.store.listBranches(caseId) : []
   const journal = caseId ? session.store.getJournal(caseId) : []
   const checkpoints = caseId && session.branchId ? session.store.getCheckpoints(caseId, session.branchId) : session.checkpoints
   const currentCaseName = instance?.caseName || session.blueprint?.caseName || '未命名案件'
+  // 只显示「当前这条分支」的时间线：案件/分支的浏览与删除都在左侧栏，弹窗里不再重复一套。
   const timeline = caseId && session.branchId
     ? buildTimelineRows({
         branches,
@@ -158,106 +153,57 @@ export function TimelineModal({ open, onClose, backLabel, onBack }: { open: bool
         getCheckpoints: (branchId) => session.store.getCheckpoints(caseId, branchId),
       })
     : { rows: [], inheritedCount: 0, ownStartTurnNumber: null }
-  const tree = buildBranchTree(branches, currentCaseName)
-  const flatBranches = flattenBranchTree(tree)
-  const branchCounts: Record<string, number> = {}
-  for (const item of cases) branchCounts[item.caseInstanceId] = session.store.listBranches(item.caseInstanceId).length
-  const activeBranchLabel = flatBranches.find((item) => item.branch.branchId === session.branchId)?.label ?? '—'
-
-  function selectCase(nextCaseId: string): void {
-    if (busy || nextCaseId === caseId) return
-    loadCase(nextCaseId)
-    resetSnapshotView()
-  }
-  function selectBranch(branchId: string): void {
-    if (busy || branchId === session.branchId) return
-    switchBranch(branchId)
-    resetSnapshotView()
-  }
+  const branchRows = caseId ? branchRowsOf(session.store, caseId) : []
+  const currentRow = branchRows.find((item) => item.branchId === session.branchId) ?? null
+  const parentTitle = currentRow?.parentBranchId
+    ? branchRows.find((item) => item.branchId === currentRow.parentBranchId)?.title
+    : undefined
+  const currentBranchLabel = currentRow
+    ? branchDisplayLabel(currentRow.title, parentTitle, currentCaseName)
+    : '当前分支'
 
   return (
-    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
-      <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-800 bg-slate-950/40 sm:flex">
-          <div className="flex shrink-0 items-center gap-2 border-b border-slate-800 px-3 py-2.5 text-[10px] font-semibold tracking-[0.14em] text-slate-500">
-            <Icon name="archive" size={13} className="text-amber-400/70" />案件
+    <ModalFrame open={open} onClose={onClose} cardClass="flex h-[86vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
+      <header className="border-b border-slate-800 px-4 py-3 sm:px-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="network" size={16} className="shrink-0" />案件时间线</h3>
+            <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+              <span className="truncate">{currentCaseName}</span>
+              <span className="text-slate-600">·</span>
+              <span>{branches.length} 分支</span>
+              <span className="text-slate-600">·</span>
+              <span>{timeline.rows.length} 快照</span>
+              <span className="text-slate-600">·</span>
+              <span className="truncate text-amber-200/70">{currentBranchLabel}</span>
+            </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <CaseRail cases={cases} activeCaseId={caseId} branchCounts={branchCounts} busy={busy} onSelect={selectCase} />
-            <div className="flex items-center gap-2 border-b border-t border-slate-800 px-3 py-2 text-[10px] font-semibold tracking-[0.14em] text-slate-500">
-              <Icon name="branch" size={13} className="text-amber-400/70" />分支
-            </div>
-            <div className="p-2">
-              <BranchTree nodes={tree} activeBranchId={session.branchId} busy={busy} onSelect={selectBranch} />
-            </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {onBack && <button type="button" onClick={onBack} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-300 transition hover:border-slate-500 hover:text-slate-100">{backLabel || '返回'}</button>}
+            <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
           </div>
-        </aside>
-        <section className="flex min-h-0 flex-1 flex-col">
-          <header className="border-b border-slate-800 px-4 py-3 sm:px-5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-200"><Icon name="network" size={16} className="shrink-0" />案件时间线</h3>
-                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
-                  <span className="truncate">{currentCaseName}</span>
-                  <span className="text-slate-600">·</span>
-                  <span>{branches.length} 分支</span>
-                  <span className="text-slate-600">·</span>
-                  <span>{timeline.rows.length} 快照</span>
-                  <span className="text-slate-600">·</span>
-                  <span className="truncate text-amber-200/70">当前 {activeBranchLabel}</span>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                {onBack && <button type="button" onClick={onBack} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-300 transition hover:border-slate-500 hover:text-slate-100">{backLabel || '返回'}</button>}
-                <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
-              </div>
+        </div>
+        <p className="mt-2 text-[10.5px] leading-5 text-slate-500">切换案件 / 分支、删除或重命名分支，都在左侧栏的案件文件夹里操作。</p>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        {!instance ? <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">本局还没有建立案件快照。</p> : (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="text-[10px] text-slate-500">当前分支 · {checkpoints.length} 个快照{timeline.inheritedCount > 0 ? ' · 另有 ' + timeline.inheritedCount + ' 条继承自父分支' : ''}</div>
+              <button type="button" data-timeline-details-toggle onClick={() => setDetailsOpen((value) => !value)} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">
+                {detailsOpen ? '收起' : '展开'}
+              </button>
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:hidden">
-              <select
-                value={caseId ?? ''}
-                disabled={busy}
-                onChange={(event) => selectCase(event.target.value)}
-                aria-label="切换案件"
-                className="min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-slate-300 outline-none disabled:opacity-50"
-              >
-                {cases.map((item) => <option key={item.caseInstanceId} value={item.caseInstanceId}>{item.caseName}</option>)}
-              </select>
-              <select
-                value={session.branchId ?? ''}
-                disabled={busy || flatBranches.length === 0}
-                onChange={(event) => selectBranch(event.target.value)}
-                aria-label="切换分支"
-                className="min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-slate-300 outline-none disabled:opacity-50"
-              >
-                {flatBranches.map((item) => (
-                  <option key={item.branch.branchId} value={item.branch.branchId}>
-                    {'　'.repeat(item.depth) + (item.depth > 0 ? '└ ' : '') + item.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-            {!instance ? <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">本局还没有建立案件快照。</p> : (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="text-[10px] text-slate-500">当前分支 · {checkpoints.length} 个快照{timeline.inheritedCount > 0 ? ' · 另有 ' + timeline.inheritedCount + ' 条继承自父分支' : ''}</div>
-                  <button type="button" data-timeline-details-toggle onClick={() => setDetailsOpen((value) => !value)} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">
-                    {detailsOpen ? '收起' : '展开'}
-                  </button>
-                </div>
-                {detailsOpen && (
-                  <SnapshotTimeline
-                    rows={timeline.rows}
-                    journal={journal}
-                    selectedTurnId={selected}
-                    onToggle={(turnId) => setSelected((current) => current === turnId ? null : turnId)}
-                  />
-                )}
-              </div>
+            {detailsOpen && (
+              <SnapshotTimeline
+                rows={timeline.rows}
+                journal={journal}
+                selectedTurnId={selected}
+                onToggle={(turnId) => setSelected((current) => current === turnId ? null : turnId)}
+              />
             )}
           </div>
-        </section>
+        )}
       </div>
     </ModalFrame>
   )

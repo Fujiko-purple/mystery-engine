@@ -1,127 +1,18 @@
-import { caseTypeLabel } from './case-meta'
+/**
+ * 案件时间线的快照轴。
+ *
+ * 案件/分支的浏览、切换、删除都在左侧栏的案件文件夹里；
+ * 这里只负责把「当前分支」的快照画成一条时间线。
+ */
+
 import { Fragment } from 'react'
-import type { CaseRef } from '../domain/checkpoint'
-import type { BranchSummary, JournalViewEntry } from '../runtime/checkpoints'
 import { Icon, type IconName } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
-import type { BranchTreeNode } from './branch-display'
-import { branchStatusDotClass, branchStatusLabel } from './branch-display'
+import type { JournalViewEntry } from '../runtime/checkpoints'
 import { checkpointStepLabel } from './step-display'
 import { stepIcon } from '../domain/stage-meta'
 import { formatTimeOfDay } from './format'
 import type { TimelineRow } from './timeline-rows'
-
-/* ------------------------------------------------------------------ */
-/* 案件栏                                                              */
-/* ------------------------------------------------------------------ */
-
-export interface CaseRailProps {
-  cases: readonly CaseRef[]
-  activeCaseId: string | null
-  branchCounts: Readonly<Record<string, number>>
-  busy: boolean
-  onSelect: (caseInstanceId: string) => void
-}
-
-/** 左侧案件栏：只负责列案件与切换；生成中禁用，避免切走正在落盘的分支。 */
-export function CaseRail({ cases, activeCaseId, branchCounts, busy, onSelect }: CaseRailProps) {
-  return (
-    <div className="space-y-1 p-2">
-      {cases.length === 0 && <p className="px-2 py-3 text-[10px] text-slate-600">还没有存档案件。</p>}
-      {cases.map((item) => {
-        const active = item.caseInstanceId === activeCaseId
-        return (
-          <button
-            key={item.caseInstanceId}
-            type="button"
-            data-case-chip
-            disabled={busy}
-            aria-current={active ? 'true' : undefined}
-            onClick={() => onSelect(item.caseInstanceId)}
-            className={cx(
-              'w-full rounded-lg border-l-2 px-2.5 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-50',
-              active
-                ? 'border-amber-400 bg-amber-400/10'
-                : 'border-transparent hover:bg-slate-900/60',
-            )}
-          >
-            <div className="flex items-center gap-2">
-              <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', active ? 'bg-amber-300' : 'bg-slate-600')} />
-              <span className="truncate text-[11px] text-slate-200">{item.caseName}</span>
-            </div>
-            <div className="mt-1 pl-3.5 text-[9px] text-slate-500">
-              {branchCounts[item.caseInstanceId] ?? 0} 分支 · {caseTypeLabel(item.caseType)}
-            </div>
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-/* ------------------------------------------------------------------ */
-/* 分支树                                                              */
-/* ------------------------------------------------------------------ */
-
-export interface BranchTreeProps {
-  nodes: readonly BranchTreeNode<BranchSummary>[]
-  activeBranchId: string | null
-  busy: boolean
-  onSelect: (branchId: string) => void
-}
-
-/** 分支树：缩进 + 连接线表达父子关系；当前分支用左侧琥珀线，不用整块胶囊。 */
-export function BranchTree({ nodes, activeBranchId, busy, onSelect }: BranchTreeProps) {
-  if (nodes.length === 0) return <p className="px-2 py-3 text-[10px] text-slate-600">还没有分支。</p>
-  return <ul className="space-y-0.5">{nodes.map((node) => <BranchNodeItem key={node.branch.branchId} node={node} activeBranchId={activeBranchId} busy={busy} onSelect={onSelect} />)}</ul>
-}
-
-function BranchNodeItem({
-  node,
-  activeBranchId,
-  busy,
-  onSelect,
-}: {
-  node: BranchTreeNode<BranchSummary>
-  activeBranchId: string | null
-  busy: boolean
-  onSelect: (branchId: string) => void
-}) {
-  const branch = node.branch
-  const active = branch.branchId === activeBranchId
-  return (
-    <li>
-      <button
-        type="button"
-        data-branch-node
-        data-branch-id={branch.branchId}
-        disabled={busy}
-        aria-current={active ? 'true' : undefined}
-        title={branchStatusLabel(branch.status) + ' · ' + branch.branchId}
-        onClick={() => onSelect(branch.branchId)}
-        className={cx(
-          'flex w-full items-center gap-1.5 rounded-md border-l-2 px-2 py-1.5 text-left text-[10px] transition disabled:cursor-not-allowed disabled:opacity-50',
-          active
-            ? 'border-amber-400 bg-amber-400/10 text-amber-100'
-            : 'border-transparent text-slate-400 hover:bg-slate-900/60 hover:text-slate-200',
-        )}
-      >
-        <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', branchStatusDotClass(branch.status))} aria-hidden="true" />
-        <span className="truncate">{node.label}</span>
-        <span className="sr-only">{branchStatusLabel(branch.status)}</span>
-      </button>
-      {node.children.length > 0 && (
-        <ul className="ml-2 space-y-0.5 border-l border-slate-800/80 pl-2">
-          {node.children.map((child) => <BranchNodeItem key={child.branch.branchId} node={child} activeBranchId={activeBranchId} busy={busy} onSelect={onSelect} />)}
-        </ul>
-      )}
-    </li>
-  )
-}
-
-/* ------------------------------------------------------------------ */
-/* 快照轴                                                              */
-/* ------------------------------------------------------------------ */
 
 export interface SnapshotTimelineProps {
   /** 已按「祖先继承 + 本分支自有」拼好的完整时间线 */
