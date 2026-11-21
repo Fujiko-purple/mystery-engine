@@ -361,6 +361,76 @@ console.log('\n=== 10. 生成中切走再回来：过程抽屉里「进行中」
   __setChatTransportForTest(null)
 }
 
+console.log('\n=== 11. 建案后写开场中切去大厅再回来：进度与抽屉都还在，且不再被「大厅生成中」拦住 ===')
+{
+  const blueprint = {
+    caseId: 'case-nav', caseType: 'mystery', caseName: '切页诊断案件', scale: 'standard',
+    uiTerminology: { actionLabel: '揭晓谜底', targetLabel: '核心症结', conclusionLabel: '真实经过' },
+    premise: { sceneName: '旧书店', sceneDesc: '雨夜。', openingHook: '车票？', initialLocationId: 'loc-1', protagonist: { role: '店员', connection: '邻居', stake: '弄清', access: '柜台', limits: '夜班' } },
+    worldTruth: { summary: '登记错行。', coreMechanism: '登记错行。', motiveOrRootCause: '误会。', timeline: [{ time: '傍晚', event: '借书', actors: ['npc-1'] }] },
+    locations: [
+      { id: 'loc-1', name: '旧书店', publicDesc: '潮湿。', hiddenDetails: '登记。', connectedIds: ['loc-2'] },
+      { id: 'loc-2', name: '后巷', publicDesc: '雨。', hiddenDetails: '收据。', connectedIds: ['loc-1'] },
+    ],
+    npcs: [{ id: 'npc-1', name: '老周', publicIdentity: '店主', initialLocationId: 'loc-1', personality: { traits: ['谨慎'], speechStyle: '慢', valuesAndFears: '名声' }, secret: '登记错行。', knowledgeScope: '登记。', initialAttitude: 'guarded', pressureRule: { calm: '敷衍', pressed: '搓手', exposed: '承认', wronglyAccused: '赶人' }, relationships: [] }],
+    keyEvidence: [{ id: 'ev-1', title: '登记错行', category: '记录', evidence: '第七行与第八行写反。', pointsTo: '常客借走。', isRedHerring: false, accessPaths: [{ id: 'ap-1', sourceType: 'location', sourceId: 'loc-1', conditionText: '检查登记', requiredLocationId: 'loc-1' }] }],
+    riskRules: { maxRisk: 3, protectedActions: ['常规探索'], triggers: ['无据污蔑'] },
+    verdictSpec: { target: '登记错行', coreConclusion: '常客误拿', validProofPaths: [{ description: '找到错行', requiredEvidenceIds: ['ev-1'] }], minEvidenceFloor: 1 },
+    tropeFingerprint: { settingTag: '旧书店', mechanismTag: '登记错误', twistTag: '误会' },
+  }
+  const scenes = [
+    { caseName: 'A案', sceneName: '旧书店', sceneDesc: '雨夜。', genreHint: '悬疑', playerHook: '你是店员。' },
+    { caseName: 'B案', sceneName: '社团教室', sceneDesc: '放学。', genreHint: '日常', playerHook: '你是学生。' },
+    { caseName: 'C案', sceneName: '公交总站', sceneDesc: '末班车。', genreHint: '犯罪', playerHook: '你是站务员。' },
+  ]
+  const tool = (name: string, args: Record<string, unknown>): ChatResult => ({
+    content: null, reasoning: null,
+    toolCalls: [{ id: 'c-' + name, name, args, raw: { id: 'c-' + name, type: 'function', function: { name, arguments: '{}' } } }],
+  })
+  const gate: { hold: boolean; release: null | (() => void) } = { hold: true, release: null }
+  __setChatTransportForTest(async (_messages, _tools, opts) => {
+    if (opts.stage === 'scene_generate') return tool('set_scene_options', { intro: '导语。', options: scenes })
+    if (opts.stage === 'truth_generate') return tool('save_case_outline', JSON.parse(JSON.stringify(blueprint)))
+    if (opts.stage === 'truth_review') return { content: '审查结论:PASS\n修改意见:', reasoning: null, toolCalls: [] }
+    if (opts.stage === 'opening') {
+      if (gate.hold) await new Promise<void>((resolve) => { gate.release = resolve })
+      return tool('start_game', { body: '开场。', options: ['看', '问', '查'], unlockedEvidenceIds: [], notes: [], suspicions: [], sceneLocationId: 'loc-1' })
+    }
+    throw new Error('unexpected stage ' + opts.stage)
+  })
+  memory.clear()
+  useGameStore.getState().init()
+  await useGameStore.getState().requestScenes()
+  useGameStore.getState().chooseScene(0)
+  const openingRun = useGameStore.getState().chooseDifficulty('标准')
+  const waitFor = async (fn: () => boolean, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await new Promise((r) => setTimeout(r, 20)) } return false }
+  await waitFor(() => !!useGameStore.getState().session.caseInstanceId)
+  await waitFor(() => useGameStore.getState().process.some((entry) => entry.stage === 'opening' && entry.status === 'running'))
+  const building = useGameStore.getState()
+  check('建案后写开场中：busy = true', building.busy === true)
+  check('建案后不再被当成「大厅生成中」（否则切案件会被永久拦住）', building.lobbyBusy === false, String(building.lobbyBusy))
+  const caseId = building.session.caseInstanceId!
+  const branchId = building.session.branchId!
+
+  // 玩家点侧栏「大厅」：resumePrepPage() 失败 → init()
+  if (!useGameStore.getState().resumePrepPage()) useGameStore.getState().init()
+  check('点大厅后界面干净（busy=false）', useGameStore.getState().busy === false)
+
+  // 玩家点回这个案件：不该被拦住，进度与抽屉都要回来
+  useGameStore.getState().loadCase(caseId, branchId)
+  const back = useGameStore.getState()
+  check('点回案件没有被「正在生成卷宗」拦住', back.notice === null, String(back.notice))
+  check('点回案件后重新显示生成中', back.busy === true)
+  check('点回案件后抽屉里有「进行中」的写开场', back.process.some((entry) => entry.stage === 'opening' && entry.status === 'running'))
+
+  const release = gate.release as null | (() => void)
+  release?.()
+  await openingRun
+  const done = useGameStore.getState()
+  check('开场正常收尾', done.session.state.phase === 'playing' && done.busy === false)
+  check('收尾后不再有大厅生成标记', done.lobbyBusy === false)
+  __setChatTransportForTest(null)
+}
 console.log('\n========================================')
 console.log('结果: ' + pass + ' 通过 / ' + fail + ' 失败（共 ' + (pass + fail) + ' 条断言）')
 if (fail > 0) { console.error('失败: ' + fail); process.exit(1) }

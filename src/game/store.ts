@@ -395,8 +395,12 @@ export const useGameStore = create<StoreState>((set, get) => {
      * 导致写开场那一阶段的进度不再进界面。runId 从任务开始到结束都不变。
      */
     runId: string
-    caseInstanceId: string | null
-    branchId: string | null
+    /**
+     * 任务自己的会话对象（引用，不是快照）。
+     * 建案发生在运行中途：必须读 task.session 的实时 caseInstanceId / branchId，
+     * 否则任务会被一直当成「大厅任务」，lobbyBusy 永远为真，切换案件被永久拦住。
+     */
+    session: GameSession
     branchTitle: string | null
     abort: AbortController
     startedAt: number
@@ -416,20 +420,21 @@ export const useGameStore = create<StoreState>((set, get) => {
    * 若连 caseInstanceId 一起比，建案后这条任务就对不上了。
    */
   function branchHasTask(branchId: string | null): boolean {
-    return activeTasks.some((task) => task.branchId === branchId)
+    return activeTasks.some((task) => task.session.branchId === branchId)
   }
 
   /** 让 busy / busyBranchId / busyBranchIds 跟上「当前分支还有没有任务」。 */
   function syncViewBusy(): void {
     const current = get().session
     const viewTask = activeTasks.find((task) => task.runId === current.runId) ?? null
-    const lobbyTask = activeTasks.find((task) => task.branchId === null) ?? null
+    // 准备期任务 = 会话还没有案件（建案后 task.session.caseInstanceId 会变成真实值）
+    const lobbyTask = activeTasks.find((task) => task.session.caseInstanceId === null) ?? null
     set({
       busy: viewTask !== null,
       busyStartedAt: viewTask?.startedAt ?? null,
-      busyBranchId: viewTask?.branchId ?? null,
+      busyBranchId: viewTask?.session.branchId ?? null,
       busyBranchTitle: viewTask?.branchTitle ?? null,
-      busyBranchIds: [...new Set(activeTasks.map((task) => task.branchId).filter((id): id is string => !!id))],
+      busyBranchIds: [...new Set(activeTasks.map((task) => task.session.branchId).filter((id): id is string => !!id))],
       lobbyBusy: lobbyTask !== null,
       lobbyBusyStartedAt: lobbyTask?.startedAt ?? null,
       lobbyStage: lobbyTask ? get().lobbyStage : null,
@@ -451,7 +456,7 @@ export const useGameStore = create<StoreState>((set, get) => {
    */
   function processForRun(session: GameSession): ProcessEntry[] {
     const live = liveProcessByRun.get(session.runId)
-    if (live && branchHasTask(session.branchId)) return live
+    if (live && activeTasks.some((task) => task.runId === session.runId)) return live
     return processFromJournal(session.journal)
   }
 
@@ -531,15 +536,14 @@ export const useGameStore = create<StoreState>((set, get) => {
     const branchTitle = branchTitleOf(session)
     const task: RunningTask = {
       runId: session.runId,
-      caseInstanceId: session.caseInstanceId,
-      branchId: session.branchId,
+      session,
       branchTitle,
       abort,
       startedAt,
       ...(session.branchId === null ? { stage: operation?.stage } : {}),
     }
     activeTasks.push(task)
-    if (viewing) set({ busyBranchId: task.branchId, busyBranchTitle: branchTitle })
+    if (viewing) set({ busyBranchId: task.session.branchId, busyBranchTitle: branchTitle })
     // 只有玩家还停在任务所属分支上时才刷新界面；切走后继续跑，但不把内容串到别的分支。
     const guardedSet = (partial: StoreState | Partial<StoreState> | ((state: StoreState) => StoreState | Partial<StoreState>)) => {
       if (viewingTask(task)) set(partial as never)
@@ -583,7 +587,8 @@ export const useGameStore = create<StoreState>((set, get) => {
         }
       }),
       onStage: (stage) => {
-        if (task.branchId === null) set({ lobbyStage: stage })
+        if (task.session.caseInstanceId === null) set({ lobbyStage: stage })
+    else if (get().lobbyBusy) syncViewBusy() // 建案后立刻撤掉「大厅生成中」标记，别再拦切换案件
         return guardedSet((state) => {
         // state_sync 是行动后的补丁调用，不应把刚流出来的正文清掉；
         // 其余阶段切换时清空上一阶段的流式文本，避免过程面板把上一阶段的
@@ -696,7 +701,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       const storageError = session.store.lastStorageError ?? journalError
       clearPendingTurn(session.caseInstanceId, session.branchId)
       if (viewingTask(task)) {
-        set({ ...safeSnapshot(session), error: storageError, ...(task.branchId === null ? { prepError: null } : {}), thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' })
+        set({ ...safeSnapshot(session), error: storageError, ...(task.session.caseInstanceId === null ? { prepError: null } : {}), thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' })
       } else {
         // 别的分支跑完：不抢当前视图，只提示；busy 由 finally 按「当前分支是否还有任务」重算。
         set({ notice: '分支「' + (branchTitle || '其他分支') + '」已完成，切回该分支即可看到新回合' })
@@ -769,8 +774,8 @@ export const useGameStore = create<StoreState>((set, get) => {
           error: message,
         })
       }
-      if (task.branchId === null) {
-        // 大厅阶段（抽卷宗 / 建案）：不弹顶部横幅，把原因留在「生成进度」那一屏就地重试
+      if (task.session.caseInstanceId === null) {
+        // 准备期（抽卷宗 / 建案，还没建案）：把原因留在「生成进度」那一屏就地重试
         set({ prepError: canceled ? null : { stage: task.stage ?? '', message } })
       }
       if (!viewingTask(task)) {
@@ -820,7 +825,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     } finally {
       const index = activeTasks.indexOf(task)
       if (index >= 0) activeTasks.splice(index, 1)
-      if (task.branchId === null) set({ lobbyStage: null })
+      if (task.session.caseInstanceId === null) set({ lobbyStage: null })
       syncViewBusy()
       // 准备期的进度（候选 / 难度 / 生成完成）随手存一份草稿
       savePrepDraft(session)
@@ -1424,9 +1429,9 @@ export const useGameStore = create<StoreState>((set, get) => {
 
     cancelCurrentRequest() {
       const current = get().session
-      const task = activeTasks.find((item) => item.caseInstanceId === current.caseInstanceId && item.branchId === current.branchId)
-        // 大厅阶段（抽卷宗 / 建案）没有分支身份：允许从这里中断
-        ?? activeTasks.find((item) => item.branchId === null)
+      // 先找「界面正看着的那一局」，再退回准备期任务（还没建案时没有分支身份）
+      const task = activeTasks.find((item) => item.runId === current.runId)
+        ?? activeTasks.find((item) => item.session.caseInstanceId === null)
       if (!task || task.abort.signal.aborted) return
       task.abort.abort()
     },
