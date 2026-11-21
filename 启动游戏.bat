@@ -19,7 +19,7 @@ rem ----- 2. start the server minimized: this launcher stays the only visible wi
 where node >nul 2>nul
 if errorlevel 1 goto noNode
 echo Starting game server...
-start "Mystery Engine Server - keep this window open" /min cmd /k "npm run dev"
+start "Mystery Engine Server - keep this window open" /min cmd /k "title Mystery Engine Server & npm run dev"
 
 rem ----- 3. wait until it really answers, then open the browser -----
 set /a TRIES=0
