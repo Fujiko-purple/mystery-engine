@@ -3,19 +3,18 @@ import { useGameStore } from '../store'
 import { useShellStore } from './shell-store'
 import { ModalFrame } from '../../ui/ModalFrame'
 import { Icon } from '../../ui/Icon'
-import { ConfirmDialog } from './ConfirmDialog'
 import { branchDisplayLabel, branchStatusLabel, shortBranchId } from './branch-display'
 import { stepLabel } from './step-display'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { downloadText } from './download'
 import { CaseSummary } from './CaseSummary'
 import { branchRows } from './case-meta'
+import { useBranchDeletion } from './branch-delete'
 
 
 export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: boolean; onClose: () => void; onTimeline?: () => void; onReview?: (caseId: string, branchId: string) => void }) {
   const session = useGameStore((s) => s.session)
   const loadCase = useGameStore((s) => s.loadCase)
-  const deleteCase = useGameStore((s) => s.deleteCase)
   // 案件被删除/改名后要重读清单
   const casesRevision = useGameStore((s) => s.casesRevision)
   const recordArchive = useGameStore((s) => s.recordArchive)
@@ -26,7 +25,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
   const [historyLimit, setHistoryLimit] = useState(() => loadHistoryLimit())
   const [historyDraft, setHistoryDraft] = useState(() => { const value = loadHistoryLimit(); return value === 0 ? '' : String(value) })
   const [expandedCase, setExpandedCase] = useState<string | null>(null)
-  const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branchId: string; title: string; childCount: number; deletesCase: boolean } | null>(null)
+  const branchDelete = useBranchDeletion()
   const [renaming, setRenaming] = useState<{ caseId: string; branchId: string; value: string } | null>(null)
   const [storageNote, setStorageNote] = useState('')
   if (!open) return null
@@ -109,10 +108,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                         : undefined
                       const branchLabel = branchDisplayLabel(branch.title, parentTitle, item.caseName)
                       const active = branch.branchId === instance?.activeBranchId
-                      const childCount = rows.filter((item) => item.parentBranchId === branch.branchId).length
-                      const hasChildren = childCount > 0
-                      // 只剩这一条分支时，删除等于删掉整个案件（含存档目录）
-                      const deletesCase = rows.length === 1
+
                       const isRenaming = renaming?.caseId === item.caseInstanceId && renaming.branchId === branch.branchId
                       return (
                         <div key={branch.branchId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/70 bg-slate-900/30 px-2.5 py-1.5">
@@ -154,11 +150,13 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                                 <button type="button" onClick={() => { const json = session.store.exportBranchJson(item.caseInstanceId, branch.branchId); recordArchive(branch.title || item.caseName, { caseInstanceId: item.caseInstanceId, branchId: branch.branchId }); downloadText((branch.title || item.caseName) + '.json', json) }} className="rounded-md border border-slate-700 px-2 py-1 text-[10px] text-slate-400 hover:text-slate-200">导出</button>
                                 <button
                                   type="button"
-                                  title={deletesCase
-                                    ? '这是该案最后一个分支：删除会连同整个案件与存档目录一起删除'
-                                    : hasChildren ? '只删除这一条分支；它的 ' + childCount + ' 个子分支会变成独立分支，不受影响'
-                                      : '删除这一条分支'}
-                                  onClick={() => setPendingDelete({ caseId: item.caseInstanceId, caseName: item.caseName, branchId: branch.branchId, title: branch.title || item.caseName, childCount, deletesCase })}
+                                  title="删除这一条分支（对应存档文件一并删除）"
+                                  onClick={() => branchDelete.ask({
+                                    caseInstanceId: item.caseInstanceId,
+                                    branchId: branch.branchId,
+                                    title: branch.title || item.caseName,
+                                    onDeleted: () => setRefresh((n) => n + 1),
+                                  })}
                                   className="rounded-md border border-red-500/30 px-2 py-1 text-[10px] text-red-300 hover:bg-red-500/10"
                                 >删除</button>
                               </>
@@ -174,38 +172,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
           })}</ul>
         )}
       </div>
-      <ConfirmDialog
-        open={Boolean(pendingDelete)}
-        title={pendingDelete?.deletesCase ? '删除整个案件？' : '删除分支？'}
-        message={pendingDelete
-          ? pendingDelete.deletesCase
-            ? '「' + pendingDelete.title + '」是该案最后一个分支：删除会连同整个案件「' + pendingDelete.caseName + '」及其存档目录一起删除。此操作不可撤销。'
-            : '「' + pendingDelete.title + '」会从档案中移除，对应文件也会删掉。'
-              + (pendingDelete.childCount > 0 ? '它的 ' + pendingDelete.childCount + ' 个子分支不受影响，会变成独立分支。' : '')
-              + '此操作不可撤销。'
-          : ''}
-        confirmLabel={pendingDelete?.deletesCase ? '删除案件' : '删除分支'}
-        onConfirm={() => {
-          if (!pendingDelete) return
-          try {
-            if (pendingDelete.deletesCase) {
-              // 最后一个分支 = 整个案件：走删案件（连带存档目录与浏览器副本）
-              void deleteCase(pendingDelete.caseId)
-              setPendingDelete(null)
-              return
-            }
-            const deletingActive = pendingDelete.branchId === session.branchId
-            session.store.deleteBranch(pendingDelete.caseId, pendingDelete.branchId)
-            bumpCases()
-            if (deletingActive) loadCase(pendingDelete.caseId)
-            setRefresh((n) => n + 1)
-            setPendingDelete(null)
-          } catch (error) {
-            alert('删除失败：' + (error instanceof Error ? error.message : String(error)))
-          }
-        }}
-        onCancel={() => setPendingDelete(null)}
-      />
+      {branchDelete.dialog}
     </ModalFrame>
   )
 }

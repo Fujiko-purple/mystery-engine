@@ -13,6 +13,7 @@ import { loadPromptOverrides } from '../prompts/overrides'
 import { useShellStore } from './shell-store'
 import { getContentPromptDefault, notePromptActiveVersion, setContentPromptDefault } from '../runtime/prompt-content'
 import { ConfirmDialog } from './ConfirmDialog'
+import { useBranchDeletion } from './branch-delete'
 import { deletePromptVersion, listPromptVersions, readPromptActive, readPromptVersion, writePromptActive, writePromptVersion } from '../runtime/content-client'
 import { getStageToolDefs, getStageTools, STAGE_TOOL_WHITELIST, TOOL_DEFS } from '../engine/tool-defs'
 import { FORMAT_CONTRACT_LIST } from '../engine/format-contracts'
@@ -1455,8 +1456,7 @@ export function SettingsFinishedArchive() {
   const [selected, setSelected] = useState<{ caseId: string; branchId: string } | null>(null)
   const [mode, setMode] = useState<'review' | 'truth'>('review')
   const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branches: number } | null>(null)
-  const [pendingBranch, setPendingBranch] = useState<{ caseId: string; branchId: string; title: string; last: boolean } | null>(null)
-  const loadCase = useGameStore((s) => s.loadCase)
+  const branchDelete = useBranchDeletion()
   const bumpCases = useGameStore((s) => s.bumpCases)
   const initGame = useGameStore((s) => s.init)
 
@@ -1526,9 +1526,14 @@ export function SettingsFinishedArchive() {
                       </button>
                       <button
                         type="button"
-                        title={branches.length <= 1 ? '这是该案最后一个分支，删除会连同案件文件一起删' : '删除这个结局分支'}
+                        title="删除这条分支（对应文件一并删除）"
                         aria-label="删除分支"
-                        onClick={() => setPendingBranch({ caseId: item.caseInstanceId, branchId: branch.branchId, title: branch.title, last: branches.length <= 1 })}
+                        onClick={() => branchDelete.ask({
+                          caseInstanceId: item.caseInstanceId,
+                          branchId: branch.branchId,
+                          title: branch.title,
+                          onDeleted: () => setSelected((value) => (value?.branchId === branch.branchId ? null : value)),
+                        })}
                         className="shrink-0 rounded-md p-1 text-[var(--text-3)] opacity-40 transition hover:text-red-300 group-hover/branch:opacity-100"
                       >
                         <Icon name="trash" size={12} strokeWidth={1.7} />
@@ -1602,38 +1607,7 @@ export function SettingsFinishedArchive() {
         }}
         onCancel={() => setPendingDelete(null)}
       />
-      <ConfirmDialog
-        open={!!pendingBranch}
-        title={pendingBranch?.last ? '删除案件文件？' : '删除这个结局分支？'}
-        message={pendingBranch
-          ? (pendingBranch.last
-            ? '「' + pendingBranch.title + '」是该案最后一个分支，删除它会连同整个案件文件、正文与记录一起删除，不可撤销。'
-            : '「' + pendingBranch.title + '」会从案件里移除，对应文件也会删掉；它的子分支不受影响，会变成独立分支。不可撤销。')
-          : ''}
-        confirmLabel={pendingBranch?.last ? '删除整个案件' : '删除分支'}
-        tone="danger"
-        onConfirm={() => {
-          if (!pendingBranch) return
-          try {
-            const current = useGameStore.getState().session
-            if (pendingBranch.last) {
-              current.store.deleteCase(pendingBranch.caseId)
-              bumpCases()
-              if (current.caseInstanceId === pendingBranch.caseId) initGame()
-              setOpenId((value) => (value === pendingBranch.caseId ? null : value))
-            } else {
-              current.store.deleteBranch(pendingBranch.caseId, pendingBranch.branchId)
-              bumpCases()
-              if (current.caseInstanceId === pendingBranch.caseId) loadCase(pendingBranch.caseId)
-            }
-            setSelected((value) => (value?.branchId === pendingBranch.branchId ? null : value))
-            setPendingBranch(null)
-          } catch (error) {
-            alert('删除失败：' + (error instanceof Error ? error.message : String(error)))
-          }
-        }}
-        onCancel={() => setPendingBranch(null)}
-      />
+      {branchDelete.dialog}
     </div>
   )
 }
