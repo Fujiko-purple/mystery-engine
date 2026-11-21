@@ -188,6 +188,36 @@ export function fetchSavesApi(): SavesApi {
   }
 }
 
+/** 在资源管理器里打开某个案件目录（侧栏「在文件夹显示」用）。 */
+export async function revealCaseFolder(folder: string): Promise<boolean> {
+  try {
+    const response = await fetch(SAVES_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'reveal', path: folder }),
+    })
+    if (!response.ok) return false
+    const data = await response.json() as { ok?: unknown }
+    return data.ok === true
+  } catch {
+    return false
+  }
+}
+
+/** 删除某个案件目录（重命名/删除案件后清理旧目录）。 */
+export async function removeCaseFolder(folder: string): Promise<boolean> {
+  try {
+    const response = await fetch(SAVES_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete', path: folder }),
+    })
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
 /** 服务端是否提供 /api/saves（没有就回退浏览器存储）。 */
 export async function fileBackendAvailable(api: SavesApi = fetchSavesApi()): Promise<boolean> {
   const dirs = await api.listDirs()

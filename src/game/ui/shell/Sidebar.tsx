@@ -5,6 +5,8 @@ import { branchStatusDotClass, branchStatusLabel } from '../branch-display'
 import { branchRows } from '../case-meta'
 import { cx } from '../../../ui/cx'
 import { Icon } from '../../../ui/Icon'
+import { ConfirmDialog } from '../ConfirmDialog'
+import { caseFolderOf, revealCaseFolder } from '../../runtime/case-store-file'
 
 /** 侧栏：品牌 + 新案件 + 导航 + 案件/分支树 + 底部外观。 */
 export function Sidebar() {
@@ -19,8 +21,14 @@ export function Sidebar() {
   const toggleSidebar = useShellStore((s) => s.toggleSidebar)
   const openSettings = useShellStore((s) => s.openSettings)
   const setView = useShellStore((s) => s.setView)
+  const renameCase = useGameStore((s) => s.renameCase)
+  const deleteCase = useGameStore((s) => s.deleteCase)
   // 案件默认展开当前案；点文件夹可强制收起/展开（覆盖默认）。
   const [caseOverrides, setCaseOverrides] = useState<Record<string, boolean>>({})
+  // 案件行的「…」菜单 / 重命名 / 删除确认
+  const [caseMenu, setCaseMenu] = useState<string | null>(null)
+  const [renamingCase, setRenamingCase] = useState<{ caseInstanceId: string; value: string } | null>(null)
+  const [pendingDeleteCase, setPendingDeleteCase] = useState<{ caseInstanceId: string; caseName: string } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const tree = useMemo(() => {
@@ -97,17 +105,77 @@ export function Sidebar() {
         {tree.map((item) => {
           const open = caseOverrides[item.caseInstanceId] ?? item.caseInstanceId === currentCaseId
           return (
-            <div key={item.caseInstanceId}>
-              <button
-                type="button"
-                onClick={() => setCaseOverrides((current) => ({ ...current, [item.caseInstanceId]: !open }))}
-                className="group flex h-[30px] w-full items-center gap-1.5 rounded-md px-2 text-left text-[12.5px] text-[var(--text)] transition hover:bg-[var(--bg-hover)]"
-              >
-                <Icon name="chevron" size={12} strokeWidth={2} className={cx('shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')} />
-                <Icon name="folder" size={15} className="shrink-0 text-[#7aaaff] opacity-90" />
-                <span className="min-w-0 flex-1 truncate">{item.caseName}</span>
-                <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--text-3)]">{item.branches.length}</span>
-              </button>
+            <div key={item.caseInstanceId} className="relative">
+              {renamingCase?.caseInstanceId === item.caseInstanceId ? (
+                <div className="flex h-[30px] items-center gap-1.5 rounded-md px-2">
+                  <Icon name="folder" size={15} className="shrink-0 text-[#7aaaff] opacity-90" />
+                  <input
+                    autoFocus
+                    value={renamingCase.value}
+                    onChange={(event) => setRenamingCase({ ...renamingCase, value: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') { void renameCase(item.caseInstanceId, renamingCase.value); setRenamingCase(null) }
+                      if (event.key === 'Escape') setRenamingCase(null)
+                    }}
+                    onBlur={() => { void renameCase(item.caseInstanceId, renamingCase.value); setRenamingCase(null) }}
+                    className="min-w-0 flex-1 rounded border border-[var(--line-strong)] bg-[var(--bg-hover)] px-1.5 py-0.5 text-[12px] text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
+              ) : (
+                <div className="group flex h-[30px] items-center rounded-md transition hover:bg-[var(--bg-hover)]">
+                  <button
+                    type="button"
+                    onClick={() => setCaseOverrides((current) => ({ ...current, [item.caseInstanceId]: !open }))}
+                    className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 text-left text-[12.5px] text-[var(--text)]"
+                  >
+                    <Icon name="chevron" size={12} strokeWidth={2} className={cx('shrink-0 text-[var(--text-3)] transition-transform', open && 'rotate-90')} />
+                    <Icon name="folder" size={15} className="shrink-0 text-[#7aaaff] opacity-90" />
+                    <span className="min-w-0 flex-1 truncate">{item.caseName}</span>
+                    <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--text-3)]">{item.branches.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="案件操作"
+                    title="案件操作"
+                    onClick={(event) => { event.stopPropagation(); setCaseMenu(caseMenu === item.caseInstanceId ? null : item.caseInstanceId) }}
+                    className="mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-3)] opacity-0 transition hover:bg-[var(--bg-active)] hover:text-[var(--text)] group-hover:opacity-100"
+                  >
+                    <span className="text-[12px] leading-none">···</span>
+                  </button>
+                </div>
+              )}
+              {caseMenu === item.caseInstanceId && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setCaseMenu(null)} />
+                  <div className="absolute right-1 top-[28px] z-50 w-[168px] overflow-hidden rounded-lg border border-[var(--line-strong)] bg-[var(--bg-elevated,var(--bg-hover))] py-1 shadow-2xl backdrop-blur">
+                    <button
+                      type="button"
+                      onClick={() => { setCaseMenu(null); setRenamingCase({ caseInstanceId: item.caseInstanceId, value: item.caseName }) }}
+                      className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-[var(--text-2)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                    >
+                      <Icon name="pencil" size={12} />重命名
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCaseMenu(null)
+                        void revealCaseFolder(caseFolderOf({ caseName: item.caseName, caseInstanceId: item.caseInstanceId }))
+                      }}
+                      className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-[var(--text-2)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                    >
+                      <Icon name="folder" size={12} />在文件夹显示
+                    </button>
+                    <div className="my-1 h-px bg-[var(--line)]" />
+                    <button
+                      type="button"
+                      onClick={() => { setCaseMenu(null); setPendingDeleteCase({ caseInstanceId: item.caseInstanceId, caseName: item.caseName }) }}
+                      className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-red-300 transition hover:bg-red-500/10"
+                    >
+                      <Icon name="trash" size={12} />删除案件
+                    </button>
+                  </div>
+                </>
+              )}
               {open && (
                 <div className="pb-1 pl-3.5">
                   {item.branches.map((branch) => {
@@ -148,6 +216,20 @@ export function Sidebar() {
         </button>
         <span className="ml-1 min-w-0 flex-1 truncate text-[10.5px] text-[var(--text-3)]">本地档案 · {Math.max(1, Math.round(session.store.getStorageBytes() / 1024))} KB</span>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteCase)}
+        title="删除案件？"
+        message={pendingDeleteCase
+          ? '「' + pendingDeleteCase.caseName + '」的所有分支、快照与存档目录都会被删除。此操作不可撤销。'
+          : ''}
+        confirmLabel="删除案件"
+        onConfirm={() => {
+          if (pendingDeleteCase) void deleteCase(pendingDeleteCase.caseInstanceId)
+          setPendingDeleteCase(null)
+        }}
+        onCancel={() => setPendingDeleteCase(null)}
+      />
     </div>
   )
 }

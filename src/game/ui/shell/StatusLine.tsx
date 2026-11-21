@@ -32,7 +32,8 @@ export function StatusLine({ onArchive }: { onArchive: () => void }) {
   const dock = useShellStore((s) => s.dock)
   const setDock = useShellStore((s) => s.setDock)
 
-  const caseName = view?.caseName || session.selectedCaseName || ''
+  // 顶栏优先用可重命名的案件名（蓝图里的原名不可变，仅作为兜底）
+  const caseName = session.selectedCaseName || view?.caseName || ''
   const busyHere = busy && (!busyBranchId || busyBranchId === session.branchId)
 
   return (

@@ -1253,6 +1253,16 @@ export class CaseStore {
   }
 
   /** 重命名分支；保留唯一性，并同步更新后代分支标题前缀（分支 ID 不变）。 */
+  /** 改案件显示名（只改案件标题与目录名，蓝图里的原始案名保持不可变）。 */
+  renameCase(handle: CaseHandle, caseName: string): CaseInstance {
+    const record = this.resolve(handle)
+    const name = String(caseName ?? '').trim()
+    if (!name) throw new StoreError('invalid_payload', '案件名不能为空')
+    record.instance.caseName = name
+    this.persist()
+    return record.instance
+  }
+
   renameBranch(handle: CaseHandle, branchId: string, title: string): CaseInstance {
     const record = this.resolve(handle)
     const instance = record.instance

@@ -2,6 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, existsSync, rmSync, statSync, renameSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
@@ -437,7 +438,20 @@ async function handleSaves(req: import('node:http').IncomingMessage, res: import
     if (action === 'delete') {
       if (!rel) return json(res, 400, { error: '路径非法' })
       try {
-        rmSync(join(SAVES_CASES_DIR, rel), { force: true })
+        // 分支文件用 force，案件目录要 recursive，否则删不掉目录
+        rmSync(join(SAVES_CASES_DIR, rel), { force: true, recursive: true })
+        return json(res, 200, { ok: true })
+      } catch {
+        return json(res, 200, { ok: false })
+      }
+    }
+    if (action === 'reveal') {
+      if (!rel) return json(res, 400, { error: '路径非法' })
+      const target = join(SAVES_CASES_DIR, rel)
+      if (!existsSync(target)) return json(res, 200, { ok: false, error: '目录不存在' })
+      try {
+        // 只在本机打开资源管理器，不执行用户给的命令
+        spawn('explorer.exe', [target], { detached: true, stdio: 'ignore' }).unref()
         return json(res, 200, { ok: true })
       } catch {
         return json(res, 200, { ok: false })

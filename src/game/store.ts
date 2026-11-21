@@ -46,6 +46,7 @@ import { extractStringField } from './runtime/stream-extract'
 import { createAiOperation, type AiOperation } from './runtime/ai-operation'
 import { FormatRepairNeededError, type FailureOption, type FormatIssue } from './engine/format-repair'
 import { contractOf } from './engine/format-contracts'
+import { caseFolderOf, removeCaseFolder } from './runtime/case-store-file'
 
 export interface ProcessEntry {
   id: string
@@ -179,6 +180,10 @@ interface StoreState {
   /** 从开场前开新分支，重新生成开场；原分支完整保留。 */
   regenerateOpening(): Promise<void>
   act(text: string, meta?: ProcessTagMeta): Promise<void>
+  /** 改案件显示名：只改案件标题（蓝图里的原名不可变），存档目录跟着改名。 */
+  renameCase(caseInstanceId: string, name: string): Promise<void>
+  /** 删除整个案件：所有分支、存档目录一起删。 */
+  deleteCase(caseInstanceId: string): Promise<void>
   /** 从上一回合前的检查点分叉，并用同一玩家输入重新生成；旧分支保留。 */
   regenerateLastTurn(): Promise<void>
   /** 从指定行动回合前的检查点分叉，并用该回合玩家输入重新生成；旧分支保留。 */
@@ -956,6 +961,45 @@ export const useGameStore = create<StoreState>((set, get) => {
         retry: () => get().act(trimmed, meta),
         regenerate: () => get().regenerateLastTurn(),
       }), { pendingTurn: pending })
+    },
+
+    /**
+     * 改案件名：只改案件标题（蓝图里的原名不可变）。
+     * 存档目录名跟着案件名走，所以重命名后会把旧目录删掉，避免留下两个文件夹。
+     */
+    async renameCase(caseInstanceId: string, name: string) {
+      const session = get().session
+      const before = session.store.getCase(caseInstanceId)
+      if (!before) { set({ error: '案件不存在' }); return }
+      const oldFolder = caseFolderOf({ caseName: before.caseName, caseInstanceId })
+      try {
+        session.store.renameCase(caseInstanceId, name)
+        const next = session.store.getCase(caseInstanceId)
+        const newFolder = next ? caseFolderOf({ caseName: next.caseName, caseInstanceId }) : oldFolder
+        if (session.caseInstanceId === caseInstanceId) {
+          session.selectedCaseName = next?.caseName ?? name
+          set({ ...snapshot(session) })
+        }
+        get().bumpCases()
+        if (oldFolder !== newFolder) void removeCaseFolder(oldFolder)
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
+    },
+
+    async deleteCase(caseInstanceId: string) {
+      const session = get().session
+      const target = session.store.getCase(caseInstanceId)
+      if (!target) { set({ error: '案件不存在' }); return }
+      const folder = caseFolderOf({ caseName: target.caseName, caseInstanceId })
+      try {
+        session.store.deleteCase(caseInstanceId)
+        void removeCaseFolder(folder)
+        get().bumpCases()
+        if (session.caseInstanceId === caseInstanceId) get().init()
+      } catch (error) {
+        set({ error: error instanceof Error ? error.message : String(error) })
+      }
     },
 
     async regenerateLastTurn() {
