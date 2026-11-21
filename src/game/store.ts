@@ -140,6 +140,8 @@ interface StoreState {
   lobbyBusy: boolean
   /** 大厅阶段任务的开始时间，用于计时。 */
   lobbyBusyStartedAt: number | null
+  /** 大厅阶段任务当前所在的阶段 id（例如 scene_generate），用于按钮上的转圈归属。 */
+  lobbyStage: string | null
   /** 正在生成的分支：和 session.branchId 不同就说明「别的分支在生成」，进度 UI 不该显示成本分支。 */
   busyBranchId: string | null
   /** 正在生成的分支展示名，跨分支提示用。 */
@@ -382,6 +384,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       busyBranchIds: [...new Set(activeTasks.map((task) => task.branchId).filter((id): id is string => !!id))],
       lobbyBusy: lobbyTask !== null,
       lobbyBusyStartedAt: lobbyTask?.startedAt ?? null,
+      lobbyStage: lobbyTask ? get().lobbyStage : null,
     })
   }
 
@@ -448,7 +451,9 @@ export const useGameStore = create<StoreState>((set, get) => {
       busyBranchIds: target.branchId
         ? [...new Set([...state.busyBranchIds, target.branchId])]
         : state.busyBranchIds,
-      ...(target.branchId === null ? { lobbyBusy: true, lobbyBusyStartedAt: startedAt } : {}),
+      ...(target.branchId === null
+        ? { lobbyBusy: true, lobbyBusyStartedAt: startedAt, lobbyStage: operation?.stage ?? null }
+        : {}),
     }))
     const session = target
     if (options?.pendingTurn) {
@@ -508,7 +513,9 @@ export const useGameStore = create<StoreState>((set, get) => {
           ...(body !== null ? { streamText: body } : {}),
         }
       }),
-      onStage: (stage) => guardedSet((state) => {
+      onStage: (stage) => {
+        if (task.branchId === null) set({ lobbyStage: stage })
+        return guardedSet((state) => {
         // state_sync 是行动后的补丁调用，不应把刚流出来的正文清掉；
         // 其余阶段切换时清空上一阶段的流式文本，避免过程面板把上一阶段的
         // 工具参数/正文错挂到当前阶段。
@@ -530,7 +537,8 @@ export const useGameStore = create<StoreState>((set, get) => {
             ...(operation?.mode ? { tagMode: operation.mode } : {}),
           }],
         }
-      }),
+        })
+      },
       onStageResult: (stage, result) => guardedSet((state) => {
         const entries = [...state.process]
         for (let i = entries.length - 1; i >= 0; i--) {
@@ -738,6 +746,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     } finally {
       const index = activeTasks.indexOf(task)
       if (index >= 0) activeTasks.splice(index, 1)
+      if (task.branchId === null) set({ lobbyStage: null })
       syncViewBusy()
     }
   }
@@ -826,6 +835,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     busyBranchIds: [],
     lobbyBusy: false,
     lobbyBusyStartedAt: null,
+    lobbyStage: null,
     busyBranchId: null,
     busyBranchTitle: null,
     error: null,
@@ -874,6 +884,10 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     loadCase(caseInstanceId, branchId) {
+      if (get().lobbyBusy) {
+        set({ notice: '正在生成卷宗：点「中断」或等它结束，再切换案件' })
+        return
+      }
       const current = get().session
       try {
         if (branchId) current.store.switchBranch(caseInstanceId, branchId)

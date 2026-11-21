@@ -41,6 +41,7 @@ export function NewCaseView() {
   const lobbyBusy = useGameStore((s) => s.lobbyBusy)
   const lobbyBusyStartedAt = useGameStore((s) => s.lobbyBusyStartedAt)
   const cancelCurrentRequest = useGameStore((s) => s.cancelCurrentRequest)
+  const lobbyStage = useGameStore((s) => s.lobbyStage)
   const openProcess = useShellStore((s) => s.openProcess)
   const process = useGameStore((s) => s.process)
   const session = useGameStore((s) => s.session)
@@ -54,6 +55,9 @@ export function NewCaseView() {
   const trimmed = premise.trim()
   // 有内容就能开庭（太短也能用，只是模型会自己补；确认卡里会说明）
   const canCustom = trimmed.length > 0 && !lobbyBusy
+  // 转圈画在「发起这次生成」的按钮上：抽卷宗 = 左按钮，自定义场景 = 右按钮
+  const sceneRunning = lobbyBusy && (lobbyStage === 'scene_generate' || (lobbyStage === null && pendingMode === 'scene'))
+  const customRunning = lobbyBusy && !sceneRunning
   /** 写了场景 = 走自定义路线：场景候选会被跳过。 */
   const customIntent = trimmed.length > 0
 
@@ -151,18 +155,18 @@ export function NewCaseView() {
               onClick={() => setBriefing('scene')}
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-white transition hover:brightness-110 disabled:opacity-70"
             >
-              {lobbyBusy && pendingMode === 'scene'
+              {sceneRunning
                 ? <><SpinRing size={13} thickness={2} color="rgba(255,255,255,0.9)" />正在生成…</>
                 : <><Icon name="sparkles" size={14} />随机抽三份</>}
             </button>
             <button
               type="button"
-              disabled={!canCustom && !(lobbyBusy && pendingMode === 'custom')}
+              disabled={!canCustom && !customRunning}
               onClick={() => setBriefing('custom')}
               title={canCustom ? '用这段场景直接进入真相阶段' : '先写一段场景（或点上面的示例）'}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--line-strong)] px-3.5 text-[12.5px] text-[var(--text-2)] transition hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {lobbyBusy && pendingMode === 'custom'
+              {customRunning
                 ? <><SpinRing size={13} thickness={2} color="rgb(196 181 253)" />正在生成…</>
                 : <><Icon name="play" size={13} />用这段场景开庭</>}
             </button>
