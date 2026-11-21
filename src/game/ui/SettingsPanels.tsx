@@ -1608,7 +1608,7 @@ export function SettingsFinishedArchive() {
         message={pendingBranch
           ? (pendingBranch.last
             ? '「' + pendingBranch.title + '」是该案最后一个分支，删除它会连同整个案件文件、正文与记录一起删除，不可撤销。'
-            : '「' + pendingBranch.title + '」及其子分支会从案件里移除；案件与其他分支保留，不可撤销。')
+            : '「' + pendingBranch.title + '」会从案件里移除，对应文件也会删掉；它的子分支不受影响，会变成独立分支。不可撤销。')
           : ''}
         confirmLabel={pendingBranch?.last ? '删除整个案件' : '删除分支'}
         tone="danger"
@@ -1622,7 +1622,7 @@ export function SettingsFinishedArchive() {
               if (current.caseInstanceId === pendingBranch.caseId) initGame()
               setOpenId((value) => (value === pendingBranch.caseId ? null : value))
             } else {
-              current.store.deleteBranch(pendingBranch.caseId, pendingBranch.branchId, { cascade: true })
+              current.store.deleteBranch(pendingBranch.caseId, pendingBranch.branchId)
               bumpCases()
               if (current.caseInstanceId === pendingBranch.caseId) loadCase(pendingBranch.caseId)
             }

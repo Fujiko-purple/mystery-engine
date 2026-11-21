@@ -1188,58 +1188,37 @@ export class CaseStore {
   }
 
   /**
-   * 删除分支。
+   * 删除**一条**分支。
    *
-   * - 默认（cascade=false）只允许删没有子分支的叶子；
-   * - cascade=true 时连同整棵子树一起删，这样任何分支都能删，不必先层层清子节点；
-   * - 至少保留一个分支；删到当前分支时回退到最近的祖先或任意剩余分支。
+   * 分支之间是独立的：每条分支都有自己的存档文件，「从某处再分一条」只是当时的出处，
+   * 不是依赖关系。所以删掉父分支不会连带删掉子分支——子分支只是不再挂在谁下面
+   * （parentBranchId 置空），内容、快照、运行记录全都不动。
+   *
+   * 至少保留一个分支（删最后一个 = 删案件，走 deleteCase）；
+   * 删的正好是当前分支时，回退到任意剩余分支。
    */
-  deleteBranch(handle: CaseHandle, branchId: string, options: { cascade?: boolean } = {}): CaseInstance {
+  deleteBranch(handle: CaseHandle, branchId: string): CaseInstance {
     const record = this.resolve(handle)
     const instance = record.instance
-    const branch = this.branchOf(record, branchId)
     const all = Object.values(instance.branches)
     if (all.length <= 1) {
       throw new StoreError('invalid_payload', '最后一个分支不能删除')
     }
-    // 收集整棵子树（自己 + 所有后代），循环直到不再新增。
-    const doomed = new Set<string>([branchId])
-    let grew = true
-    while (grew) {
-      grew = false
-      for (const item of all) {
-        if (item.parentBranchId && doomed.has(item.parentBranchId) && !doomed.has(item.branchId)) {
-          doomed.add(item.branchId)
-          grew = true
-        }
-      }
+    const branch = this.branchOf(record, branchId)
+    // 子分支脱离父分支，成为独立分支；不跟着一起删。
+    for (const child of all) {
+      if (child.parentBranchId === branchId) child.parentBranchId = null
     }
-    if (doomed.size > 1 && options.cascade !== true) {
-      throw new StoreError('invalid_payload', '该分支还有 ' + (doomed.size - 1) + ' 个子分支；确认后可连同子树一起删除')
-    }
-    if (all.length - doomed.size < 1) {
-      throw new StoreError('invalid_payload', '至少保留一个分支')
-    }
-    if (doomed.has(instance.activeBranchId)) {
-      let fallback = branch.parentBranchId && !doomed.has(branch.parentBranchId)
-        ? instance.branches[branch.parentBranchId]
-        : null
-      if (!fallback) {
-        let cursor = branch.parentBranchId ? instance.branches[branch.parentBranchId] : null
-        while (cursor && doomed.has(cursor.branchId)) {
-          cursor = cursor.parentBranchId ? instance.branches[cursor.parentBranchId] : null
-        }
-        fallback = cursor ?? null
-      }
-      if (!fallback) fallback = all.find((item) => !doomed.has(item.branchId)) ?? null
+    if (instance.activeBranchId === branchId) {
+      // 删的是当前分支：优先回到父分支，父分支已不存在时取任意剩余分支
+      const preferred = branch.parentBranchId ? instance.branches[branch.parentBranchId] ?? null : null
+      const fallback = preferred ?? all.find((item) => item.branchId !== branchId) ?? null
       if (!fallback) throw new StoreError('invalid_payload', '没有可回退的分支')
       instance.activeBranchId = fallback.branchId
     }
-    for (const id of doomed) {
-      delete instance.branches[id]
-      delete record.branchSeqs[id]
-      delete record.titles[id]
-    }
+    delete instance.branches[branchId]
+    delete record.branchSeqs[branchId]
+    delete record.titles[branchId]
     this.compactRecord(record)
     this.persist()
     return instance
@@ -1252,7 +1231,7 @@ export class CaseStore {
     this.persist()
   }
 
-  /** 重命名分支；保留唯一性，并同步更新后代分支标题前缀（分支 ID 不变）。 */
+  /** 重命名分支；只改这一条（分支独立，不再连带改子分支标题）。 */
   /** 改案件显示名（只改案件标题与目录名，蓝图里的原始案名保持不可变）。 */
   renameCase(handle: CaseHandle, caseName: string): CaseInstance {
     const record = this.resolve(handle)
@@ -1281,16 +1260,8 @@ export class CaseStore {
       next = desired + ' ' + ordinal
       ordinal++
     }
-    for (const branch of Object.values(instance.branches)) {
-      if (branch.branchId === branchId) {
-        record.titles[branchId] = next
-        continue
-      }
-      const raw = record.titles[branch.branchId] ?? ''
-      if (raw.startsWith(oldTitle + ' · ')) {
-        record.titles[branch.branchId] = next + raw.slice(oldTitle.length)
-      }
-    }
+    record.titles[branchId] = next
+    void oldTitle
     this.persist()
     return instance
   }

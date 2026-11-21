@@ -570,15 +570,11 @@ function storeSection(): void {
   const deletedActive = store.deleteBranch(instance, grand.branchId)
   check('删除当前叶子分支后回退父分支', !deletedActive.branches[grand.branchId] && deletedActive.activeBranchId === child.branchId)
   check('删除分支后清理未引用日志', store.getJournal(instance.caseInstanceId).length < journalBeforeDelete)
-  let deleteParent: unknown
-  try {
-    store.deleteBranch(instance, root.branchId)
-  } catch (error) {
-    deleteParent = error
-  }
-  check('有子分支的父分支不能删除', errorCode(deleteParent) === 'store:invalid_payload')
+  // 重命名只影响自己（分支独立，不再连带改子分支标题）
+  const childTitleBeforeRename = store.listBranches(instance).find((item) => item.branchId === child.branchId)?.title
   store.renameBranch(instance, root.branchId, '新根分支')
-  check('父分支重命名同步后代标题', store.listBranches(instance).find((item) => item.branchId === child.branchId)?.title?.startsWith('新根分支 · ') === true)
+  check('重命名只影响自己，子分支标题不动', store.listBranches(instance).find((item) => item.branchId === child.branchId)?.title === childTitleBeforeRename)
+  store.renameBranch(instance, root.branchId, '根分支')
 
   const branchExport = JSON.parse(store.exportBranchJson(instance, child.branchId)) as { case: { activeBranchId: string; branches: Array<{ branchId: string; parentBranchId: string | null; forkFromTurnId: string | null }> } }
   check('分支导出只含目标分支', branchExport.case.branches.length === 1 && branchExport.case.branches[0].branchId === child.branchId)
@@ -644,36 +640,34 @@ function storeSection(): void {
   }
   check('导入:schema 不符被拒', errorCode(badSchema) === 'store:invalid_payload')
 
-  section('5b. 级联删除分支')
+  section('5b. 删除分支不级联（分支互相独立）')
 
   {
-    const cascadeStorage = new FakeStorage()
-    const cascadeStore = new CaseStore({ storage: cascadeStorage })
-    const cascadeCase = cascadeStore.createCaseInstance(blueprint, { manifest: makeManifest('run-cascade'), runId: 'run-cascade' })
-    const cascadeRoot = cascadeCase.branches[cascadeCase.activeBranchId]
-    cascadeStore.appendCheckpoint(cascadeCase, cascadeRoot.branchId, checkpointFor('cascade-opening', 'opening', 0, freshState()), transcriptEntry('cascade-opening', 'opening', '', '开场'))
-    const b1 = cascadeStore.forkBranch(cascadeCase, 'cascade-opening', 'run-c1', '第一层分支')
-    cascadeStore.appendCheckpoint(cascadeCase, b1.branchId, checkpointFor('c1-turn', 'action', 1, freshState(), 'cascade-opening', '继续'), transcriptEntry('c1-turn', 'action', '继续查', '第一层正文'))
-    const b2 = cascadeStore.forkBranch(cascadeCase, 'c1-turn', 'run-c2', '第二层分支')
+    const detachStorage = new FakeStorage()
+    const detachStore = new CaseStore({ storage: detachStorage })
+    const detachCase = detachStore.createCaseInstance(blueprint, { manifest: makeManifest('run-detach'), runId: 'run-detach' })
+    const detachRoot = detachCase.branches[detachCase.activeBranchId]
+    detachStore.appendCheckpoint(detachCase, detachRoot.branchId, checkpointFor('detach-opening', 'opening', 0, freshState()), transcriptEntry('detach-opening', 'opening', '', '开场'))
+    const b1 = detachStore.forkBranch(detachCase, 'detach-opening', 'run-d1', '第一层分支')
+    detachStore.appendCheckpoint(detachCase, b1.branchId, checkpointFor('d1-turn', 'action', 1, freshState(), 'detach-opening', '继续'), transcriptEntry('d1-turn', 'action', '继续查', '第一层正文'))
+    const b2 = detachStore.forkBranch(detachCase, 'd1-turn', 'run-d2', '第二层分支')
+    check('删除前：子分支挂在父分支下', b2.parentBranchId === b1.branchId)
 
-    let noCascade: unknown
-    try {
-      cascadeStore.deleteBranch(cascadeCase, b1.branchId)
-    } catch (error) {
-      noCascade = error
-    }
-    check('默认删除仍拒绝带子分支的节点', errorCode(noCascade) === 'store:invalid_payload')
+    detachStore.switchBranch(detachCase, b1.branchId)
+    const beforeCount = Object.keys(detachStore.getCase(detachCase.caseInstanceId)!.branches).length
+    const afterDelete = detachStore.deleteBranch(detachCase, b1.branchId)
+    check('只删除这一条分支', !afterDelete.branches[b1.branchId])
+    check('子分支不受影响，仍然存在', Boolean(afterDelete.branches[b2.branchId]))
+    check('子分支变成独立分支（不再挂父分支）', afterDelete.branches[b2.branchId].parentBranchId === null)
+    check('子分支的快照与正文没被动', afterDelete.branches[b2.branchId].checkpoints.length === 2)
+    check('分支总数只少 1 条', Object.keys(afterDelete.branches).length === beforeCount - 1)
+    check('当前分支被删时回退到任意剩余分支', afterDelete.activeBranchId !== b1.branchId)
 
-    cascadeStore.switchBranch(cascadeCase, b1.branchId)
-    const beforeBranches = Object.keys(cascadeStore.getCase(cascadeCase.caseInstanceId)!.branches).length
-    const cascaded = cascadeStore.deleteBranch(cascadeCase, b1.branchId, { cascade: true })
-    check('级联删除:子树一起移除', !cascaded.branches[b1.branchId] && !cascaded.branches[b2.branchId])
-    check('级联删除:保留未牵连的分支', Object.keys(cascaded.branches).length === beforeBranches - 2 && Boolean(cascaded.branches[cascadeRoot.branchId]))
-    check('级联删除:当前分支被删时回退祖先', cascaded.activeBranchId === cascadeRoot.branchId)
-
+    // 只剩最后一条时仍然拒绝（删最后一个 = 删案件，走 deleteCase）
+    detachStore.deleteBranch(detachCase, detachRoot.branchId)
     let lastOne: unknown
     try {
-      cascadeStore.deleteBranch(cascadeCase, cascadeRoot.branchId, { cascade: true })
+      detachStore.deleteBranch(detachCase, b2.branchId)
     } catch (error) {
       lastOne = error
     }

@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useGameStore } from '../../store'
 import { useShellStore } from '../shell-store'
 import { branchStatusDotClass, branchStatusLabel } from '../branch-display'
-import { branchRows, branchSubtreeIds } from '../case-meta'
+import { branchRows } from '../case-meta'
 import { downloadText } from '../download'
 import { cx } from '../../../ui/cx'
 import { Icon } from '../../../ui/Icon'
@@ -32,7 +32,7 @@ export function Sidebar() {
   const [pendingDeleteCase, setPendingDeleteCase] = useState<{ caseInstanceId: string; caseName: string } | null>(null)
   const [branchMenu, setBranchMenu] = useState<string | null>(null)
   const [renamingBranch, setRenamingBranch] = useState<{ caseInstanceId: string; branchId: string; value: string } | null>(null)
-  const [pendingDeleteBranch, setPendingDeleteBranch] = useState<{ caseInstanceId: string; caseName: string; branchId: string; title: string; subtreeSize: number; deletesCase: boolean } | null>(null)
+  const [pendingDeleteBranch, setPendingDeleteBranch] = useState<{ caseInstanceId: string; caseName: string; branchId: string; title: string; childCount: number; deletesCase: boolean } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const tree = useMemo(() => {
@@ -263,18 +263,15 @@ export function Sidebar() {
                                 type="button"
                                 onClick={() => {
                                   setBranchMenu(null)
-                                  {
-                                    const subtreeSize = branchSubtreeIds(item.branches, branch.branchId).length
-                                    setPendingDeleteBranch({
-                                      caseInstanceId: item.caseInstanceId,
-                                      caseName: item.caseName,
-                                      branchId: branch.branchId,
-                                      title: branch.title || item.caseName,
-                                      subtreeSize,
-                                      // 删到最后一个分支 = 删掉整个案件（含存档目录）
-                                      deletesCase: subtreeSize === item.branches.length,
-                                    })
-                                  }
+                                  setPendingDeleteBranch({
+                                    caseInstanceId: item.caseInstanceId,
+                                    caseName: item.caseName,
+                                    branchId: branch.branchId,
+                                    title: branch.title || item.caseName,
+                                    childCount: item.branches.filter((row) => row.parentBranchId === branch.branchId).length,
+                                    // 只剩这一条分支时，删除 = 删掉整个案件（含存档目录）
+                                    deletesCase: item.branches.length === 1,
+                                  })
                                 }}
                                 className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-red-300 transition hover:bg-red-500/10"
                               >
@@ -309,9 +306,9 @@ export function Sidebar() {
         message={pendingDeleteBranch
           ? pendingDeleteBranch.deletesCase
             ? '「' + pendingDeleteBranch.title + '」是该案最后一个分支：删除会连同整个案件「' + pendingDeleteBranch.caseName + '」及其存档目录一起删除。此操作不可撤销。'
-            : '「' + pendingDeleteBranch.title + '」'
-              + (pendingDeleteBranch.subtreeSize > 1 ? '及其 ' + (pendingDeleteBranch.subtreeSize - 1) + ' 个子分支' : '')
-              + '会从档案里移除，对应文件也会删掉；案件和其它分支保留。此操作不可撤销。'
+            : '「' + pendingDeleteBranch.title + '」会从档案里移除，对应文件也会删掉。'
+              + (pendingDeleteBranch.childCount > 0 ? '它的 ' + pendingDeleteBranch.childCount + ' 个子分支不受影响，会变成独立分支。' : '')
+              + '此操作不可撤销。'
           : ''}
         confirmLabel="删除分支"
         onConfirm={() => {
@@ -324,7 +321,7 @@ export function Sidebar() {
               return
             }
             const deletingCurrent = target.branchId === session.branchId
-            session.store.deleteBranch(target.caseInstanceId, target.branchId, { cascade: true })
+            session.store.deleteBranch(target.caseInstanceId, target.branchId)
             bumpCases()
             if (deletingCurrent) loadCase(target.caseInstanceId)
           } catch (error) {

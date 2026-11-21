@@ -40,25 +40,6 @@ export function branchRows(store: CaseStore, caseId: string): BranchRow[] {
   })
 }
 
-/** 自己 + 所有后代；删除分支时整棵子树一起删，避免必须先层层清子节点。 */
-export function branchSubtreeIds(
-  rows: ReadonlyArray<Pick<BranchRow, 'branchId' | 'parentBranchId'>>,
-  branchId: string,
-): string[] {
-  const set = new Set<string>([branchId])
-  let grew = true
-  while (grew) {
-    grew = false
-    for (const item of rows) {
-      if (item.parentBranchId && set.has(item.parentBranchId) && !set.has(item.branchId)) {
-        set.add(item.branchId)
-        grew = true
-      }
-    }
-  }
-  return [...set]
-}
-
 /** 案件类型的统一中文标签；UI 不再直接显示 murder / mystery / daily。 */
 export function caseTypeLabel(type: string): string {
   if (type === 'murder') return '命案'

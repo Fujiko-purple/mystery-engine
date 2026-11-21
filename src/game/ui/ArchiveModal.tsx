@@ -9,7 +9,7 @@ import { stepLabel } from './step-display'
 import { loadHistoryLimit, saveHistoryLimit } from '../runtime/history-settings'
 import { downloadText } from './download'
 import { CaseSummary } from './CaseSummary'
-import { branchRows, branchSubtreeIds } from './case-meta'
+import { branchRows } from './case-meta'
 
 
 export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: boolean; onClose: () => void; onTimeline?: () => void; onReview?: (caseId: string, branchId: string) => void }) {
@@ -26,7 +26,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
   const [historyLimit, setHistoryLimit] = useState(() => loadHistoryLimit())
   const [historyDraft, setHistoryDraft] = useState(() => { const value = loadHistoryLimit(); return value === 0 ? '' : String(value) })
   const [expandedCase, setExpandedCase] = useState<string | null>(null)
-  const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branchId: string; title: string; subtreeSize: number; deletesCase: boolean } | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branchId: string; title: string; childCount: number; deletesCase: boolean } | null>(null)
   const [renaming, setRenaming] = useState<{ caseId: string; branchId: string; value: string } | null>(null)
   const [storageNote, setStorageNote] = useState('')
   if (!open) return null
@@ -109,10 +109,10 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                         : undefined
                       const branchLabel = branchDisplayLabel(branch.title, parentTitle, item.caseName)
                       const active = branch.branchId === instance?.activeBranchId
-                      const doomedIds = branchSubtreeIds(rows, branch.branchId)
-                      const hasChildren = doomedIds.length > 1
-                      // 删到最后一个分支时等于删掉整个案件（含存档目录），不再禁用按钮
-                      const deletesCase = doomedIds.length === rows.length
+                      const childCount = rows.filter((item) => item.parentBranchId === branch.branchId).length
+                      const hasChildren = childCount > 0
+                      // 只剩这一条分支时，删除等于删掉整个案件（含存档目录）
+                      const deletesCase = rows.length === 1
                       const isRenaming = renaming?.caseId === item.caseInstanceId && renaming.branchId === branch.branchId
                       return (
                         <div key={branch.branchId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/70 bg-slate-900/30 px-2.5 py-1.5">
@@ -156,9 +156,9 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                                   type="button"
                                   title={deletesCase
                                     ? '这是该案最后一个分支：删除会连同整个案件与存档目录一起删除'
-                                    : hasChildren ? '删除该分支及其 ' + (doomedIds.length - 1) + ' 个子分支'
-                                      : active ? '删除当前分支并回到父分支' : '删除该分支'}
-                                  onClick={() => setPendingDelete({ caseId: item.caseInstanceId, caseName: item.caseName, branchId: branch.branchId, title: branch.title || item.caseName, subtreeSize: doomedIds.length, deletesCase })}
+                                    : hasChildren ? '只删除这一条分支；它的 ' + childCount + ' 个子分支会变成独立分支，不受影响'
+                                      : '删除这一条分支'}
+                                  onClick={() => setPendingDelete({ caseId: item.caseInstanceId, caseName: item.caseName, branchId: branch.branchId, title: branch.title || item.caseName, childCount, deletesCase })}
                                   className="rounded-md border border-red-500/30 px-2 py-1 text-[10px] text-red-300 hover:bg-red-500/10"
                                 >删除</button>
                               </>
@@ -180,7 +180,9 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
         message={pendingDelete
           ? pendingDelete.deletesCase
             ? '「' + pendingDelete.title + '」是该案最后一个分支：删除会连同整个案件「' + pendingDelete.caseName + '」及其存档目录一起删除。此操作不可撤销。'
-            : '「' + pendingDelete.title + '」' + (pendingDelete.subtreeSize > 1 ? '及其 ' + (pendingDelete.subtreeSize - 1) + ' 个子分支' : '') + '会从档案中移除；案件和其他分支保留。此操作不可撤销。'
+            : '「' + pendingDelete.title + '」会从档案中移除，对应文件也会删掉。'
+              + (pendingDelete.childCount > 0 ? '它的 ' + pendingDelete.childCount + ' 个子分支不受影响，会变成独立分支。' : '')
+              + '此操作不可撤销。'
           : ''}
         confirmLabel={pendingDelete?.deletesCase ? '删除案件' : '删除分支'}
         onConfirm={() => {
@@ -192,10 +194,8 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
               setPendingDelete(null)
               return
             }
-            const caseRows = branchRows(session.store, pendingDelete.caseId)
-            const deletingActive = branchSubtreeIds(caseRows, pendingDelete.branchId).includes(session.branchId ?? '')
-              || pendingDelete.branchId === session.branchId
-            session.store.deleteBranch(pendingDelete.caseId, pendingDelete.branchId, { cascade: true })
+            const deletingActive = pendingDelete.branchId === session.branchId
+            session.store.deleteBranch(pendingDelete.caseId, pendingDelete.branchId)
             bumpCases()
             if (deletingActive) loadCase(pendingDelete.caseId)
             setRefresh((n) => n + 1)
