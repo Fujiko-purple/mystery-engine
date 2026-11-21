@@ -23,6 +23,22 @@ npm run dev
 
 真实模型生成一局通常需要数分钟；界面会显示当前阶段，不会设置任意输出上限。
 
+## 桌面客户端（双击即开，无命令行窗口）
+
+~~~bash
+npm run app:dev    # 构建前端 + 用 Electron 开窗口（开发用，数据仍在仓库目录）
+npm run app:pack   # 只产出未安装的 release/win-unpacked，便于快速验证
+npm run app:dist   # 产出安装包 + 免安装版到 release/
+~~~
+
+- 安装包：`release/MysteryEngine-Setup-<版本>.exe`（按用户安装、可改目录、不弹 UAC）；免安装版：`release/MysteryEngine-Portable-<版本>.exe`。
+- 客户端自己起一个只监听 `127.0.0.1` 的本地服务再加载页面，所以前端所有 `/api/*` 相对路径一行都不用改。
+- 数据位置：安装版在 `%APPDATA%\mystery-engine\`（`saves/`、`content/`、`logs/`，Chromium 状态在 `app/`）；portable 版在 exe 同目录 `data\`；`npm run app:dev` 仍用仓库目录，继续用现有存档。
+- 首次启动只复制「缺失」的内容（提示词/约束包），**不覆盖**用户改过的文件；覆盖升级同理。
+- 想把仓库里的旧存档搬进客户端：首次启动前设 `MYSTERY_ENGINE_IMPORT_DIR=<仓库路径>`，只导入一次（写 `.imported-from-dev.json` 标记）。
+- 排障：窗口里 `F12` 开 DevTools、`F5` 刷新；启动日志会打印实际数据目录与本地服务端口。
+- 打包细节、易错点与验收清单见 [docs/桌面客户端打包方案.md](docs/桌面客户端打包方案.md)。
+
 ## 存档放在哪
 
 案件与运行记录是**项目目录里的明文文件**，不再是浏览器的黑盒数据库：

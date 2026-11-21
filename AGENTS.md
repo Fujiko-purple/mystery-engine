@@ -20,6 +20,8 @@ npm run typecheck
 npm run typecheck:all
 npm test             # 测试链（domain/reducer/prompt-builder/prompt/stream/journal/checkpoint/blueprint/controller/集成）
 npm run build
+npm run app:dev      # 构建前端 + Electron 桌面窗口（数据仍在仓库目录，与 npm run dev 一致）
+npm run app:dist     # 打 Windows 安装包 + portable 到 release/（electron-builder）
 ```
 
 ## 当前代码边界
@@ -30,6 +32,8 @@ npm run build
 - `src/game/runtime`：LLM 适配、GameController、CaseInstance 仓库、事务。
 - `src/game/store.ts`：Zustand 唯一桥；UI 只读 PlayerView。
 - 旧 V2 引擎/旧 store/旧 UI/旧测试已物理删除；不要恢复旧路径，所有新机制只写 `src/game/`（shared 仅 config/log、通用 UI 组件）。
+- `/api` 的实现在 `server/api.mjs`（dev server 与桌面客户端共用，目录由调用方注入）；新增接口改这里，不要往 `vite.config.ts` 里写。
+- 桌面客户端主进程在 `electron/`（`main.cjs` + `preload.cjs` + `data-dir.mjs`），打包配置 `electron-builder.json5`。
 
 ## 关键不变量
 

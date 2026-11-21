@@ -1,0 +1,33 @@
+// electron-builder 配置（npm run app:dist / app:pack 读取）
+// 关键点：
+// - files 白名单只收 dist/electron/server/package.json，避免把 node_modules（300MB+）打进包
+// - content 走 extraResources，落到 resources/content，运行时由主进程复制到数据目录（asar 只读，不能直接改）
+// - nsis 不删用户数据（deleteAppDataOnUninstall: false），覆盖升级不丢存档
+{
+  appId: 'com.mystery.engine',
+  productName: 'Mystery Engine',
+  copyright: 'Copyright © 2026 Mystery Engine',
+  directories: { output: 'release', buildResources: 'build' },
+  files: ['dist/**', 'electron/**', 'server/**', 'package.json', '!node_modules/**'],
+  extraResources: [{ from: 'content', to: 'content' }],
+  asar: true,
+  npmRebuild: false,
+  win: {
+    icon: 'build/icon.ico',
+    target: [
+      { target: 'nsis', arch: ['x64'] },
+      { target: 'portable', arch: ['x64'] },
+    ],
+  },
+  nsis: {
+    oneClick: false,
+    perMachine: false,
+    allowToChangeInstallationDirectory: true,
+    createDesktopShortcut: true,
+    createStartMenuShortcut: true,
+    deleteAppDataOnUninstall: false,
+    shortcutName: '神秘引擎',
+    artifactName: 'MysteryEngine-Setup-${version}.exe',
+  },
+  portable: { artifactName: 'MysteryEngine-Portable-${version}.exe' },
+}

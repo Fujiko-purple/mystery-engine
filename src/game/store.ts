@@ -1460,6 +1460,23 @@ useGameStore.subscribe((state, previous) => {
   rememberLiveProcess(state.session.runId, state.process)
 })
 
+/**
+ * 桌面客户端：把「是否正在生成」同步给 Electron 主进程，关窗时才好弹
+ * 「正在生成，退出会中断本次请求」的确认。浏览器里没有 window.desktop，这段整体跳过。
+ */
+const desktopBridge = (globalThis as { desktop?: { setBusy?: (busy: boolean) => void } }).desktop
+if (desktopBridge?.setBusy) {
+  const setBusy = desktopBridge.setBusy
+  let lastBusy: boolean | null = null
+  const pushBusy = (busy: boolean): void => {
+    if (busy === lastBusy) return
+    lastBusy = busy
+    setBusy(busy)
+  }
+  useGameStore.subscribe((state) => pushBusy(state.busy))
+  pushBusy(useGameStore.getState().busy)
+}
+
 /** 便捷选择器：只给 UI 的玩家视图。 */
 export function selectPlayerView(state: StoreState): PlayerView | null {
   return state.view

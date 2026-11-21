@@ -1,7 +1,7 @@
 {
   "name": "mystery-engine",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,11 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "typecheck:all": "tsc --noEmit --project tsconfig.scripts.json",
-    "test": "tsx scripts/game-domain-test.ts && tsx scripts/game-branch-tree-test.ts && tsx scripts/game-reducer-test.ts && tsx scripts/game-failed-accusation-test.ts && tsx scripts/game-prompt-builder-test.ts && tsx scripts/game-render-text-test.ts && tsx scripts/game-trace-timing-test.ts && tsx scripts/game-config-test.ts && tsx scripts/game-prompt-test.ts && tsx scripts/game-stream-test.ts && tsx scripts/game-journal-test.ts && tsx scripts/game-checkpoint-test.ts && tsx scripts/game-blueprint-validation-test.ts && tsx scripts/game-controller-test.ts && tsx scripts/game-format-repair-test.ts && tsx scripts/game-format-repair-store-test.ts && tsx scripts/game-prompt-overrides-test.ts && tsx scripts/game-edge-integration-test.ts && tsx scripts/game-journal-integration-test.ts && tsx scripts/game-journal-persistence-test.ts && tsx scripts/game-history-test.ts && tsx scripts/game-constraint-pack-test.ts && tsx scripts/game-regenerate-test.ts && tsx scripts/game-case-file-test.ts && tsx scripts/game-parallel-branch-test.ts && tsx scripts/game-prep-draft-test.ts && tsx scripts/game-prep-process-test.ts"
+    "test": "tsx scripts/game-domain-test.ts && tsx scripts/game-branch-tree-test.ts && tsx scripts/game-reducer-test.ts && tsx scripts/game-failed-accusation-test.ts && tsx scripts/game-prompt-builder-test.ts && tsx scripts/game-render-text-test.ts && tsx scripts/game-trace-timing-test.ts && tsx scripts/game-config-test.ts && tsx scripts/game-prompt-test.ts && tsx scripts/game-stream-test.ts && tsx scripts/game-journal-test.ts && tsx scripts/game-checkpoint-test.ts && tsx scripts/game-blueprint-validation-test.ts && tsx scripts/game-controller-test.ts && tsx scripts/game-format-repair-test.ts && tsx scripts/game-format-repair-store-test.ts && tsx scripts/game-prompt-overrides-test.ts && tsx scripts/game-edge-integration-test.ts && tsx scripts/game-journal-integration-test.ts && tsx scripts/game-journal-persistence-test.ts && tsx scripts/game-history-test.ts && tsx scripts/game-constraint-pack-test.ts && tsx scripts/game-regenerate-test.ts && tsx scripts/game-case-file-test.ts && tsx scripts/game-parallel-branch-test.ts && tsx scripts/game-prep-draft-test.ts && tsx scripts/game-prep-process-test.ts && tsx scripts/game-api-test.ts && tsx scripts/game-app-data-test.ts",
+    "app:dev": "npm run build && electron .",
+    "app:start": "electron .",
+    "app:pack": "npm run build && electron-builder --win --dir",
+    "app:dist": "npm run build && electron-builder --win"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -17,6 +21,8 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.0.5",
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.1",
     "typescript": "~6.0.2",
@@ -27,9 +33,9 @@
     "react-dom": "^19.2.8",
     "zustand": "^5.0.14"
   },
-  "main": "index.js",
+  "main": "electron/main.cjs",
   "keywords": [],
-  "author": "",
+  "author": "Mystery Engine",
   "license": "ISC",
-  "description": ""
+  "description": "LLM 驱动的文字推理游戏（本地客户端）"
 }
