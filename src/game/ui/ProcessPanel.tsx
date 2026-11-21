@@ -331,9 +331,16 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
             )}
 
             {actionEntries.length > 0 && (
-              <ol className="relative space-y-3 before:absolute before:bottom-2 before:left-[15px] before:top-2 before:w-px before:bg-slate-800">
-                {actionEntries.map(renderEntry)}
-              </ol>
+              // 对局部分也要有标题：否则「开局筹备」展开后，紧跟着的行动回合看起来像筹备的一部分
+              <section className="mb-3">
+                <div className="mb-2 flex w-full items-center justify-between rounded-lg border border-slate-800 bg-slate-900/40 px-3 py-1.5 text-[10px] text-slate-400">
+                  <span>对局过程 · {actionEntries.length} 条</span>
+                  <span className="text-slate-600">从第一次行动开始</span>
+                </div>
+                <ol className="relative space-y-3 before:absolute before:bottom-2 before:left-[15px] before:top-2 before:w-px before:bg-slate-800">
+                  {actionEntries.map(renderEntry)}
+                </ol>
+              </section>
             )}
 
             {onlyFailed && failedEntries.length === 0 && (
