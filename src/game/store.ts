@@ -136,6 +136,10 @@ interface StoreState {
   busy: boolean
   /** 所有正在生成的分支（可并行多条）；侧栏用它显示多条转圈。 */
   busyBranchIds: string[]
+  /** 大厅阶段（抽卷宗 / 建案）是否有任务在跑；切到别的案件再回来仍然可见。 */
+  lobbyBusy: boolean
+  /** 大厅阶段任务的开始时间，用于计时。 */
+  lobbyBusyStartedAt: number | null
   /** 正在生成的分支：和 session.branchId 不同就说明「别的分支在生成」，进度 UI 不该显示成本分支。 */
   busyBranchId: string | null
   /** 正在生成的分支展示名，跨分支提示用。 */
@@ -221,6 +225,8 @@ interface StoreState {
   clearError(): void
   setNotice(text: string): void
   clearNotice(): void
+  /** 中断当前正在跑的请求（游戏内则该分支，大厅阶段则抽卷宗/建案）。 */
+  cancelCurrentRequest(): void
   /** 案件/分支清单变化后通知侧栏重读。 */
   bumpCases(): void
   consumeJustEnded(): void
@@ -367,12 +373,15 @@ export const useGameStore = create<StoreState>((set, get) => {
   function syncViewBusy(): void {
     const current = get().session
     const viewTask = activeTasks.find((task) => task.caseInstanceId === current.caseInstanceId && task.branchId === current.branchId) ?? null
+    const lobbyTask = activeTasks.find((task) => task.branchId === null) ?? null
     set({
       busy: viewTask !== null,
       busyStartedAt: viewTask?.startedAt ?? null,
       busyBranchId: viewTask?.branchId ?? null,
       busyBranchTitle: viewTask?.branchTitle ?? null,
       busyBranchIds: [...new Set(activeTasks.map((task) => task.branchId).filter((id): id is string => !!id))],
+      lobbyBusy: lobbyTask !== null,
+      lobbyBusyStartedAt: lobbyTask?.startedAt ?? null,
     })
   }
 
@@ -439,6 +448,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       busyBranchIds: target.branchId
         ? [...new Set([...state.busyBranchIds, target.branchId])]
         : state.busyBranchIds,
+      ...(target.branchId === null ? { lobbyBusy: true, lobbyBusyStartedAt: startedAt } : {}),
     }))
     const session = target
     if (options?.pendingTurn) {
@@ -814,6 +824,8 @@ export const useGameStore = create<StoreState>((set, get) => {
     history: [],
     busy: false,
     busyBranchIds: [],
+    lobbyBusy: false,
+    lobbyBusyStartedAt: null,
     busyBranchId: null,
     busyBranchTitle: null,
     error: null,
@@ -1239,6 +1251,8 @@ export const useGameStore = create<StoreState>((set, get) => {
     cancelCurrentRequest() {
       const current = get().session
       const task = activeTasks.find((item) => item.caseInstanceId === current.caseInstanceId && item.branchId === current.branchId)
+        // 大厅阶段（抽卷宗 / 建案）没有分支身份：允许从这里中断
+        ?? activeTasks.find((item) => item.branchId === null)
       if (!task || task.abort.signal.aborted) return
       task.abort.abort()
     },

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useGameStore } from '../../store'
 import { useShellStore } from '../shell-store'
 import { StartBriefingModal } from '../StartBriefingModal'
@@ -6,7 +6,7 @@ import { Icon, type IconName } from '../../../ui/Icon'
 import { describeLlmStageRoute } from '../../../config'
 import { PROMPT_IDS } from '../../prompts/ids'
 import { loadActiveConstraintPackId } from '../../runtime/constraint-pack-settings'
-import { LoadingSpinner, SpinRing } from '../LoadingSpinner'
+import { SpinRing } from '../LoadingSpinner'
 import { loadHistoryLimit } from '../../runtime/history-settings'
 import { listFinishedCases } from '../../runtime/history'
 import { ElapsedTime } from '../ElapsedTime'
@@ -37,8 +37,11 @@ const STEPS: Array<{ icon: IconName; title: string; desc: string }> = [
 export function NewCaseView() {
   const requestScenes = useGameStore((s) => s.requestScenes)
   const startCustomCase = useGameStore((s) => s.startCustomCase)
-  const busy = useGameStore((s) => s.busy)
-  const busyStartedAt = useGameStore((s) => s.busyStartedAt)
+  // 大厅阶段的任务状态（抽卷宗 / 建案）：切到别的案件再回来仍然可见
+  const lobbyBusy = useGameStore((s) => s.lobbyBusy)
+  const lobbyBusyStartedAt = useGameStore((s) => s.lobbyBusyStartedAt)
+  const cancelCurrentRequest = useGameStore((s) => s.cancelCurrentRequest)
+  const openProcess = useShellStore((s) => s.openProcess)
   const process = useGameStore((s) => s.process)
   const session = useGameStore((s) => s.session)
   const casesRevision = useGameStore((s) => s.casesRevision)
@@ -46,11 +49,17 @@ export function NewCaseView() {
   const setView = useShellStore((s) => s.setView)
   const [premise, setPremise] = useState('')
   const [briefing, setBriefing] = useState<null | 'scene' | 'custom'>(null)
+  // 哪一次生成是哪个按钮发起的：转圈画在对应按钮上，而不是拉一条横幅
+  const [pendingMode, setPendingMode] = useState<null | 'scene' | 'custom'>(null)
   const trimmed = premise.trim()
   // 有内容就能开庭（太短也能用，只是模型会自己补；确认卡里会说明）
-  const canCustom = trimmed.length > 0 && !busy
+  const canCustom = trimmed.length > 0 && !lobbyBusy
   /** 写了场景 = 走自定义路线：场景候选会被跳过。 */
   const customIntent = trimmed.length > 0
+
+  useEffect(() => {
+    if (!lobbyBusy) setPendingMode(null)
+  }, [lobbyBusy])
 
   const checklist = useMemo(() => {
     let missingStages = 0
@@ -99,7 +108,7 @@ export function NewCaseView() {
   }
 
   const activeStep = STEPS.findIndex((_, index) => stepState(STEP_STAGES[index]) === 'running')
-  const busyStage = process.find((entry) => entry.status === 'running')?.label ?? ''
+
 
   return (
     <div className="mx-auto w-full max-w-[880px] px-2 py-8">
@@ -112,13 +121,6 @@ export function NewCaseView() {
       <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
         {/* 左：写场景 / 直接开庭 */}
         <section className="self-start rounded-2xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-hover)_55%,transparent)] p-4">
-          {busy && (
-            <div className="mb-3 flex items-center gap-2 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/8 px-3 py-2 text-[12px] text-[var(--text)]">
-              <LoadingSpinner size={16} />
-              <span className="min-w-0 flex-1 truncate">{busyStage || '正在生成…'}</span>
-              {busyStartedAt ? <ElapsedTime startedAt={busyStartedAt} /> : null}
-            </div>
-          )}
           <div className="flex items-center justify-between">
             <h2 className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text)]"><Icon name="pencil" size={13} className="text-[var(--text-3)]" />写一段场景（可留空）</h2>
             <span className="text-[10.5px] tabular-nums text-[var(--text-3)]">{trimmed.length} 字{trimmed.length > 0 && trimmed.length < 10 ? ' · 至少 10 字' : ''}</span>
@@ -126,7 +128,7 @@ export function NewCaseView() {
           <textarea
             value={premise}
             onChange={(event) => setPremise(event.target.value)}
-            disabled={busy}
+            disabled={lobbyBusy}
             placeholder="例如：深秋夜里的老式机关档案室，铁皮文件柜一路排到墙尾，台灯只照亮桌角一小圈；有人说昨夜听见柜子自己滑开，也有人说只是楼下的暖气声。"
             className="mt-2.5 min-h-[128px] w-full resize-y rounded-lg border border-[var(--line-strong)] bg-[color-mix(in_srgb,var(--bg-hover)_70%,transparent)] px-3 py-2.5 text-[13px] leading-7 text-[var(--text)] outline-none placeholder:text-[var(--text-3)] focus:border-[var(--accent)] disabled:opacity-60"
           />
@@ -136,7 +138,7 @@ export function NewCaseView() {
               { label: '跨省夜班房车', text: '跨省夜班房车上，深夜的服务区只剩你和三名同事，有人发现储物柜里那只黑色袋子不见了，而车门一直没开过。' },
               { label: '老印刷铺的雨夜', text: '老印刷铺的雨夜，机器早停了，油墨味还很重；老板说账本最后一页被人撕掉了，可店门整晚只开过一次。' },
             ].map((item) => (
-              <button key={item.label} type="button" disabled={busy} onClick={() => setPremise(item.text)} className="rounded-full border border-[var(--line)] px-2.5 py-1 text-[11.5px] text-[var(--text-2)] transition hover:border-[var(--line-strong)] hover:text-[var(--text)] disabled:opacity-40">
+              <button key={item.label} type="button" disabled={lobbyBusy} onClick={() => setPremise(item.text)} className="rounded-full border border-[var(--line)] px-2.5 py-1 text-[11.5px] text-[var(--text-2)] transition hover:border-[var(--line-strong)] hover:text-[var(--text)] disabled:opacity-40">
                 {item.label}
               </button>
             ))}
@@ -145,20 +147,24 @@ export function NewCaseView() {
           <div className="mt-4 flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              disabled={busy}
+              disabled={lobbyBusy}
               onClick={() => setBriefing('scene')}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-white transition hover:brightness-110 disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-white transition hover:brightness-110 disabled:opacity-70"
             >
-              <Icon name="sparkles" size={14} />随机抽三份
+              {lobbyBusy && pendingMode === 'scene'
+                ? <><SpinRing size={13} thickness={2} color="rgba(255,255,255,0.9)" />正在生成…</>
+                : <><Icon name="sparkles" size={14} />随机抽三份</>}
             </button>
             <button
               type="button"
-              disabled={!canCustom}
+              disabled={!canCustom && !(lobbyBusy && pendingMode === 'custom')}
               onClick={() => setBriefing('custom')}
-              title={canCustom ? '用这段场景直接进入真相阶段' : '至少写 10 个字'}
+              title={canCustom ? '用这段场景直接进入真相阶段' : '先写一段场景（或点上面的示例）'}
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--line-strong)] px-3.5 text-[12.5px] text-[var(--text-2)] transition hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <Icon name="play" size={13} />用这段场景开庭
+              {lobbyBusy && pendingMode === 'custom'
+                ? <><SpinRing size={13} thickness={2} color="rgb(196 181 253)" />正在生成…</>
+                : <><Icon name="play" size={13} />用这段场景开庭</>}
             </button>
             <button type="button" onClick={() => setView('lobby')} className="ml-auto text-[11.5px] text-[var(--text-3)] underline-offset-2 hover:text-[var(--text)] hover:underline">
               返回大厅
@@ -172,14 +178,26 @@ export function NewCaseView() {
         {/* 右：生成进度 + 核验入口 */}
         <aside className="space-y-3">
           <section className="rounded-2xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--bg-hover)_45%,transparent)] p-3.5">
-            <h2 className="text-[11px] tracking-[0.08em] text-[var(--text-3)]">{busy ? '生成进度' : '生成顺序'}</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-[11px] tracking-[0.08em] text-[var(--text-3)]">{lobbyBusy ? '生成进度' : '生成顺序'}</h2>
+              {lobbyBusy && lobbyBusyStartedAt ? <ElapsedTime startedAt={lobbyBusyStartedAt} className="text-[10px] text-[var(--text-3)]" /> : null}
+              <span className="flex-1" />
+              {lobbyBusy ? (
+                <>
+                  <button type="button" onClick={openProcess} className="rounded border border-[var(--line-strong)] px-1.5 py-0.5 text-[10px] text-[var(--text-2)] transition hover:text-[var(--text)]">查看过程</button>
+                  <button type="button" onClick={cancelCurrentRequest} className="rounded border border-amber-400/40 px-1.5 py-0.5 text-[10px] text-amber-200 transition hover:bg-amber-400/10">中断</button>
+                </>
+              ) : (
+                <button type="button" onClick={openProcess} className="rounded border border-[var(--line)] px-1.5 py-0.5 text-[10px] text-[var(--text-3)] transition hover:text-[var(--text)]">过程</button>
+              )}
+            </div>
             <ol className="mt-2.5 space-y-2.5">
               {STEPS.map((step, index) => {
                 const skipped = index === 0 && customIntent && stepState(STEP_STAGES[index]) === 'pending'
                 const state = stepState(STEP_STAGES[index])
                 const optional = STEP_STAGES[index] === 'truth_revise'
                 const failed = state === 'failed'
-                const dimmed = state === 'pending' && (optional || skipped || (activeStep >= 0 && index > activeStep)) && !busy
+                const dimmed = state === 'pending' && (optional || skipped || (activeStep >= 0 && index > activeStep)) && !lobbyBusy
                 const row = (
                   <>
                     <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
@@ -210,7 +228,7 @@ export function NewCaseView() {
                     {failed ? (
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={lobbyBusy}
                         title={'重新生成这一步：把同一份提示词再发一次给 AI'}
                         onClick={() => { void replayLastOperation('retry') }}
                         className="flex w-full gap-2.5 rounded-md px-1 py-1 text-left transition hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-60"
@@ -257,7 +275,7 @@ export function NewCaseView() {
             </dl>
             <button
               type="button"
-              disabled={busy}
+              disabled={lobbyBusy}
               onClick={() => setBriefing('scene')}
               className="mt-2.5 inline-flex w-full items-center justify-center gap-1 rounded-md border border-[var(--line-strong)] py-1.5 text-[11px] text-[var(--text-2)] transition hover:text-[var(--text)] disabled:opacity-40"
             >
@@ -277,8 +295,13 @@ export function NewCaseView() {
         onConfirm={() => {
           const mode = briefing
           setBriefing(null)
-          if (mode === 'custom') startCustomCase(premise)
-          else void requestScenes()
+          if (mode === 'custom') {
+            setPendingMode('custom')
+            startCustomCase(premise)
+          } else if (mode === 'scene') {
+            setPendingMode('scene')
+            void requestScenes()
+          }
         }}
       />
     </div>
