@@ -42,6 +42,7 @@ export function NewCaseView() {
   const process = useGameStore((s) => s.process)
   const session = useGameStore((s) => s.session)
   const casesRevision = useGameStore((s) => s.casesRevision)
+  const replayLastOperation = useGameStore((s) => s.replayLastOperation)
   const setView = useShellStore((s) => s.setView)
   const [premise, setPremise] = useState('')
   const [briefing, setBriefing] = useState<null | 'scene' | 'custom'>(null)
@@ -89,6 +90,12 @@ export function NewCaseView() {
     if (last.status === 'running') return 'running'
     if (last.status === 'failed') return 'failed'
     return 'done'
+  }
+
+  /** 失败步骤的错误信息，用于 hover 提示。 */
+  function stepError(stage: string): string | undefined {
+    const entries = process.filter((entry) => entry.stage === stage && entry.status === 'failed')
+    return entries[entries.length - 1]?.error
   }
 
   const activeStep = STEPS.findIndex((_, index) => stepState(STEP_STAGES[index]) === 'running')
@@ -171,15 +178,16 @@ export function NewCaseView() {
                 const skipped = index === 0 && customIntent && stepState(STEP_STAGES[index]) === 'pending'
                 const state = stepState(STEP_STAGES[index])
                 const optional = STEP_STAGES[index] === 'truth_revise'
+                const failed = state === 'failed'
                 const dimmed = state === 'pending' && (optional || skipped || (activeStep >= 0 && index > activeStep)) && !busy
-                return (
-                  <li key={step.title} className="flex gap-2.5">
+                const row = (
+                  <>
                     <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
                       {state === 'running'
                         ? <SpinRing size={14} thickness={2} color="rgb(167 139 250)" />
                         : state === 'done'
                           ? <Icon name="check" size={13} className="text-[var(--accent)]" />
-                          : state === 'failed'
+                          : failed
                             ? <Icon name="alert" size={13} className="text-red-300" />
                             : skipped
                               ? <Icon name="x" size={12} className="text-[var(--text-3)]" />
@@ -191,9 +199,27 @@ export function NewCaseView() {
                         {step.title}
                         {optional && <span className="rounded border border-[var(--line)] px-1 text-[9px] text-[var(--text-3)]">按需</span>}
                         {skipped && <span className="rounded border border-[var(--line)] px-1 text-[9px] text-[var(--text-3)]">自定义场景已跳过</span>}
+                        {failed && <span className="rounded border border-red-400/40 px-1 text-[9px] text-red-300">点击重试</span>}
                       </span>
-                      <span className="mt-0.5 block text-[10.5px] leading-4 text-[var(--text-3)]">{step.desc}</span>
+                      <span className="mt-0.5 block text-[10.5px] leading-4 text-[var(--text-3)]">{failed ? (stepError(STEP_STAGES[index]) ?? step.desc) : step.desc}</span>
                     </span>
+                  </>
+                )
+                return (
+                  <li key={step.title}>
+                    {failed ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title={'重新生成这一步：把同一份提示词再发一次给 AI'}
+                        onClick={() => { void replayLastOperation('retry') }}
+                        className="flex w-full gap-2.5 rounded-md px-1 py-1 text-left transition hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {row}
+                      </button>
+                    ) : (
+                      <div className="flex gap-2.5 px-1 py-1">{row}</div>
+                    )}
                   </li>
                 )
               })}
