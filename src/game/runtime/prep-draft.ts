@@ -30,6 +30,11 @@ export interface PrepDraft {
   selectedPlayerHook: string | null
   customPremise: string | null
   sceneRejects: string[]
+  /**
+   * 本次采样得到的约束组合（渲染后的文本）。
+   * 存下来是为了「失败重试」能复用**同一份**约束——重试和换一批的区别就在这里。
+   */
+  sceneConstraintText: string | null
 }
 
 /** 是否处于「还没建案」的准备期。 */
@@ -62,6 +67,7 @@ export function savePrepDraft(session: GameSession): void {
       selectedPlayerHook: session.selectedPlayerHook,
       customPremise: session.customPremise,
       sceneRejects: [...(session.sceneRejects ?? [])],
+      sceneConstraintText: session.sceneConstraintText ?? null,
     }
     writeRaw(PREP_DRAFT_KEY, JSON.stringify(draft))
   } catch {
@@ -91,6 +97,7 @@ export function loadPrepDraft(): PrepDraft | null {
       selectedPlayerHook: parsed.selectedPlayerHook ?? null,
       customPremise: parsed.customPremise ?? null,
       sceneRejects: Array.isArray(parsed.sceneRejects) ? parsed.sceneRejects.map(String) : [],
+      sceneConstraintText: typeof parsed.sceneConstraintText === 'string' ? parsed.sceneConstraintText : null,
     }
   } catch {
     return null
@@ -121,4 +128,6 @@ export function applyPrepDraft(session: GameSession, draft: PrepDraft): void {
   session.selectedPlayerHook = draft.selectedPlayerHook
   session.customPremise = draft.customPremise
   session.sceneRejects = draft.sceneRejects
+  // 恢复同一次采样：这样「重试」仍是同一份请求，不会悄悄换一组约束
+  session.sceneConstraintText = draft.sceneConstraintText ?? undefined
 }

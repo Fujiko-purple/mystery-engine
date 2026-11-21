@@ -50,6 +50,20 @@ console.log('\n=== 1. 场景候选页保存与恢复 ===')
   check('恢复后导语正确', restored.state.lastText === '三份卷宗在等你')
 }
 
+console.log('\n=== 1b. 约束组合随草稿保留（重试复用同一份）===')
+{
+  store.clear()
+  const session = newGameSession()
+  session.state = { ...session.state, phase: 'scene-select', sceneOptions: scenes }
+  session.sceneConstraintText = '【本次程序采样的场景约束】A. 半封闭空间 …'
+  savePrepDraft(session)
+  const draft = loadPrepDraft()!
+  check('约束组合被保存', String(draft.sceneConstraintText).includes('半封闭空间'))
+  const restored = newGameSession()
+  applyPrepDraft(restored, draft)
+  check('恢复后还带着同一份约束', restored.sceneConstraintText === session.sceneConstraintText)
+}
+
 console.log('\n=== 2. 选完场景 / 难度 ===')
 {
   store.clear()
