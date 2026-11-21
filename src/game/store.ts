@@ -747,12 +747,9 @@ export const useGameStore = create<StoreState>((set, get) => {
           process,
           busy: false,
           pendingRepair: pending,
-          // 大厅阶段（抽卷宗 / 建案）的失败不再弹顶部横幅：
-          // 失败信息直接显示在「生成进度」对应那一行的说明里，点那一行就能重试。
-          // 游戏内失败仍按原规则：有未提交行动时写在消息下面，否则走顶部提示。
-          error: task.branchId === null
-            ? null
-            : currentPending ? null : (canceled ? null : (storageError ? message + '；' + storageError : message)),
+          // 所有 AI 生成失败的原因都统一回到顶部居中提示（与游戏内一致）；
+          // 横幅里不再放「重试」——重试就在出错的那个阶段旁边点。
+          error: currentPending ? null : (canceled ? null : (storageError ? message + '；' + storageError : message)),
           pendingTurn: state.pendingTurn
             ? {
                 ...state.pendingTurn,
