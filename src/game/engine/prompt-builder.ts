@@ -50,31 +50,6 @@ export const DEFAULT_ACTION_PROTOCOL =
   '本回合只调用一次 submit_turn：先写完整正文，再填结构化字段；没有发生的变化留空，不要编造状态。'
 
 /**
- * 玩家这句话是不是「在说话/在提问」。
- *
- * 只用于在 user 末尾补一句强化提醒（不改变任何状态、不参与判定）：
- * 提示词里「有交流意图就必须写出你的「」台词」这条规则，模型经常滑成概述，
- * 而 content/prompts 里的副本可能还是旧版（漂移），所以每回合在最近的位置再钉一次。
- */
-export function looksLikeDialogueIntent(text: string): boolean {
-  const value = String(text ?? '').trim()
-  if (!value) return false
-  if (/[?？]/.test(value)) return true
-  if (/[「」“”"]/.test(value)) return true
-  return /(问|说|告诉|喊|叫|答|劝|解释|反驳|回应|请求|请他|问她|问他|质问|追问|搭话|商量|试探|吩咐|叮嘱)/.test(value)
-}
-
-/** 玩家在说话、场上又有听得见的对象时，给这一回合补一条硬提醒。 */
-export function dialogueReminderFor(turnView: NarratorTurnView, playerInput: string): string | null {
-  if ((turnView.npcs ?? []).length === 0) return null
-  if (!looksLikeDialogueIntent(playerInput)) return null
-  return [
-    '【本轮硬要求】玩家在说话/提问：正文先用你的动作引出，再写出你的「」直接台词（1-2 句，克制，不新增承诺、不升级冲突），',
-    '然后才写 NPC 的原话与反应。只写「你把话说了」「你问了一下」这类概述不合格；也不要把玩家输入的句子原样复读。',
-  ].join('')
-}
-
-/**
  * Judge / Reasoning 的兜底 system 直接取提示词生成镜像（单真源）。
  * 正常运行时 controller 会显式传入 promptText(...)；这里只处理调用方没有传 system 的情况，
  * 不再在 prompt-builder 手写第二份 system 文本，避免和 prompts.generated.ts 漂移。
@@ -537,17 +512,14 @@ export function renderNarratorCurrentUser(input: {
   playerInput: string
   protocol?: string
 }): string {
-  const lines = [
+  return [
     renderNarratorTurn(input.turnView),
     '',
     fencePlayerText(PLAYER_ACTION_TAG, input.playerInput),
     '',
     '[本回合协议]',
     text(input.protocol).trim() || DEFAULT_ACTION_PROTOCOL,
-  ]
-  const reminder = dialogueReminderFor(input.turnView, input.playerInput)
-  if (reminder) lines.push('', reminder)
-  return lines.join('\n')
+  ].join('\n')
 }
 
 /**

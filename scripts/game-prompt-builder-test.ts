@@ -17,8 +17,6 @@ import {
   assertContextClean,
   auditContextClean,
   buildHistoryMessages,
-  looksLikeDialogueIntent,
-  renderNarratorCurrentUser,
   buildJudgeMessages,
   buildNarratorMessages,
   buildReasoningMessages,
@@ -643,31 +641,6 @@ const cleanReboundTranscript: TranscriptEntry[] = [
 ]
 check('106 failed_accusation 可进入 history', buildHistoryMessages(cleanReboundTranscript).length === 2)
 check('107 failed_accusation history 保留人话输入', buildHistoryMessages(cleanReboundTranscript)[0].content.includes('当场指认未成立'))
-
-/* ------------------------------------------------------------------ */
-/* 9. 玩家在说话时：user 末尾要补「台词必须落地」的硬提醒                */
-/* ------------------------------------------------------------------ */
-
-check('108 疑问句判为对话意图', looksLikeDialogueIntent('问他们三个为啥要在这里 什么时候走'))
-check('109 带引号判为对话意图', looksLikeDialogueIntent('「我看看这本账」'))
-check('110 说/问动词判为对话意图', looksLikeDialogueIntent('告诉他我不认识这个人') && looksLikeDialogueIntent('劝白薇先回去'))
-check('111 纯动作不判为对话意图', !looksLikeDialogueIntent('去门口看看') && !looksLikeDialogueIntent('翻一翻柜子'))
-check('112 空输入不判为对话意图', !looksLikeDialogueIntent('   '))
-
-const dialogueUser = renderNarratorCurrentUser({ turnView, playerInput: '问他们三个为啥要在这里 什么时候走', protocol: DEFAULT_ACTION_PROTOCOL })
-check('113 对话意图：user 末尾有硬提醒', dialogueUser.includes('【本轮硬要求】') && dialogueUser.includes('「」直接台词'))
-check('114 提醒在协议之后（最靠近模型决策的位置）', dialogueUser.lastIndexOf('【本轮硬要求】') > dialogueUser.lastIndexOf('[本回合协议]'))
-check('115 提醒仍包在 player_action 围栏之外', dialogueUser.indexOf('<player_action>') < dialogueUser.indexOf('【本轮硬要求】'))
-
-const actionUser = renderNarratorCurrentUser({ turnView, playerInput: '去门口看看', protocol: DEFAULT_ACTION_PROTOCOL })
-check('116 纯动作：不补提醒', !actionUser.includes('【本轮硬要求】'))
-
-const emptyNpcView = { ...turnView, npcs: [] }
-const noNpcUser = renderNarratorCurrentUser({ turnView: emptyNpcView, playerInput: '问他们三个为啥要在这里', protocol: DEFAULT_ACTION_PROTOCOL })
-check('117 场上没有人能听见：不补提醒（不逼模型空对白）', !noNpcUser.includes('【本轮硬要求】'))
-
-check('118 对话 user 通过洁净审计', auditContextClean([{ role: 'system', content: 'x' }, { role: 'user', content: dialogueUser }]).length === 0)
-check('119 同一输入两次渲染字节一致', dialogueUser === renderNarratorCurrentUser({ turnView, playerInput: '问他们三个为啥要在这里 什么时候走', protocol: DEFAULT_ACTION_PROTOCOL }))
 
 console.log('\n========== 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ==========')
 if (fail > 0) process.exit(1)

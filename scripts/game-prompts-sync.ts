@@ -1,13 +1,5 @@
 /**
- * 把 src/game/prompts/*.md（人读源）同步为两份「派生副本」：
- *
- * 1. src/game/prompts/prompts.generated.ts（代码镜像，没有 content 目录时的内置默认）；
- * 2. content/prompts/<id>/default.md（运行时真正发给模型的副本，设置里可编辑/切版本）。
- *
- * 第 2 份最容易漂移：内置默认改了、content 副本没跟上，模型就一直用旧规则
- * （2026-11-21 的「玩家台词必须落地」就是这么丢的）。所以两份都在这里同步，
- * --check 也会连同 content 副本一起校验。
- *
+ * 把 src/game/prompts/*.md（人读源）同步为 src/game/prompts/prompts.generated.ts（代码镜像）。
  * 用法：npx tsx scripts/game-prompts-sync.ts [--check]
  * --check 只校验不写入，供 CI/测试使用。
  */
@@ -19,29 +11,6 @@ import { PROMPT_IDS } from '../src/game/prompts/ids'
 const here = path.dirname(fileURLToPath(import.meta.url))
 export const PROMPT_DIR = path.resolve(here, '../src/game/prompts')
 export const GENERATED_FILE = path.join(PROMPT_DIR, 'prompts.generated.ts')
-/** 运行时可编辑副本；只有 default.md 必须与内置默认一致，其它版本是玩家自建的变体。 */
-export const CONTENT_DIR = path.resolve(here, '../content/prompts')
-
-export interface ContentDefaultFile {
-  id: string
-  file: string
-  expected: string
-  current: string | null
-}
-
-/** 列出已有的 content/prompts/<id>/default.md 并与源文案比对。 */
-export function inspectContentDefaults(): ContentDefaultFile[] {
-  return PROMPT_IDS.map((id) => {
-    const file = path.join(CONTENT_DIR, id, 'default.md')
-    const exists = fs.existsSync(file)
-    return {
-      id,
-      file,
-      expected: readMarkdown(id) + '\n',
-      current: exists ? fs.readFileSync(file, 'utf8') : null,
-    }
-  }).filter((item) => item.current !== null)
-}
 
 export function normalizePromptText(text: string): string {
   return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim()
@@ -81,28 +50,13 @@ if (isMain) {
   const check = process.argv.includes('--check')
   if (check) {
     const current = readGeneratedSource()
-    const drifted = inspectContentDefaults()
-      .filter((item) => normalizePromptText(item.current ?? '') !== normalizePromptText(item.expected))
-      .map((item) => item.id)
     if (current !== source) {
       console.error('提示词镜像已漂移，请运行 npx tsx scripts/game-prompts-sync.ts')
       process.exit(1)
     }
-    if (drifted.length > 0) {
-      console.error('content/prompts 的 default.md 与内置默认不一致：' + drifted.join(', '))
-      console.error('这正是「改了提示词但模型没收到」的原因，请运行 npx tsx scripts/game-prompts-sync.ts')
-      process.exit(1)
-    }
-    console.log('prompts 镜像一致: ' + PROMPT_IDS.length + ' 份（含 content 副本）')
+    console.log('prompts 镜像一致: ' + PROMPT_IDS.length + ' 份')
   } else {
     fs.writeFileSync(GENERATED_FILE, source, 'utf8')
-    let synced = 0
-    for (const item of inspectContentDefaults()) {
-      if (normalizePromptText(item.current ?? '') === normalizePromptText(item.expected)) continue
-      fs.writeFileSync(item.file, item.expected, 'utf8')
-      synced += 1
-    }
     console.log('已生成 ' + path.relative(process.cwd(), GENERATED_FILE) + '（' + PROMPT_IDS.length + ' 份）')
-    console.log('已同步 content/prompts 副本 ' + synced + ' 份')
   }
 }

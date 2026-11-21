@@ -39,8 +39,7 @@ npm run build
 - 叙事 system = 固定 skeleton + NarratorStaticView；history 只允许「玩家原文 -> AI 正文」；当前盘面单独一份。
 - 6 工具：set_scene_options / save_case_outline / start_game / submit_turn / feedback_mind_palace / submit_verdict；阶段白名单在 `tool-defs.ts`。
 - 终局必须先 `prepareVerdict`（只展示理解卡）再 `confirmVerdict`；确认前不得显示胜负。
-- 新提示词默认放 `src/game/prompts/`，Markdown、`prompts.generated.ts` **和 `content/prompts/<id>/default.md`** 必须用 `scripts/game-prompts-sync.ts` 保持同源（运行时读的是 content 副本，漏同步 = 改了没生效）。
-- 行动回合的「玩家台词落地」由三处保证：GM 法则 §2（engine-skeleton）、行动回合协议 §1（action-protocol）、以及每回合 user 末尾的「本轮硬要求」提醒（`prompt-builder.ts` 的 `looksLikeDialogueIntent` / `dialogueReminderFor`）。
+- 新提示词默认放 `src/game/prompts/`，Markdown 与 `prompts.generated.ts` 必须用 `scripts/game-prompts-sync.ts` 保持同源。
 - 不引入预设 API Key / .env；不设置任意模型输出上限；不做上下文占比提示/自动摘要降级。
 - 玩家取消只中止当前请求：已提交状态不回滚；失败记录保留并可重试；终局结算阶段不提供取消。
 
