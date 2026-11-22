@@ -265,6 +265,23 @@ async function main(): Promise<void> {
   check('KPI prompt/schema/拓扑指纹', summary.promptHash === 'prompt-hash' && summary.schemaHash === 'schema-hash' && summary.topologyHash === 'topology-hash')
   check('KPI 回合/步骤数', summary.turnCount === 2 && summary.stepCount === 2)
   check('空 Run 没有峰值步骤', summarizeRun(buildRunJournal({ runId: 'r-empty-kpi' })).peakStep === null)
+  // 第 5 批 B20：调用层永远写 attempt=1，以前重试数恒为 0、Token 恒为 0
+  const repairRun = buildRunJournal({
+    runId: 'r-repair-kpi',
+    manifest: { ...manifest, runId: 'r-repair-kpi' },
+    turns: [makeTurn('k-1', 1, 'turn')],
+    calls: [
+      makeCall('k-1', 'turn', { tokenUsage: undefined }),
+      makeCall('k-1', 'turn', { kind: 'format-repair', promptId: 'format-repair', tokenUsage: undefined }),
+      makeCall('k-1', 'state_sync', { tokenUsage: undefined }),
+      makeCall('k-1', 'turn', { tokenUsage: undefined }),
+    ],
+  })
+  const repairKpi = summarizeRun(repairRun)
+  check('B20 格式修复调用 + 同回合同阶段再次出现的主调用都算重试（State-Sync 不算）', repairKpi.retryCount === 2, String(repairKpi.retryCount))
+  check('B20 没有任何用量时标记为未统计', repairKpi.tokenUsage.recorded === false)
+  check('B20 导出复盘里 Token 写「未统计」而不是 0', exportRunJournal(repairRun, 'markdown').includes('| Token | 未统计'))
+  check('B20 有用量时照常统计', summary.tokenUsage.recorded === true && exportRunJournal(summaryRun, 'markdown').includes('| Token | 输入 30'))
 
   console.log('\n── 7. 状态徽章 / 废局过滤 ──')
   const winRun = makeStatusRun('win', 1)

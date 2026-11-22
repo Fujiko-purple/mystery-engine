@@ -156,6 +156,67 @@ console.log('\n── 6. 规范化 ──')
   check('caseId 保留', r.blueprint?.caseId === 'case-test')
 }
 
+console.log('\n── 7. 可解性：地点可达 / 前置成环 / 证明路径（D5） ──')
+function extraEvidence(id: string, opts: { redHerring?: boolean; requires?: string[] } = {}): Record<string, unknown> {
+  return {
+    id, title: '附加线索' + id, category: '记录', evidence: id + ' 的内容', pointsTo: id + ' 的推论', isRedHerring: opts.redHerring === true,
+    accessPaths: [{ id: 'ap-' + id, sourceType: 'location', sourceId: 'loc-1', conditionText: '翻看柜台抽屉', requiredLocationId: 'loc-1', ...(opts.requires ? { requiredEvidenceIds: opts.requires } : {}) }],
+  }
+}
+{
+  const b = base(); b.locations = [
+    { id: 'loc-1', name: '书店', publicDesc: '', hiddenDetails: '', connectedIds: [] },
+    { id: 'loc-2', name: '后巷', publicDesc: '', hiddenDetails: '', connectedIds: ['loc-1'] },
+  ]
+  const r = validateCaseBlueprint(b)
+  check('从初始地点走不到的地点拒绝', !r.ok && r.errors.some((e) => e.includes('走不到') && e.includes('loc-2')))
+  check('单向连接告警', r.warnings.some((w) => w.includes('单向') && w.includes('loc-2 → loc-1')))
+}
+{
+  const b = base(); b.locations = [
+    { id: 'loc-1', name: '书店', publicDesc: '', hiddenDetails: '', connectedIds: ['loc-2'] },
+    { id: 'loc-2', name: '后巷', publicDesc: '', hiddenDetails: '', connectedIds: [] },
+  ]
+  const r = validateCaseBlueprint(b)
+  check('单向但可达：只告警不拒绝', r.ok && r.warnings.some((w) => w.includes('单向') && w.includes('loc-1 → loc-2')))
+}
+{
+  const b = base(); b.locations = [
+    { id: 'loc-1', name: '书店', publicDesc: '', hiddenDetails: '', connectedIds: ['loc-2'] },
+    { id: 'loc-2', name: '后巷', publicDesc: '', hiddenDetails: '', connectedIds: ['loc-1'] },
+  ]
+  const r = validateCaseBlueprint(b)
+  check('双向连通不告警', r.ok && !r.warnings.some((w) => w.includes('单向')))
+}
+{
+  const b = base()
+  ;(b.keyEvidence as Array<Record<string, unknown>>).push(extraEvidence('ev-2', { redHerring: true }))
+  ;(b.verdictSpec as Record<string, unknown>).validProofPaths = [{ description: '错行 + 误导', requiredEvidenceIds: ['ev-1', 'ev-2'] }]
+  const r = validateCaseBlueprint(b)
+  check('证明路径含误导证据拒绝', !r.ok && r.errors.some((e) => e.includes('误导证据') && e.includes('ev-2')))
+}
+{
+  const b = base()
+  ;(b.keyEvidence as Array<Record<string, unknown>>).push(extraEvidence('ev-2', { redHerring: true }))
+  const r = validateCaseBlueprint(b)
+  check('误导证据不在证明路径里照常通过', r.ok)
+}
+{
+  const b = base()
+  ;(b.keyEvidence as Array<Record<string, unknown>>).push(extraEvidence('ev-2', { requires: ['ev-3'] }), extraEvidence('ev-3', { requires: ['ev-2'] }))
+  ;(b.verdictSpec as Record<string, unknown>).validProofPaths = [{ description: '错行 + 账页', requiredEvidenceIds: ['ev-1', 'ev-2'] }]
+  const r = validateCaseBlueprint(b)
+  check('前置证据成环拒绝', !r.ok && r.errors.some((e) => e.includes('成环') && e.includes('ev-2') && e.includes('ev-3')))
+  check('证明路径依赖成环证据也指出', r.errors.some((e) => e.includes('validProofPaths[0]') && e.includes('拿不到')))
+}
+{
+  const b = base()
+  ;(b.keyEvidence as Array<Record<string, unknown>>).push(extraEvidence('ev-2', { requires: ['ev-1'] }))
+  ;(b.verdictSpec as Record<string, unknown>).validProofPaths = [{ description: '先错行再账页', requiredEvidenceIds: ['ev-1', 'ev-2'] }]
+  const r = validateCaseBlueprint(b)
+  check('有先后顺序的前置链通过', r.ok)
+}
+
 console.log('\n========== 结果 ==========')
 console.log('通过: ' + pass + '，失败: ' + fail)
 if (fail > 0) process.exit(1)

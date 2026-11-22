@@ -8,10 +8,10 @@
 
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createApiHandler, createStaticHandler, isLocalOrigin } from '../server/api.mjs'
+import { createApiHandler, createStaticHandler, isLocalOrigin, normalizeSavesRelPath } from '../server/api.mjs'
 
 let pass = 0
 let fail = 0
@@ -140,6 +140,59 @@ async function main() {
     deleted.raw,
   )
 
+  console.log('\n=== 2b. /api/saves：修订号校验与整目录改名 ===')
+  const caseHead = (revision: number) => '{"kind":"mystery-engine-case","revision":' + revision + ',"x":1}'
+  const casePath = join(savesDir, 'cases', '改名案-abc', 'case.json')
+  const firstWrite = await post('/api/saves', { action: 'write', path: '改名案-abc/case.json', data: caseHead(1), expectedRevision: 0 })
+  check('新案件 expectedRevision=0 可写', (firstWrite.body as { ok?: boolean } | null)?.ok === true, firstWrite.raw)
+  const staleWrite = await post('/api/saves', { action: 'write', path: '改名案-abc/case.json', data: caseHead(1), expectedRevision: 0 })
+  check(
+    '修订号对不上（别的窗口写过）：拒绝覆盖并标明冲突',
+    (staleWrite.body as { ok?: boolean; conflict?: boolean } | null)?.conflict === true && readFileSync(casePath, 'utf-8') === caseHead(1),
+    staleWrite.raw,
+  )
+  const nextWrite = await post('/api/saves', { action: 'write', path: '改名案-abc/case.json', data: caseHead(2), expectedRevision: 1 })
+  check(
+    '修订号对得上：正常写入',
+    (nextWrite.body as { ok?: boolean } | null)?.ok === true && readFileSync(casePath, 'utf-8') === caseHead(2),
+    nextWrite.raw,
+  )
+  const goneWrite = await post('/api/saves', { action: 'write', path: '不存在的案-abc/case.json', data: caseHead(4), expectedRevision: 3 })
+  check('目录已被别处删除/改名时也按冲突处理（不悄悄重建）', (goneWrite.body as { conflict?: boolean } | null)?.conflict === true, goneWrite.raw)
+
+  await post('/api/saves', { action: 'write', path: '改名案-abc/journals/run-1.json', data: '{"version":1}' })
+  const renamedDir = await post('/api/saves', { action: 'rename', path: '改名案-abc', to: '新名字-abc' })
+  check(
+    '整目录改名：运行记录跟着走，旧目录不在了',
+    (renamedDir.body as { ok?: boolean } | null)?.ok === true
+      && existsSync(join(savesDir, 'cases', '新名字-abc', 'journals', 'run-1.json'))
+      && !existsSync(join(savesDir, 'cases', '改名案-abc')),
+    renamedDir.raw,
+  )
+  await post('/api/saves', { action: 'write', path: '占位-abc/case.json', data: '{}' })
+  const occupied = await post('/api/saves', { action: 'rename', path: '新名字-abc', to: '占位-abc' })
+  check(
+    '目标目录已存在：拒绝，不合并两个目录',
+    (occupied.body as { ok?: boolean } | null)?.ok === false && existsSync(join(savesDir, 'cases', '新名字-abc', 'case.json')),
+    occupied.raw,
+  )
+  const caseOnly = await post('/api/saves', { action: 'rename', path: '新名字-abc', to: '新名字-ABC' })
+  check(
+    '只改英文大小写也能改名（Windows 上两个名字是同一个目录）',
+    (caseOnly.body as { ok?: boolean } | null)?.ok === true && readdirSync(join(savesDir, 'cases')).includes('新名字-ABC'),
+    caseOnly.raw,
+  )
+  const nestedRename = await post('/api/saves', { action: 'rename', path: '新名字-ABC/journals', to: 'x' })
+  check('改名只接受顶层案件目录', nestedRename.status === 400, String(nestedRename.status))
+  const dotted = await post('/api/saves', { action: 'write', path: 'a..b-abc/case.json', data: '{}' })
+  check('含 .. 的路径仍被拒绝（前端目录名不会再产生它）', dotted.status === 400, String(dotted.status))
+  check(
+    'normalizeSavesRelPath 与接口规则一致',
+    normalizeSavesRelPath('a..b/case.json') === null
+      && normalizeSavesRelPath('一声入水-abc/case.json') === '一声入水-abc/case.json'
+      && normalizeSavesRelPath('a\\b.json') === 'a/b.json',
+  )
+
   console.log('\n=== 3. /api/content：提示词版本与 active 指针 ===')
   const defaultVersion = await req('/api/content?type=prompt-versions&promptId=engine-skeleton&id=default')
   check(
@@ -169,6 +222,13 @@ async function main() {
     content: 'x',
   })
   check('active 是保留名', reservedName.status === 400, String(reservedName.status))
+  const deviceName = await post('/api/content', {
+    type: 'prompt-versions',
+    promptId: 'engine-skeleton',
+    id: 'CON',
+    content: 'x',
+  })
+  check('拒绝 Windows 保留设备名（CON / NUL 这类）', deviceName.status === 400 && deviceName.raw.includes('保留名'), deviceName.raw)
   const active = await post('/api/content', { type: 'prompt-active', promptId: 'engine-skeleton', content: '我的版本' })
   check(
     '写 active 指针',
@@ -206,6 +266,71 @@ async function main() {
   const badAction = await post('/api/log', { action: 'nope' })
   check('未知 action 报 400', badAction.status === 400, String(badAction.status))
   check('日志落在注入目录（与 cwd 无关）', existsSync(join(logsDir, 'turns.jsonl')) && !existsSync(join(process.cwd(), 'turns.jsonl')))
+
+  console.log('\n=== 4b. 模型代理（第 5 批）：Bearer 前缀 / 上游中途断开 / 失败原因 ===')
+  const upstream = createServer((upReq, upRes) => {
+    const chunks: Buffer[] = []
+    upReq.on('data', (chunk: Buffer) => chunks.push(chunk))
+    upReq.on('end', () => {
+      let model = ''
+      try {
+        model = String((JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model?: string }).model ?? '')
+      } catch {
+        model = ''
+      }
+      if (model === 'cut') {
+        // 发出头和一块数据后直接断开：模拟中转重启 / 上游掐线
+        upRes.writeHead(200, { 'Content-Type': 'text/event-stream' })
+        upRes.write('data: ' + JSON.stringify({ choices: [{ delta: { content: '半截' } }] }) + '\n\n', () => {
+          setTimeout(() => upRes.destroy(), 50)
+        })
+        return
+      }
+      upRes.writeHead(200, { 'Content-Type': 'application/json' })
+      upRes.end(JSON.stringify({ authorization: upReq.headers.authorization ?? '' }))
+    })
+  })
+  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+  const upBase = 'http://127.0.0.1:' + (upstream.address() as AddressInfo).port + '/v1'
+  const proxyPost = (model: string, apiKey: string, apiBase: string) => fetch(base + '/api/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Api-Key': apiKey, 'X-Api-Base': apiBase },
+    body: JSON.stringify({ model }),
+  })
+  const authEcho = (await (await proxyPost('echo', 'Bearer sk-proxy', upBase)).json()) as { authorization?: string }
+  check('B16 Key 带 Bearer 前缀时不拼成「Bearer Bearer」', authEcho.authorization === 'Bearer sk-proxy', String(authEcho.authorization))
+  const cutRes = await proxyPost('cut', 'sk-proxy', upBase)
+  const cutReader = cutRes.body?.getReader()
+  const cutDecoder = new TextDecoder()
+  let cutText = ''
+  let cutErrored = false
+  try {
+    for (;;) {
+      const chunk = await cutReader!.read()
+      if (chunk.done) break
+      cutText += cutDecoder.decode(chunk.value, { stream: true })
+    }
+  } catch {
+    cutErrored = true
+  }
+  check('B3 上游中途断开：代理不再「干净地」结束响应（读流以错误告终）', cutErrored, cutText)
+  check('B3 上游中途断开：断开前先补一条 error 事件说明原因', cutText.includes('"error"') && cutText.includes('中途断开'), cutText)
+  // 端口 1 在 Node fetch 的「禁用端口」名单里（URL 层直接报 bad port），拿它测「连不上」是测不到的；
+  // 这里先占一个随机端口再关掉，得到一个确实没人监听、也不在禁用名单里的端口。
+  const closedPort = await new Promise<number>((resolve, reject) => {
+    const probe = createServer()
+    probe.once('error', reject)
+    probe.listen(0, '127.0.0.1', () => {
+      const port = (probe.address() as AddressInfo).port
+      probe.close(() => resolve(port))
+    })
+  })
+  const refused = await proxyPost('echo', 'sk-proxy', 'http://127.0.0.1:' + closedPort + '/v1')
+  const refusedBody = (await refused.json()) as { error?: { message?: string } }
+  check('B14 连不上上游时 502 带上原因码（不再只有 fetch failed）', refused.status === 502 && /ECONNREFUSED|connect/i.test(String(refusedBody.error?.message)), JSON.stringify(refusedBody))
+  // 代理的 keep-alive 连接还挂在上游上：先断掉，否则 close() 可能一直等
+  upstream.closeAllConnections()
+  await new Promise<void>((resolve) => upstream.close(() => resolve()))
 
   console.log('\n=== 5. 静态资源：dist + SPA 回退 ===')
   const index = await req('/')

@@ -165,12 +165,23 @@ check('回合完全空返回报 turn.empty_output', !turnEmpty.ok && turnEmpty.i
 check('空返回不当成 body 缺字段', !turnEmpty.ok && turnEmpty.issues.every((i) => i.code !== 'turn.missing_body'))
 const turnNoBody = validateSubmitTurnOutput(out('', [{ name: 'submit_turn', args: { options: ['a'] } }]))
 check('有 submit_turn 但 body 空报 turn.missing_body', !turnNoBody.ok && turnNoBody.issues.some((i) => i.code === 'turn.missing_body'))
+// D6：模型把 submit_turn 参数写进 content，按工具参数解析，绝不把 JSON 当正文
+const turnJson = validateSubmitTurnOutput(out(JSON.stringify({ body: '你推开门。', options: ['看柜台'], riskDelta: { delta: 0, reason: '' } })))
+check('content 整段是 submit_turn 参数：按工具参数解析', turnJson.ok && turnJson.value?.body === '你推开门。' && turnJson.value?.usedTool === true && Array.isArray(turnJson.value?.args.options))
+const turnJsonFenced = validateSubmitTurnOutput(out('```json\n{"name":"submit_turn","arguments":{"body":"雨停了。","options":["出门"]}}\n```'))
+check('代码块 + 工具调用包装也能解析', turnJsonFenced.ok && turnJsonFenced.value?.body === '雨停了。')
+const turnJsonNoBody = validateSubmitTurnOutput(out('{"options":["a"],"unlockedEvidenceIds":["ev-1"]}'))
+check('协议 JSON 没有 body：报错进修复，不当正文落盘', !turnJsonNoBody.ok && turnJsonNoBody.issues.some((i) => i.code === 'turn.protocol_json_without_body'))
+const turnProseJson = validateSubmitTurnOutput(out('门上贴着一张纸：{"note":"别进来"}'))
+check('正文里引用一段 JSON 不误判', turnProseJson.ok && turnProseJson.value?.usedTool === false)
 
 const allowed = { evidenceIds: ['ev-1'], npcIds: ['npc-1'], locationIds: ['loc-1'] }
 const syncBad = validateStateSyncOutput(out('不是 JSON'), allowed)
 check('State-Sync 非法 JSON 报 state_sync.invalid_patch', !syncBad.ok && syncBad.issues.some((i) => i.code === 'state_sync.invalid_patch'))
 const syncOk = validateStateSyncOutput(out('{"unlockedEvidenceIds":["ev-1","ev-x"],"options":["a"]}'), allowed)
 check('State-Sync 合法补丁过滤未知 ID', syncOk.ok && syncOk.value?.unlockedEvidenceIds.join(',') === 'ev-1')
+const syncNpcPlace = validateStateSyncOutput(out('{"npcDeltas":[{"npcId":"npc-1","locationId":"loc-404","reason":"走开了"}]}'), allowed)
+check('State-Sync 补丁里 NPC 去向不在地图上：只丢 locationId（D3）', syncNpcPlace.ok && syncNpcPlace.value?.npcDeltas[0]?.locationId === undefined && syncNpcPlace.value?.npcDeltas[0]?.reason === '走开了')
 
 const reasoningBad = validateReasoningOutput(out('', [{ name: 'feedback_mind_palace', args: { mode: 'bad', feedback: '' } }]))
 check('复盘非法 mode + 空 feedback 都报错', !reasoningBad.ok && reasoningBad.issues.length >= 2)
@@ -189,6 +200,16 @@ const epilogueJson = validateEpilogueOutput(out('{"text":"x"}'))
 check('后日谈 JSON 报错', !epilogueJson.ok && epilogueJson.issues[0].code === 'epilogue.json_instead_of_text')
 const epilogueOk = validateEpilogueOutput(out('雨停之后，书店重新安静下来。'))
 check('后日谈纯正文通过', epilogueOk.ok)
+
+// 兜底剥内联思考（B1）：思考草稿里的结论 / 真相不能成为正文或审查结论
+const reviewThink = validateReviewOutput(out('<think>先写个草稿：审查结论:FAIL</think>\n审查结论:PASS\n修改意见:'))
+check('审查：<think> 草稿里的结论不算数，取正文里的 PASS', reviewThink.ok && reviewThink.value?.pass === true)
+const turnThink = validateSubmitTurnOutput(out('<think>凶手是店主</think>你推开门，雨水顺着门框往下淌。'))
+check('回合正文-only：思考段不进本回合正文', turnThink.ok && turnThink.value?.body === '你推开门，雨水顺着门框往下淌。')
+const turnThinkOnly = validateSubmitTurnOutput(out('<think>只有思考</think>'))
+check('回合只有思考：按空返回处理', !turnThinkOnly.ok && turnThinkOnly.issues.some((i) => i.code === 'turn.empty_output'))
+const epilogueThink = validateEpilogueOutput(out('<thought>真相是登记错行</thought>\n\n雨停之后，老周合上了登记本。'))
+check('后日谈：<thought> 段不进结局正文', epilogueThink.ok && epilogueThink.value === '雨停之后，老周合上了登记本。')
 
 check('格式契约覆盖 11 个阶段', FORMAT_CONTRACT_LIST.length === 11, String(FORMAT_CONTRACT_LIST.length))
 check('工具仍是 6 个，没有第七个', TOOL_NAMES.length === 6)
@@ -271,18 +292,47 @@ console.log('\n=== 2b. 空返回 = 生成失败 ===')
   check('isEmptyStageOutput 认为空白 content 是空', isEmptyStageOutput(out('   ')) === true)
   check('isEmptyStageOutput 认为有工具调用不是空', isEmptyStageOutput(out('', [{ name: 'submit_turn', args: {} }])) === false)
 
-  // 修复模型自己空手而归：玩家点「再修复」必须短路，不能让它写正文
+  // 修复模型自己空手而归：「再修复」必须基于主调用的原始输出重新修（第 5 批 B11），
+  // 以前喂的是上一次修复的空输出，按钮每点一次都直接短路失败、原地空转
   const base = simpleReq([out('bad')], [out('')])
   let repairCalls = 0
-  const counted = { ...base.req, callRepair: async () => { repairCalls += 1; return out('') } }
+  const illegalSeen: string[] = []
+  const counted = {
+    ...base.req,
+    callRepair: async (messages: Array<{ role: string; content: string }>) => {
+      repairCalls += 1
+      const assistant = [...messages].reverse().find((message) => message.role === 'assistant')
+      illegalSeen.push(String(assistant?.content ?? ''))
+      return out(repairCalls >= 3 ? 'OK 修好了' : '')
+    },
+  }
   let emptyRepairError: FormatRepairNeededError | null = null
   try { await runWithFormatRepair(counted) } catch (error) { emptyRepairError = error as FormatRepairNeededError }
   check('修复空手而归仍交玩家', emptyRepairError instanceof FormatRepairNeededError)
+  check('修复空手而归仍给「再修复一次」（原始输出不空）', emptyRepairError?.failureOptions.includes('retry_repair') === true)
   const callsAfterFirst = repairCalls
-  let shortCircuitError: FormatRepairNeededError | null = null
-  try { await emptyRepairError!.retry!() } catch (error) { shortCircuitError = error as FormatRepairNeededError }
-  check('再修复遇空输入直接短路，不再调模型', repairCalls === callsAfterFirst)
-  check('短路给出 repair.empty_input', shortCircuitError?.issues.some((i) => i.code === 'repair.empty_input') === true)
+  let secondError: FormatRepairNeededError | null = null
+  try { await emptyRepairError!.retry!() } catch (error) { secondError = error as FormatRepairNeededError }
+  check('B11 再修复真的调了修复模型（不再原地短路）', repairCalls === callsAfterFirst + 1, String(repairCalls))
+  check('B11 再修复喂给模型的非法输出是主调用原文，不是上一次修复的空输出', illegalSeen.length === 2 && illegalSeen.every((text) => text === 'bad'), JSON.stringify(illegalSeen))
+  check('B11 再修复失败仍交玩家、不出现 repair.empty_input', secondError instanceof FormatRepairNeededError && !secondError.issues.some((i) => i.code === 'repair.empty_input'))
+  const thirdValue = await secondError!.retry!()
+  check('B11 第三次（基于原文）修好后返回修复值', thirdValue === 'OK 修好了' && illegalSeen[2] === 'bad', String(thirdValue))
+
+  // REPAIR_IMPOSSIBLE 之后再修复：修复模型看到的仍是原文，而不是它自己写的 REPAIR_IMPOSSIBLE
+  const impossibleSeen: string[] = []
+  const impossibleReq = {
+    ...simpleReq([out('bad 原文')], []).req,
+    callRepair: async (messages: Array<{ role: string; content: string }>) => {
+      const assistant = [...messages].reverse().find((message) => message.role === 'assistant')
+      impossibleSeen.push(String(assistant?.content ?? ''))
+      return out('REPAIR_IMPOSSIBLE\n缺少正文')
+    },
+  }
+  let impossibleAgain: FormatRepairNeededError | null = null
+  try { await runWithFormatRepair(impossibleReq) } catch (error) { impossibleAgain = error as FormatRepairNeededError }
+  try { await impossibleAgain!.retry!() } catch { /* 预期仍失败 */ }
+  check('B11 IMPOSSIBLE 后再修复仍基于原文', impossibleSeen.length === 2 && impossibleSeen.every((text) => text === 'bad 原文'), JSON.stringify(impossibleSeen))
 
   const emptyMessages = buildFormatRepairMessages({
     messages: [{ role: 'system', content: '原始 system' }],
@@ -448,6 +498,25 @@ resetQueues()
   check('开场记录格式修复', calls.some((c) => c.kind === 'format-repair'))
 }
 
+console.log('\n=== 7b. 开场结构化字段小越界不作废开场（D3） ===')
+resetQueues()
+{
+  const session = await lockedSession()
+  const openingBody = '你在后巷的雨棚下停住脚步，铁皮棚上的雨声很密。'
+  enqueue('opening', toolResult('start_game', {
+    body: openingBody,
+    options: ['回店里', '看垃圾桶', '躲雨', '打电话', '等老周'],
+    unlockedEvidenceIds: ['ev-1'],
+    sceneLocationId: 'loc-2',
+  }))
+  await startGame(session, callbacks())
+  check('开场照常进入 playing、正文保留', session.state.phase === 'playing' && session.transcript[0]?.narratorBody === openingBody)
+  check('开场选项截到 4 条', session.state.options.length === 4)
+  check('开场 gate 不满足的证据不入卷宗（ev-1 要在店里查）', !session.state.discoveredEvidence['ev-1'])
+  check('开场裁剪记一条程序校验', validations.includes('结构化字段边界:ok'))
+  check('开场裁剪不触发格式修复', !calls.some((c) => c.promptId === 'format-repair'))
+}
+
 console.log('\n=== 8. 回合修复后仍走 reducer ===')
 resetQueues()
 {
@@ -481,6 +550,46 @@ resetQueues()
   check('空返回不落回合、不改 transcript', session.state.turnCount === 0 && session.transcript.length === transcriptBefore)
   check('空返回在过程面板记一条生成结果检查', validations.some((item) => item.startsWith('生成结果检查:fail')))
   console.log('    （失败提示：' + (failure instanceof Error ? failure.message : String(failure)) + '）')
+}
+
+console.log('\n=== 8c. 模型把 submit_turn 参数写进正文（D6） ===')
+resetQueues()
+{
+  const session = await playingSession()
+  const body = '你俯身检查柜台下的借书登记，第七行与第八行写反了。'
+  enqueue('turn', textResult(JSON.stringify({ body, options: ['把登记推到老周面前'], unlockedEvidenceIds: ['ev-1'] })))
+  await act(session, '检查柜台下的借书登记', callbacks())
+  const entry = session.transcript[session.transcript.length - 1]
+  check('content 里的协议 JSON 按工具参数解析：正文只落 body', entry?.narratorBody === body)
+  check('JSON 里的结构化字段照常生效', !!session.state.discoveredEvidence['ev-1'] && session.state.options[0] === '把登记推到老周面前')
+  check('JSON 正文不触发格式修复', !calls.some((c) => c.promptId === 'format-repair'))
+  enqueue('turn', toolResult('submit_turn', { body: '老周把登记本往自己那边拉了拉。', options: ['追问'] }))
+  await act(session, '把登记推到老周面前', callbacks())
+  check('下一回合照常提交（上下文没有被污染）', session.state.turnCount === 2)
+}
+
+console.log('\n=== 8d. 结构化字段小越界不作废整回合（D3） ===')
+resetQueues()
+{
+  const session = await playingSession()
+  const warnings: string[] = []
+  const body = '你翻完柜台，又想直接去城另一头的码头，可雨太大了。'
+  enqueue('turn', toolResult('submit_turn', {
+    body,
+    options: ['看登记', '问老周', '去后巷', '等雨停', '翻旧书'],
+    sceneLocationId: 'loc-9',
+    links: [{ fromId: 'ev-1', toId: 'ev-2', relation: '支持' }],
+    riskDelta: { delta: 2, reason: '在店里大声嚷嚷' },
+  }))
+  await act(session, '翻完柜台就去码头', { ...callbacks(), onWarning: (message) => { warnings.push(message) } })
+  const entry = session.transcript[session.transcript.length - 1]
+  check('越界回合照常提交、正文保留', session.state.turnCount === 1 && entry?.narratorBody === body)
+  check('选项截到 4 条', session.state.options.length === 4)
+  check('去向不在地图上：位置不变', session.state.currentLocationId === 'loc-1')
+  check('riskDelta=2 夹到 +1', session.state.risk === 1)
+  check('裁剪记一条程序校验', validations.includes('结构化字段边界:ok'))
+  check('位置没变给玩家一句轻提示', warnings.some((item) => item.includes('位置没有改变')))
+  check('没有触发格式修复', !calls.some((c) => c.promptId === 'format-repair'))
 }
 
 console.log('\n=== 9. State-Sync 补丁格式修复 ===')

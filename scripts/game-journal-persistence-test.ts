@@ -2,7 +2,13 @@ import {
   saveGameJournal,
   loadGameJournal,
   clearGameJournal,
+  getJournalStorageError,
   journalKey,
+  markJournalFilesUnreadable,
+  setJournalCaseFolders,
+  setJournalFileMirror,
+  setJournalFileRemover,
+  setJournalReadOnly,
   JOURNAL_STORAGE_KEY,
   JOURNAL_MAX_RUNS,
   JOURNAL_MAX_TEXT,
@@ -142,6 +148,46 @@ console.log('\n── 4. 序列化稳定性 ──')
   check('不含函数', !raw.includes('function'))
   check('含 version=1', raw.includes('"version":1'))
   check('不含 stateBefore 大对象', !raw.includes('"big"'))
+}
+
+console.log('\n── 5. 淘汰按「最近写入」，正在保存的 run 永远不被淘汰 ──')
+{
+  const storage = fakeStorage()
+  for (let i = 1; i <= JOURNAL_MAX_RUNS; i++) saveGameJournal(bundle('r' + i), 'case-1', 'run-' + i, { storage })
+  // run-1 刚又写了一次：它是最近用过的，不该因为「最早插入」被挤掉
+  saveGameJournal(bundle('again'), 'case-1', 'run-1', { storage })
+  saveGameJournal(bundle('new'), 'case-1', 'run-new', { storage })
+  check('最近写过的老 run 不会被挤掉', !!loadGameJournal('case-1', 'run-1', { storage }))
+  check('真正最久没写的被淘汰', loadGameJournal('case-1', 'run-2', { storage }) === null)
+  check('刚保存的 run 一定在', !!loadGameJournal('case-1', 'run-new', { storage }))
+}
+
+console.log('\n── 6. 文件后端：不按条数淘汰、读不出的文件不覆盖、删分支连文件一起删、只读不写 ──')
+{
+  const mirrored: string[] = []
+  const removed: string[] = []
+  setJournalCaseFolders(new Map([['case-f', '文件案-abc']]))
+  setJournalFileMirror((record, folder) => { mirrored.push(folder + '/' + record.runId) })
+  setJournalFileRemover((record, folder) => { removed.push(folder + '/' + record.runId) })
+  for (let i = 1; i <= 12; i++) saveGameJournal(bundle('f' + i), 'case-f', 'run-f' + i)
+  check('12 份记录都还在内存（文件模式不淘汰，否则下次写会覆盖磁盘上的完整记录）', Array.from({ length: 12 }, (_, i) => loadGameJournal('case-f', 'run-f' + (i + 1))).every(Boolean))
+  check('每份都镜像到了文件', mirrored.length === 12)
+  markJournalFilesUnreadable(['文件案-abc/journals/run-broken.json'])
+  mirrored.length = 0
+  saveGameJournal(bundle('x'), 'case-f', 'run-broken')
+  check('启动时读不出来的记录文件不会被覆盖', mirrored.length === 0)
+  check('并且告诉玩家为什么没写', (getJournalStorageError() ?? '').includes('没能读出来'))
+  clearGameJournal('case-f', 'run-f1')
+  check('删分支时连记录文件一起删', removed.includes('文件案-abc/run-f1') && loadGameJournal('case-f', 'run-f1') === null)
+  setJournalReadOnly(true)
+  mirrored.length = 0
+  saveGameJournal(bundle('ro'), 'case-f', 'run-f2')
+  check('只读窗口不写记录文件', mirrored.length === 0)
+  setJournalReadOnly(false)
+  markJournalFilesUnreadable([])
+  setJournalFileMirror(null)
+  setJournalFileRemover(null)
+  setJournalCaseFolders(new Map())
 }
 
 console.log('\n========== 结果 ==========')

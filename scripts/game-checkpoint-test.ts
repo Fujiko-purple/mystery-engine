@@ -36,6 +36,7 @@ import {
 } from '../src/game/runtime/transaction'
 import type { StorageLike } from '../src/game/runtime/checkpoints'
 import { CaseStore, StoreError, CASE_STORAGE_KEY } from '../src/game/runtime/checkpoints'
+import { importCaseFromText } from '../src/game/ui/import-case'
 
 let pass = 0
 let fail = 0
@@ -983,6 +984,104 @@ function browserStorageSection(): void {
 }
 
 /* ------------------------------------------------------------------ */
+/* 12. 存档写入链：分支隔离 / 只读 / 异步写失败可见 / 作为副本导入       */
+/* ------------------------------------------------------------------ */
+
+async function saveSafetySection(): Promise<void> {
+  console.log('\n── 12. 存档写入链：分支隔离 / 只读 / 异步写失败可见 / 作为副本导入 ──')
+
+  // 12.1 一条分支坏了，只隔离这条，案件其余部分照常加载
+  const storageA = new FakeStorage()
+  const storeA = new CaseStore({ storage: storageA })
+  const caseA = storeA.createCaseInstance({ ...blueprint, caseName: '隔离测试' }, { manifest: makeManifest('run-salvage'), runId: 'run-salvage' })
+  storeA.appendCheckpoint(caseA, caseA.activeBranchId, checkpointFor('salvage-1', 'opening', 0, freshState()), transcriptEntry('salvage-1', 'opening', '', '开场'))
+  const rootId = caseA.activeBranchId
+  const forked = storeA.forkBranch(caseA, 'salvage-1', 'run-salvage-b', '坏分支')
+  storeA.switchBranch(caseA, forked.branchId)
+  const dbA = JSON.parse(storageA.getItem(CASE_STORAGE_KEY) ?? '{}') as {
+    cases: Array<{ activeBranchId: string; branches: Array<{ branchId: string; transcriptSeqs: number[] }> }>
+  }
+  const badBranch = dbA.cases[0].branches.find((item) => item.branchId === forked.branchId)
+  if (badBranch) badBranch.transcriptSeqs = [999]
+  storageA.setItem(CASE_STORAGE_KEY, json(dbA))
+  const reloadA = new CaseStore({ storage: storageA })
+  const reportA = reloadA.getLoadReport()
+  check('隔离:坏分支不拖垮整案', reportA.loaded === 1 && reportA.skipped === 0, json({ loaded: reportA.loaded, skipped: reportA.skipped }))
+  const loadedA = reloadA.getCase(caseA.caseInstanceId)
+  check('隔离:只拿掉坏的那条分支', !!loadedA && Object.keys(loadedA.branches).length === 1 && !!loadedA.branches[rootId])
+  check('隔离:当前分支指针回退到可用分支', !!loadedA && loadedA.activeBranchId === rootId)
+  check('隔离:告警告诉玩家哪个案件少了分支', reportA.warnings.some((warning) => warning.includes('隔离测试') && warning.includes('隔离')), json(reportA.warnings))
+
+  // 12.2 activeBranchId 指向不存在的分支（新分支文件还没写完就关窗）
+  dbA.cases[0].branches = dbA.cases[0].branches.filter((item) => item.branchId !== forked.branchId)
+  dbA.cases[0].activeBranchId = forked.branchId
+  storageA.setItem(CASE_STORAGE_KEY, json(dbA))
+  const reloadB = new CaseStore({ storage: storageA })
+  const loadedB = reloadB.getCase(caseA.caseInstanceId)
+  check('悬空指针:案件照常加载（以前整案被丢弃）', reloadB.getLoadReport().loaded === 1 && !!loadedB)
+  check('悬空指针:回到还在的分支', !!loadedB && loadedB.activeBranchId === rootId)
+
+  // 12.3 只读窗口：不写盘，改动直接报错
+  const storageR = new FakeStorage()
+  const storeR = new CaseStore({ storage: storageR })
+  const caseR = storeR.createCaseInstance({ ...blueprint, caseId: 'case-ro', caseName: '只读测试' }, { manifest: makeManifest('run-ro'), runId: 'run-ro' })
+  const beforeReadOnly = storageR.getItem(CASE_STORAGE_KEY)
+  storeR.setReadOnly('存档已经在另一个窗口打开')
+  storeR.switchBranch(caseR, caseR.activeBranchId)
+  check('只读:切分支不写盘', storageR.getItem(CASE_STORAGE_KEY) === beforeReadOnly)
+  let readOnlyError: unknown
+  try {
+    storeR.renameCase(caseR, '改名')
+  } catch (error) {
+    readOnlyError = error
+  }
+  check('只读:改名直接报错', errorCode(readOnlyError) === 'store:storage_blocked')
+  check('只读:原因可读', storeR.readOnlyReason === '存档已经在另一个窗口打开')
+  storeR.setReadOnly(null)
+  check('取消只读后恢复可写', storeR.readOnlyReason === null && storeR.renameCase(caseR, '改名').caseName === '改名')
+
+  // 12.4 异步写盘失败要被看见（以前 hook 模式下同步清空错误、失败被写入链吞掉）
+  const hookStore = new CaseStore({ storage: null })
+  const seen: Array<string | null> = []
+  hookStore.onStorageErrorChange((error) => seen.push(error))
+  let failHook = true
+  hookStore.setPersistHook(async () => {
+    if (failHook) throw new Error('磁盘已满（模拟）')
+  })
+  hookStore.createCaseInstance({ ...blueprint, caseId: 'case-hook', caseName: '异步写' }, { manifest: makeManifest('run-hook'), runId: 'run-hook' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  check('异步写失败:lastStorageError 有原因', (hookStore.lastStorageError ?? '').includes('磁盘已满'), String(hookStore.lastStorageError))
+  check('异步写失败:订阅方收到通知', seen.some((item) => (item ?? '').includes('磁盘已满')))
+  failHook = false
+  hookStore.retryPersist()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  check('重试保存成功后清空「未保存」', hookStore.lastStorageError === null && seen[seen.length - 1] === null)
+
+  // 12.5 导入自己导出的分支：先问，再作为副本导入；报错用平实中文
+  const storeI = new CaseStore({ storage: new FakeStorage() })
+  const caseI = storeI.createCaseInstance({ ...blueprint, caseName: '导入测试' }, { manifest: makeManifest('run-imp'), runId: 'run-imp' })
+  storeI.appendCheckpoint(caseI, caseI.activeBranchId, checkpointFor('imp-1', 'opening', 0, freshState()), transcriptEntry('imp-1', 'opening', '', '开场'))
+  const exported = storeI.exportBranchJson(caseI, caseI.activeBranchId)
+  let asked = ''
+  const declined = importCaseFromText(storeI, exported, (name) => {
+    asked = name
+    return false
+  })
+  check('导入同一案件:先问玩家', asked === '导入测试' && !declined.ok && declined.message === null, asked)
+  const copied = importCaseFromText(storeI, exported, () => true)
+  check('导入同一案件:可以作为副本导入', copied.ok && copied.copied && storeI.listCases().length === 2)
+  const copyRef = storeI.listCases().find((item) => item.caseInstanceId !== caseI.caseInstanceId)
+  const copyInstance = copyRef ? storeI.getCase(copyRef.caseInstanceId) : null
+  check('副本:新 ID、名字带（副本）、原案件不动', !!copyInstance && copyInstance.caseName.includes('副本') && storeI.getCase(caseI.caseInstanceId)?.caseName === '导入测试')
+  check('副本:分支 manifest 指向新案件', !!copyInstance && Object.values(copyInstance.branches).every((branch) => branch.manifest.caseInstanceId === copyInstance.caseInstanceId))
+  check('副本:正文完整', !!copyInstance && Object.values(copyInstance.branches)[0].transcript.some((entry) => entry.narratorBody === '开场'))
+  const broken = importCaseFromText(storeI, '{not json', () => true)
+  check('导入坏文件:平实中文提示', !broken.ok && (broken.message ?? '').includes('不是有效的 JSON'))
+  const foreign = importCaseFromText(storeI, json({ hello: 1 }), () => true)
+  check('导入别的文件:不出现开发者措辞', !foreign.ok && (foreign.message ?? '').includes('不是本游戏') && !(foreign.message ?? '').includes('overwrite'), String(!foreign.ok && foreign.message))
+}
+
+/* ------------------------------------------------------------------ */
 /* 主流程                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -993,6 +1092,7 @@ async function main(): Promise<void> {
   storageSection()
   pendingSection()
   browserStorageSection()
+  await saveSafetySection()
 
   console.log('\n========== 结果: ' + pass + ' 通过 / ' + fail + ' 失败 ==========')
   if (fail > 0) process.exit(1)

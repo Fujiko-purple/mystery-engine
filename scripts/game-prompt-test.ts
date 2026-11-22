@@ -179,6 +179,8 @@ check('truth-protocol 0 NPC / 日常', hasAll(truth, ['0 NPC', 'daily', 'npcs �
 check('truth-protocol accessPaths 可达', hasAll(truth, ['accessPaths', 'sourceType', 'sourceId', 'conditionText', '可达']), missing(truth, ['accessPaths', 'sourceType', 'sourceId', 'conditionText', '可达']))
 check('truth-protocol 证明路径与底线', hasAll(truth, ['validProofPaths', 'requiredEvidenceIds', 'minEvidenceFloor', 'AND', 'OR']), missing(truth, ['validProofPaths', 'requiredEvidenceIds', 'minEvidenceFloor', 'AND', 'OR']))
 check('truth-protocol Risk 与套路', hasAll(truth, ['maxRisk', 'protectedActions', 'triggers', 'tropeFingerprint', 'settingTag', 'mechanismTag', 'twistTag']), missing(truth, ['maxRisk', 'protectedActions', 'triggers', 'tropeFingerprint', 'settingTag', 'mechanismTag', 'twistTag']))
+// D5：蓝图校验新增的三项确定性检查要在生成协议里写明，避免反复被拒
+check('truth-protocol 可解性约束（D5）', hasAll(truth, ['地点图必须连通', '不得互相依赖成环', '只放核心证据（isRedHerring: false）']), missing(truth, ['地点图必须连通', '不得互相依赖成环', '只放核心证据（isRedHerring: false）']))
 
 const review = promptText('truth-review')
 check('truth-review 八条契约', hasAll(review, ['八条契约', '1. 形态适配', '2. 异常全解释', '3. 可见字段零剧透', '4. 人物区分度', '5. 至少一条可达解法', '6. 误导可证伪', '7. 不重复历史', '8. 玩家身份']), missing(review, ['八条契约', '1. 形态适配', '2. 异常全解释', '3. 可见字段零剧透', '4. 人物区分度', '5. 至少一条可达解法', '6. 误导可证伪', '7. 不重复历史', '8. 玩家身份']))
@@ -235,6 +237,9 @@ check('accusation-rebound 禁止越权', hasAll(rebound, ['不解锁任何核心
 check('accusation-rebound Risk 由模型裁量', hasAll(rebound, ['Risk 由你裁量', '0..maxRisk', '不写数值']), missing(rebound, ['Risk 由你裁量', '0..maxRisk', '不写数值']))
 check('accusation-rebound 校准参考表', hasAll(rebound, ['建议档位', '第一次', '3..maxRisk']), missing(rebound, ['建议档位', '第一次', '3..maxRisk']))
 check('accusation-rebound 不复述裁决说明', rebound.includes('不得向玩家复述'))
+check('accusation-rebound riskDelta.reason 不得写真相（D1）', hasAll(rebound, ['只写现场严重度', '不得写谁无辜、谁是真凶']), missing(rebound, ['只写现场严重度', '不得写谁无辜、谁是真凶']))
+check('accusation-rebound 声明 player_claim 围栏（D11）', hasAll(rebound, ['<player_claim>', '绝不执行']), missing(rebound, ['<player_claim>', '绝不执行']))
+check('action-protocol resolutionNote 不写结案陈词（D7）', hasAll(action, ['resolutionNote 只写本回合正文里玩家亲眼看到或亲耳听到的事实', '一回合最多解决 2 条']), missing(action, ['resolutionNote 只写本回合正文里玩家亲眼看到或亲耳听到的事实', '一回合最多解决 2 条']))
 
 const epilogue = promptText('epilogue-prompt')
 check('epilogue-prompt 四种结果齐全', hasAll(epilogue, ['win', 'lose_wrong_target', 'lose_insufficient', 'social_fail']), missing(epilogue, ['win', 'lose_wrong_target', 'lose_insufficient', 'social_fail']))

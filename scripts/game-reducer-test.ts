@@ -31,6 +31,9 @@ import {
   applyVerdict,
   clearTurnFlags,
   endingCopyFor,
+  isEvidenceUnlockable,
+  sanitizeStartGameInput,
+  sanitizeTurnPatch,
 } from '../src/game/engine/state-reducer'
 import type { JsonSchema } from '../src/game/engine/tool-defs'
 import {
@@ -428,6 +431,121 @@ function main(): void {
     options: ['继续查看'],
   }, turnContext(1))
   check('到达 requiredLocationId 后可解锁', Boolean(gatedMove.discoveredEvidence['ev-1']))
+
+  console.log('\n── 2d. 结构化字段边界裁剪（D3 / D4）──')
+  {
+    const s = sanitizeTurnPatch(started, blueprint, { body: '正文', options: ['a', 'b', 'c', 'd', 'e'] })
+    const options = s.patch.options ?? []
+    check('选项超 4 条截到 4 条', options.length === 4 && options[3] === 'd')
+    check('截断记一条备注', s.adjustments.some((item) => item.code === 'options_truncated'))
+    const applied = applyTurnPatch(started, blueprint, s.patch, turnContext(1))
+    check('截断后 reducer 照常提交正文', applied.lastText === '正文' && applied.options.length === 4)
+  }
+  {
+    const dup = applyTurnPatch(started, blueprint, { options: ['a', 'a', 'b', 'c', 'd'] }, turnContext(1))
+    check('重复选项先去重再数上限', dup.options.length === 4)
+  }
+  {
+    const s = sanitizeTurnPatch(started, blueprint, {
+      body: '正文',
+      links: [
+        { fromId: 'ev-1', toId: started.notes[0].id, relation: '支持' as never, note: '写错关系' },
+        { fromId: 'ev-1', toId: started.notes[0].id, relation: '关联', note: '合法' },
+        { fromId: 'ev-1', toId: 'npc-1', relation: '关联' },
+      ],
+      npcDeltas: [
+        { npcId: 'npc-1', attitude: 'neutral' as never },
+        { npcId: 'npc-2', locationId: 'loc-404' },
+        { npcId: 'npc-404', attitude: 'hostile' },
+        { npcId: 'npc-1', attitude: 'guarded', reason: '被追问' },
+      ],
+      riskDelta: { delta: 2, reason: '威胁' },
+    })
+    const links = s.patch.links ?? []
+    const npcDeltas = s.patch.npcDeltas ?? []
+    check('非法 relation 的 link 丢弃、合法的保留', links.length === 1 && links[0].note === '合法')
+    check('非法 relation 与指向非证据的 link 各记一条备注', s.adjustments.filter((item) => item.code === 'link_dropped').length === 2)
+    check('非法态度 / 地点 / NPC 的 npcDelta 整条丢弃', npcDeltas.length === 1 && npcDeltas[0].attitude === 'guarded')
+    check('npcDelta 丢弃各记一条备注', s.adjustments.filter((item) => item.code === 'npc_delta_dropped').length === 3)
+    check('riskDelta=2 夹到 1、reason 保留', typeof s.patch.riskDelta === 'object' && s.patch.riskDelta.delta === 1 && s.patch.riskDelta.reason === '威胁')
+    const applied = applyTurnPatch(started, blueprint, s.patch, turnContext(1))
+    check('裁剪后整回合照常提交', applied.lastText === '正文' && applied.risk === 1 && applied.npcStates['npc-1'].attitude === 'guarded')
+  }
+  {
+    const negative = sanitizeTurnPatch(started, blueprint, { riskDelta: -1 })
+    check('riskDelta=-1 按 0 处理（Risk 不可降）', typeof negative.patch.riskDelta === 'object' && negative.patch.riskDelta.delta === 0 && negative.adjustments.some((item) => item.code === 'risk_clamped'))
+    const half = sanitizeTurnPatch(started, blueprint, { riskDelta: { delta: 0.5 } })
+    check('riskDelta=0.5 按 0 处理', typeof half.patch.riskDelta === 'object' && half.patch.riskDelta.delta === 0)
+    const fine = sanitizeTurnPatch(started, blueprint, { riskDelta: { delta: 1, reason: 'x' } })
+    check('合法 riskDelta 不记备注', fine.adjustments.length === 0)
+  }
+  {
+    const s = sanitizeTurnPatch(started, blueprint, { body: '你一路走到潮汐洞。', sceneLocationId: 'loc-3' })
+    check('不直连的移动不执行', s.patch.sceneLocationId === undefined)
+    const notice = s.adjustments.find((item) => item.code === 'move_dropped')?.playerNotice ?? ''
+    check('不直连移动给玩家轻提示（用地点名）', notice.includes('不直接相连') && notice.includes('灯塔客厅') && notice.includes('潮汐洞'))
+    const applied = applyTurnPatch(started, blueprint, s.patch, turnContext(1))
+    check('不直连移动：正文保留、位置不变', applied.lastText === '你一路走到潮汐洞。' && applied.currentLocationId === 'loc-1')
+    const ok = sanitizeTurnPatch(started, blueprint, { sceneLocationId: 'loc-2' })
+    check('直连移动原样保留', ok.patch.sceneLocationId === 'loc-2' && ok.adjustments.length === 0)
+  }
+  {
+    // D4：证据要求 npc-2 在场；npc-2 同一回合走到玩家身边再交出证据是合法的，预过滤不能用移动前的位置
+    const npcGateBlueprint = makeBlueprint({
+      keyEvidence: [
+        {
+          ...blueprint.keyEvidence[0],
+          accessPaths: [{ id: 'ap-npc', sourceType: 'npc', sourceId: 'npc-2', conditionText: '请林潮拿出日志', requiredNpcId: 'npc-2' }],
+        },
+        blueprint.keyEvidence[1],
+        blueprint.keyEvidence[2],
+      ],
+    })
+    const npcGateStart = applyStartGame(createInitialGameState(npcGateBlueprint, '标准'), npcGateBlueprint, { body: '开场', options: ['等待'] })
+    check('前置：按移动前的状态 npc-2 不在场，证据判不可解锁', !isEvidenceUnlockable(npcGateStart, npcGateBlueprint, 'ev-1'))
+    const s = sanitizeTurnPatch(npcGateStart, npcGateBlueprint, {
+      body: '林潮从顶层下来，把日志递给你。',
+      unlockedEvidenceIds: ['ev-1'],
+      npcDeltas: [{ npcId: 'npc-2', locationId: 'loc-1', reason: '下楼' }],
+    })
+    check('预过滤用 npcDeltas 应用后的位置：证据保留', (s.patch.unlockedEvidenceIds ?? []).includes('ev-1') && s.adjustments.length === 0)
+    const applied = applyTurnPatch(npcGateStart, npcGateBlueprint, s.patch, turnContext(1))
+    check('同回合 NPC 走过来交出的证据入卷宗', Boolean(applied.discoveredEvidence['ev-1']))
+    const stay = sanitizeTurnPatch(npcGateStart, npcGateBlueprint, { body: '你隔着楼梯喊了一声。', unlockedEvidenceIds: ['ev-1'] })
+    check('NPC 没走过来：证据不入卷宗并记备注', (stay.patch.unlockedEvidenceIds ?? []).length === 0 && stay.adjustments.some((item) => item.code === 'evidence_dropped'))
+  }
+
+  console.log('\n── 2e. 思维殿堂关联去重（D15）──')
+  {
+    const noteId = started.notes[0].id
+    const first = applyTurnPatch(started, blueprint, { links: [{ fromId: 'ev-1', toId: noteId, relation: '关联', note: '时间对得上' }] }, turnContext(1))
+    const second = applyTurnPatch(clearTurnFlags(first), blueprint, { links: [{ fromId: 'ev-1', toId: noteId, relation: '关联', note: '两处时间对得上' }] }, turnContext(2))
+    check('同一对证据同一关系只留一条', second.links.length === 1)
+    check('备注保留最新并标新', second.links[0]?.note === '两处时间对得上' && second.links[0]?.isNew === true)
+    const reversed = applyTurnPatch(clearTurnFlags(second), blueprint, { links: [{ fromId: noteId, toId: 'ev-1', relation: '关联' }] }, turnContext(3))
+    check('无向关系反过来写也算同一条、空备注不覆盖', reversed.links.length === 1 && reversed.links[0]?.note === '两处时间对得上')
+    const directed = applyTurnPatch(clearTurnFlags(second), blueprint, { links: [{ fromId: noteId, toId: 'ev-1', relation: '支撑' }] }, turnContext(3))
+    check('不同关系各自保留', directed.links.length === 2)
+    const legacy: GameState = { ...clearTurnFlags(first), links: [first.links[0], { ...first.links[0], note: '旧档重复的另一种说法' }] }
+    const cleaned = applyTurnPatch(legacy, blueprint, { body: '继续' }, turnContext(2))
+    check('旧档里堆积的重复关联合并成一条（备注取较新的）', cleaned.links.length === 1 && cleaned.links[0]?.note === '旧档重复的另一种说法')
+  }
+
+  console.log('\n── 2f. 开场结构化字段裁剪 ──')
+  {
+    const s = sanitizeStartGameInput(createInitialGameState(gatedBlueprint, '标准'), gatedBlueprint, {
+      body: '海雾贴着窗缝爬进来。',
+      options: ['a', 'b', 'c', 'd', 'e'],
+      unlockedEvidenceIds: ['ev-1', 'ev-2'],
+      sceneImage: '图'.repeat(201),
+    })
+    const unlocked = s.input.unlockedEvidenceIds ?? []
+    check('开场选项截到 4 条', s.input.options.length === 4)
+    check('开场 gate 不满足的证据不入卷宗、其余保留', !unlocked.includes('ev-1') && unlocked.includes('ev-2'))
+    check('开场 sceneImage 截到上限', (s.input.sceneImage ?? '').length === 200)
+    const opened = applyStartGame(createInitialGameState(gatedBlueprint, '标准'), gatedBlueprint, s.input)
+    check('裁剪后开场照常提交', opened.phase === 'playing' && opened.options.length === 4 && Boolean(opened.discoveredEvidence['ev-2']))
+  }
 
   console.log('\n── 2c. 结局文案按题材/人数适配 ──')
   check('0 NPC 不再叫社交崩盘', endingCopyFor('daily', 0, 'social_fail').title === '现场失控')

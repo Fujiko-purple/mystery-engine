@@ -83,6 +83,30 @@ state = useGameStore.getState()
 check('取消后失败卡消失', state.pendingRepair === null)
 check('取消不改变阶段', state.session.state.phase === 'lobby')
 
+console.log('\n=== 5. 第 5 批：修复调用不改写正在显示的正文 / 同一操作共用模型快照 ===')
+useGameStore.getState().init()
+// 在闭包里赋值：用持有对象，避免 TS 把外层变量收窄成 null
+const during: { stream: string | null } = { stream: null }
+const seenSnapshots: unknown[] = []
+__setChatTransportForTest(async (_messages, _tools, opts, callbacks) => {
+  seenSnapshots.push(opts.llmSnapshot ?? null)
+  if (opts.routeStage === 'format_repair') {
+    // 修复模型边写边吐：以前会拼到故事区正文后面，再被工具参数里的 body 整体替换（跳变）
+    callbacks.onText?.('修复模型的输出')
+    callbacks.onToolArgs?.('{"body":"修复模型改写的正文"', 'set_scene_options')
+    during.stream = useGameStore.getState().streamText
+    return tool('set_scene_options', { intro: '导语', options: scenes })
+  }
+  callbacks.onText?.('主调用正文')
+  return tool('set_scene_options', { intro: '导语', options: [scenes[0]] })
+})
+await useGameStore.getState().requestScenes()
+state = useGameStore.getState()
+check('B13 修复调用期间故事区仍是主调用的正文（不拼接、不跳变）', during.stream === '主调用正文', String(during.stream))
+check('B13 修复成功照常进入 scene-select', state.session.state.phase === 'scene-select')
+check('B18 同一次操作里的每次调用都带着开始时拍下的同一份模型快照', seenSnapshots.length === 2 && !!seenSnapshots[0] && seenSnapshots[0] === seenSnapshots[1])
+__setChatTransportForTest(null)
+
 console.log('\n========================================')
 console.log('结果: ' + pass + ' 通过 / ' + fail + ' 失败（共 ' + (pass + fail) + ' 条断言）')
 if (fail > 0) process.exit(1)

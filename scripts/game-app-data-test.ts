@@ -99,6 +99,25 @@ check(
   readFileSync(join(dataRoot, 'saves', '一声入水-abc123', 'case.json'), 'utf-8') === '{"id":"legacy"}',
 )
 
+console.log('\n=== 5. 导入旧存档以案件目录为单位（不拼出半新半旧的案件）===')
+const legacy2 = join(root, 'legacy2')
+mkdirSync(join(legacy2, 'saves', 'cases', '同名案-abc', 'branches'), { recursive: true })
+writeFileSync(join(legacy2, 'saves', 'cases', '同名案-abc', 'case.json'), '{"src":"dev"}', 'utf-8')
+writeFileSync(join(legacy2, 'saves', 'cases', '同名案-abc', 'branches', 'b-new.json'), '{"src":"dev-branch"}', 'utf-8')
+mkdirSync(join(legacy2, 'saves', 'cases', '只在dev-xyz'), { recursive: true })
+writeFileSync(join(legacy2, 'saves', 'cases', '只在dev-xyz', 'case.json'), '{"src":"dev-only"}', 'utf-8')
+const dataRoot2 = join(root, 'data2')
+mkdirSync(join(dataRoot2, 'saves', 'cases', '同名案-abc'), { recursive: true })
+writeFileSync(join(dataRoot2, 'saves', 'cases', '同名案-abc', 'case.json'), '{"src":"installed"}', 'utf-8')
+const imported2 = prepareDataRoot(dataRoot2, { importDir: legacy2 })
+check(
+  '目标已有的案件目录整个跳过（不把新分支文件拼进旧 case.json）',
+  !existsSync(join(dataRoot2, 'saves', 'cases', '同名案-abc', 'branches', 'b-new.json'))
+    && readFileSync(join(dataRoot2, 'saves', 'cases', '同名案-abc', 'case.json'), 'utf-8') === '{"src":"installed"}',
+)
+check('跳过的目录会报告出来', imported2.imported?.skipped.some((item) => item.includes('同名案-abc')) === true, JSON.stringify(imported2.imported))
+check('目标没有的案件目录照常导入', existsSync(join(dataRoot2, 'saves', 'cases', '只在dev-xyz', 'case.json')))
+
 console.log('\n========================================')
 console.log('结果: ' + pass + ' 通过 / ' + fail + ' 失败（共 ' + (pass + fail) + ' 条断言）')
 if (fail > 0) process.exit(1)

@@ -324,6 +324,30 @@ function main(): void {
   check('疑点保留解决说明', player.suspicions.length === 2 && player.suspicions[1].resolutionNote === '是送奶工')
   check('uiTerminology 随题材变化', player.uiTerminology.actionLabel === '最终指控')
 
+  // D12：人物栏不凭空出现没见过的人，也不暴露 NPC 在玩家背后去了哪里
+  const movedIn = toPlayerView({ blueprint, transcript: [], state: {
+    ...state,
+    npcStates: { ...state.npcStates, 'npc-2': { ...state.npcStates['npc-2'], locationId: 'loc-1', met: false } },
+  } })
+  check('从没照面的 NPC 被挪进去过的房间：不出现在人物栏', movedIn.npcs.every((npc) => npc.id !== 'npc-2'))
+  const legacyNpc = { ...state.npcStates['npc-2'], locationId: 'loc-1' }
+  delete legacyNpc.met
+  const legacyMovedIn = toPlayerView({ blueprint, transcript: [], state: { ...state, npcStates: { ...state.npcStates, 'npc-2': legacyNpc } } })
+  check('旧档（无 met）只按初始所在地推断：初始地没去过就不出现', legacyMovedIn.npcs.every((npc) => npc.id !== 'npc-2'))
+  const legacyVisited = toPlayerView({ blueprint, transcript: [], state: {
+    ...state,
+    visitedLocationIds: ['loc-1', 'loc-2'],
+    npcStates: { ...state.npcStates, 'npc-2': { ...legacyNpc, locationId: 'loc-2' } },
+  } })
+  check('旧档（无 met）去过初始所在地：照常出现', legacyVisited.npcs.some((npc) => npc.id === 'npc-2'))
+  check('不同处一地的 NPC 不给实时位置', legacyVisited.npcs.find((npc) => npc.id === 'npc-2')?.locationId === null)
+  const walkedAway = toPlayerView({ blueprint, transcript: [], state: {
+    ...state,
+    npcStates: { ...state.npcStates, 'npc-1': { ...state.npcStates['npc-1'], locationId: 'loc-2' } },
+  } })
+  check('见过的 NPC 走到别处：仍在人物栏，但位置不再实时暴露', walkedAway.npcs.some((npc) => npc.id === 'npc-1' && npc.locationId === null))
+  check('同处一地的 NPC 给出当前位置', player.npcs[0].locationId === 'loc-1')
+
   console.log('\n── 2. L1 叙事静态视图：无胜败判据 ──')
   const dirtyBlueprint = {
     ...blueprint,

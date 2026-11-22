@@ -11,7 +11,7 @@
 
 import type { CaseBlueprint } from '../src/game/domain/blueprint'
 import { createInitialGameState } from '../src/game/domain/state'
-import { applyFailedAccusation, applyStartGame, applyTurnPatch } from '../src/game/engine/state-reducer'
+import { applyFailedAccusation, applyStartGame, applyTurnPatch, REBOUND_RISK_REASON } from '../src/game/engine/state-reducer'
 import { evaluateEvidenceGate, planVerdict } from '../src/game/engine/verdict'
 import { validateReboundOutput } from '../src/game/engine/format-contracts'
 import type { StageOutput } from '../src/game/engine/format-repair'
@@ -352,6 +352,29 @@ check('普通回合仍拒绝一次加 2 点', plainRejected)
 const failedTwice = applyFailedAccusation(applyFailedAccusation(state))
 check('失败次数可累计', failedTwice.failedAccusationCount === 2)
 check('累计失败不改 Risk', failedTwice.risk === state.risk)
+
+console.log('\n── 7. 回弹 riskReason 不进 HUD 与结局摘要（D1） ──')
+const leakyReason = '你冤枉了无辜的老周，真正写错登记的另有其人'
+const privateRebound = applyTurnPatch(state, blueprint, {
+  body: '老周把登记本合上，屋里的空气凝住了。',
+  options: ['先退一步'],
+  riskDelta: { delta: 1, reason: leakyReason },
+}, { turnId: 'rebound-2', turnNumber: 2, maxRiskDelta: blueprint.riskRules.maxRisk, riskReasonPrivate: true })
+check('回弹：上次警戒用中性文案', privateRebound.lastRiskReason === REBOUND_RISK_REASON)
+check('回弹：上次警戒不含后果 AI 的理由', !String(privateRebound.lastRiskReason).includes('冤枉'))
+const privateMaxed = applyTurnPatch(state, blueprint, {
+  body: '老周指着门口，让你立刻出去。',
+  options: [],
+  riskDelta: { delta: 3, reason: leakyReason },
+}, { turnId: 'rebound-3', turnNumber: 2, maxRiskDelta: blueprint.riskRules.maxRisk, riskReasonPrivate: true })
+check('回弹触顶：落 social_fail', privateMaxed.ending?.outcome === 'social_fail')
+check('回弹触顶：结局摘要不拼理由（不含括号、不含中性理由、不含真相）', !!privateMaxed.ending && !privateMaxed.ending.summary.includes('（') && !privateMaxed.ending.summary.includes('冤枉'))
+const plainRisk = applyTurnPatch(state, blueprint, {
+  body: '你一脚踢翻了书架。',
+  options: ['道歉'],
+  riskDelta: { delta: 1, reason: '破坏店内陈设' },
+}, { turnId: 'turn-3', turnNumber: 2 })
+check('普通回合：上次警戒照旧用叙事给的理由', plainRisk.lastRiskReason === '破坏店内陈设')
 
 console.log('\n========== 结果 ==========')
 console.log('通过: ' + pass + '，失败: ' + fail)
