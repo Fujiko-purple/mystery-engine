@@ -20,6 +20,8 @@ import {
   SettingsSchema,
 } from './SettingsPanels'
 import { ConstraintPackPanel } from './ConstraintPackPanel'
+import { ConfirmDialog } from './ConfirmDialog'
+import { unsavedChangeLabels, unsavedLeaveMessage } from '../../ui/unsaved-changes'
 
 export type SettingsTab =
   | 'overview'
@@ -66,17 +68,36 @@ export function SettingsModal({
 }) {
   const session = useGameStore((s) => s.session)
   const [tab, setTab] = useState<SettingsTab>(initialTab)
+  // 关窗 / 切页签前：提示词、约束包、模型提供商编辑器里有没保存的修改就先确认（以前静默丢掉）
+  const [pendingLeave, setPendingLeave] = useState<{ labels: string[]; action: string; run: () => void } | null>(null)
 
   useEffect(() => {
-    if (open) setTab(initialTab)
+    if (!open) return
+    setTab(initialTab)
+    setPendingLeave(null)
   }, [open, initialTab])
+
+  function guardLeave(action: string, run: () => void): void {
+    const labels = unsavedChangeLabels()
+    if (labels.length === 0) { run(); return }
+    setPendingLeave({ labels, action, run })
+  }
+
+  function requestClose(): void {
+    guardLeave('关闭设置', onClose)
+  }
+
+  function requestTab(next: SettingsTab): void {
+    if (next === tab) return
+    guardLeave('切换页签', () => setTab(next))
+  }
 
   const caseName = session.blueprint?.caseName || session.selectedCaseName || ''
 
   return (
     <ModalFrame
       open={open}
-      onClose={onClose}
+      onClose={requestClose}
       zClass="z-[55]"
       cardClass="settings-card surface-side h-[90vh] w-[min(1240px,96vw)] overflow-hidden rounded-xl border border-[var(--line)]"
     >
@@ -90,7 +111,7 @@ export function SettingsModal({
               </h2>
               {caseName && <p className="mt-0.5 truncate text-[10px] text-[var(--text-3)]">{caseName}</p>}
             </div>
-            <button type="button" onClick={onClose} className="rounded p-1 text-[var(--text-3)] transition hover:text-[var(--text)]" title="关闭">
+            <button type="button" onClick={requestClose} className="rounded p-1 text-[var(--text-3)] transition hover:text-[var(--text)]" title="关闭">
               <Icon name="x" size={14} />
             </button>
           </div>
@@ -102,7 +123,7 @@ export function SettingsModal({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setTab(item.id)}
+                    onClick={() => requestTab(item.id)}
                     className={
                       'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition ' +
                       (tab === item.id ? 'bg-[var(--bg-active)] text-[var(--text)]' : 'text-[var(--text-2)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]')
@@ -123,7 +144,7 @@ export function SettingsModal({
             <span className="shrink-0 text-xs text-slate-500">设置</span>
             <select
               value={tab}
-              onChange={(event) => setTab(event.target.value as SettingsTab)}
+              onChange={(event) => requestTab(event.target.value as SettingsTab)}
               className="min-w-0 flex-1 rounded-lg border border-[var(--line)] bg-[var(--bg-hover)] px-2 py-1.5 text-xs text-[var(--text)] outline-none"
             >
               {GROUPS.map((group) => (
@@ -134,7 +155,7 @@ export function SettingsModal({
                 </optgroup>
               ))}
             </select>
-            <button type="button" onClick={onClose} className="rounded border border-[var(--line)] px-2 py-1.5 text-xs text-[var(--text-2)]">关闭</button>
+            <button type="button" onClick={requestClose} className="rounded border border-[var(--line)] px-2 py-1.5 text-xs text-[var(--text-2)]">关闭</button>
           </div>
 
           {tab === 'overview' && <SettingsOverview />}
@@ -149,6 +170,18 @@ export function SettingsModal({
           {tab === 'constraints' && <ConstraintPackPanel />}
         </section>
       </div>
+      <ConfirmDialog
+        open={!!pendingLeave}
+        title="放弃未保存的修改？"
+        message={pendingLeave ? unsavedLeaveMessage(pendingLeave.labels, pendingLeave.action) : ''}
+        confirmLabel="放弃修改"
+        onConfirm={() => {
+          const next = pendingLeave
+          setPendingLeave(null)
+          next?.run()
+        }}
+        onCancel={() => setPendingLeave(null)}
+      />
     </ModalFrame>
   )
 }

@@ -6,9 +6,13 @@
 
 import { useEffect, useRef, useState } from 'react'
 import {
+  apiKeyIssue,
+  cleanModelMaxTokens,
+  cleanModelTemperature,
   createLlmProfile,
-  detectProtocol,
   loadLlmProfiles,
+  mergePickedModels,
+  modelProtocolOf,
   normalizeBaseUrl,
   normalizeLlmProfile,
   saveLlmProfiles,
@@ -19,10 +23,22 @@ import {
   type LlmModel,
   type LlmProfile,
   type LlmProfilesState,
+  type LlmProtocol,
 } from '../config'
 import { chatCompletion, fetchModelCatalog, type ModelInfo } from '../game/runtime/llm-http'
 import { Icon } from './Icon'
 import { ModalFrame } from './ModalFrame'
+import { useUnsavedChange } from './unsaved-changes'
+
+const PROTOCOL_LABEL: Record<LlmProtocol, string> = { openai: 'OpenAI 兼容', anthropic: 'Anthropic' }
+
+/** 站点卡片 / 编辑器里的协议说明：协议按模型判定，同一站点里可以混用。 */
+function protocolSummary(profile: Pick<LlmProfile, 'baseUrl' | 'models'>): string {
+  const models = profile.models.filter((model) => model.id.trim())
+  if (models.length === 0) return /anthropic/i.test(profile.baseUrl) ? PROTOCOL_LABEL.anthropic : PROTOCOL_LABEL.openai
+  const used = [...new Set(models.map((model) => modelProtocolOf(profile, model.id)))]
+  return used.length === 1 ? PROTOCOL_LABEL[used[0]] : '按模型：' + used.map((item) => PROTOCOL_LABEL[item]).join(' + ')
+}
 
 export function ApiSettings() {
   const [open, setOpen] = useState(false)
@@ -164,7 +180,7 @@ export function ApiSettingsPanel({ onClose }: { onClose?: () => void }) {
                       <div className="mt-0.5 truncate text-xs text-slate-500">
                         {enabledModels.length === p.models.length
                           ? p.models.length + ' 个模型'
-                          : enabledModels.length + ' / ' + p.models.length + ' 个模型启用'} · {p.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}
+                          : enabledModels.length + ' / ' + p.models.length + ' 个模型启用'} · {protocolSummary(p)}
                         {selected && selectedModel ? ' · ' + selectedModel : ''}
                       </div>
                       {profileEnabled && enabledModels.length > 0 && (
@@ -243,8 +259,16 @@ function ProfileEditor({
   const [test, setTest] = useState<{ busy: boolean; ok?: boolean; msg: string }>({ busy: false, msg: '' })
   const [pickerOpen, setPickerOpen] = useState(false)
   const [dragFrom, setDragFrom] = useState<number | null>(null)
+  /** 哪一行模型展开了「参数」（协议 / 温度 / 输出上限） */
+  const [paramsOpen, setParamsOpen] = useState<number | null>(null)
+  // 改了没保存：设置弹窗关窗 / 切页签前会先确认（以前静默丢掉）
+  const dirty = JSON.stringify(cfg) !== JSON.stringify(initial)
+  useUnsavedChange('settings-api-profile', dirty, '模型提供商「' + (cfg.name || initial.name || '未命名') + '」')
 
-  const protocol = detectProtocol(cfg.baseUrl, cfg.models[0]?.id ?? '')
+  // 协议按模型判定（不再只看第一个模型）；这里只做说明
+  const protocolText = protocolSummary(cfg)
+  const anthropicSite = /anthropic/i.test(cfg.baseUrl)
+  const keyProblem = apiKeyIssue(cfg.apiKey)
   const ready = cfg.baseUrl.trim() !== ''
   const testModel = cfg.models.find((m) => m.id.trim() && isModelEnabled(m))?.id ?? ''
 
@@ -288,10 +312,11 @@ function ProfileEditor({
     setTest({ busy: true, msg: '连接中…' })
     try {
       const profile = current()
+      // 不传 maxTokens：推理模型（o / gpt-5 系列）不认 max_tokens，测试连接只用和正式游玩一样的参数
       const r = await chatCompletion(
         [{ role: 'user', content: '只回复两个字:正常' }],
         [],
-        { maxTokens: 512, silent: true },
+        { silent: true },
         {},
         { ...profile, model: testModel },
       )
@@ -302,10 +327,12 @@ function ProfileEditor({
     }
   }
 
-  /** 选择模型弹窗应用:勾选的 id 合并进目录(保留已有显示名) */
-  function applyPicked(models: LlmModel[]) {
-    const existing = new Map(cfg.models.filter((m) => m.id).map((m) => [m.id, m]))
-    update({ models: models.map((m) => ({ ...(existing.get(m.id) ?? {}), ...m })) })
+  /**
+   * 选择模型弹窗应用：合并进目录，不替换。
+   * 原有模型保持顺序与本地设置；只删「列表里有、被取消勾选」的；列表里没有的（手动添加 / 列表不全）一律保留。
+   */
+  function applyPicked(selected: string[], listed: ModelInfo[]) {
+    update({ models: mergePickedModels(cfg.models, selected, listed) })
     setPickerOpen(false)
   }
 
@@ -337,15 +364,16 @@ function ProfileEditor({
           className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-slate-200 outline-none focus:border-violet-500"
         />
         <p className="mt-1 text-xs text-slate-500">
-          填到 /v1 为止;粘贴完整 URL 会自动截断。协议:{' '}
-          <span className="text-slate-400">{protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容'}</span>
+          填到 /v1 为止;粘贴完整 URL 会自动截断；本机 / 局域网地址不写协议时按 http 处理。协议:{' '}
+          <span className="text-slate-400">{protocolText}</span>
+          <span className="text-slate-600">（按模型自动识别：claude-* 走 Anthropic；可在模型的「参数」里改）</span>
         </p>
       </div>
 
       {/* Key */}
       <div>
         <label className="mb-1 block text-xs text-slate-500">
-          API Key{protocol === 'openai' ? '(留空则默认端点用本地 .env 的 Key)' : ''}
+          API Key{anthropicSite ? '' : '(留空则默认端点用本地 .env 的 Key)'}
         </label>
         <div className="flex gap-2">
           <input
@@ -365,6 +393,11 @@ function ProfileEditor({
             {showKey ? '隐藏' : '显示'}
           </button>
         </div>
+        {keyProblem ? (
+          <p className="mt-1 text-xs text-amber-300">{keyProblem}</p>
+        ) : (
+          <p className="mt-1 text-xs text-slate-600">保存时会自动去掉首尾空格、换行、看不见的零宽字符和开头的「Bearer 」。</p>
+        )}
       </div>
 
       {/* 模型目录 */}
@@ -392,8 +425,8 @@ function ProfileEditor({
         ) : (
           <div className="space-y-1.5">
             {cfg.models.map((m, i) => (
+              <div key={i}>
               <div
-                key={i}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={() => {
                   if (dragFrom !== null) moveModel(dragFrom, i)
@@ -426,6 +459,14 @@ function ProfileEditor({
                 />
                 <button
                   type="button"
+                  onClick={() => setParamsOpen((open) => (open === i ? null : i))}
+                  title="这个模型的协议 / 温度 / 输出上限（都可以留空用默认）"
+                  className={'shrink-0 rounded-md border px-1.5 py-1 text-[10px] transition ' + (m.protocol || m.temperature !== undefined || m.maxTokens !== undefined ? 'border-violet-500/40 text-violet-300' : 'border-slate-700 text-slate-400 hover:text-slate-200')}
+                >
+                  参数
+                </button>
+                <button
+                  type="button"
                   onClick={() => updateModel(i, { enabled: isModelEnabled(m) ? false : undefined })}
                   title={isModelEnabled(m) ? '临时停用该模型' : '重新启用该模型'}
                   className={'shrink-0 rounded-md border px-1.5 py-1 text-[10px] transition ' + (isModelEnabled(m) ? 'border-slate-700 text-slate-400 hover:border-amber-500/50 hover:text-amber-300' : 'border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10')}
@@ -439,6 +480,61 @@ function ProfileEditor({
                 >
                   <Icon name="trash" size={13} />
                 </button>
+              </div>
+              {paramsOpen === i && (
+                <div className="mt-1 space-y-1.5 rounded-lg border border-slate-800 bg-slate-950/40 p-2 text-[11px] text-slate-400">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="flex items-center gap-1">
+                      协议
+                      <select
+                        value={m.protocol ?? ''}
+                        onChange={(e) => {
+                          const value = e.target.value
+                          updateModel(i, { protocol: value === 'openai' || value === 'anthropic' ? value : undefined })
+                        }}
+                        className="rounded-md border border-slate-800 bg-slate-950 px-1.5 py-1 text-[11px] text-slate-300 outline-none focus:border-violet-500"
+                      >
+                        <option value="">{'自动（' + PROTOCOL_LABEL[modelProtocolOf({ baseUrl: cfg.baseUrl, models: [] }, m.id)] + '）'}</option>
+                        <option value="openai">OpenAI 兼容</option>
+                        <option value="anthropic">Anthropic</option>
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-1">
+                      温度
+                      <input
+                        key={'temperature-' + i + '-' + m.id}
+                        type="number"
+                        step="0.1"
+                        min={0}
+                        max={2}
+                        defaultValue={m.temperature ?? ''}
+                        onBlur={(e) => updateModel(i, { temperature: cleanModelTemperature(e.target.value) })}
+                        placeholder="默认"
+                        className="w-16 rounded-md border border-slate-800 bg-slate-950 px-1.5 py-1 text-[11px] text-slate-300 outline-none focus:border-violet-500"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1">
+                      输出上限
+                      <input
+                        key={'max-tokens-' + i + '-' + m.id}
+                        type="number"
+                        step="1"
+                        min={1}
+                        defaultValue={m.maxTokens ?? ''}
+                        onBlur={(e) => updateModel(i, { maxTokens: cleanModelMaxTokens(e.target.value) })}
+                        placeholder="默认"
+                        className="w-24 rounded-md border border-slate-800 bg-slate-950 px-1.5 py-1 text-[11px] text-slate-300 outline-none focus:border-violet-500"
+                      />
+                      <span className="text-slate-600">token</span>
+                    </label>
+                  </div>
+                  <p className="leading-relaxed text-slate-600">
+                    都可以留空。温度留空：o / gpt-5 系列不发送（它们只接受默认值），其余用 0.7。
+                    输出上限留空：OpenAI 兼容协议不发送，用服务商默认值（DeepSeek 等默认只有几千 token，生成真相时可能被截断，被截断时在这里调大）；
+                    Anthropic 协议必须发送，取该型号允许的最大值。
+                  </p>
+                </div>
+              )}
               </div>
             ))}
           </div>
@@ -507,7 +603,8 @@ function ModelPicker({
   open: boolean
   profile: LlmProfile
   onClose: () => void
-  onApply: (models: LlmModel[]) => void
+  /** 勾选结果 + 拉到的列表；由调用方合并进目录（不替换） */
+  onApply: (selected: string[], listed: ModelInfo[]) => void
 }) {
   const [list, setList] = useState<ModelInfo[]>([])
   const [selected, setSelected] = useState<string[]>(profile.models.map((m) => m.id))
@@ -622,6 +719,11 @@ function ModelPicker({
         <span className={msg.startsWith('✗') ? 'truncate text-red-400' : 'truncate'}>{msg}</span>
         <span className="shrink-0">已选 {selected.length} 个</span>
       </div>
+      <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+        {list.length === 0
+          ? '列表为空（拉取失败或接口没有返回）：「应用」不会改动模型目录，可以在目录里手动添加模型 ID。'
+          : '应用时合并进目录：只移除你在列表里取消勾选的模型；列表里没有的（手动添加的）保留，原有顺序不变。'}
+      </p>
 
       <div className="mt-3 flex gap-2">
         <button
@@ -639,9 +741,9 @@ function ModelPicker({
         </button>
         <button
           onClick={() => {
-            if (selected.length > 0) onApply(list.filter((m) => selected.includes(m.id)))
+            if (list.length > 0) onApply(selected, list)
           }}
-          disabled={selected.length === 0}
+          disabled={list.length === 0 || busy}
           className="flex-1 rounded-lg bg-violet-600 p-2.5 font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
         >
           应用

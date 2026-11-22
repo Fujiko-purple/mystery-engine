@@ -3,7 +3,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { loadLlmProfiles, loadLlmRouting, saveLlmRouting } from '../../../config'
+import { firstEnabledModelId, loadLlmProfiles, loadLlmRouting, saveLlmRouting } from '../../../config'
 import { Icon } from '../../../ui/Icon'
 import { isStageId, stageShortName } from '../../domain/stage-meta'
 import { FORMAT_CONTRACT_LIST } from '../../engine/format-contracts'
@@ -534,7 +534,8 @@ export function SettingsFlow() {
                   onChange={(event) => {
                     const nextProfile = profiles.find((item) => item.id === event.target.value)
                     setProfileId(nextProfile?.id ?? '')
-                    setModelId(nextProfile?.models[0]?.id ?? '')
+                    // 与「模型路由」页一致：自动填第一个启用的模型（以前会填上已停用的第一个模型）
+                    setModelId(firstEnabledModelId(nextProfile))
                   }}
                   className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none"
                 >

@@ -10,6 +10,7 @@ import { SettingsHost } from './SettingsHost'
  */
 export function AppShell({ sidebar, children, floatingExpand = false }: { sidebar: ReactNode; children: ReactNode; floatingExpand?: boolean }) {
   const collapsed = useShellStore((s) => s.sidebarCollapsed)
+  const collapseOverlaySidebar = useShellStore((s) => s.collapseOverlaySidebar)
   return (
     <div className="flex h-[100dvh] min-h-0 w-full">
       <aside
@@ -23,6 +24,15 @@ export function AppShell({ sidebar, children, floatingExpand = false }: { sideba
       >
         {sidebar}
       </aside>
+      {/* 窄于 1024px 时侧栏是盖在正文上的浮层：加一层遮罩，点外部收起（宽窗口下遮罩不显示） */}
+      {!collapsed && (
+        <div
+          data-sidebar-backdrop
+          aria-hidden="true"
+          onClick={collapseOverlaySidebar}
+          className="fixed inset-0 z-30 bg-black/35 lg:hidden"
+        />
+      )}
       <main className="surface-base relative flex min-w-0 flex-1 flex-col">{children}</main>
       {collapsed && floatingExpand && (
         <button

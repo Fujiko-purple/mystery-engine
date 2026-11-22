@@ -21,10 +21,12 @@ import {
   setContentPromptDefault,
 } from '../../runtime/prompt-content'
 import { ConfirmDialog } from '../ConfirmDialog'
+import { isValidContentId, toContentId, uniqueContentId } from '../content-id'
+import { isComposingKey } from '../../../ui/interaction'
+import { unsavedLeaveMessage, useUnsavedChange } from '../../../ui/unsaved-changes'
 
-/** 版本文件名规则：与服务端 validContentId 保持一致（中文/字母/数字/空格/_/-，≤80）。 */
-const VERSION_NAME_RULE = /^[\p{L}\p{N}_\- ]{1,80}$/u
-const VERSION_NAME_HINT = '版本名只能用中文/字母/数字/空格/_/-（≤80 字），不能带 emoji 或标点'
+/** 版本文件名规则：与服务端 validContentId 保持一致（中文/字母/数字/空格/_/-，≤80，不能是 CON/NUL 等保留名）。 */
+const VERSION_NAME_HINT = '版本名只能用中文/字母/数字/空格/_/-（≤80 字），不能带 emoji 或标点，也不能叫 CON / NUL 这类系统保留名'
 const PROMPT_STAGE_LABELS: Record<string, string> = {
   system: '系统提示',
   ...Object.fromEntries(Object.entries(STAGE_META).map(([stage, meta]) => [stage, meta.short])),
@@ -44,13 +46,25 @@ export function SettingsPrompts() {
   const [renaming, setRenaming] = useState(false)
   const [renameDraft, setRenameDraft] = useState('')
   const [savedFlash, setSavedFlash] = useState(false)
+  // 「放弃未保存修改？」确认框：切提示词 / 切版本 / 导入 / 改名 / 删除前，编辑区有改动就先问一句
+  const [pendingDiscard, setPendingDiscard] = useState<{ action: string; run: () => void } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  // 加载请求序号：快速连点两个提示词时，先发出的请求晚回来也不能把 A 的正文写进 B 的编辑区
+  // （loadPrompt 里有三次串行请求，以前谁后回来谁赢，接着点「保存」就写进了错的文件）
+  const loadSeq = useRef(0)
   const def = PROMPT_DEFS.find((item) => item.id === selected) ?? PROMPT_DEFS[0]
   // 「内置默认」= 打包进程序的那份（PROMPT_TEXTS），不是 content 里的文件副本；
   // 两者不一样时，面板上就能看出来（以前两处都读副本，永远显示相等）。
   const builtinDefault = def ? def.defaultText : ''
   const dirty = draft !== savedDraft
   const hasDefaultFile = versions.some((version) => version.id === 'default')
+  useUnsavedChange('settings-prompts', dirty, '提示词「' + (def?.title ?? '') + '」')
+
+  /** 编辑区有未保存修改时先确认，再执行会覆盖编辑区的操作。 */
+  function guardDirty(action: string, run: () => void): void {
+    if (!dirty) { run(); return }
+    setPendingDiscard({ action, run })
+  }
 
   async function refreshActiveMap(): Promise<void> {
     const entries = await Promise.all(PROMPT_DEFS.map(async (prompt) => {
@@ -63,13 +77,18 @@ export function SettingsPrompts() {
   async function loadPrompt(promptId: string): Promise<void> {
     const prompt = PROMPT_DEFS.find((item) => item.id === promptId)
     if (!prompt) return
+    const seq = ++loadSeq.current
+    const stale = (): boolean => seq !== loadSeq.current
     const files = await listPromptVersions(promptId)
+    if (stale()) return
     setVersions(files)
     const active = (await readPromptActive(promptId)) || 'default'
+    if (stale()) return
     setActiveVersion(active)
     // 侧栏徽标与当前版本必须同步：改名 / 删除当前版本后不能等刷新才更新。
     setActiveMap((previous) => ({ ...previous, [promptId]: active }))
     const text = await readPromptVersion(promptId, active)
+    if (stale()) return
     const fallback = getContentPromptDefault(promptId) ?? prompt.defaultText
     setDraft(text ?? fallback)
     setSavedDraft(text ?? fallback)
@@ -100,16 +119,22 @@ export function SettingsPrompts() {
 
   async function activateVersion(version: string): Promise<void> {
     if (!def) return
-    const text = await readPromptVersion(def.id, version)
-    if (text === null) { setMsg('✗ 版本文件不存在'); return }
-    const ok = await writePromptActive(def.id, version)
-    if (!ok) { setMsg('✗ 写入 active.txt 失败'); return }
-    setContentPromptDefault(def.id, text)
-    notePromptActiveVersion(def.id, version)
+    const promptId = def.id
+    // 与 loadPrompt 共用请求序号：玩家已经切到别的提示词时，这次的结果不再写进编辑区
+    const seq = ++loadSeq.current
+    const current = (): boolean => seq === loadSeq.current
+    const text = await readPromptVersion(promptId, version)
+    if (text === null) { if (current()) setMsg('✗ 版本文件不存在'); return }
+    const ok = await writePromptActive(promptId, version)
+    if (!ok) { if (current()) setMsg('✗ 写入 active.txt 失败'); return }
+    // 文件指针已经改了：运行时缓存与侧栏徽标无论如何都要同步
+    setContentPromptDefault(promptId, text)
+    notePromptActiveVersion(promptId, version)
+    setActiveMap((previous) => ({ ...previous, [promptId]: version }))
+    if (!current()) return
     setActiveVersion(version)
     setDraft(text)
     setSavedDraft(text)
-    setActiveMap((previous) => ({ ...previous, [def.id]: version }))
     setMsg('✓ 已切换到文件版本「' + version + '」')
   }
 
@@ -117,7 +142,7 @@ export function SettingsPrompts() {
     if (!def) return
     const name = versionName.trim()
     if (!name) { setMsg('✗ 请先输入版本文件名'); return }
-    if (!VERSION_NAME_RULE.test(name)) { setMsg('✗ ' + VERSION_NAME_HINT); return }
+    if (!isValidContentId(name)) { setMsg('✗ ' + VERSION_NAME_HINT); return }
     if (versions.some((version) => version.id === name)) { setMsg('✗ 版本名「' + name + '」已存在'); return }
     // 新建 = 把当前编辑区正文写成一份新版本（内容一样，之后在新版本里微调）
     const ok = await writePromptVersion(def.id, name, draft)
@@ -133,7 +158,7 @@ export function SettingsPrompts() {
     const target = renameDraft.trim()
     if (!target) { setMsg('✗ 请输入新的版本文件名'); return }
     if (target === activeVersion) { setRenaming(false); return }
-    if (!VERSION_NAME_RULE.test(target)) { setMsg('✗ ' + VERSION_NAME_HINT); return }
+    if (!isValidContentId(target)) { setMsg('✗ ' + VERSION_NAME_HINT); return }
     if (versions.some((version) => version.id === target)) { setMsg('✗ 版本文件名已存在'); return }
     const text = await readPromptVersion(def.id, activeVersion)
     if (text === null) { setMsg('✗ 当前版本文件不存在'); return }
@@ -159,12 +184,20 @@ export function SettingsPrompts() {
 
   async function importVersion(file: File): Promise<void> {
     if (!def) return
-    const name = file.name.replace(/\.md$/i, '') || '导入版本'
+    // 文件名按服务端规则清洗（浏览器重复下载得到的「turn-protocol (1).md」、带中文标点的名字以前直接导入失败）；
+    // 已有同名版本时另存为「名字-2」，不再静默覆盖已有版本（导入 default.md 会把 default 整个换掉）
+    const rawName = file.name.replace(/\.md$/i, '')
+    const cleaned = toContentId(rawName, '导入版本', 72)
+    const name = uniqueContentId(cleaned, versions.map((version) => version.id))
     const text = await file.text()
     const ok = await writePromptVersion(def.id, name, text)
-    if (!ok) { setMsg('✗ 导入文件失败'); return }
+    if (!ok) { setMsg('✗ 导入文件失败：' + (getLastContentError() || '未知原因')); return }
     await activateVersion(name)
-    setMsg('✓ 已导入并切换到「' + name + '」')
+    await loadPrompt(def.id)
+    const notes: string[] = []
+    if (cleaned !== rawName) notes.push('文件名里有不能用的字符，已改成「' + cleaned + '」')
+    if (name !== cleaned) notes.push('已有同名版本「' + cleaned + '」，原版本未改动，另存为「' + name + '」')
+    setMsg('✓ 已导入并切换到「' + name + '」' + (notes.length ? '（' + notes.join('；') + '）' : ''))
   }
 
   async function deleteVersion(version: string): Promise<void> {
@@ -201,7 +234,7 @@ export function SettingsPrompts() {
               <button
                 key={prompt.id}
                 type="button"
-                onClick={() => setSelected(prompt.id)}
+                onClick={() => { if (prompt.id !== selected) guardDirty('切换到「' + prompt.title + '」', () => setSelected(prompt.id)) }}
                 className={'w-full rounded-lg px-2 py-1.5 text-left text-xs transition ' + (selected === prompt.id ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:bg-slate-800/60')}
               >
                 <div className="flex items-center gap-2">
@@ -246,13 +279,13 @@ export function SettingsPrompts() {
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <select
               value={activeVersion}
-              onChange={(event) => { void activateVersion(event.target.value) }}
+              onChange={(event) => { const version = event.target.value; guardDirty('切换到版本「' + version + '」', () => { void activateVersion(version) }) }}
               className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
             >
               <option value="default">{hasDefaultFile ? 'default（文件）' : 'default（内置默认，无文件）'}</option>
               {versions.filter((version) => version.id !== 'default').map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
             </select>
-            <button type="button" onClick={() => { setRenaming(true); setRenameDraft(activeVersion === 'default' ? '默认副本' : activeVersion) }} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-slate-200">重命名</button>
+            <button type="button" onClick={() => guardDirty('重命名当前版本（按已保存的内容改名）', () => { setRenaming(true); setRenameDraft(activeVersion === 'default' ? '默认副本' : activeVersion) })} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-slate-200">重命名</button>
             <button type="button" onClick={() => setPendingDelete(activeVersion)} className="rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10">删除当前版本</button>
           </div>
           {renaming && (
@@ -261,7 +294,7 @@ export function SettingsPrompts() {
                 autoFocus
                 value={renameDraft}
                 onChange={(event) => setRenameDraft(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Enter') void renameCurrentVersion(); if (event.key === 'Escape') setRenaming(false) }}
+                onKeyDown={(event) => { if (isComposingKey(event)) return; if (event.key === 'Enter') void renameCurrentVersion(); if (event.key === 'Escape') setRenaming(false) }}
                 className="min-w-[180px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-slate-200 outline-none"
                 placeholder="新的版本文件名"
               />
@@ -273,9 +306,21 @@ export function SettingsPrompts() {
         <ConfirmDialog
           open={Boolean(pendingDelete)}
           title="删除提示词版本"
-          message={'确认删除「' + (pendingDelete || '') + '」？文件会从 content/prompts 中移除。' + (pendingDelete === 'default' ? '删除后指针仍在 default 时使用程序内置默认（只读），需要编辑就新建一份版本。' : '')}
+          message={'确认删除「' + (pendingDelete || '') + '」？文件会从 content/prompts 中移除。' + (pendingDelete === 'default' ? '删除后指针仍在 default 时使用程序内置默认（只读），需要编辑就新建一份版本。' : '') + (dirty ? '编辑区里没保存的修改也会一起丢掉。' : '')}
           onConfirm={() => { void deleteVersion(pendingDelete) }}
           onCancel={() => setPendingDelete('')}
+        />
+        <ConfirmDialog
+          open={!!pendingDiscard}
+          title="放弃未保存的修改？"
+          message={unsavedLeaveMessage(['提示词「' + def.title + '」'], pendingDiscard?.action ?? '这个操作')}
+          confirmLabel="放弃修改"
+          onConfirm={() => {
+            const next = pendingDiscard
+            setPendingDiscard(null)
+            next?.run()
+          }}
+          onCancel={() => setPendingDiscard(null)}
         />
         <section className="mb-2 rounded-lg border border-slate-800 bg-slate-950/40 p-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -287,7 +332,7 @@ export function SettingsPrompts() {
               className="min-w-[180px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-slate-200 outline-none"
             />
             <button type="button" onClick={() => { void createVersion() }} className="rounded-lg border border-violet-500/30 px-2.5 py-1.5 text-[11px] text-violet-200 hover:bg-violet-500/10">新建并启用</button>
-            <button type="button" onClick={() => fileRef.current?.click()} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-slate-200">导入 .md</button>
+            <button type="button" onClick={() => guardDirty('导入新版本（导入后编辑区换成导入的内容）', () => fileRef.current?.click())} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-400 hover:text-slate-200">导入 .md</button>
             <input ref={fileRef} type="file" accept=".md,text/markdown" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importVersion(file) }} />
           </div>
         </section>

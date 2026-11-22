@@ -10,6 +10,8 @@ import { downloadText } from './download'
 import { CaseSummary } from './CaseSummary'
 import { branchRows } from './case-meta'
 import { useBranchDeletion } from './branch-delete'
+import { confirmImportAsCopy, importCaseFromText } from './import-case'
+import { isComposingKey } from '../../ui/interaction'
 
 
 export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: boolean; onClose: () => void; onTimeline?: () => void; onReview?: (caseId: string, branchId: string) => void }) {
@@ -58,7 +60,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => { onClose(); openSettings('archive') }} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-400 hover:text-slate-200" title="只看玩到结局的案件">总档案 →</button>
           <button type="button" onClick={() => { const result = session.store.compactAll(); bumpCases(); setRefresh((n) => n + 1); setStorageNote(result.before > result.after ? '已清理 ' + Math.max(0, Math.round((result.before - result.after) / 1024)) + ' KB 未引用记录' : '没有可清理的未引用记录') }} className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-400 hover:text-slate-200" title="清理已删除分支留下的未引用 journal / state 槽位">清理</button>
-          <label className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-400 hover:text-slate-200">导入<input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={async (event) => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; try { const parsed = JSON.parse(await file.text()); session.store.importCase(parsed); bumpCases(); setRefresh((n) => n + 1) } catch (error) { alert('导入失败：' + (error instanceof Error ? error.message : String(error))) } }} /></label>
+          <label className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-[10px] text-slate-400 hover:text-slate-200">导入<input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={async (event) => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; try { const result = importCaseFromText(session.store, await file.text(), confirmImportAsCopy); if (result.ok) { bumpCases(); setRefresh((n) => n + 1) } else if (result.message) alert('导入失败：' + result.message) } catch (error) { alert('导入失败：' + (error instanceof Error ? error.message : String(error))) } }} /></label>
           <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
         </div>
       </div>
@@ -70,7 +72,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
           value={historyDraft}
           onChange={(event) => setHistoryDraft(event.target.value)}
           onBlur={commitHistoryLimit}
-          onKeyDown={(event) => { if (event.key === 'Enter') commitHistoryLimit() }}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !isComposingKey(event)) commitHistoryLimit() }}
           placeholder="全部"
           className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-right tabular-nums text-slate-200 outline-none"
         />
@@ -118,7 +120,7 @@ export function ArchiveModal({ open, onClose, onTimeline, onReview }: { open: bo
                                 autoFocus
                                 value={renaming.value}
                                 onChange={(event) => setRenaming({ ...renaming, value: event.target.value })}
-                                onKeyDown={(event) => { if (event.key === 'Enter') saveRename(); if (event.key === 'Escape') setRenaming(null) }}
+                                onKeyDown={(event) => { if (isComposingKey(event)) return; if (event.key === 'Enter') saveRename(); if (event.key === 'Escape') setRenaming(null) }}
                                 className="w-full rounded-md border border-violet-500/40 bg-slate-950 px-2 py-1 text-[11px] text-slate-200 outline-none focus:border-violet-400"
                               />
                             ) : (

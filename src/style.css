@@ -686,6 +686,17 @@ html[data-theme='dark'] [class*='text-slate-600'] { color: #94a3b8 !important; }
 .next-action {
   font-size: calc(13.5px * var(--font-scale, 1));
 }
+/* 故事正文与玩家气泡：以前写死 text-[15px] / text-[13px]（px 不跟根字号走），「界面字号」对正文不起作用。
+ * --font-scale 同时写在 :root 上，portal 到 body 的弹窗（案件回顾）也能拿到。
+ * overflow-wrap:anywhere：粘贴的长 URL / 长英文串不再撑出横向滚动条（中文本来就能自然换行）。 */
+.story-body {
+  font-size: calc(15px * var(--font-scale, 1));
+  overflow-wrap: anywhere;
+}
+.story-bubble {
+  font-size: calc(13px * var(--font-scale, 1));
+  overflow-wrap: anywhere;
+}
 .story-dialogue p {
   line-height: calc(1.95 * 1em);
 }

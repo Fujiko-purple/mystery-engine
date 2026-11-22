@@ -4,6 +4,7 @@ import { formatDuration, formatOutputForDisplay, formatReasoningForDisplay, form
 import { TOOL_DEFS } from '../engine/tool-defs'
 import { PROCESS_STATUS, processStatusOf } from './process-appearance'
 import { callCharStats, truncatedNotice } from './call-stats'
+import { stageContainsTruth, stageOutputIsTruth } from './spoiler-stages'
 
 /** 把持久化 JournalCall 转成阶段详情需要的运行时条目；复盘面板也复用这套渲染。 */
 export function processEntryFromCall(call: JournalCall): ProcessEntry {
@@ -50,7 +51,17 @@ function timingText(ms: number | undefined, label: string): string {
 export function callMetaLabel(call: NonNullable<ProcessEntry['call']>): string {
   const params = call.request?.params
   const model = call.profileName ? call.profileName + ' / ' + (call.model || '—') : (call.model || '—')
-  return [model, 'prompt ' + (call.promptId || '—'), params ? '参数 ' + JSON.stringify(params) : ''].filter(Boolean).join(' · ')
+  return [model, 'prompt ' + (call.promptId || '—'), params ? '参数 ' + JSON.stringify(params) : '', tokenUsageLabel(call)].filter(Boolean).join(' · ')
+}
+
+/** 服务商返回了用量才显示；旧记录写死的全 0 不显示（不冒充「用了 0 token」）。 */
+export function tokenUsageLabel(call: NonNullable<ProcessEntry['call']>): string {
+  const usage = call.tokenUsage
+  const prompt = Number(usage?.promptTokens ?? 0)
+  const completion = Number(usage?.completionTokens ?? 0)
+  if (!usage || !(prompt + completion > 0)) return ''
+  const cached = Number(usage.cachedTokens ?? 0)
+  return 'Token 输入 ' + prompt + ' / 输出 ' + completion + (cached > 0 ? ' / 缓存命中 ' + cached : '')
 }
 
 /** 旧记录兼容：按工具名还原本轮 Schema（新记录会直接带 toolSchema）。 */
@@ -74,6 +85,8 @@ interface StageTraceDetailsProps {
   entry: ProcessEntry
   busy: boolean
   ended: boolean
+  /** 真相是否已揭晓给玩家；省略时按 ended 处理（旧调用方行为不变）。揭晓后不再显示剧透提示。 */
+  truthRevealed?: boolean
   streamText: string
   thinkingStream: string
   toolStream: string
@@ -84,7 +97,7 @@ interface StageTraceDetailsProps {
  * 单个阶段的展开内容：失败原因 / 调用元信息 / 发给模型的消息 / 工具 Schema /
  * 思考 / 工具参数 / 工具调用 / 回复。过程抽屉、生成进度卡、运行记录复盘共用这一份。
  */
-export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStream, toolStream, streamStage }: StageTraceDetailsProps) {
+export function StageTraceDetails({ entry, busy, ended, truthRevealed, streamText, thinkingStream, toolStream, streamStage }: StageTraceDetailsProps) {
   const call = entry.call
   const stats = call ? callCharStats(call) : null
   const timing = call?.timing
@@ -110,6 +123,10 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
   const isRunning = status === 'running'
   const trace = appearance.trace
   const toolNames = entry.tools?.join(' / ') || '工具调用'
+  const revealed = truthRevealed ?? ended
+  const spoilerStage = stageContainsTruth(entry.stage)
+  // 真相三阶段 / State-Sync / 裁决的「生成中回复」就是真相本身：不自动摊开，等玩家自己点
+  const openStreamReply = revealed || !stageOutputIsTruth(entry.stage)
 
   return (
     <div className="space-y-2">
@@ -139,7 +156,11 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
           )}
           {entry.stage === 'accuse' ? (
             <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5 text-[9px] leading-5 text-amber-200/80">
-              {ended ? '本局已结束：这是当时的裁决调用记录。' : '含裁决结果（verdict / reason / missingEvidenceIds），展开即剧透。'}
+              {revealed ? '本局已结束：这是当时的裁决调用记录。' : '含裁决结果（verdict / reason / missingEvidenceIds），展开即剧透。'}
+            </div>
+          ) : spoilerStage && !revealed ? (
+            <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5 text-[9px] leading-5 text-amber-200/80">
+              剧透提示：这一阶段的记录带着真相（世界真相、人物秘密、证据指向等），下面的条目展开即剧透，结局揭晓后再看更好。
             </div>
           ) : null}
           <TraceItem title="发送给模型" meta={'消息 ' + (stats?.request ?? 0) + ' 字符'} note={truncatedNotice(call)} text={requestText} />
@@ -151,7 +172,7 @@ export function StageTraceDetails({ entry, busy, ended, streamText, thinkingStre
               <>
                 {thinkingStream ? <TraceItem title="模型思考（生成中）" meta={thinkingStream.length + ' 字符'} text={thinkingStream} /> : null}
                 {toolStream ? <TraceItem title="工具参数（生成中）" meta={toolStream.length + ' 字符'} text={toolStream} /> : null}
-                {streamText ? <TraceItem title="模型回复（生成中）" meta={streamText.length + ' 字符'} text={streamText} defaultOpen /> : null}
+                {streamText ? <TraceItem title="模型回复（生成中）" meta={streamText.length + ' 字符'} text={streamText} defaultOpen={openStreamReply} /> : null}
                 <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 px-2.5 py-2 text-[10px] text-violet-300">等待模型返回；输入内容已经可以展开查看。</div>
               </>
             ) : (

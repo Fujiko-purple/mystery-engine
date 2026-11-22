@@ -2,25 +2,29 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../ui/Icon'
 import { createEmptyConstraintPack, type SceneConstraintPack } from '../domain/constraint-pack'
 import { importConstraintPack, saveConstraintPack, saveConstraintPackToContent } from '../runtime/constraint-pack-store'
-import { deleteContentFile, listContentFiles, readContentFile } from '../runtime/content-client'
+import { deleteContentFile, getLastContentError, listContentFiles, readContentFile } from '../runtime/content-client'
 import { loadActiveConstraintPackId, saveActiveConstraintPackId } from '../runtime/constraint-pack-settings'
 import { ConfirmDialog } from './ConfirmDialog'
 import { downloadText } from './download'
+import { toContentId, uniqueContentId } from './content-id'
+import { isComposingKey } from '../../ui/interaction'
+import { unsavedLeaveMessage, useUnsavedChange } from '../../ui/unsaved-changes'
 
 interface PackFile {
   id: string
   name: string
 }
 
+/**
+ * 包名 → 文件名：按服务端 validContentId 的规则清洗。以前只去掉 Windows 非法字符，
+ * 「悬疑·都市」「测试（新）」这类名字会被服务端拒绝，保存只提示「失败」不给原因。
+ */
 function safePackId(name: string): string {
-  return name.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60) || 'pack'
+  return toContentId(name.trim(), 'pack', 60)
 }
 
 function uniqueId(base: string, files: readonly PackFile[], except = ''): string {
-  if (!files.some((file) => file.id === base && file.id !== except)) return base
-  let index = 2
-  while (files.some((file) => file.id === base + '-' + index && file.id !== except)) index++
-  return base + '-' + index
+  return uniqueContentId(base, files.map((file) => file.id), except)
 }
 
 /** 场景约束包：包文件本身就是当前活动包；保存时同步文件名。 */
@@ -34,7 +38,20 @@ export function ConstraintPackPanel() {
   const [packFiles, setPackFiles] = useState<PackFile[]>([])
   const [newPackName, setNewPackName] = useState('')
   const [pendingPackDelete, setPendingPackDelete] = useState(false)
+  // 「放弃未保存修改？」：切换 / 新建 / 导入 / 删除包会换掉编辑区，有改动先问一句
+  const [pendingDiscard, setPendingDiscard] = useState<{ action: string; run: () => void } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const dirty = !!activePackId && (
+    pack.name !== savedPack.name
+    || JSON.stringify(pack.buckets) !== JSON.stringify(savedPack.buckets)
+    || exclusionsDraft !== savedPack.exclusions.join('\n')
+  )
+  useUnsavedChange('settings-constraint-pack', dirty, '约束包「' + (savedPack.name || activePackId || '未命名') + '」')
+
+  function guardDirty(action: string, run: () => void): void {
+    if (!dirty) { run(); return }
+    setPendingDiscard({ action, run })
+  }
 
   async function readPackFile(id: string): Promise<SceneConstraintPack | null> {
     const raw = await readContentFile('constraint-packs', id)
@@ -130,11 +147,11 @@ export function ConstraintPackPanel() {
     const id = uniqueId(safePackId(name), packFiles)
     const next = createEmptyConstraintPack(name)
     const saved = await saveConstraintPackToContent(next, id)
-    if (!saved) { setMessage('✗ 新建约束包失败'); return }
+    if (!saved) { setMessage('✗ 新建约束包失败：' + (getLastContentError() || '未知原因')); return }
     saveActiveConstraintPackId(id)
     setNewPackName('')
+    // refreshFiles 会从文件读回并同时设置 pack / savedPack（以前这里又 setSavedPack(next)，与读回的内容不一致时会误判「有未保存修改」）
     await refreshFiles(id)
-    setSavedPack(next)
     setMessage('✓ 已新建「' + name + '」，文件 content/constraint-packs/' + id + '.json')
   }
 
@@ -145,7 +162,7 @@ export function ConstraintPackPanel() {
     const next = saveConstraintPack({ ...pack, name, exclusions, enabled: true })
     const targetId = uniqueId(safePackId(name), packFiles, activePackId)
     const saved = await saveConstraintPackToContent(next, targetId)
-    if (!saved) { setMessage('✗ 保存约束包失败，原文件未改动'); return }
+    if (!saved) { setMessage('✗ 保存约束包失败，原文件未改动：' + (getLastContentError() || '未知原因')); return }
     let cleanupWarning = ''
     if (targetId !== activePackId) {
       const deleted = await deleteContentFile('constraint-packs', activePackId)
@@ -178,11 +195,11 @@ export function ConstraintPackPanel() {
       const baseName = next.name || file.name.replace(/\.json$/i, '') || '导入包'
       const id = uniqueId(safePackId(baseName), packFiles)
       const saved = await saveConstraintPackToContent({ ...next, name: baseName }, id)
-      if (!saved) throw new Error('写入约束包文件失败')
+      if (!saved) throw new Error('写入约束包文件失败：' + (getLastContentError() || '未知原因'))
       saveActiveConstraintPackId(id)
+      // refreshFiles 读回文件并同时设置 pack / savedPack；不再另外 setSavedPack(next)（名字可能为空，会误判「有未保存修改」）
       await refreshFiles(id)
-      setSavedPack(next)
-      setMessage('✓ 已导入「' + baseName + '」')
+      setMessage('✓ 已导入「' + baseName + '」，文件 content/constraint-packs/' + id + '.json')
     } catch (error) {
       setMessage('✗ 导入失败：' + (error instanceof Error ? error.message : String(error)))
     }
@@ -198,13 +215,21 @@ export function ConstraintPackPanel() {
           <span className="text-[11px] text-slate-400">当前约束包</span>
           <select
             value={activePackId}
-            onChange={(event) => { void switchPack(event.target.value) }}
+            onChange={(event) => { const id = event.target.value; guardDirty('切换约束包', () => { void switchPack(id) }) }}
             className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
           >
             {packFiles.length === 0 && <option value="">还没有约束包</option>}
             {packFiles.map((file) => <option key={file.id} value={file.id}>{file.name}</option>)}
           </select>
-          <label className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200">
+          <label
+            onClick={(event) => {
+              // 有未保存修改时先确认；确认后由程序点开文件选择（那一下 click 冒泡回来时不再拦）
+              if (!dirty || event.target === fileRef.current) return
+              event.preventDefault()
+              guardDirty('导入新的约束包（导入后编辑区换成导入的包）', () => fileRef.current?.click())
+            }}
+            className="cursor-pointer rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200"
+          >
             导入 JSON
             <input
               ref={fileRef}
@@ -232,8 +257,9 @@ export function ConstraintPackPanel() {
             placeholder="输入包名，例如：专用"
             className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
           />
-          <button type="button" onClick={() => { void createPack() }} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500">新建空包</button>
+          <button type="button" onClick={() => guardDirty('新建约束包（会切换到新包）', () => { void createPack() })} className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-500">新建空包</button>
         </div>
+        {!activePackId && message && <div className={'mt-2 text-[10px] ' + (message.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{message}</div>}
       </section>
 
       {activePackId ? (
@@ -274,7 +300,7 @@ export function ConstraintPackPanel() {
                   <input
                     value={drafts[bucket.id] ?? ''}
                     onChange={(event) => setDrafts((previous) => ({ ...previous, [bucket.id]: event.target.value }))}
-                    onKeyDown={(event) => { if (event.key === 'Enter') addEntry(bucket.id) }}
+                    onKeyDown={(event) => { if (event.key === 'Enter' && !isComposingKey(event)) addEntry(bucket.id) }}
                     placeholder="新增词条"
                     className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] text-slate-200 outline-none"
                   />
@@ -298,9 +324,21 @@ export function ConstraintPackPanel() {
       <ConfirmDialog
         open={pendingPackDelete}
         title="删除约束包"
-        message={'确认删除「' + (pack.name || activePackId) + '」？对应的 JSON 文件会被移除。'}
+        message={'确认删除「' + (pack.name || activePackId) + '」？对应的 JSON 文件会被移除。' + (dirty ? '编辑区里没保存的修改也会一起丢掉。' : '')}
         onConfirm={() => { void deletePack() }}
         onCancel={() => setPendingPackDelete(false)}
+      />
+      <ConfirmDialog
+        open={!!pendingDiscard}
+        title="放弃未保存的修改？"
+        message={unsavedLeaveMessage(['约束包「' + (savedPack.name || activePackId || '未命名') + '」'], pendingDiscard?.action ?? '这个操作')}
+        confirmLabel="放弃修改"
+        onConfirm={() => {
+          const next = pendingDiscard
+          setPendingDiscard(null)
+          next?.run()
+        }}
+        onCancel={() => setPendingDiscard(null)}
       />
     </div>
   )

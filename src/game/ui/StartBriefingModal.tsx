@@ -22,6 +22,10 @@ import { endingTitleOfCase, historyLineFor, listFinishedCases } from '../runtime
 import type { CaseInstance } from '../domain/checkpoint'
 import { useGameStore } from '../store'
 import { useShellStore, type ShellSettingsTab } from './shell-store'
+import { isComposingKey, topModalLayerId } from '../../ui/interaction'
+
+/** 核验面板在 data-modal-layer 上的标识：键盘处理只在它是最上层弹窗时生效。 */
+const BRIEFING_LAYER = 'start-briefing'
 
 interface StageDef {
   stage: string
@@ -358,6 +362,10 @@ export function StartBriefingModal({
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
+      // 只有核验面板自己在最上层时才响应：以前在它上面打开「完整设置」后点一下空白处再按 Enter，
+      // 会直接开始抽卷宗；按 Esc 也会把底下的核验面板一起关掉。输入法组字时的 Enter 也不算。
+      if (topModalLayerId() !== BRIEFING_LAYER) return
+      if (isComposingKey(event)) return
       if (event.key === 'Escape') {
         event.preventDefault()
         onClose()
@@ -392,6 +400,7 @@ export function StartBriefingModal({
     <ModalFrame
       open={open}
       onClose={onClose}
+      layerId={BRIEFING_LAYER}
       zClass="z-[52]"
       cardClass="flex max-h-[92vh] w-[min(900px,96vw)] flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900"
     >

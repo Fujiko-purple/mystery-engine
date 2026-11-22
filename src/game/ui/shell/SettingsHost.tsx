@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useShellStore } from '../shell-store'
 import { loadSettingsModal } from '../lazy-ui'
+import { lazyWithRetry } from '../lazy-boundary'
 import type { SettingsTab } from '../SettingsModal'
 
-const SettingsModal = lazy(() => loadSettingsModal().then((module) => ({ default: module.SettingsModal })))
+const SettingsModal = lazyWithRetry(() => loadSettingsModal().then((module) => ({ default: module.SettingsModal })), '设置')
 
 /** 设置弹窗的唯一宿主：侧栏、顶栏、大厅都通过 shell-store 的 openSettings 申请打开。 */
 export function SettingsHost() {

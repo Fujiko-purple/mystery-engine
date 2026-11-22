@@ -39,7 +39,7 @@ export function ModelSwitcher({ busy = false }: { busy?: boolean }) {
         onClick={() => setOpen(true)}
         disabled={busy}
         className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-400 transition hover:text-slate-200 disabled:opacity-50 sm:px-3"
-        title={busy ? 'AI 思考中,本回合结束后可切换' : '选择模型(下一回合生效)'}
+        title={busy ? 'AI 思考中,本回合结束后可切换' : '选择模型(之后新发起的操作生效)'}
       >
         <Icon name="brain" size={14} className="inline-block sm:mr-1.5" />
         <span className="hidden max-w-[5rem] truncate align-middle sm:inline sm:max-w-[9rem]">{currentLabel}</span>
@@ -57,7 +57,7 @@ export function ModelSwitcher({ busy = false }: { busy?: boolean }) {
               <Icon name="brain" size={15} />
               选择模型
             </h3>
-            <p className="mt-1 text-xs text-slate-500">选择后下一回合生效;当前回合不受影响。</p>
+            <p className="mt-1 text-xs text-slate-500">选择后对之后新发起的操作生效；正在生成的内容（包括在后台跑的其它分支）继续用开始时的模型。</p>
           </div>
           <button type="button" onClick={() => setOpen(false)} className="rounded px-2 py-1 text-slate-500 transition hover:text-slate-300">
             <Icon name="x" size={14} />

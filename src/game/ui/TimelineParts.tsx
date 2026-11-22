@@ -13,6 +13,7 @@ import { checkpointStepLabel } from './step-display'
 import { stepIcon } from '../domain/stage-meta'
 import { formatTimeOfDay } from './format'
 import type { TimelineRow } from './timeline-rows'
+import { canBranchFromStep } from './story-helpers'
 
 export interface SnapshotTimelineProps {
   /** 已按「祖先继承 + 本分支自有」拼好的完整时间线 */
@@ -20,10 +21,17 @@ export interface SnapshotTimelineProps {
   journal: readonly JournalViewEntry[]
   selectedTurnId: string | null
   onToggle: (turnId: string) => void
+  /**
+   * 从这条快照新建分支（结局后「从关键回合分支」的入口）。不传就不显示按钮。
+   * 继承行也可以分支：branchFromCheckpoint 会到父分支里找这条快照。
+   */
+  onBranch?: (row: TimelineRow) => void
+  /** 当前分支还在生成时禁用分支按钮 */
+  branchDisabled?: boolean
 }
 
 /** 右侧快照轴：点击哪条，哪条下面内联展开正文；继承行灰显并标注父分支。 */
-export function SnapshotTimeline({ rows, journal, selectedTurnId, onToggle }: SnapshotTimelineProps) {
+export function SnapshotTimeline({ rows, journal, selectedTurnId, onToggle, onBranch, branchDisabled = false }: SnapshotTimelineProps) {
   if (rows.length === 0) {
     return <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">当前分支还没有快照。</p>
   }
@@ -90,6 +98,21 @@ export function SnapshotTimeline({ rows, journal, selectedTurnId, onToggle }: Sn
                       <div className="mt-1 whitespace-pre-wrap text-xs leading-6 text-slate-300">{entry.narratorBody}</div>
                     </>
                   ) : <div className="text-[11px] text-slate-500">这条快照没有对应的正文记录。</div>}
+                  {onBranch && canBranchFromStep(item.stepType) && (
+                    <div className="mt-2.5 flex items-center justify-end gap-2 border-t border-slate-800/70 pt-2.5">
+                      <span className="text-[10px] text-slate-600">{branchDisabled ? '当前分支还在生成，结束后再分支' : '当前分支会完整保留'}</span>
+                      <button
+                        type="button"
+                        data-timeline-branch
+                        disabled={branchDisabled}
+                        onClick={() => onBranch(row)}
+                        className="inline-flex items-center gap-1 rounded-md border border-violet-500/40 bg-violet-500/10 px-2.5 py-1 text-[11px] text-violet-200 transition hover:bg-violet-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Icon name="branch" size={12} />
+                        从这里分支
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </li>

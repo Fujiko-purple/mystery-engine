@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useGameStore, type ProcessEntry } from '../store'
 import { StageTraceDetails } from './ProcessTraceDetails'
+import { isTruthRevealed, stageContainsTruth } from './spoiler-stages'
 import { callCharsLabel } from './call-stats'
 import { Icon } from '../../ui/Icon'
 import { cx } from '../../ui/cx'
@@ -71,7 +72,10 @@ export function GenerationProgress({ title, subtitle, steps, footer }: Generatio
   const openProcess = useShellStore((s) => s.openProcess)
   const cancelCurrentRequest = useGameStore((s) => s.cancelCurrentRequest)
   const ended = !!session.state.ending
+  const truthRevealed = isTruthRevealed(session.state.ending)
   const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({})
+  /** 玩家明确点过「仍要展开（剧透）」的阶段；真相生成 / 审查 / 修正这类阶段默认只给提示，不直接摊开 */
+  const [spoilerAck, setSpoilerAck] = useState<Record<string, boolean>>({})
   const entries = busyStartedAt == null ? process : process.filter((entry) => entry.startedAt >= busyStartedAt)
   const visibleSteps = steps.filter((step) => !step.optional || entries.some((entry) => entry.stage === step.stage))
   const active = [...entries].reverse().find((entry) => entry.status === 'running') ?? null
@@ -111,6 +115,8 @@ export function GenerationProgress({ title, subtitle, steps, footer }: Generatio
             const stageEntries = entries.filter((entry) => entry.stage === step.stage).sort((a, b) => a.startedAt - b.startedAt)
             const open = expandedStages[step.stage] ?? false
             const canOpen = stageEntries.length > 0
+            const spoiler = stageContainsTruth(step.stage) && !truthRevealed
+            const gated = spoiler && !spoilerAck[step.stage]
             return (
               <li key={step.stage} className="relative pb-4 last:pb-0">
                 {index < visibleSteps.length - 1 && <span className="absolute left-[11px] top-6 h-[calc(100%-8px)] w-px bg-slate-800" />}
@@ -135,9 +141,30 @@ export function GenerationProgress({ title, subtitle, steps, footer }: Generatio
                     {step.hint && status === 'pending' ? <span className="mt-1 block text-[10px] leading-5 text-slate-600">{step.hint}</span> : null}
                     {latest?.status === 'failed' && latest.error ? <span className="mt-1 block break-words text-[10px] leading-5 text-red-300/80">{latest.error}</span> : null}
                   </span>
-                  {canOpen ? <span className="shrink-0 pt-0.5 text-[9px] text-slate-600">{open ? '▴ 收起' : '▾ 展开'}</span> : null}
+                  {canOpen ? <span className="shrink-0 pt-0.5 text-[9px] text-slate-600">{open ? '▴ 收起' : spoiler ? '▾ 展开（剧透）' : '▾ 展开'}</span> : null}
                 </button>
-                {open && stageEntries.length > 0 && (
+                {open && stageEntries.length > 0 && gated && (
+                  <div className="relative z-10 ml-9 mt-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2.5 text-[10px] leading-5 text-amber-200/85">
+                    <p>剧透提示：这一阶段的输入和输出就是本案的真相（凶手 / 经过、人物秘密、证据指向）。现在展开，等于提前看答案。</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSpoilerAck((current) => ({ ...current, [step.stage]: true }))}
+                        className="rounded border border-amber-400/40 px-2 py-1 text-[10px] text-amber-100 transition hover:bg-amber-400/10"
+                      >
+                        仍要展开
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedStages((current) => ({ ...current, [step.stage]: false }))}
+                        className="rounded border border-slate-700 px-2 py-1 text-[10px] text-slate-400 transition hover:bg-slate-800/60"
+                      >
+                        不看了
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {open && stageEntries.length > 0 && !gated && (
                   <div className="relative z-10 ml-9 mt-2 max-h-[60vh] space-y-2 overflow-y-auto pr-1">
                     {stageEntries.map((entry, attemptIndex) => (
                       <div key={entry.id} className="rounded-lg border border-slate-800/80 bg-slate-950/40 px-2.5 py-2">
@@ -153,6 +180,7 @@ export function GenerationProgress({ title, subtitle, steps, footer }: Generatio
                           entry={entry}
                           busy={busy}
                           ended={ended}
+                          truthRevealed={truthRevealed}
                           streamText={streamText}
                           thinkingStream={thinkingStream}
                           toolStream={toolStream}

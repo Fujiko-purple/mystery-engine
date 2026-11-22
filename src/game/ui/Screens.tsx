@@ -166,7 +166,8 @@ export function Lobby() {
 
 export function SceneSelect() {
   const state = useGameStore((s) => s.session.state)
-  const busy = useGameStore((s) => s.busy)
+  // 开局任务还在跑（换一批 / 建案）也算忙：不能露出可点的旧候选，否则选完会被旧任务的结果覆盖
+  const busy = useGameStore((s) => s.busy || (s.lobbyBusy && s.session.caseInstanceId === null))
   const chooseScene = useGameStore((s) => s.chooseScene)
   const rerollScenes = useGameStore((s) => s.rerollScenes)
   const init = useGameStore((s) => s.init)
@@ -221,7 +222,8 @@ export function SceneSelect() {
 
 export function DifficultySelect() {
   const session = useGameStore((s) => s.session)
-  const busy = useGameStore((s) => s.busy)
+  // 建案还在跑也算忙：不能露出可点的「进入案件」，否则会再生成一份真相、再建一个案件
+  const busy = useGameStore((s) => s.busy || (s.lobbyBusy && s.session.caseInstanceId === null))
   const chooseDifficulty = useGameStore((s) => s.chooseDifficulty)
   const backToScenes = useGameStore((s) => s.backToScenes)
   const backToNewCase = useGameStore((s) => s.backToNewCase)

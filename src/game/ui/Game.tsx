@@ -9,9 +9,12 @@ import { LoadingSpinner } from './LoadingSpinner'
 import { ConfirmDialog } from './ConfirmDialog'
 import { useComposerStore } from './composer-store'
 import { useShellStore } from './shell-store'
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
 import { loadProcessPanel } from './lazy-ui'
+import { lazyWithRetry } from './lazy-boundary'
 import { PROCESS_STATUS } from './process-appearance'
+import { canBranchFromStep, playerRoundOf, storyScrollAction } from './story-helpers'
+import { hasOpenModalLayer, isComposingKey } from '../../ui/interaction'
 import type { PlayerProtagonistView, PlayerView } from '../domain/views'
 
 /** 故事流用叙事化称谓（序章/调查/终章）；档案与时间线共用 step-display 的步骤名。 */
@@ -133,7 +136,20 @@ function Notebook({ view }: { view: PlayerView }) {
           <ul className="space-y-1.5">{view.suspicions.map((item) => (
             <li key={item.id} className={cx('rounded-lg border px-2.5 py-2', item.resolved ? 'border-slate-800/50 bg-slate-950/30' : item.isNew ? 'border-violet-400/40 bg-violet-500/10' : 'border-slate-800/70 bg-slate-950/50')}>
               <p className={cx('text-[11px] leading-5', item.resolved ? 'text-slate-600 line-through' : 'text-slate-300')}>{item.text}</p>
-              {item.resolved && item.resolutionNote && <p className="mt-1 text-[10px] text-emerald-400/80">已解：{item.resolutionNote}</p>}
+              {/* 「已解」备注由叙事 AI 写，可能直接写成作案人 / 手法 / 动机：结局前只标「已解开」，备注折叠，玩家主动点才看 */}
+              {item.resolved && (view.phase === 'ended' ? (
+                item.resolutionNote ? <p className="mt-1 text-[10px] text-emerald-400/80">已解：{item.resolutionNote}</p> : null
+              ) : (
+                <div className="mt-1 text-[10px] text-emerald-400/80">
+                  <span>已解开</span>
+                  {item.resolutionNote && (
+                    <details className="mt-0.5">
+                      <summary className="cursor-pointer select-none text-[var(--text-3)] hover:text-[var(--text-2)]">查看备注（可能剧透）</summary>
+                      <p className="mt-0.5 leading-4">{item.resolutionNote}</p>
+                    </details>
+                  )}
+                </div>
+              ))}
             </li>
           ))}</ul>
         ))}
@@ -255,13 +271,22 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
     const top = node.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 16
     container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
   }
+  // 上一次滚动判断时的 history 长度：开场刚落地时回到开头只做一次（初值 -1 = 刚挂载）
+  const lastHistoryLength = useRef(-1)
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
-    if (history.length <= 1) { el.scrollTop = 0; return }
-    if (!stickRef.current) return
-    el.scrollTop = el.scrollHeight
-  }, [history.length, streamText, busy])
+    // 第一回合生成时 history 仍只有开场一条：以前这里每来一段流式文本就 scrollTop = 0，把玩家拉回顶部
+    const action = storyScrollAction({
+      historyLength: history.length,
+      previousHistoryLength: lastHistoryLength.current,
+      generating: busy || !!pendingTurn,
+      stickToBottom: stickRef.current,
+    })
+    lastHistoryLength.current = history.length
+    if (action === 'top') el.scrollTop = 0
+    else if (action === 'bottom') el.scrollTop = el.scrollHeight
+  }, [history.length, streamText, busy, pendingTurn])
   function onScroll() {
     const el = scrollRef.current
     if (!el) return
@@ -288,7 +313,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
             >
               <span className={cx('absolute left-0 top-1.5 h-2 w-2 rounded-full ring-2 ring-slate-950', entry.stepType === 'opening' ? 'bg-violet-400/80' : entry.stepType === 'reasoning' ? 'bg-sky-400/70' : 'bg-amber-400/70')} />
               <div className="mb-1.5 flex min-w-0 items-center gap-2 text-[10px] text-slate-500">
-                <span className={cx('shrink-0 font-semibold', entry.stepType === 'opening' ? 'text-violet-300/80' : 'text-amber-300/70')}>{STEP_LABEL[entry.stepType] ?? entry.stepType}{entry.stepType === 'action' ? ' · 第 ' + Math.max(1, entry.turnSeq - 1) + ' 回合' : ''}</span>
+                <span className={cx('shrink-0 font-semibold', entry.stepType === 'opening' ? 'text-violet-300/80' : 'text-amber-300/70')}>{STEP_LABEL[entry.stepType] ?? entry.stepType}{entry.stepType === 'action' ? ' · 第 ' + playerRoundOf(entry.turnSeq) + ' 回合' : ''}</span>
                 <TurnElapsed turnId={entry.turnId} />
                 <TurnModel turnId={entry.turnId} />
               </div>
@@ -302,6 +327,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
                         value={revising.text}
                         onChange={(event) => setRevising({ turnId: entry.turnId, text: event.target.value })}
                         onKeyDown={(event) => {
+                          if (isComposingKey(event)) return
                           if (event.key === 'Escape') setRevising(null)
                           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && revising.text.trim() && !busy) {
                             const text = revising.text
@@ -343,13 +369,14 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
                       </button>
                     )}
                     <div className="max-w-[88%] rounded-2xl border border-slate-700/70 bg-slate-800/60 px-3.5 py-2.5 shadow-sm">
-                      <p className="whitespace-pre-wrap text-[13px] leading-6 text-slate-100/90">{entry.playerInput}</p>
+                      <p className="story-bubble whitespace-pre-wrap leading-6 text-slate-100/90">{entry.playerInput}</p>
                     </div>
                   </div>
                 )
               )}
-              {entry.narratorBody && <div className="cinema-story prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>}
-              {entry.narratorBody && !busy && !view.ending && (
+              {entry.narratorBody && <div className="cinema-story story-body prose-indent leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>}
+              {/* 结局后也保留「从这里分支」（结局卡和时间线都在引导「从关键回合分支重探」）；「重新生成」只在对局中提供 */}
+              {entry.narratorBody && !busy && (!view.ending || canBranchFromStep(entry.stepType)) && (
                 <div className="mt-1.5 flex items-center justify-end gap-1 text-slate-400">
                   <button
                     type="button"
@@ -361,6 +388,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
                   >
                     <Icon name="branch" size={14} />
                   </button>
+                  {!view.ending && (
                   <button
                     type="button"
                     data-message-action="regenerate"
@@ -371,6 +399,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
                   >
                     <Icon name="refresh" size={14} />
                   </button>
+                  )}
                 </div>
               )}
             </article>
@@ -381,7 +410,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
               {pendingTurn && (
                 <div className="mb-3 flex justify-end" data-story-user="pending">
                   <div className="max-w-[88%] rounded-2xl border border-slate-700/70 bg-slate-800/60 px-3.5 py-2.5 shadow-sm">
-                    <p className="whitespace-pre-wrap text-[13px] leading-6 text-slate-100/90">{pendingTurn.text}</p>
+                    <p className="story-bubble whitespace-pre-wrap leading-6 text-slate-100/90">{pendingTurn.text}</p>
                   </div>
                 </div>
               )}
@@ -413,7 +442,7 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
                     <span>{stageLabel || (streamText ? '正在书写…' : '正在推演…')}</span>
                     {busyStartedAt != null && <><span className="text-slate-600">·</span><ElapsedTime startedAt={busyStartedAt} /></>}
                   </div>
-                  {streamText ? <div className="cinema-story prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(streamText)}<span className="stream-cursor" aria-hidden="true" /></div> : <div className="space-y-2 py-1"><div className="h-3 w-11/12 animate-pulse rounded bg-slate-800/70" /><div className="h-3 w-4/5 animate-pulse rounded bg-slate-800/50" /><div className="h-3 w-2/3 animate-pulse rounded bg-slate-800/40" /></div>}
+                  {streamText ? <div className="cinema-story story-body prose-indent leading-8 text-slate-200">{renderAiText(streamText)}<span className="stream-cursor" aria-hidden="true" /></div> : <div className="space-y-2 py-1"><div className="h-3 w-11/12 animate-pulse rounded bg-slate-800/70" /><div className="h-3 w-4/5 animate-pulse rounded bg-slate-800/50" /><div className="h-3 w-2/3 animate-pulse rounded bg-slate-800/40" /></div>}
                 </>
               )}
               {busy && !cancelLocked && (
@@ -444,9 +473,9 @@ function Story({ view, busy, streamText }: { view: PlayerView; busy: boolean; st
               key={entry.turnId}
               type="button"
               data-turn-rail-item
-              title={'跳到第 ' + entry.turnSeq + ' 回合：' + entry.playerInput.slice(0, 32)}
-              aria-label={'跳到第 ' + entry.turnSeq + ' 回合玩家发言'}
-              data-label={'R' + entry.turnSeq + ' · ' + entry.playerInput.slice(0, 18)}
+              title={'跳到第 ' + playerRoundOf(entry.turnSeq) + ' 回合：' + entry.playerInput.slice(0, 32)}
+              aria-label={'跳到第 ' + playerRoundOf(entry.turnSeq) + ' 回合玩家发言'}
+              data-label={'R' + playerRoundOf(entry.turnSeq) + ' · ' + entry.playerInput.slice(0, 18)}
               onClick={() => jumpToTurn(entry.turnId)}
               className="group relative flex h-3 w-4 items-center justify-center"
             >
@@ -474,8 +503,11 @@ function NextActions({ options, onPick }: { options: string[]; onPick: (text: st
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.metaKey || event.ctrlKey || event.altKey) return
+      // 输入法选词常用数字键；弹窗（推理 / 主张 / 确认框 / 设置）开着时数字键属于弹窗，不能改写背后的输入框
+      if (isComposingKey(event)) return
+      if (hasOpenModalLayer()) return
       const target = event.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
       const index = Number(event.key)
       if (!Number.isInteger(index) || index < 1 || index > options.length) return
       event.preventDefault()
@@ -511,22 +543,46 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   const focusSignal = useComposerStore((s) => s.focusSignal)
   const regenerateEpilogue = useGameStore((s) => s.regenerateEpilogue)
   const acceptEndingSummary = useGameStore((s) => s.acceptEndingSummary)
+  const reboundPending = useGameStore((s) => s.reboundPending)
+  const confirmAccusation = useGameStore((s) => s.confirmAccusation)
+  const switchScope = useComposerStore((s) => s.switchScope)
+  const draftScope = useGameStore((s) => (s.session.caseInstanceId ?? '') + ':' + (s.session.branchId ?? ''))
   const inputRef = useRef<HTMLInputElement>(null)
-  const caseKey = view?.caseName ?? ''
 
-  // 换案 / 回大厅时清空草稿，避免上一局的话跟到下一局输入框。
-  useEffect(() => { clearDraft() }, [caseKey, clearDraft])
+  // 草稿按「案件:分支」分槽：换案 / 换分支时收起这边写了一半的话、换上那边的，不会带到别处。
+  useEffect(() => { switchScope(draftScope) }, [draftScope, switchScope])
   useEffect(() => {
     if (focusSignal <= 0) return
-    inputRef.current?.focus()
+    const input = inputRef.current
+    if (!input) return
+    input.focus()
+    // 光标放到末尾：填入 / 追加的内容在最后，玩家接着补充细节
+    const end = input.value.length
+    try { input.setSelectionRange(end, end) } catch { /* 某些输入类型不支持选区，忽略 */ }
   }, [focusSignal])
+  // 生成结束后把焦点还给输入框：执行时输入框被 disabled，浏览器把焦点移到了 body，以前每回合都要重新点一下。
+  // 只在焦点确实「丢了」（停在 body）且没有弹窗开着时回焦，不抢玩家已经放到别处的焦点。
+  const lockedNow = busy || !!reboundPending
+  const endedNow = !!view && (view.phase === 'ended' || !!view.ending)
+  const wasLocked = useRef(lockedNow)
+  useEffect(() => {
+    const was = wasLocked.current
+    wasLocked.current = lockedNow
+    if (!was || lockedNow || endedNow) return
+    if (hasOpenModalLayer()) return
+    const active = typeof document !== 'undefined' ? document.activeElement : null
+    if (active && active !== document.body) return
+    inputRef.current?.focus()
+  }, [lockedNow, endedNow])
 
   if (!view) return null
   const ended = view.phase === 'ended' || !!view.ending
   const epilogueMissing = !!view.ending && !view.ending.epilogueText.trim()
+  // 主张已确认、现场反应还没写完：补写之前不能继续行动 / 推理 / 再次指认（否则等于零代价撤回）
+  const locked = busy || !!reboundPending
 
   function submit() {
-    if (ended || busy) return
+    if (ended || locked) return
     const text = draft.trim()
     if (!text) return
     clearDraft()
@@ -558,10 +614,25 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
           </div>
         ) : (
           <>
+            {reboundPending && (
+              <div data-rebound-pending className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-100">
+                <Icon name="alert" size={13} className="shrink-0 text-amber-300" />
+                <span className="min-w-0 flex-1">上一次的终局主张已经确认，现场反应还没写完。补写之后才能继续行动、推理或再次提交主张。</span>
+                <button
+                  type="button"
+                  data-rebound-retry
+                  disabled={busy}
+                  onClick={() => { void confirmAccusation() }}
+                  className="shrink-0 rounded-md border border-amber-400/50 bg-amber-400/10 px-2.5 py-1 text-[11px] font-medium text-amber-100 transition hover:bg-amber-400/20 disabled:opacity-50"
+                >
+                  {busy ? '正在写…' : '补写现场反应'}
+                </button>
+              </div>
+            )}
             <div className="mb-2 flex flex-wrap items-center gap-1">
               {/* 正文还在生成时不能开新模型请求：推理与终局主张都要等这一回合结束 */}
-              <ComposerAction onClick={onReasoning} label="推理" disabled={busy} title={busy ? '本回合还在生成，等它结束再推理' : undefined} />
-              <ComposerAction onClick={onVerdict} label={view.uiTerminology.actionLabel} primary disabled={busy} title={busy ? '本回合还在生成，等它结束再提交主张' : undefined} />
+              <ComposerAction onClick={onReasoning} label="推理" disabled={locked} title={busy ? '本回合还在生成，等它结束再推理' : reboundPending ? '先补写上一次主张的现场反应' : undefined} />
+              <ComposerAction onClick={onVerdict} label={view.uiTerminology.actionLabel} primary disabled={locked} title={busy ? '本回合还在生成，等它结束再提交主张' : reboundPending ? '先补写上一次主张的现场反应' : undefined} />
               <ComposerAction onClick={onTimeline} label="时间线" />
               <ComposerAction onClick={onLog} label="复盘" />
               <span className="ml-auto flex items-center gap-1.5 text-[10.5px] text-[var(--text-3)]">
@@ -580,14 +651,14 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
                 ref={inputRef}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Enter') submit() }}
-                disabled={busy}
+                onKeyDown={(event) => { if (event.key === 'Enter' && !isComposingKey(event)) submit() }}
+                disabled={locked}
                 placeholder="自由行动：描述你想做的事（检查、追问、移动、对峙……）"
               />
               <button
                 type="button"
                 onClick={submit}
-                disabled={busy || !draft.trim()}
+                disabled={locked || !draft.trim()}
                 className="shrink-0 rounded-md bg-[var(--accent)] px-3 py-1.5 text-[11.5px] font-semibold text-white transition disabled:opacity-50"
               >
                 {busy ? '等待…' : '执行'}
@@ -618,7 +689,8 @@ function ComposerAction({ onClick, label, primary, disabled, title }: { onClick:
   )
 }
 
-const ProcessPanel = lazy(() => loadProcessPanel().then((m) => ({ default: m.ProcessPanel })))
+// 分包加载失败时只坏这一块（右下角给「重试」），不整页白屏
+const ProcessPanel = lazyWithRetry(() => loadProcessPanel().then((m) => ({ default: m.ProcessPanel })), '过程')
 
 function ScenePanel({ view, fillDraft }: { view: PlayerView; fillDraft: (text: string) => void }) {
   const current = view.locations.find((item) => item.current)
@@ -672,7 +744,8 @@ export function Game({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
       {/* 左列：故事流 + 输入区；右侧 dock 独立成一列，和窗口一样高 */}
       <div className="flex min-w-0 flex-1 flex-col">
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex w-full min-h-0 flex-col overflow-hidden"><Story view={view} busy={busyHere} streamText={streamText} /></div>
+          {/* 按「案件:分支」重挂故事流：「✎ 改写」框和待确认的分支 / 重新生成操作不能跟到别的分支上 */}
+          <div className="flex w-full min-h-0 flex-col overflow-hidden"><Story key={(session.caseInstanceId ?? '') + ':' + (session.branchId ?? '')} view={view} busy={busyHere} streamText={streamText} /></div>
         </main>
         <Dock onReasoning={onReasoning} onVerdict={onVerdict} onTimeline={onTimeline} onEnding={onEnding} onLog={onLog} />
       </div>

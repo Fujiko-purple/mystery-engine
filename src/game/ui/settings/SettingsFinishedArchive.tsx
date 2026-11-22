@@ -13,7 +13,7 @@ import { ConfirmDialog } from '../ConfirmDialog'
 import { StoryReviewModal } from '../StoryReviewModal'
 import { useBranchDeletion } from '../branch-delete'
 import { branchStatusLabel } from '../branch-display'
-import { caseTypeLabel, finishedBranchRows } from '../case-meta'
+import { caseTruthViewable, caseTypeLabel, finishedBranchRows } from '../case-meta'
 import { PanelHeader } from './shared'
 
 /** 总档案：只记录玩到结局的案件；一个案件留一条，点开看已结束分支的完整回顾。 */
@@ -24,9 +24,12 @@ export function SettingsFinishedArchive() {
   const [selected, setSelected] = useState<{ caseId: string; branchId: string } | null>(null)
   const [mode, setMode] = useState<'review' | 'truth'>('review')
   const [pendingDelete, setPendingDelete] = useState<{ caseId: string; caseName: string; branches: number } | null>(null)
+  /** 玩家在「破案或揭晓后可看」上明确点了「仍要查看」的案件（只在本次打开设置期间有效） */
+  const [truthUnlocked, setTruthUnlocked] = useState<Record<string, boolean>>({})
+  /** 等待确认「仍要查看预生成真相」的案件 */
+  const [pendingTruth, setPendingTruth] = useState<{ caseId: string; caseName: string } | null>(null)
   const branchDelete = useBranchDeletion()
-  const bumpCases = useGameStore((s) => s.bumpCases)
-  const initGame = useGameStore((s) => s.init)
+  const deleteCase = useGameStore((s) => s.deleteCase)
 
   const rows = useMemo(() => {
     void casesRevision
@@ -43,6 +46,19 @@ export function SettingsFinishedArchive() {
       return []
     }
   }, [session, casesRevision])
+
+  // 「预生成真相」必须由玩家显式选中案件，不再默认展示列表第一个案件的底牌
+  const truthCaseId = selected?.caseId || openId || null
+  const truthRow = truthCaseId ? rows.find((row) => row.case.caseInstanceId === truthCaseId) ?? null : null
+  // 揭晓状态没有写进存档：当前正在看的这一局刚点过「揭晓完整真相」也算
+  const revealedInSession = !!truthCaseId
+    && session.caseInstanceId === truthCaseId
+    && session.state.ending?.truthRevealedToPlayer === true
+  const truthViewable = !!truthRow && (
+    truthUnlocked[truthRow.case.caseInstanceId] === true
+    || revealedInSession
+    || caseTruthViewable(truthRow.branches)
+  )
 
   return (
     <div>
@@ -132,8 +148,24 @@ export function SettingsFinishedArchive() {
           </div>
           <div className="min-h-0 flex-1">
             {mode === 'truth' ? (
-              (selected?.caseId || openId || rows[0]?.case.caseInstanceId) ? (
-                <CaseBlueprintPanel caseId={(selected?.caseId || openId || rows[0]?.case.caseInstanceId) as string} />
+              truthRow ? (
+                truthViewable ? (
+                  <CaseBlueprintPanel caseId={truthRow.case.caseInstanceId} />
+                ) : (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-[12px] leading-6 text-[var(--text-3)]">
+                    <p>
+                      《{truthRow.case.caseName}》还没有破案，也没有在结局卡上揭晓过真相。<br />
+                      破案或揭晓后可看；你也可以先从关键回合分支再试一次。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setPendingTruth({ caseId: truthRow.case.caseInstanceId, caseName: truthRow.case.caseName })}
+                      className="h-[28px] rounded-md border border-[var(--line)] px-3 text-[11.5px] text-[var(--text-2)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                    >
+                      仍要查看（剧透）
+                    </button>
+                  </div>
+                )
               ) : (
                 <div className="flex h-full items-center justify-center px-6 text-center text-[12px] leading-6 text-[var(--text-3)]">左边选一个案件，这里会显示它的预生成真相。</div>
               )
@@ -162,10 +194,9 @@ export function SettingsFinishedArchive() {
         onConfirm={() => {
           if (!pendingDelete) return
           try {
-            const current = useGameStore.getState().session
-            current.store.deleteCase(pendingDelete.caseId)
-            bumpCases()
-            if (current.caseInstanceId === pendingDelete.caseId) initGame()
+            // 和侧栏、branch-delete 走同一个入口：连同存档目录（case.json + journals）与浏览器副本一起删。
+            // 以前这里只删内存，磁盘上留着含真相的 case.json 和运行记录。
+            void deleteCase(pendingDelete.caseId)
             setSelected((value) => (value?.caseId === pendingDelete.caseId ? null : value))
             setOpenId((value) => (value === pendingDelete.caseId ? null : value))
             setPendingDelete(null)
@@ -174,6 +205,18 @@ export function SettingsFinishedArchive() {
           }
         }}
         onCancel={() => setPendingDelete(null)}
+      />
+      <ConfirmDialog
+        open={!!pendingTruth}
+        title="查看完整真相？"
+        message={pendingTruth ? '《' + pendingTruth.caseName + '》的凶手 / 真相、每个人物隐瞒的事和全部证据都会直接摊开。看过之后，再去这个案件的其他分支里推理就没有悬念了。' : ''}
+        confirmLabel="仍要查看"
+        tone="primary"
+        onConfirm={() => {
+          if (pendingTruth) setTruthUnlocked((value) => ({ ...value, [pendingTruth.caseId]: true }))
+          setPendingTruth(null)
+        }}
+        onCancel={() => setPendingTruth(null)}
       />
       {branchDelete.dialog}
     </div>

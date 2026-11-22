@@ -29,7 +29,9 @@ function renderItalicOnly(text: string, keyBase: number): ReactNode[] {
 
 /** 引号/内心/对话解析(斜体已由上层 renderItalic 先处理,非引号段不再处理斜体) */
 function quoteParse(text: string, keyBase = 0): ReactNode[] {
-  const parts = text.split(/(💬\s*"[^"]*"|💭\s*\[[^\]]*\]|[""][^""]*[""]|「[^」]*」)/g)
+  // 直引号 "…"、弯引号 “…”、直角引号 「…」 都按对话着色。以前第三段写成 [""][^""]*[""]（两个都是 ASCII 直引号），
+  // 弯引号永远切不出来，下面判断 “…” 的分支是死代码。
+  const parts = text.split(/(💬\s*"[^"]*"|💭\s*\[[^\]]*\]|"[^"\n]*"|“[^”\n]*”|「[^」]*」)/g)
   return parts.map((part, i) => {
     const key = 'q-' + keyBase + '-' + i
     if (part.startsWith('💬')) {

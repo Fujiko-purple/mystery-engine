@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { processOrderRank, useGameStore, type ProcessEntry } from '../store'
 import { StageTraceDetails } from './ProcessTraceDetails'
+import { isTruthRevealed } from './spoiler-stages'
 import { callCharsLabel } from './call-stats'
 import { PROCESS_STATUS, processStatusOf, processTagClass, processTagIconClass } from './process-appearance'
 import { Icon } from '../../ui/Icon'
@@ -74,6 +75,8 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
   ), [process])
   const running = entries.find((entry) => entry.status === 'running')
   const ended = !!session.state.ending
+  // 剧透提示只在真相真正揭晓（破案或点过「揭晓完整真相」）后才收起；失败局没揭晓时仍提示
+  const truthRevealed = isTruthRevealed(session.state.ending)
   const currentBranch = session.caseInstanceId
     ? session.store.listBranches(session.caseInstanceId).find((branch) => branch.branchId === session.branchId)
     : null
@@ -221,6 +224,7 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
                 entry={entry}
                 busy={busy}
                 ended={ended}
+                truthRevealed={truthRevealed}
                 streamText={streamText}
                 thinkingStream={thinkingStream}
                 toolStream={toolStream}
@@ -354,7 +358,7 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
   )
   if (embedded) return body
   return (
-    <div className="fixed inset-0 z-[58] flex justify-end" onClick={onClose}>
+    <div className="fixed inset-0 z-[58] flex justify-end" data-modal-layer="process" onClick={onClose}>
       {body}
     </div>
   )

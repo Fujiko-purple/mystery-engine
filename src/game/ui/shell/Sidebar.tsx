@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useGameStore } from '../../store'
 import { useShellStore } from '../shell-store'
 import { branchStatusDotClass, branchStatusLabel } from '../branch-display'
@@ -11,7 +11,10 @@ import { BrandMark } from './BrandMark'
 import { SpinRing } from '../LoadingSpinner'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useBranchDeletion } from '../branch-delete'
-import { caseFolderOf, revealCaseFolder } from '../../runtime/case-store-file'
+import { revealCaseFolder } from '../../runtime/case-store-file'
+import { resolveCaseFolder } from '../../runtime/case-store-idb'
+import { confirmImportAsCopy, importCaseFromText } from '../import-case'
+import { hasOpenModalLayer, isComposingKey } from '../../../ui/interaction'
 
 /** 侧栏：品牌 + 新案件 + 导航 + 案件/分支树 + 底部外观。 */
 export function Sidebar() {
@@ -55,14 +58,31 @@ export function Sidebar() {
 
   const currentCaseId = session.caseInstanceId
   const currentBranchId = session.branchId
+  const collapseOverlaySidebar = useShellStore((s) => s.collapseOverlaySidebar)
 
+  // 新案件快捷键 Ctrl+Alt+N：侧栏以前标着「Ctrl N」却没有任何处理，而 Ctrl+N 在浏览器里是「新窗口」，
+  // 网页拦不住，所以换成不冲突的组合。输入法组字中、或有弹窗开着时不触发。
+  useEffect(() => {
+    function onKey(event: KeyboardEvent): void {
+      if (!event.ctrlKey || !event.altKey || event.shiftKey || event.metaKey) return
+      if (event.key.toLowerCase() !== 'n') return
+      if (isComposingKey(event) || hasOpenModalLayer()) return
+      event.preventDefault()
+      const game = useGameStore.getState()
+      if (!game.resumePrepPage() && !game.lobbyBusy) game.init()
+      useShellStore.getState().setView('newcase')
+      useShellStore.getState().collapseOverlaySidebar()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   function importCase(file: File): void {
     void (async () => {
       try {
-        const parsed = JSON.parse(await file.text()) as unknown
-        session.store.importCase(parsed)
-        bumpCases()
+        const result = importCaseFromText(session.store, await file.text(), confirmImportAsCopy)
+        if (result.ok) bumpCases()
+        else if (result.message) alert('导入失败：' + result.message)
       } catch (error) {
         alert('导入失败：' + (error instanceof Error ? error.message : String(error)))
       }
@@ -87,13 +107,13 @@ export function Sidebar() {
         <SideRow
           icon={<Icon name="home" size={15} strokeWidth={1.7} />}
           label="大厅"
-          onClick={() => { if (!resumePrepPage() && !lobbyBusy) init(); setView('lobby') }}
+          onClick={() => { if (!resumePrepPage() && !lobbyBusy) init(); setView('lobby'); collapseOverlaySidebar() }}
         />
         <SideRow
           icon={<Icon name="plus" size={15} strokeWidth={1.8} />}
           label="新案件"
-          hint="Ctrl N"
-          onClick={() => { if (!resumePrepPage() && !lobbyBusy) init(); setView('newcase') }}
+          hint="Ctrl Alt N"
+          onClick={() => { if (!resumePrepPage() && !lobbyBusy) init(); setView('newcase'); collapseOverlaySidebar() }}
         />
         <SideRow icon={<Icon name="upload" size={15} strokeWidth={1.7} />} label="导入案件" onClick={() => fileRef.current?.click()} />
         <SideRow icon={<Icon name="cog" size={15} strokeWidth={1.7} />} label="设置" onClick={() => openSettings('overview')} />
@@ -127,6 +147,7 @@ export function Sidebar() {
                     value={renamingCase.value}
                     onChange={(event) => setRenamingCase({ ...renamingCase, value: event.target.value })}
                     onKeyDown={(event) => {
+                      if (isComposingKey(event)) return
                       if (event.key === 'Enter') { void renameCase(item.caseInstanceId, renamingCase.value); setRenamingCase(null) }
                       if (event.key === 'Escape') setRenamingCase(null)
                     }}
@@ -173,7 +194,7 @@ export function Sidebar() {
                       type="button"
                       onClick={() => {
                         setCaseMenu(null)
-                        void revealCaseFolder(caseFolderOf({ caseName: item.caseName, caseInstanceId: item.caseInstanceId }))
+                        void revealCaseFolder(resolveCaseFolder({ caseName: item.caseName, caseInstanceId: item.caseInstanceId }))
                           .then((result) => { if (!result.ok) useGameStore.getState().setNotice('打不开文件夹：' + (result.error ?? '未知原因')) })
                       }}
                       className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-[var(--text-2)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
@@ -207,6 +228,7 @@ export function Sidebar() {
                               value={renamingBranch.value}
                               onChange={(event) => setRenamingBranch({ ...renamingBranch, value: event.target.value })}
                               onKeyDown={(event) => {
+                                if (isComposingKey(event)) return
                                 if (event.key === 'Enter') {
                                   try { session.store.renameBranch(item.caseInstanceId, branch.branchId, renamingBranch.value); bumpCases() } catch (error) { alert('重命名失败：' + (error instanceof Error ? error.message : String(error))) }
                                   setRenamingBranch(null)
@@ -220,7 +242,7 @@ export function Sidebar() {
                           <div className={cx('flex h-[30px] items-center rounded-md transition', current ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]')}>
                             <button
                               type="button"
-                              onClick={() => { loadCase(item.caseInstanceId, branch.branchId); setView('game') }}
+                              onClick={() => { loadCase(item.caseInstanceId, branch.branchId); setView('game'); collapseOverlaySidebar() }}
                               title={branchStatusLabel(branch.status, branch.outcome)}
                               className={cx('flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px] transition', current ? 'text-[var(--text)]' : 'text-[var(--text-2)] hover:text-[var(--text)]')}
                             >
@@ -314,7 +336,11 @@ export function Sidebar() {
         open={Boolean(pendingDeleteCase)}
         title="删除案件？"
         message={pendingDeleteCase
-          ? '「' + pendingDeleteCase.caseName + '」的所有分支、快照与存档目录都会被删除。此操作不可撤销。'
+          ? '「' + pendingDeleteCase.caseName + '」的所有分支、快照与存档目录都会被删除。'
+            + (tree.find((item) => item.caseInstanceId === pendingDeleteCase.caseInstanceId)?.branches.some((branch) => busyBranchIds.includes(branch.branchId))
+              ? '其中有分支正在生成，删除会先中断生成，结果不会保存。'
+              : '')
+            + '此操作不可撤销。'
           : ''}
         confirmLabel="删除案件"
         onConfirm={() => {

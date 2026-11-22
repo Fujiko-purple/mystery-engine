@@ -6,7 +6,11 @@ import { cx } from '../../ui/cx'
 import { renderAiText } from '../../ui/renderText'
 import { buildRunJournal, formatDuration, summarizeRun, toHumanTimeline } from '../governance/journal'
 import { StageTraceDetails, processEntryFromCall } from './ProcessTraceDetails'
+import { isTruthRevealed } from './spoiler-stages'
 import { SnapshotTimeline } from './TimelineParts'
+import { ConfirmDialog } from './ConfirmDialog'
+import { checkpointStepLabel } from './step-display'
+import { timelineBranchTitle } from './story-helpers'
 import { CardBusy } from './CardBusy'
 import { downloadText } from './download'
 import { buildTimelineRows } from './timeline-rows'
@@ -21,14 +25,17 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
   const busy = useGameStore((s) => s.busy)
   const lastOperation = useGameStore((s) => s.lastOperation)
   const pending = useGameStore((s) => s.pendingUnderstanding)
-  // 只有「这次弹层自己在跑（理解主张 / 裁决）」才锁关闭；
-  // 别的阶段在生成（例如正文还没回来）时，不该被这个弹层扣住。
-  const ownBusy = busy && lastOperation?.stage === 'accuse'
   const prepare = useGameStore((s) => s.prepareAccusation)
   const confirm = useGameStore((s) => s.confirmAccusation)
   const cancel = useGameStore((s) => s.cancelAccusation)
   const [text, setText] = useState('')
   const [selected, setSelected] = useState<string[]>([])
+  // 点了「确认主张」：确认这一步的操作记的阶段是 epilogue（结算或现场反应），不是 accuse，
+  // 以前只认 accuse，确认期间「返回修改 / 关闭」仍可点，看似撤回、回弹和结算照常落地。
+  const [confirming, setConfirming] = useState(false)
+  // 只有「这次弹层自己在跑（理解主张 / 确认裁决）」才锁关闭；
+  // 别的阶段在生成（例如正文还没回来）时，不该被这个弹层扣住。
+  const ownBusy = busy && (lastOperation?.stage === 'accuse' || confirming)
   if (!view) return null
   const evidence = view.discoveredEvidence
   const ended = !!view.ending || view.phase === 'ended'
@@ -40,6 +47,13 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
     if (ownBusy) return
     if (pending && !ended) cancel()
     onClose()
+  }
+  function confirmClaim(): void {
+    setConfirming(true)
+    void confirm().finally(() => {
+      setConfirming(false)
+      onClose()
+    })
   }
   return (
     <ModalFrame open={open} onClose={close} cardClass="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
@@ -53,7 +67,7 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {ownBusy ? (
           <CardBusy
-            label={pending ? '正在裁决…' : '正在整理主张…'}
+            label={confirming ? '主张已确认，正在结算…' : pending ? '正在裁决…' : '正在整理主张…'}
             hint="生成中不能关闭；可以打开「过程」查看已发送内容"
           />
         ) : ended ? (
@@ -78,8 +92,8 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
             </div>
             <p className="text-[11px] leading-6 text-slate-500">确认前不会显示胜负。返回修改会重新整理主张，不记失败次数。对照上面的引用清单核对一遍：漏勾的证据现在还能补。</p>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => { cancel(); }} className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:text-slate-100">返回修改</button>
-              <button type="button" disabled={busy} onClick={() => void confirm().then(onClose)} className="rounded-lg bg-amber-500 px-5 py-2 text-xs font-semibold on-amber transition hover:bg-amber-400 disabled:opacity-50">{busy ? '正在裁决…' : '确认主张'}</button>
+              <button type="button" disabled={busy} onClick={() => { cancel(); }} className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40">返回修改</button>
+              <button type="button" disabled={busy} onClick={confirmClaim} className="rounded-lg bg-amber-500 px-5 py-2 text-xs font-semibold on-amber transition hover:bg-amber-400 disabled:opacity-50">{busy ? '正在裁决…' : '确认主张'}</button>
             </div>
           </div>
         ) : (
@@ -135,12 +149,16 @@ export function ReasoningModal({ open, onClose }: { open: boolean; onClose: () =
 
 export function TimelineModal({ open, onClose, backLabel, onBack }: { open: boolean; onClose: () => void; backLabel?: string; onBack?: () => void }) {
   const session = useGameStore((s) => s.session)
+  const busy = useGameStore((s) => s.busy)
+  const branch = useGameStore((s) => s.branch)
   const [selected, setSelected] = useState<string | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(true)
+  const [pendingBranch, setPendingBranch] = useState<{ turnId: string; title: string; label: string } | null>(null)
   useEffect(() => {
     if (!open) return
     setSelected(null)
     setDetailsOpen(true)
+    setPendingBranch(null)
   }, [open])
   if (!open) return null
   const caseId = session.caseInstanceId
@@ -187,7 +205,7 @@ export function TimelineModal({ open, onClose, backLabel, onBack }: { open: bool
             <button type="button" onClick={onClose} className="text-xs text-slate-500 hover:text-slate-200">关闭</button>
           </div>
         </div>
-        <p className="mt-2 text-[10.5px] leading-5 text-slate-500">切换案件 / 分支、删除或重命名分支，都在左侧栏的案件文件夹里操作。</p>
+        <p className="mt-2 text-[10.5px] leading-5 text-slate-500">点开某条快照可以「从这里分支」重新探索（当前分支完整保留）；切换案件 / 分支、删除或重命名分支在左侧栏的案件文件夹里操作。</p>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
         {!instance ? <p className="rounded-xl border border-slate-800 bg-slate-950/50 p-6 text-sm text-slate-500">本局还没有建立案件快照。</p> : (
@@ -204,11 +222,32 @@ export function TimelineModal({ open, onClose, backLabel, onBack }: { open: bool
                 journal={journal}
                 selectedTurnId={selected}
                 onToggle={(turnId) => setSelected((current) => current === turnId ? null : turnId)}
+                branchDisabled={busy}
+                onBranch={(row) => setPendingBranch({
+                  turnId: row.checkpoint.turnId,
+                  title: timelineBranchTitle(row.checkpoint.stepType, row.checkpoint.turnNumber),
+                  label: checkpointStepLabel(row.checkpoint.stepType, row.checkpoint.turnNumber),
+                })}
               />
             )}
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={!!pendingBranch}
+        title="从这里新建分支？"
+        message={'会从「' + (pendingBranch?.label ?? '') + '」这一刻新建分支「' + (pendingBranch?.title ?? '') + '」并切换过去，当前分支完整保留。'}
+        confirmLabel="新建分支"
+        tone="primary"
+        onConfirm={() => {
+          const target = pendingBranch
+          setPendingBranch(null)
+          if (!target) return
+          branch(target.turnId, target.title)
+          onClose()
+        }}
+        onCancel={() => setPendingBranch(null)}
+      />
     </ModalFrame>
   )
 }
@@ -227,7 +266,7 @@ export function EndingModal({ open, onClose, onTimeline, onReview }: { open: boo
   const failed = ending.outcome !== 'win'
   const epilogueMissing = !ending.epilogueText.trim()
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(0,0,0,0.62)] px-4 py-8 backdrop-blur-[2px]">
+    <div data-modal-layer="ending" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(0,0,0,0.62)] px-4 py-8 backdrop-blur-[2px]">
       <div className="surface-side w-full max-w-[760px] rounded-xl border border-[var(--line)] shadow-2xl">
         <header className="flex items-start justify-between gap-4 px-7 pb-2 pt-6">
           <div className="min-w-0">
@@ -320,6 +359,8 @@ export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => v
   const kpi = summarizeRun(run)
   const rows = toHumanTimeline(run)
   const hasJournal = run.turns.length > 0 || run.calls.length > 0
+  // 运行记录在对局中也能打开：真相揭晓前，含真相的调用条目照样给剧透提示
+  const truthRevealed = isTruthRevealed(session.state.ending)
 
   const fallbackRows = !hasJournal
     ? session.transcript.map((entry, index) => {
@@ -395,7 +436,7 @@ export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => v
                                 {call.tools && call.tools.length > 0 ? <span className="ml-2 text-violet-300">{call.tools.join(', ')}</span> : null}
                               </summary>
                               <div className="border-t border-slate-800/70 px-2.5 py-2">
-                                <StageTraceDetails entry={processEntryFromCall(call)} busy={false} ended={true} streamText="" thinkingStream="" toolStream="" streamStage={null} />
+                                <StageTraceDetails entry={processEntryFromCall(call)} busy={false} ended={!!session.state.ending} truthRevealed={truthRevealed} streamText="" thinkingStream="" toolStream="" streamStage={null} />
                               </div>
                             </details>
                           ))}
@@ -420,7 +461,7 @@ export function RunLogModal({ open, onClose }: { open: boolean; onClose: () => v
                         <span className="ml-2 tabular-nums">{formatDuration(call.durationMs)}</span>
                       </summary>
                       <div className="border-t border-slate-800/70 px-2.5 py-2">
-                        <StageTraceDetails entry={processEntryFromCall(call)} busy={false} ended={true} streamText="" thinkingStream="" toolStream="" streamStage={null} />
+                        <StageTraceDetails entry={processEntryFromCall(call)} busy={false} ended={!!session.state.ending} truthRevealed={truthRevealed} streamText="" thinkingStream="" toolStream="" streamStage={null} />
                       </div>
                     </details>
                   ))}

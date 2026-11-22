@@ -2,8 +2,8 @@
  * 设置 · 阶段模型路由。从 SettingsPanels.tsx 原样拆出。
  */
 
-import { useState } from 'react'
-import { loadLlmProfiles, loadLlmRouting, saveLlmRouting } from '../../../config'
+import { useEffect, useState } from 'react'
+import { firstEnabledModelId, isLlmChoiceUsable, loadLlmProfiles, loadLlmRouting, saveLlmRouting } from '../../../config'
 import { stageShortName } from '../../domain/stage-meta'
 import { PanelHeader } from './shared'
 
@@ -30,9 +30,20 @@ const ROUTING_STAGES: Array<{ id: string; label: string }> = ROUTING_STAGE_IDS.m
 
 /** 按阶段覆盖模型；未设置的阶段仍走 role / 顶部选择。 */
 export function SettingsRouting() {
-  const [profiles] = useState(() => loadLlmProfiles().profiles)
+  const [profiles, setProfiles] = useState(() => loadLlmProfiles().profiles)
   const [routing, setRouting] = useState(() => loadLlmRouting())
   const [msg, setMsg] = useState('')
+
+  // 设置打开期间在「提供商与模型」里新增 / 停用站点或模型：这里跟着刷新，不用关掉重开
+  useEffect(() => {
+    const reload = () => setProfiles(loadLlmProfiles().profiles)
+    window.addEventListener('llm-profiles-changed', reload)
+    window.addEventListener('storage', reload)
+    return () => {
+      window.removeEventListener('llm-profiles-changed', reload)
+      window.removeEventListener('storage', reload)
+    }
+  }, [])
 
   function setStageChoice(stageId: string, profileId: string, model: string): void {
     setRouting((previous) => {
@@ -47,7 +58,7 @@ export function SettingsRouting() {
   function save(): void {
     try {
       saveLlmRouting(routing)
-      setMsg('✓ 已保存；下一次 LLM 调用生效')
+      setMsg('✓ 已保存；之后新发起的操作生效（正在生成的不受影响）')
     } catch (error) {
       setMsg('✗ ' + (error instanceof Error ? error.message : String(error)))
     }
@@ -63,6 +74,10 @@ export function SettingsRouting() {
           {ROUTING_STAGES.map((stage) => {
             const choice = routing.stages[stage.id]
             const profile = profiles.find((item) => item.id === choice?.profileId)
+            // 徽标按「这条路由现在还能不能用」显示：站点 / 模型被停用或删掉时，实际会跟随顶部
+            const usable = isLlmChoiceUsable(profiles, choice)
+            const profileListed = !!profile && profile.enabled !== false
+            const modelListed = !!profile && profile.models.some((model) => model.id === choice?.model && model.enabled !== false)
             return (
               <div key={stage.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2">
                 <div className="w-28 shrink-0 text-xs text-slate-300">{stage.label}</div>
@@ -70,11 +85,13 @@ export function SettingsRouting() {
                   value={choice?.profileId ?? ''}
                   onChange={(event) => {
                     const nextProfile = profiles.find((item) => item.id === event.target.value)
-                    setStageChoice(stage.id, nextProfile?.id ?? '', nextProfile?.models[0]?.id ?? '')
+                    // 自动填该站第一个**启用**的模型；一个都没启用时不写路由（否则会写进一条必然失效的覆盖）
+                    setStageChoice(stage.id, nextProfile?.id ?? '', firstEnabledModelId(nextProfile))
                   }}
                   className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none"
                 >
                   <option value="">跟随顶部</option>
+                  {choice && !profileListed ? <option value={choice.profileId} disabled>{profile ? '（已停用）' + (profile.name || profile.baseUrl) : '（已删除的站点）'}</option> : null}
                   {profiles.filter((item) => item.enabled !== false).map((item) => <option key={item.id} value={item.id}>{item.name || item.baseUrl}</option>)}
                 </select>
                 <select
@@ -84,9 +101,15 @@ export function SettingsRouting() {
                   className="min-w-[180px] flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 outline-none disabled:opacity-40"
                 >
                   <option value="">跟随顶部</option>
+                  {choice && profile && !modelListed ? <option value={choice.model} disabled>{'（已停用或已删除）' + choice.model}</option> : null}
                   {(profile?.models ?? []).filter((model) => model.enabled !== false).map((model) => <option key={model.id} value={model.id}>{model.label || model.id}</option>)}
                 </select>
-                <span className="w-16 shrink-0 text-right text-[10px] text-slate-600">{choice ? '已覆盖' : '跟随'}</span>
+                <span
+                  className={'shrink-0 text-right text-[10px] ' + (!choice ? 'w-16 text-slate-600' : usable ? 'w-16 text-slate-400' : 'text-amber-300')}
+                  title={choice && !usable ? '这条路由指向的站点或模型已经停用 / 删除，这个阶段实际跟随顶部选择的模型' : undefined}
+                >
+                  {!choice ? '跟随' : usable ? '已覆盖' : '已失效 · 实际跟随顶部'}
+                </span>
               </div>
             )
           })}

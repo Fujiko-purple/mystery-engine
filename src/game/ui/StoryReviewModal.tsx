@@ -6,6 +6,8 @@ import { renderAiText } from '../../ui/renderText'
 import { branchStatusLabel } from './branch-display'
 import { downloadText } from './download'
 import { cx } from '../../ui/cx'
+import { loadGameJournal } from '../runtime/journal-store'
+import { pickSceneSelectEvent } from './story-helpers'
 
 const NAV = [
   { id: 'ending', label: '结案' },
@@ -66,11 +68,19 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
   const difficulty = allCheckpoints.map((checkpoint) => checkpoint.gameState.difficulty).find((value) => !!value)
     ?? lastCheckpoint?.gameState.difficulty
     ?? null
-  const sceneEvent = session.journal.events.find((event) => {
-    if (event.kind !== 'scene_select') return false
-    const detail = (event.detail ?? {}) as Record<string, unknown>
-    return String(detail.sceneName ?? '') === blueprint.premise.sceneName
-  }) ?? session.journal.events.find((event) => event.kind === 'scene_select')
+  // 「你选中的卷宗」只在被回顾的这个案件自己的运行记录里找（先看这条分支，再看同案件的其它分支）；
+  // 以前从「当前正在玩的那局」的记录里找，找不到还无条件取第一条，显示、导出的都是另一个案件的卷宗。
+  const caseEvents = [
+    ...(session.caseInstanceId === caseId && session.branchId === branchId ? session.journal.events : []),
+    ...(loadGameJournal(caseId, branch.runId)?.events ?? []),
+  ]
+  const sceneEvent = pickSceneSelectEvent(caseEvents, blueprint.premise.sceneName)
+    ?? pickSceneSelectEvent(
+      Object.values(instance.branches)
+        .filter((item) => item.branchId !== branchId)
+        .flatMap((item) => loadGameJournal(caseId, item.runId)?.events ?? []),
+      blueprint.premise.sceneName,
+    )
   const sceneEventDetail = (sceneEvent?.detail ?? {}) as Record<string, unknown>
   const sceneDraft = chosenScene
     ? { genreHint: chosenScene.genreHint, sceneDesc: chosenScene.sceneDesc, playerHook: chosenScene.playerHook ?? '', fromDraft: true }
@@ -354,7 +364,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
                 {opening && (
                   <article className="mt-2">
                     <div className="mb-2 text-[10px] text-amber-200/70">开场</div>
-                    <div className="prose-indent text-[15px] leading-8 text-slate-200">{renderAiText(opening.narratorBody)}</div>
+                    <div className="prose-indent story-body leading-8 text-slate-200">{renderAiText(opening.narratorBody)}</div>
                   </article>
                 )}
 
@@ -367,7 +377,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
                     <blockquote className="mt-3 border-l-2 border-slate-700 pl-3 text-[12px] leading-6 text-slate-400">
                       <span className="text-slate-600">你：</span>{entry.playerInput}
                     </blockquote>
-                    <div className="prose-indent mt-3 text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>
+                    <div className="prose-indent mt-3 story-body leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>
                   </article>
                 ))}
 
@@ -377,14 +387,14 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
                       <span className="rounded bg-slate-800/80 px-2 py-0.5 text-[10px] text-slate-300">指认被驳回 · 现场反应</span>
                       <span className="h-px flex-1 bg-slate-800" aria-hidden="true" />
                     </div>
-                    <div className="prose-indent mt-3 text-[15px] leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>
+                    <div className="prose-indent mt-3 story-body leading-8 text-slate-200">{renderAiText(entry.narratorBody)}</div>
                   </article>
                 ))}
 
                 {epilogue && (
                   <article className="mt-8 rounded-xl border border-amber-500/20 bg-amber-500/[0.04] px-4 py-3.5">
                     <div className="text-[10px] font-semibold tracking-[0.18em] text-amber-200/80">后日谈</div>
-                    <div className="prose-indent mt-2 text-[15px] leading-8 text-slate-200">{renderAiText(epilogue.narratorBody)}</div>
+                    <div className="prose-indent mt-2 story-body leading-8 text-slate-200">{renderAiText(epilogue.narratorBody)}</div>
                   </article>
                 )}
 

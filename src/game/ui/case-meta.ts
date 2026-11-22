@@ -12,6 +12,8 @@ export interface BranchRow {
   turn: number
   outcome?: EndingOutcome
   endingTitle: string
+  /** 该分支最后一个快照里，玩家是否已在结局卡上点过「揭晓完整真相」。旧数据缺省视为没有。 */
+  truthRevealed?: boolean
   /** 该分支的快照数量。 */
   checkpointCount: number
   /** 最后一个快照的步骤类型；没有快照时 undefined。 */
@@ -33,6 +35,7 @@ export function branchRows(store: CaseStore, caseId: string): BranchRow[] {
       turn: last?.turnNumber ?? 0,
       outcome: last?.gameState.ending?.outcome,
       endingTitle: last?.gameState.ending?.title ?? '',
+      truthRevealed: last?.gameState.ending?.truthRevealedToPlayer === true,
       checkpointCount: checkpoints.length,
       lastStepType: last?.stepType,
       forkedFromTurn: !!branch.forkFromTurnId,
@@ -51,4 +54,13 @@ export function caseTypeLabel(type: string): string {
 /** 只保留已经结束的分支（总档案用）。 */
 export function finishedBranchRows(store: CaseStore, caseId: string): BranchRow[] {
   return branchRows(store, caseId).filter((branch) => branch.status !== 'active')
+}
+
+/**
+ * 「预生成真相」能不能直接给玩家看：只有破了案（有分支以 win 结束），
+ * 或某条已结束分支已经揭晓过真相时才行。失败局没揭晓、同案还有分支在玩时，
+ * 总档案不能绕过结局卡的「揭晓完整真相」直接摊开底牌。
+ */
+export function caseTruthViewable(branches: readonly Pick<BranchRow, 'status' | 'outcome' | 'truthRevealed'>[]): boolean {
+  return branches.some((branch) => branch.status !== 'active' && (branch.outcome === 'win' || branch.truthRevealed === true))
 }

@@ -74,6 +74,8 @@ export interface ShellStore {
   processOpen: boolean
 
   toggleSidebar(): void
+  /** 窄窗口下（侧栏是浮层）收起侧栏：点遮罩 / 选中分支后调用；不写回设置。宽窗口下什么都不做。 */
+  collapseOverlaySidebar(): void
   setDock(dock: ShellDock): void
   setDockWidth(width: number): void
   setView(view: ShellView): void
@@ -112,7 +114,12 @@ function readNumber(key: string, fallback: number): number {
 }
 
 function applyTheme(theme: ShellTheme): void {
-  if (typeof document !== 'undefined') document.documentElement.dataset.theme = theme
+  if (typeof document === 'undefined') return
+  document.documentElement.dataset.theme = theme
+  // index.html 的 <html style="color-scheme: dark"> 是内联样式，优先级高于 style.css 里的
+  // html[data-theme='light'] { color-scheme: light }：日间主题下原生下拉 / 滑块 / 文件选择仍按暗色绘制。
+  // 直接改同一个内联属性。
+  document.documentElement.style.colorScheme = theme
 }
 
 function clampFontScale(value: number): number {
@@ -120,12 +127,22 @@ function clampFontScale(value: number): number {
 }
 
 function applyFontScale(scale: number): void {
-  if (typeof document !== 'undefined') document.documentElement.style.fontSize = Math.round(16 * scale) + 'px'
+  if (typeof document === 'undefined') return
+  document.documentElement.style.fontSize = Math.round(16 * scale) + 'px'
+  // 正文 / 气泡按 px 写的字号用这个变量缩放；写在根上，portal 到 body 的弹窗也拿得到
+  document.documentElement.style.setProperty('--font-scale', String(scale))
+}
+
+/** 窄窗口（< 1024px，侧栏是盖在正文上的浮层）。 */
+export function isOverlaySidebarViewport(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(max-width: 1023.98px)').matches
 }
 
 const initialTheme: ShellTheme = readLocal(THEME_KEY) === 'light' ? 'light' : 'dark'
 const initialFontScale = clampFontScale(readNumber(FONT_SCALE_KEY, 1))
-const initialSidebarCollapsed = readLocal(SIDEBAR_KEY) === '1'
+// 窄窗口下侧栏是浮层，默认收起（不写回设置，宽窗口下仍按玩家上次的选择）
+const initialSidebarCollapsed = readLocal(SIDEBAR_KEY) === '1' || isOverlaySidebarViewport()
 applyTheme(initialTheme)
 applyFontScale(initialFontScale)
 
@@ -176,6 +193,11 @@ export const useShellStore = create<ShellStore>((set, get) => ({
     const next = !get().sidebarCollapsed
     writeLocal(SIDEBAR_KEY, next ? '1' : '0')
     set({ sidebarCollapsed: next })
+  },
+
+  collapseOverlaySidebar() {
+    if (get().sidebarCollapsed || !isOverlaySidebarViewport()) return
+    set({ sidebarCollapsed: true })
   },
 
   setDock(dock) {
