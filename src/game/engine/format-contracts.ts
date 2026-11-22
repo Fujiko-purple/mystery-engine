@@ -11,6 +11,7 @@
 import type { CaseBlueprint, Difficulty } from '../domain/blueprint'
 import { isRiskInBand, riskBandForDifficulty, riskBandText } from '../domain/blueprint'
 import { containsLikelySpoiler, validateCaseBlueprint } from './blueprint-validation'
+import { stripInlineThinking } from './inline-thinking'
 import { parseStateSyncResult, type StateSyncAllowed, type StateSyncPatch } from './state-sync'
 import { singleToolArgs, toolCallIssue, type FailureOption, type FormatIssue, type FormatValidation, type StageOutput } from './format-repair'
 import type { ToolName } from './tool-defs'
@@ -152,7 +153,8 @@ export const FORMAT_CONTRACTS: Readonly<Record<FormatStage, StageFormatContract>
     autoRepairLimit: 1,
     failureOptions: ['retry_repair', 'regenerate', 'cancel'],
     regenerateLabel: '重新生成这次回弹',
-    cancelLabel: '返回修改主张',
+    // 主张已经确认：不能「返回修改」（那等于零代价撤回），只能先收起，稍后在输入框上方补写
+    cancelLabel: '稍后再补写',
   },
   epilogue: {
     stage: 'epilogue',
@@ -272,7 +274,7 @@ export function validateBlueprintOutput(
   difficulty: Difficulty,
   stage: 'truth_generate' | 'truth_revise',
 ): FormatValidation<CaseBlueprint> {
-  const args = singleToolArgs(output, 'save_case_outline') ?? parseJsonObject(output.content)
+  const args = singleToolArgs(output, 'save_case_outline') ?? parseJsonObject(stripInlineThinking(output.content))
   if (!args) {
     return {
       ok: false,
@@ -345,9 +347,12 @@ export function normalizeReviewOutput(raw: string): string {
     .replace(/\uFF1B/g, ';')
 }
 
-/** 审查只允许两行：审查结论:PASS|FAIL + 修改意见:；修复只能重排，不能重新判案。 */
+/**
+ * 审查只允许两行：审查结论:PASS|FAIL + 修改意见:；修复只能重排，不能重新判案。
+ * 先剥掉内联思考（`<think>` 草稿里的「审查结论」不能决定 PASS/FAIL），再取第一个结论。
+ */
 export function validateReviewOutput(output: StageOutput): FormatValidation<ReviewOutputValue> {
-  const content = normalizeReviewOutput(output.content)
+  const content = normalizeReviewOutput(stripInlineThinking(output.content))
   const verdict = content.match(/审查结论\s*:\s*(PASS|FAIL)/i)
   if (!verdict) {
     return {
@@ -417,10 +422,72 @@ export interface SubmitTurnValue {
   warnings: string[]
 }
 
+/** submit_turn 参数里会出现的字段；content 整段是 JSON 且含其中之一，才当作「写进正文的工具调用」。 */
+const SUBMIT_TURN_ARG_KEYS = [
+  'body',
+  'options',
+  'unlockedEvidenceIds',
+  'notes',
+  'suspicions',
+  'resolvedSuspicions',
+  'links',
+  'npcDeltas',
+  'riskDelta',
+  'sceneLocationId',
+  'sceneImage',
+] as const
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function parseRecord(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return isPlainRecord(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+/** {"name":"submit_turn","arguments":{…}} / {"function":{…}} / {"tool_calls":[…]} 这类包装里取出参数本体。 */
+function unwrapToolEnvelope(value: Record<string, unknown>): Record<string, unknown> {
+  const toolCalls = value.tool_calls
+  if (Array.isArray(toolCalls) && toolCalls.length === 1 && isPlainRecord(toolCalls[0])) {
+    return unwrapToolEnvelope(toolCalls[0])
+  }
+  if (isPlainRecord(value.function)) return unwrapToolEnvelope(value.function)
+  const args = value.arguments ?? value.args ?? value.parameters
+  if (isPlainRecord(args)) return args
+  if (typeof args === 'string') return parseRecord(args.trim()) ?? value
+  return value
+}
+
+/**
+ * 模型没有发起 submit_turn，而是把工具参数整段写进了 content（裸 JSON 或 ```json 代码块）。
+ * 识别出来就按工具参数解析，绝不把这段 JSON 当正文落盘——否则玩家先看到一屏 JSON，
+ * 之后这条分支每一回合都会因 history 里有协议 JSON 而报「Prompt 上下文被污染」。
+ * 只认「整段就是一个 JSON 对象、且含 submit_turn 字段」：正文里引用一两句 JSON 不算。
+ */
+export function parseContentTurnArgs(content: string | null | undefined): Record<string, unknown> | null {
+  const raw = stripInlineThinking(String(content ?? '')).trim()
+  if (!raw) return null
+  const fenced = raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)
+  const candidate = (fenced ? fenced[1] : raw).trim()
+  if (!candidate.startsWith('{') || !candidate.endsWith('}')) return null
+  const parsed = parseRecord(candidate)
+  if (!parsed) return null
+  const args = unwrapToolEnvelope(parsed)
+  return SUBMIT_TURN_ARG_KEYS.some((key) => key in args) ? args : null
+}
+
 export function validateSubmitTurnOutput(output: StageOutput): FormatValidation<SubmitTurnValue> {
   const toolCalls = output.toolCalls.filter((call) => call.name === 'submit_turn')
-  const args = toolCalls.length === 1 ? toolCalls[0].args : null
-  const contentBody = String(output.content ?? '').trim()
+  // 没有工具调用、但 content 整段是 submit_turn 参数 JSON：按工具参数解析
+  const contentArgs = toolCalls.length === 0 ? parseContentTurnArgs(output.content) : null
+  const args = toolCalls.length === 1 ? toolCalls[0].args : contentArgs
+  // 兜底：适配层已分流内联思考，这里再剥一次，思考段绝不能成为本回合正文
+  const contentBody = contentArgs ? '' : stripInlineThinking(output.content).trim()
   const toolBody = args ? String(args.body ?? '').trim() : ''
   const body = toolBody || contentBody
   const issues: FormatIssue[] = []
@@ -430,7 +497,14 @@ export function validateSubmitTurnOutput(output: StageOutput): FormatValidation<
   }
   if (!body) {
     // 两种「没有正文」性质完全不同：什么都没生成 vs 生成了但没放进 body。
-    if (toolCalls.length === 0) {
+    if (contentArgs) {
+      issues.push({
+        code: 'turn.protocol_json_without_body',
+        field: 'body',
+        message: 'content 是一段 submit_turn 参数 JSON，但里面没有 body 正文',
+        hint: '这是生成失败，不是格式错误：重新生成这一回合，不要让修复模型代写正文',
+      })
+    } else if (toolCalls.length === 0) {
       issues.push({
         code: 'turn.empty_output',
         field: 'body',
@@ -447,6 +521,10 @@ export function validateSubmitTurnOutput(output: StageOutput): FormatValidation<
     }
   }
   if (issues.length > 0) return { ok: false, issues }
+  if (contentArgs) {
+    warnings.push('模型把 submit_turn 参数写进了正文 content，已按工具参数解析（正文取其中的 body）')
+    return { ok: true, value: { args: { ...contentArgs, body }, body, usedTool: true, warnings }, issues: [], warnings }
+  }
   if (!args) {
     warnings.push('没有 submit_turn，正文来自 content；结构化字段由 State-Sync 补全')
     return { ok: true, value: { args: { body, options: [] }, body, usedTool: false, warnings }, issues: [], warnings }
@@ -459,7 +537,7 @@ export function validateSubmitTurnOutput(output: StageOutput): FormatValidation<
 /* ------------------------------------------------------------------ */
 
 export function validateStateSyncOutput(output: StageOutput, allowed: StateSyncAllowed): FormatValidation<StateSyncPatch> {
-  const patch = parseStateSyncResult(output.content, allowed)
+  const patch = parseStateSyncResult(stripInlineThinking(output.content), allowed)
   if (!patch) {
     return {
       ok: false,
@@ -753,7 +831,8 @@ export function validateReboundOutput(
 /* ------------------------------------------------------------------ */
 
 export function validateEpilogueOutput(output: StageOutput): FormatValidation<string> {
-  const text = String(output.content ?? '').trim()
+  // 兜底剥内联思考：后日谈是纯文本阶段，思考段会原样成为结局正文
+  const text = stripInlineThinking(output.content).trim()
   if (!text) {
     return {
       ok: false,

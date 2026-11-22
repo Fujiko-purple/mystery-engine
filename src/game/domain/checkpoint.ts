@@ -7,7 +7,7 @@
  * 避免重复拷贝长文本；内存态仍直接持有 gameState 以便确定性执行。
  */
 
-import type { CaseBlueprint, CaseType } from './blueprint'
+import type { CaseBlueprint, CaseType, Difficulty } from './blueprint'
 import type { GameState } from './state'
 import type { TranscriptEntry } from './transcript'
 
@@ -24,6 +24,12 @@ export interface RunManifest {
   topologyHash: string
   blueprintHash: string
   createdAt: string
+  /**
+   * 建案时玩家选的难度（可选，旧存档没有）。
+   * 真相锁定到开场写成之间没有任何检查点，刷新 / 切走再「补写开场」时只能从这里拿回难度，
+   * 否则开场按「标准」写、整局难度变成空。分叉时随 manifest 一起复制。
+   */
+  difficulty?: Difficulty | null
 }
 
 /** Checkpoint 步骤类型（比 transcript 多出选场景/真相锁定两个非叙事步骤） */

@@ -29,7 +29,7 @@ export const STAGE_META = {
   state_sync: { name: '同步状态', progress: '正在同步状态…', short: '状态补全', icon: 'refresh' },
   reasoning: { name: '推理复盘', progress: '正在梳理已知证据…', short: '推理复盘', icon: 'brain' },
   accuse: { name: '终局裁决', progress: '正在整理你的主张…', short: '终局裁决', icon: 'scale' },
-  accusation_rebound: { name: '指认回弹', progress: '正在写被驳回后的现场反应…', short: '指认回弹', icon: 'gavel' },
+  accusation_rebound: { name: '指认回弹', progress: '正在写现场反应…', short: '指认回弹', icon: 'gavel' },
   epilogue: { name: '后日谈', progress: '正在写后日谈…', short: '结局后日谈', icon: 'sunrise' },
   format_repair: { name: '格式修复', progress: '正在修复输出格式…', short: '共享修复', icon: 'cog' },
 } as const satisfies Record<string, StageMeta>

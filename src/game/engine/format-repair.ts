@@ -374,27 +374,38 @@ async function repairOnce<T>(
   return { output, validation: req.validate(output) }
 }
 
+/**
+ * 自动修复用尽后交给玩家的错误。
+ *
+ * 「再修复一次」永远基于**主调用的原始输出**和它的校验错误：以前喂的是上一次修复的输出，
+ * 修复模型看到的「非法输出」是它自己写的 REPAIR_IMPOSSIBLE 或空输出，原始正文早已不在上下文里，
+ * 结果要么继续 IMPOSSIBLE、要么开始代写；上一次修复是空输出时，按钮每点一次都直接短路失败，原地空转。
+ */
 function neededError<T>(
   req: FormatRepairRequest<T>,
   validation: FormatValidation<T>,
   attempts: number,
-  illegal: StageOutput,
+  original: StageOutput,
+  originalIssues: readonly FormatIssue[],
 ): FormatRepairNeededError<T> {
+  const options: FailureOption[] = req.failureOptions ?? ['retry_repair', 'regenerate', 'cancel']
+  // 没有可修复的原始内容时，「再修复」只会原地失败：只留「重新生成 / 取消」
+  const nothingToRepair = isEmptyStageOutput(original) || validation.issues.some((issue) => issue.code === 'repair.empty_input')
   const error = new FormatRepairNeededError<T>({
     stage: req.stage,
     label: req.label,
     issues: validation.issues,
     attempts,
-    failureOptions: req.failureOptions ?? ['retry_repair', 'regenerate', 'cancel'],
+    failureOptions: nothingToRepair ? options.filter((option) => option !== 'retry_repair') : options,
     validation,
   })
   error.retry = async () => {
     if (req.signal?.aborted) throw new Error('已取消')
     const attempt = attempts + 1
-    const repaired = await repairOnce(req, attempt, validation.issues, illegal)
+    const repaired = await repairOnce(req, attempt, originalIssues, original)
     report(req, repaired.validation, '（再修复）')
     if (repaired.validation.ok && repaired.validation.value !== undefined) return repaired.validation.value
-    throw neededError(req, repaired.validation, attempt, repaired.output)
+    throw neededError(req, repaired.validation, attempt, original, originalIssues)
   }
   return error
 }
@@ -423,17 +434,16 @@ export async function runWithFormatRepair<T>(req: FormatRepairRequest<T>): Promi
     return { status: 'valid', value: primary.value, repairAttempts: 0, primary, final: primary }
   }
   let last = primary
-  let lastOutput = primaryOutput
   const limit = Math.max(0, Math.trunc(req.autoRepairLimit))
   for (let attempt = 1; attempt <= limit; attempt++) {
     if (req.signal?.aborted) throw new Error('已取消')
-    const repaired = await repairOnce(req, attempt, last.issues, lastOutput)
+    // 每次修复都基于主调用的原始输出（不是上一次修复的输出），错误清单也用原始输出的
+    const repaired = await repairOnce(req, attempt, primary.issues, primaryOutput)
     last = repaired.validation
-    lastOutput = repaired.output
     report(req, last, '（修复后）')
     if (last.ok && last.value !== undefined) {
       return { status: 'repaired', value: last.value, repairAttempts: attempt, primary, final: last }
     }
   }
-  throw neededError(req, last, limit, lastOutput)
+  throw neededError(req, last, limit, primaryOutput, primary.issues)
 }

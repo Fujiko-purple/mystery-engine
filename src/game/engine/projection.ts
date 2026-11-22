@@ -305,15 +305,19 @@ export function toPlayerView(source: ProjectionSource): PlayerView {
   for (const npc of blueprint.npcs) {
     const runtime = state.npcStates ? state.npcStates[npc.id] : undefined
     const locationId = runtime?.locationId ?? npc.initialLocationId
-    const met = runtime?.met === true || visited.has(locationId)
+    // 新档的 met 一定是布尔值（开局 / 同处一地 / NPC 走过来时由 reducer 置真），以它为准；
+    // 只有旧档（没有 met 字段）才按「初始所在地是否去过」推断。绝不按 NPC 的「当前」位置推断：
+    // 否则 AI 把一个从没照面的人挪进玩家去过的房间，人物栏就会凭空多出这个人。
+    const met = runtime?.met === true || (runtime?.met === undefined && visited.has(npc.initialLocationId))
     if (!met) continue
     const attitude: NpcAttitude = runtime?.attitude ?? npc.initialAttitude
+    // 实时位置只在与玩家同处一地时给出：玩家离开后 NPC 去了哪里，玩家不该知道
     npcs.push({
       id: String(npc.id),
       name: String(npc.name),
       publicIdentity: String(npc.publicIdentity),
       attitude,
-      locationId: visited.has(locationId) ? locationId : null,
+      locationId: state.currentLocationId && locationId === state.currentLocationId ? locationId : null,
     })
   }
 

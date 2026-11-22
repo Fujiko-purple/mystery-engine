@@ -380,6 +380,93 @@ function normalizeTrope(value: unknown): TropeFingerprint {
   return { settingTag: text(raw.settingTag), mechanismTag: text(raw.mechanismTag), twistTag: text(raw.twistTag) }
 }
 
+/*
+ * 可解性检查（确定性图检查，不做语义判断，也不自动补齐世界事实）：
+ * 失败就是硬错误，交回生成 / 修正模型重新提交（truth_generate / truth_revise 的格式修复流程）。
+ */
+
+/** 地点图：从初始地点沿 connectedIds 必须能走到每个地点；单向连接只告警（走过去就回不来）。 */
+function checkLocationReachability(initialLocationId: string, locations: Location[], errors: string[], warnings: string[]): void {
+  const byId = new Map<string, Location>()
+  for (const location of locations) if (location.id && !byId.has(location.id)) byId.set(location.id, location)
+  for (const location of byId.values()) {
+    for (const next of location.connectedIds) {
+      const target = byId.get(next)
+      if (target && next !== location.id && !target.connectedIds.includes(location.id)) {
+        warnings.push('地点连接是单向的：' + location.id + ' → ' + next + '（' + next + ' 的 connectedIds 里没有 ' + location.id + '，玩家走过去后不能直接走回来）')
+      }
+    }
+  }
+  if (!byId.has(initialLocationId)) return // 初始地点不存在已单独报错
+  const reached = new Set<string>([initialLocationId])
+  const queue: string[] = [initialLocationId]
+  while (queue.length > 0) {
+    const current = byId.get(queue.shift() as string)
+    for (const next of current?.connectedIds ?? []) {
+      if (byId.has(next) && !reached.has(next)) {
+        reached.add(next)
+        queue.push(next)
+      }
+    }
+  }
+  const unreachable = [...byId.keys()].filter((id) => !reached.has(id))
+  if (unreachable.length > 0) {
+    errors.push('从初始地点 ' + initialLocationId + ' 沿 connectedIds 走不到这些地点：' + unreachable.join(', ') + '（补上连接，或删掉用不到的地点）')
+  }
+}
+
+/**
+ * 按 accessPaths.requiredEvidenceIds 求「存在某种解锁顺序能拿到」的证据集合（不动点）。
+ * 一条证据只要有任意一条路径的前置证据全部已可得，它就可得；前置互相依赖成环的证据永远进不了集合。
+ * 地点 / NPC 门槛不在这里判断：地点可达性另有检查，NPC 是否在场是运行时的事。
+ */
+function obtainableEvidenceIds(keyEvidence: KeyEvidence[]): Set<string> {
+  const obtainable = new Set<string>()
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const item of keyEvidence) {
+      if (obtainable.has(item.id)) continue
+      const open = item.accessPaths.length === 0 ||
+        item.accessPaths.some((path) => (path.requiredEvidenceIds ?? []).every((id) => obtainable.has(id)))
+      if (open) {
+        obtainable.add(item.id)
+        changed = true
+      }
+    }
+  }
+  return obtainable
+}
+
+function checkSolvability(
+  initialLocationId: string,
+  locations: Location[],
+  keyEvidence: KeyEvidence[],
+  verdictSpec: VerdictSpec,
+  errors: string[],
+  warnings: string[],
+): void {
+  checkLocationReachability(initialLocationId, locations, errors, warnings)
+  const evidenceById = new Map(keyEvidence.map((item) => [item.id, item]))
+  const obtainable = obtainableEvidenceIds(keyEvidence)
+  const locked = keyEvidence.filter((item) => !obtainable.has(item.id)).map((item) => item.id)
+  if (locked.length > 0) {
+    errors.push('这些证据的前置证据 requiredEvidenceIds 互相依赖成环（或依赖了拿不到的证据），按任何顺序都解锁不了：' + locked.join(', '))
+  }
+  for (const [index, path] of verdictSpec.validProofPaths.entries()) {
+    const field = 'verdictSpec.validProofPaths[' + index + ']'
+    const redHerrings = path.requiredEvidenceIds.filter((id) => evidenceById.get(id)?.isRedHerring === true)
+    if (redHerrings.length > 0) {
+      errors.push(field + ' 含误导证据（isRedHerring: true）：' + redHerrings.join(', ') +
+        '；程序判胜只认核心证据，含误导证据的路径永远判「证据不足」。把它移出路径（误导的证伪用 debunkedByIds 表达），或改成非误导证据')
+    }
+    const unreachable = path.requiredEvidenceIds.filter((id) => evidenceById.has(id) && !obtainable.has(id))
+    if (unreachable.length > 0) {
+      errors.push(field + ' 需要的证据按任何解锁顺序都拿不到：' + unreachable.join(', '))
+    }
+  }
+}
+
 /**
  * 校验并规范化一份 CaseBlueprint。
  * 错误是硬失败（应回给生成 AI 重试）；warnings 不阻塞，但会进入审查/运行记录。
@@ -418,6 +505,7 @@ export function validateCaseBlueprint(input: unknown): BlueprintValidationResult
   const keyEvidence = normalizeEvidence(raw.keyEvidence, locationIds, npcIds, errors, warnings)
   const evidenceIds = new Set(keyEvidence.map((item) => item.id))
   const verdictSpec = normalizeVerdictSpec(raw.verdictSpec, evidenceIds, errors, warnings)
+  checkSolvability(initialLocationId, locations, keyEvidence, verdictSpec, errors, warnings)
   const riskRules = normalizeRiskRules(raw.riskRules, errors)
   const scaleRaw = text(raw.scale)
   const scale: CaseScale | undefined = isCaseScale(scaleRaw) ? scaleRaw : undefined

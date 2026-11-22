@@ -359,7 +359,8 @@ export function parseStateSyncResult(raw: string, allowed: StateSyncAllowed): St
         const attitude = asString(item.attitude).trim()
         if ((NPC_ATTITUDES as readonly string[]).includes(attitude)) delta.attitude = attitude as StateSyncNpcDelta['attitude']
         const locationId = asString(item.locationId).trim()
-        if (locationId) delta.locationId = locationId
+        // NPC 去向也必须是候选地点：写错的地点只丢这个字段（reducer 遇到不存在的地点会拒收整条）
+        if (locationId && (allowedLocation.size === 0 || allowedLocation.has(locationId))) delta.locationId = locationId
         const reason = asString(item.reason).trim()
         if (reason) delta.reason = reason
         if (delta.attitude || delta.locationId || delta.reason) {
