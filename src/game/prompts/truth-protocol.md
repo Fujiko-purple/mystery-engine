@@ -156,6 +156,8 @@
 - conditionText 必须是具体玩家行动，例如「在书房检查抽屉夹层」「向老周出示 ev-1 并追问时间线」，不能写「调查现场」这种空话。
 - 硬门槛（不满足会被 save_case_outline 校验拒绝）：location 路径必须填 requiredLocationId；npc/confront 路径必须填 requiredNpcId；只有确实允许转述/间接获得时才设 allowProxy: true 来豁免地点/NPC 门槛。requiredEvidenceIds 是可选的前置实锤（AND）。不要依赖“不填就按软路径”的旧行为。
 - 至少有一条路径能从初始地点通过正常探索到达；不得依赖不存在的地点、未定义的人物、玩家的特殊能力或场外信息。
+- 地点图必须连通：从 premise.initialLocationId 出发沿 connectedIds 要能走到每一个地点（走不到会被校验拒绝）；连接尽量双向（A 连 B 就让 B 也连回 A），单向连接会让玩家走过去就回不来。
+- requiredEvidenceIds 不得互相依赖成环（ev-2 要先有 ev-3、ev-3 又要先有 ev-2 会被校验拒绝）：每条证据都要存在一个能拿到它的先后顺序。
 - 同一证据可以有多条路径，但不得用重复路径凑数。
 
 ## 6. validProofPaths 与 minEvidenceFloor
@@ -163,6 +165,7 @@
 - validProofPaths 至少一条；每条 description 写清推理链，requiredEvidenceIds 必须全部存在于 keyEvidence。
 - 组内 requiredEvidenceIds 是 AND 关系；多条 validProofPaths 之间是 OR 关系。
 - 至少一条 validProofPath 的全部证据都可达；不允许只有设计者知道的「理论解」。
+- validProofPaths 的 requiredEvidenceIds 只放核心证据（isRedHerring: false）：程序判胜只认核心证据，路径里放误导证据会被校验拒绝；误导证据被证伪的关系用 debunkedByIds 表达。
 - 至少一条 validProofPath 不依赖单一可能 hostile / fled 的 NPC 当面配合才能取证；须保留物证、记录或 allowProxy 替代路径。
 - minEvidenceFloor 是终局硬底线：至少需要发现并援引的核心证据数，必须大于等于 1，且不得高于最短合法路径的证据数；微案件可以为 1。
 - 不允许把 minEvidenceFloor 设为 0，也不允许让玩家空手猜中目标就通过。

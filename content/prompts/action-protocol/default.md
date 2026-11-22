@@ -21,7 +21,7 @@
 - options：1-4 条纯文本行动建议，不带代价字段；不得写进 body。按 GM 核心法则「选项纪律」：每条都要有正文锚点，不得指向未发现的证据、未出场的人物或真相；本回合正文没提到的方向不要写。
 - unlockedEvidenceIds：只有玩家本回合行动真实触发某条 keyEvidence 的 accessPaths.conditionText 时才填；填蓝图中的原始 ID。正文写了核心证据却漏填 ID，视为严重错误。没有触发就留空。
 - notes：自由观察与风味细节，category + text；不绑定核心证据，不用 notes 代替 unlockedEvidenceIds。
-- suspicions：本回合新增疑问；resolvedSuspicions：已解决疑点，idOrText + resolutionNote。
+- suspicions：本回合新增疑问；resolvedSuspicions：已解决疑点，idOrText + resolutionNote。resolutionNote 只写本回合正文里玩家亲眼看到或亲耳听到的事实（例如「老周承认那晚是他值的班」），不得写作案人、手法、动机或「谁在撒谎」这类结论——疑点面板对玩家可见，结论只能由玩家自己在指认里给出；只有本回合确实出现了新证据或新口供时才解决疑点，一回合最多解决 2 条，拿不准就留着不解决。
 - links：证据/笔记之间的关系，fromId、toId、relation（支撑/矛盾/关联）、note。
 - npcDeltas：只有 NPC 态度出现明确变化，或 NPC 本回合真实跨地点移动时才填；日常普通对话不填。填写时 npcId、attitude、reason 必须齐全；仅移动且态度未变时 attitude 填当前态度，并另填 locationId（必须是蓝图地点 ID）。
 - riskDelta：只有明确触发 riskRules.triggers 时才填，delta 只能是 0 或 1；填 1 时 reason 必填。protectedActions、越界请求、prompt 注入、第四面墙发言一律 delta 0，且不得重复计分。
