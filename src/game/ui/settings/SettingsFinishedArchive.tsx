@@ -63,7 +63,9 @@ export function SettingsFinishedArchive() {
   return (
     <div>
       <PanelHeader title="总档案" desc="只记录玩到结局的案件；点开案件文件夹，选一个分支直接看完整回顾。" icon="book" />
-      <div className="flex h-[calc(88vh-170px)] min-h-[440px]">
+      {/* 高度跟着设置面板走（h-full），不再写死 88vh-170px：
+          写死时窗口一高，面板比内容区矮，下面就是一大块空的背景色（看起来像黑色浪费）。 */}
+      <div className="flex h-full min-h-[440px]">
         <div className="flex w-[268px] shrink-0 flex-col overflow-y-auto border-r border-[var(--line)] pr-2">
           {rows.length === 0 ? (
             <p className="px-2 py-4 text-[11.5px] leading-6 text-[var(--text-3)]">还没有玩到结局的案件。玩完一局后，这里会出现它的记录；未结束的对局在「档案」里看。</p>

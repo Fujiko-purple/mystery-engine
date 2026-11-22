@@ -9,7 +9,9 @@
   copyright: 'Copyright © 2026 Mystery Engine',
   // buildResources 指向 assets：图标只有一份（assets/mystery-engine.ico），不再复制到 build/
   directories: { output: 'release', buildResources: 'assets' },
-  files: ['dist/**', 'electron/**', 'server/**', 'package.json', '!node_modules/**'],
+  // 只把 undici 这一个运行时依赖带进包：server/api.mjs 用它绕开 Node fetch 的 300 秒头/体超时。
+  // 其余 node_modules 依旧排除（前端依赖都被 vite 打进 dist 了）。
+  files: ['dist/**', 'electron/**', 'server/**', 'package.json', '!node_modules/**', 'node_modules/undici/**'],
   extraResources: [{ from: 'content', to: 'content' }],
   asar: true,
   npmRebuild: false,
