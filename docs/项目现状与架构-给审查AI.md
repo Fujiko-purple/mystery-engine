@@ -468,12 +468,12 @@ content/prompts/<promptId>/
 | truth_generate | gm-rules + truth-protocol（变量填 difficulty/riskBand/tropeHistory） | 无 | 玩家选择（含 playerHook）+ 硬提醒 | save_case_outline |
 | truth_review | truth-review（变量填 blueprintJson/playerHook/tropeHistory/riskBand） | 无 | 固定「请按八条契约审查」 | 无 |
 | truth_revise | truth-revise（变量填 blueprintJson/playerHook/reviewAdvice/riskBand） | 无 | 固定「请提交完整修正版蓝图」 | save_case_outline |
-| opening | engine-skeleton + gm-rules + renderNarratorStatic | 无 | start-game-prompt（变量填 caseName/sceneDesc/difficulty） | start_game |
-| turn | engine-skeleton + gm-rules + action-protocol + renderNarratorStatic | 玩家原文→AI 正文成对 | renderNarratorTurn + player_action 围栏 + 极短协议 | submit_turn |
+| opening | skeleton + renderNarratorStatic（与 turn/epilogue 同一装配函数，逐字节同前缀） | 无 | start-game-prompt（变量填 caseName/sceneDesc/difficulty） | start_game |
+| turn | skeleton（engine-skeleton + gm-rules）+ renderNarratorStatic + action-protocol | 玩家原文→AI 正文成对 | renderNarratorTurn + player_action 围栏 + 极短协议 | submit_turn |
 | reasoning | reasoning-prompt 文件（常量仅兜底） | 无 | PlayerView 渲染 + player_hypothesis 围栏 + 极短协议 | feedback_mind_palace |
 | accuse | verdict-judge-prompt 文件（常量仅兜底） | 无 | renderJudgeUser（含玩家主张）+ 极短协议 | submit_verdict |
 | accusation_rebound | engine-skeleton + gm-rules + renderNarratorStatic + accusation-rebound-prompt | 玩家原文→AI 正文成对（含 failed_accusation） | renderNarratorTurn + 被驳回的指认 + rebound_judge_note 围栏 + 极短协议 | submit_turn（阶段专属 Schema） |
-| epilogue | gm-rules + renderNarratorStatic(staticView) | 无 | epilogue-prompt（变量填 outcome/endingSummary）+ 运行时事实摘要 | 无 |
+| epilogue | skeleton + renderNarratorStatic(staticView)（= turn 的 system 前缀，2026-11-22 起） | 无 | epilogue-prompt（变量填 outcome/endingSummary）+ 运行时事实摘要 | 无 |
 | state_sync | state-sync（状态补全补丁） | 无 | 小 JSON payload（正文/玩家原文/候选 ID/地点/NPC/风险规则） | 无（纯文本 JSON） |
 
 ### 7.3 干净上下文
@@ -492,7 +492,7 @@ content/prompts/<promptId>/
 - 补丁只允许 unlockedEvidenceIds / options / npcDeltas / riskDelta / sceneLocationId；不改写正文。
 - 未知 ID 丢弃；riskDelta 只能 0/1；补丁结果再走同一套 reducer 校验。
 - 补丁失败仍有确定性兜底：正文保留；选项为空时给通用选项；但绝不用「正文标题匹配」猜证据解锁。
-- 补丁提示词是第 12 份文件提示词 state-sync，可在设置里查看/覆盖；模型路由有「状态补全」阶段。
+- 补丁提示词是 14 份文件提示词之一 state-sync（payload 里 riskRules 按蓝图口径叫 triggers，候选证据只带 aliases），可在设置里查看/覆盖；模型路由有「状态补全」阶段。
 - 程序审计与补丁解析结果作为独立过程条目；补丁调用本身也完整记录（输入/工具/思考/输出/失败）。
 
 ---
@@ -517,7 +517,7 @@ content/prompts/<promptId>/
 约束包不是「案件生成器」，也不是「随机词库」，它解决三个具体问题：
 
 1. **场景候选容易同质化**：只靠一句「生成三个不同场景」，模型经常给出同一题材换皮。约束包把「案件类型 / 场景空间 / 关系结构 / 异常载体 / 基调」拆成独立桶，程序每组各抽一个，强制 A/B/C 在结构上有差异。
-2. **玩家想控制创作边界，但不想写提示词**：玩家可以写「场景=半封闭空间、关系=熟人、异常=记录矛盾、排除雨夜旧公寓/失忆」，而不用改 12 份提示词中的任何一份。
+2. **玩家想控制创作边界，但不想写提示词**：玩家可以写「场景=半封闭空间、关系=熟人、异常=记录矛盾、排除雨夜旧公寓/失忆」，而不用改 14 份提示词中的任何一份。
 3. **避免硬编码剧情**：约束只给创作边界，不规定 NPC 数量、证据数量、具体人物、具体真相。AI 仍然拥有创作自由；程序只保证三个候选各自使用对应约束。
 
 文件结构：
@@ -756,7 +756,7 @@ content/constraint-packs/
 
 ### 12.5 测试风险
 
-- 22 个 npm 测试脚本覆盖领域/分支树/归约/Prompt/流式/Journal/checkpoint/controller/集成/约束包。
+- 31 个 npm 测试脚本、2389 条断言，覆盖领域/分支树/归约/Prompt/流式/Journal/checkpoint/controller/集成/约束包/API/应用数据/会话身份/UI 交互。
 - 浏览器 fixture、CDP 截图、真实 E2E 不在 npm test 中，需要显式运行。
 - 真实模型 E2E 依赖本地 wb2api key；仓库不保存 Key。
 - State-Sync 的 mock 覆盖在 engine 集成测试里；浏览器级漏调/漏填、超时回滚、取消、导入导出已签收（`game-live-statesync.ts` / `game-live-timeout.ts` / `game-live-cancel.ts` / `game-live-importexport.ts`）。
