@@ -430,7 +430,12 @@ console.log('\n=== 10. 回弹待写：不能继续行动或再指认；刷新后
   const before = g().session
   const transcriptBefore = before.transcript.length
   check('回弹失败：界面显示「待补写现场反应」', !!g().reboundPending)
-  check('回弹失败：待写的回弹记到本地', loadPendingRebound(caseId, branchId)?.anchorTurnId === before.checkpoints[before.checkpoints.length - 1]?.turnId)
+  // P1-7：主记录改成写进分支文件，localStorage 只做迁移兜底。
+  check(
+    '回弹失败：待写的回弹写进分支文件',
+    before.store.getBranch(caseId, branchId).pendingRebound?.anchorTurnId === before.checkpoints[before.checkpoints.length - 1]?.turnId,
+  )
+  check('回弹失败：本地缓存不再留第二份真源', loadPendingRebound(caseId, branchId) === null)
   check('回弹失败：失败次数还没加（状态没动）', before.state.failedAccusationCount === 0)
   await g().act('先不管了，去后巷看看')
   // 行动失败的原因显示在那条玩家消息气泡下（顶部横幅不重复）
@@ -446,7 +451,10 @@ console.log('\n=== 10. 回弹待写：不能继续行动或再指认；刷新后
 
   await g().confirmAccusation()
   const after = g()
-  check('补写现场反应后：待写标记清掉', after.reboundPending === null && loadPendingRebound(caseId, branchId) === null)
+  check(
+    '补写现场反应后：待写标记清掉（分支文件与本地缓存都不留）',
+    after.reboundPending === null && !after.session.store.getBranch(caseId, branchId).pendingRebound && loadPendingRebound(caseId, branchId) === null,
+  )
   check('补写现场反应后：失败次数 +1、正文多一条', after.session.state.failedAccusationCount === 1 && after.session.transcript.length === transcriptBefore + 1)
 }
 

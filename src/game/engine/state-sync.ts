@@ -247,8 +247,7 @@ export function buildStateSyncMessages(input: StateSyncInput): StateSyncMessage[
         id: item.id,
         title: item.title,
         evidence: item.evidence ?? '',
-        // 任务契约为 alias；同时保留 aliases 便于未来直接对接候选结构。
-        alias: aliases,
+        // 只保留一个别名口径（aliases）：以前同时发 alias + aliases，同一份内容在 prompt 里出现两遍。
         aliases,
         accessPaths: (item.accessPaths ?? []).map((path) => ({
           sourceType: path.sourceType,
@@ -279,7 +278,8 @@ export function buildStateSyncMessages(input: StateSyncInput): StateSyncMessage[
       fled: npc.fled === true,
     })),
     protectedActions: [...(input.protectedActions ?? [])],
-    riskRules: (input.riskRules ?? []).map((rule) => rule.text).filter(Boolean),
+    // 口径与蓝图一致：riskRules.triggers 就是踩线条目，不再单独叫 riskRules（那是蓝图里的整个对象）。
+    triggers: (input.riskRules ?? []).map((rule) => rule.text).filter(Boolean),
     discoveredEvidenceIds: uniqueStrings(input.discoveredEvidenceIds ?? []),
   }
   const system = input.systemPrompt?.trim() || [

@@ -296,13 +296,15 @@ check(
     'rebound.reaction_maxed',
   ),
 )
-check(
-  'case_closed 触顶被打回',
-  issueCodes(
+{
+  // case_closed 与 social_fail 都是「本局到此为止」：触顶时按 social_fail 收口，不再打回重写。
+  const normalized = validateReboundOutput(
     reboundOutput(validArgs({ consequenceType: 'case_closed', riskDelta: { delta: 3, reason: '当场撕破脸' } })),
     { risk: 0, maxRisk: 3 },
-  ).includes('rebound.reaction_maxed'),
-)
+  )
+  check('case_closed 触顶不再打回，按 social_fail 收口', normalized.ok && normalized.value?.consequenceType === 'social_fail')
+  check('case_closed 收口带说明', (normalized.warnings ?? []).some((item) => item.includes('social_fail')))
+}
 check(
   'social_fail 未触顶被打回',
   issueCodes(

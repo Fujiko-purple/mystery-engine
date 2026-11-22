@@ -255,7 +255,9 @@ async function main() {
     eq(messages.length, 2, 'C1 sync 请求只有 system+user 两条')
     ok(messages[0].role === 'system' && messages[0].content.includes('不改写'), 'C2 system 明确不改写正文')
     const payload = JSON.parse(messages[1].content) as Record<string, unknown>
-    deepEqual(Object.keys(payload).sort(), ['body', 'currentLocationId', 'discoveredEvidenceIds', 'locations', 'npcs', 'playerInput', 'protectedActions', 'riskRules', 'undiscoveredEvidence'], 'C3 sync 上下文只含允许字段')
+    deepEqual(Object.keys(payload).sort(), ['body', 'currentLocationId', 'discoveredEvidenceIds', 'locations', 'npcs', 'playerInput', 'protectedActions', 'triggers', 'undiscoveredEvidence'], 'C3 sync 上下文只含允许字段')
+    const firstCandidate = (payload.undiscoveredEvidence as Array<Record<string, unknown>>)[0] ?? {}
+    ok(!('alias' in firstCandidate) && Array.isArray(firstCandidate.aliases), 'C3b 候选证据只带 aliases，不再重复 alias')
     ok(!messages[1].content.includes('worldTruth') && !messages[1].content.includes('verdictSpec'), 'C4 不夹带完整蓝图/判据')
     const ids = (payload.undiscoveredEvidence as Array<{ id: string }>).map((item) => item.id)
     ok(!ids.includes('ev-log'), 'C5 已发现证据不进入未解锁候选')

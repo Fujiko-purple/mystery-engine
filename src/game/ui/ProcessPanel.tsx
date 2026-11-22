@@ -67,6 +67,8 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
   const toolStream = useGameStore((s) => s.toolStream)
   const streamStage = useGameStore((s) => s.streamStage)
   const busy = useGameStore((s) => s.busy)
+  // 裁决已返回但还没确认主张：这条 accuse 记录暂时不摊开答案（见 StageTraceDetails）。
+  const accusePending = useGameStore((s) => Boolean(s.pendingUnderstanding))
   const busyBranchId = useGameStore((s) => s.busyBranchId)
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
@@ -225,6 +227,7 @@ export function ProcessPanel({ open, onClose, embedded = false }: { open: boolea
                 busy={busy}
                 ended={ended}
                 truthRevealed={truthRevealed}
+                accusePending={accusePending}
                 streamText={streamText}
                 thinkingStream={thinkingStream}
                 toolStream={toolStream}

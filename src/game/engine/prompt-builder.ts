@@ -268,11 +268,17 @@ export function renderNarratorStatic(view: NarratorStaticView): string {
  * 只给当前地点、risk、NPC 实时态度、已发现证据 ID+标题、未解疑点；不含 options、不含 secret。
  */
 export function renderNarratorTurn(view: NarratorTurnView): string {
+  const currentLocationId = nonEmpty(view.currentLocationId)
   const npcLine = joinList(
-    (view.npcs ?? []).map(
-      (npc) => nonEmpty(npc.name) + '（' + nonEmpty(npc.attitude) + '，' + nonEmpty(npc.locationId) + '）' +
-        ((npc.recentNotes ?? []).length > 0 ? '｜口供锚点：' + (npc.recentNotes ?? []).slice(-6).join('；') : ''),
-    ),
+    (view.npcs ?? []).map((npc) => {
+      // 在场 / 不在场必须显式写出来：只给地点 ID 时，模型经常把不在场的人写进现场。
+      const attitude = nonEmpty(npc.attitude)
+      const place = attitude === 'fled'
+        ? '已离场'
+        : (currentLocationId !== '' && nonEmpty(npc.locationId) === currentLocationId ? '在场' : '不在场')
+      return nonEmpty(npc.name) + '（' + place + '，' + attitude + '，' + nonEmpty(npc.locationId) + '）' +
+        ((npc.recentNotes ?? []).length > 0 ? '｜口供锚点：' + (npc.recentNotes ?? []).slice(-6).join('；') : '')
+    }),
   )
   const evidenceLine = joinList(
     (view.discoveredEvidence ?? []).map((item) => nonEmpty(item.evidenceId) + ' ' + nonEmpty(item.title)),

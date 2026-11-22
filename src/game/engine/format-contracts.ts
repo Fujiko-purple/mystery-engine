@@ -703,7 +703,7 @@ export function validateReboundOutput(
     })
   }
 
-  const consequenceType = isConsequenceType(args.consequenceType) ? args.consequenceType : null
+  let consequenceType: ConsequenceType | null = isConsequenceType(args.consequenceType) ? args.consequenceType : null
   if (!consequenceType) {
     issues.push({
       code: 'rebound.invalid_consequence',
@@ -746,6 +746,12 @@ export function validateReboundOutput(
 
   if (consequenceType && delta !== null) {
     const next = Math.min(context.maxRisk, context.risk + delta)
+    // case_closed 与 social_fail 都是「本局到此为止」：Risk 顶到上限时不必打回让模型重写
+    // consequenceType（那只会多跑一次修复），直接按 social_fail 收口。
+    if (consequenceType === 'case_closed' && next >= context.maxRisk) {
+      consequenceType = 'social_fail'
+      warnings.push('case_closed 已把 Risk 顶到上限：按 social_fail 收口（同样是本局结束，不需要重写 consequenceType）')
+    }
     if (consequenceType === 'social_fail' && next < context.maxRisk) {
       issues.push({
         code: 'rebound.social_not_maxed',

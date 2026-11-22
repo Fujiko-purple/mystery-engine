@@ -88,6 +88,25 @@ export function isBranchStatus(value: unknown): value is BranchStatus {
   return typeof value === 'string' && (BRANCH_STATUSES as readonly string[]).includes(value)
 }
 
+/**
+ * 「主张已确认、现场反应还没写」的那次指认（随分支落盘）。
+ * 只存裁决需要的最小事实；写完之后清空。读档时锚点对不上就作废，不会串到别的盘面。
+ */
+export interface PendingReboundSnapshot {
+  rawText: string
+  targetText: string
+  conclusionText: string
+  citedEvidenceIds: string[]
+  unmappedQuotes: string[]
+  verdict: 'win' | 'lose'
+  loseReasonType?: 'wrong_target' | 'wrong_mechanism' | 'insufficient_evidence'
+  reason: string
+  missingEvidenceIds: string[]
+  /** 记下时分支最后一个检查点的 turnId；分支还没有检查点时为 null。 */
+  anchorTurnId: string | null
+  savedAt: number
+}
+
 /** 分支：拥有独立 transcript 与 checkpoints，共享 CaseInstance.blueprint */
 export interface Branch {
   branchId: string
@@ -99,6 +118,8 @@ export interface Branch {
   status: BranchStatus
   checkpoints: TurnCheckpoint[]
   transcript: TranscriptEntry[]
+  /** 待补写的指认回弹；以前只存在浏览器本地，换 origin / 清站点数据就能零代价撤回指认。 */
+  pendingRebound?: PendingReboundSnapshot
 }
 
 /** 案件实例：全局唯一聚合主键 */

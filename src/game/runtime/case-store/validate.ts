@@ -86,6 +86,26 @@ export function validateCheckpointCore(raw: unknown): string[] {
   return errors
 }
 
+/** 待补写的指认回弹（可选字段）：旧档没有就跳过。 */
+function validatePendingRebound(raw: unknown): string[] {
+  if (raw === undefined) return []
+  const errors: string[] = []
+  if (!isRecord(raw)) return ['不是对象']
+  if (typeof raw.rawText !== 'string') errors.push('rawText 必须是字符串')
+  if (raw.verdict !== 'win' && raw.verdict !== 'lose') errors.push('verdict 只能是 win/lose')
+  if (typeof raw.reason !== 'string') errors.push('reason 必须是字符串')
+  for (const key of ['targetText', 'conclusionText'] as const) {
+    if (raw[key] !== undefined && typeof raw[key] !== 'string') errors.push(key + ' 必须是字符串')
+  }
+  for (const key of ['citedEvidenceIds', 'unmappedQuotes', 'missingEvidenceIds'] as const) {
+    if (raw[key] !== undefined && !Array.isArray(raw[key])) errors.push(key + ' 必须是数组')
+  }
+  if (raw.anchorTurnId !== null && raw.anchorTurnId !== undefined && !isNonEmptyString(raw.anchorTurnId)) {
+    errors.push('anchorTurnId 必须是 null 或非空字符串')
+  }
+  return errors
+}
+
 function validateManifest(raw: unknown): string[] {
   const errors: string[] = []
   if (!isRecord(raw)) return ['manifest 缺失']
@@ -188,6 +208,7 @@ export function validateStoredCase(
     if (branch.title !== undefined && typeof branch.title !== 'string') errors.push(`branches[${index}].title 必须是字符串`)
     for (const error of validateManifest(branch.manifest)) errors.push(`branches[${index}].${error}`)
     if (!isBranchStatus(branch.status)) errors.push(`branches[${index}].status 非法`)
+    for (const error of validatePendingRebound(branch.pendingRebound)) errors.push(`branches[${index}].pendingRebound ${error}`)
 
     const seqs: number[] = Array.isArray(branch.transcriptSeqs) ? (branch.transcriptSeqs as number[]) : []
     if (!Array.isArray(branch.transcriptSeqs)) errors.push(`branches[${index}].transcriptSeqs 必须是数组`)

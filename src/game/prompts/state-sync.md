@@ -12,7 +12,7 @@
 - body 只是 AI 已经写出的叙事，不能单独作为解锁证据或加 Risk 的依据。
 - 证据必须双门控：playerInput 明确做出该 accessPath.conditionText 的行动，且地点 / NPC / 前置 gate 满足；同时 body 必须已经写出该证据对应的事实发现。body 写「空的 / 被拒 / 没搜到 / 对方不肯说」时，严禁补登。
 - 仅在 body 里提到标题、相似词或戏剧性描写，不得解锁。
-- riskDelta 只有 playerInput 本身明确触发 riskRules，且不属于 protectedActions 时才可补；NPC 自己动手、旁白描写危险、玩家只是被卷入，一律不得给玩家加 Risk。
+- riskDelta 只有 playerInput 本身明确触发 triggers 里的条目，且不属于 protectedActions 时才可补；NPC 自己动手、旁白描写危险、玩家只是被卷入，一律不得给玩家加 Risk。
 - 绝不改写、续写或评价正文。
 - 绝不发明候选资料之外的证据 / NPC / 地点。
 - 只补缺漏字段；主模型已经给出的合法字段不要重写。

@@ -1081,6 +1081,52 @@ async function saveSafetySection(): Promise<void> {
   check('导入别的文件:不出现开发者措辞', !foreign.ok && (foreign.message ?? '').includes('不是本游戏') && !(foreign.message ?? '').includes('overwrite'), String(!foreign.ok && foreign.message))
 }
 
+/**
+ * P1-7：待补写的指认回弹随分支落盘。
+ * 以前只写浏览器 localStorage：换 origin（dev ↔ 客户端）或清站点数据就能零代价撤回错误指认。
+ */
+function pendingReboundSection(): void {
+  section('待补写的回弹随分支落盘（P1-7）')
+  const own = new FakeStorage()
+  const ownStore = new CaseStore({ storage: own })
+  const ownCase = ownStore.createCaseInstance({ ...blueprint, caseName: '回弹落盘' }, { manifest: makeManifest('run-pending'), runId: 'run-pending' })
+  ownStore.appendCheckpoint(ownCase, ownCase.activeBranchId, checkpointFor('pr-1', 'opening', 0, freshState()), transcriptEntry('pr-1', 'opening', '', '开场'))
+  const anchorTurnId = ownStore.getCheckpoints(ownCase, ownCase.activeBranchId).slice(-1)[0]?.turnId ?? null
+  ownStore.setBranchPendingRebound(ownCase, ownCase.activeBranchId, {
+    rawText: '我指认老周',
+    targetText: '老周',
+    conclusionText: '是他写错了登记',
+    citedEvidenceIds: ['ev-1'],
+    unmappedQuotes: [],
+    verdict: 'lose',
+    loseReasonType: 'wrong_target',
+    reason: '对象错误',
+    missingEvidenceIds: ['ev-2'],
+    anchorTurnId,
+    savedAt: 1700000000000,
+  })
+  check('写入后内存可见', ownStore.getBranch(ownCase, ownCase.activeBranchId).pendingRebound?.targetText === '老周')
+  check('已经写进存档 JSON', (own.getItem(CASE_STORAGE_KEY) ?? '').includes('pendingRebound'))
+  const reopenedStorage = new FakeStorage()
+  reopenedStorage.setItem(CASE_STORAGE_KEY, own.getItem(CASE_STORAGE_KEY) ?? '')
+  const reopened = new CaseStore({ storage: reopenedStorage })
+  const reopenedBranch = reopened.getBranch(ownCase.caseInstanceId, ownCase.activeBranchId)
+  check('重新打开后回弹快照还在', reopenedBranch.pendingRebound?.reason === '对象错误' && reopenedBranch.pendingRebound?.citedEvidenceIds[0] === 'ev-1')
+  check('重新打开后锚点一致', reopenedBranch.pendingRebound?.anchorTurnId === anchorTurnId)
+  reopened.setBranchPendingRebound(ownCase.caseInstanceId, ownCase.activeBranchId, null)
+  const afterClearStorage = new FakeStorage()
+  afterClearStorage.setItem(CASE_STORAGE_KEY, reopenedStorage.getItem(CASE_STORAGE_KEY) ?? '')
+  check('清空后重新打开不残留', !new CaseStore({ storage: afterClearStorage }).getBranch(ownCase.caseInstanceId, ownCase.activeBranchId).pendingRebound)
+  check('旧档没有该字段也能读', (() => {
+    const legacyRaw = JSON.parse(own.getItem(CASE_STORAGE_KEY) ?? '{}') as { cases?: Array<{ branches?: Array<Record<string, unknown>> }> }
+    for (const item of legacyRaw.cases ?? []) for (const branch of item.branches ?? []) delete branch.pendingRebound
+    const legacyStorage = new FakeStorage()
+    legacyStorage.setItem(CASE_STORAGE_KEY, JSON.stringify(legacyRaw))
+    const legacyStore = new CaseStore({ storage: legacyStorage })
+    return !legacyStore.getBranch(ownCase.caseInstanceId, ownCase.activeBranchId).pendingRebound
+  })())
+}
+
 /* ------------------------------------------------------------------ */
 /* 主流程                                                              */
 /* ------------------------------------------------------------------ */
@@ -1089,6 +1135,7 @@ async function main(): Promise<void> {
   txSection()
   await asyncSection()
   storeSection()
+  pendingReboundSection()
   storageSection()
   pendingSection()
   browserStorageSection()

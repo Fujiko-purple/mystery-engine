@@ -87,6 +87,8 @@ interface StageTraceDetailsProps {
   ended: boolean
   /** 真相是否已揭晓给玩家；省略时按 ended 处理（旧调用方行为不变）。揭晓后不再显示剧透提示。 */
   truthRevealed?: boolean
+  /** 裁决已返回、玩家还没点「确认主张」：这之前不摊开模型回复 / 思考 / 工具参数，避免看答案再改口。 */
+  accusePending?: boolean
   streamText: string
   thinkingStream: string
   toolStream: string
@@ -97,7 +99,7 @@ interface StageTraceDetailsProps {
  * 单个阶段的展开内容：失败原因 / 调用元信息 / 发给模型的消息 / 工具 Schema /
  * 思考 / 工具参数 / 工具调用 / 回复。过程抽屉、生成进度卡、运行记录复盘共用这一份。
  */
-export function StageTraceDetails({ entry, busy, ended, truthRevealed, streamText, thinkingStream, toolStream, streamStage }: StageTraceDetailsProps) {
+export function StageTraceDetails({ entry, busy, ended, truthRevealed, accusePending, streamText, thinkingStream, toolStream, streamStage }: StageTraceDetailsProps) {
   const call = entry.call
   const stats = call ? callCharStats(call) : null
   const timing = call?.timing
@@ -124,6 +126,9 @@ export function StageTraceDetails({ entry, busy, ended, truthRevealed, streamTex
   const trace = appearance.trace
   const toolNames = entry.tools?.join(' / ') || '工具调用'
   const revealed = truthRevealed ?? ended
+  // P0-3a：裁决结果在玩家点「确认主张」之前不给看。整条记录仍保留（透明的输入、Schema 照旧），
+  // 只挡住带答案的三块：模型思考、模型回复、工具调用参数——否则「先看答案再返回修改」等于免费预检。
+  const hideAccuseAnswer = entry.stage === 'accuse' && accusePending === true && !revealed
   const spoilerStage = stageContainsTruth(entry.stage)
   // 真相三阶段 / State-Sync / 裁决的「生成中回复」就是真相本身：不自动摊开，等玩家自己点
   const openStreamReply = revealed || !stageOutputIsTruth(entry.stage)
@@ -156,7 +161,11 @@ export function StageTraceDetails({ entry, busy, ended, truthRevealed, streamTex
           )}
           {entry.stage === 'accuse' ? (
             <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5 text-[9px] leading-5 text-amber-200/80">
-              {revealed ? '本局已结束：这是当时的裁决调用记录。' : '含裁决结果（verdict / reason / missingEvidenceIds），展开即剧透。'}
+              {revealed
+                ? '本局已结束：这是当时的裁决调用记录。'
+                : hideAccuseAnswer
+                  ? '裁决已返回但主张还没确认：确认前不显示模型思考、回复与工具参数，确认后可在本条记录里查看。'
+                  : '含裁决结果（verdict / reason / missingEvidenceIds），展开即剧透。'}
             </div>
           ) : spoilerStage && !revealed ? (
             <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5 text-[9px] leading-5 text-amber-200/80">
@@ -180,15 +189,15 @@ export function StageTraceDetails({ entry, busy, ended, truthRevealed, streamTex
             )
           ) : (
             <>
-              {reasoningText.trim() ? <TraceItem title="模型思考" meta={reasoningText.length + ' 字符' + timingText(timing?.thinkingMs, '思考')} text={reasoningText} /> : null}
-              {replyText.trim() ? (
+              {!hideAccuseAnswer && reasoningText.trim() ? <TraceItem title="模型思考" meta={reasoningText.length + ' 字符' + timingText(timing?.thinkingMs, '思考')} text={reasoningText} /> : null}
+              {!hideAccuseAnswer && replyText.trim() ? (
                 <TraceItem
                   title={replyFromToolBody ? '模型回复（正文，来自工具参数 body）' : '模型回复'}
                   meta={replyText.length + ' 字符' + timingText(timing?.textMs, '正文')}
                   text={replyText}
                 />
               ) : null}
-              {toolCallsText.trim() ? (
+              {!hideAccuseAnswer && toolCallsText.trim() ? (
                 <TraceItem
                   title="工具调用（模型输出）"
                   meta={toolNames + ' · ' + toolCallsText.length + ' 字符' + timingText(timing?.toolArgsMs, '参数流')}
@@ -196,7 +205,7 @@ export function StageTraceDetails({ entry, busy, ended, truthRevealed, streamTex
                   text={toolCallsText}
                 />
               ) : null}
-              {!replyText.trim() && !toolCallsText.trim() && !reasoningText.trim() && call.ok ? <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-2 text-[10px] text-slate-500">模型没有返回正文、思考或工具调用。</div> : null}
+              {!hideAccuseAnswer && !replyText.trim() && !toolCallsText.trim() && !reasoningText.trim() && call.ok ? <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-2.5 py-2 text-[10px] text-slate-500">模型没有返回正文、思考或工具调用。</div> : null}
             </>
           )}
         </div>

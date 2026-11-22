@@ -21,6 +21,7 @@ import {
   type CaseInstance,
   type CaseRef,
   isBranchStatus,
+  type PendingReboundSnapshot,
   type RunManifest,
   toBranchRef,
   toCaseRef,
@@ -644,6 +645,40 @@ export class CaseStore {
     }
     if (changed) this.persist()
     return { branches, checkpoints }
+  }
+
+  /**
+   * 记下 / 清除「主张已确认、回弹待写」这一中间态（随分支落盘）。
+   * 以前只写浏览器本地存储：换 origin 或清站点数据就等于零代价撤回一次错误指认。
+   */
+  setBranchPendingRebound(handle: CaseHandle, branchId: string, value: PendingReboundSnapshot | null): Branch {
+    const record = this.resolve(handle)
+    const branch = this.branchOf(record, branchId)
+    if (value) {
+      if (value.verdict !== 'win' && value.verdict !== 'lose') {
+        throw new StoreError('invalid_payload', 'pendingRebound.verdict 非法：' + String(value.verdict))
+      }
+      if (typeof value.rawText !== 'string' || typeof value.reason !== 'string') {
+        throw new StoreError('invalid_payload', 'pendingRebound 缺少 rawText / reason')
+      }
+      branch.pendingRebound = {
+        rawText: value.rawText,
+        targetText: String(value.targetText ?? ''),
+        conclusionText: String(value.conclusionText ?? ''),
+        citedEvidenceIds: [...(value.citedEvidenceIds ?? [])].map(String),
+        unmappedQuotes: [...(value.unmappedQuotes ?? [])].map(String),
+        verdict: value.verdict,
+        ...(value.loseReasonType ? { loseReasonType: value.loseReasonType } : {}),
+        reason: value.reason,
+        missingEvidenceIds: [...(value.missingEvidenceIds ?? [])].map(String),
+        anchorTurnId: value.anchorTurnId ?? null,
+        savedAt: Number.isFinite(value.savedAt) ? Number(value.savedAt) : Date.now(),
+      }
+    } else {
+      delete branch.pendingRebound
+    }
+    this.persist()
+    return branch
   }
 
   /** 设置分支终局状态（win/lose/social_fail/abandoned） */

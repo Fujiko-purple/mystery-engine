@@ -6,8 +6,11 @@
  * 补写之前不能继续行动或再次指认。
  *
  * anchorTurnId 是记下时分支最后一个检查点：读档时对不上（之后又有了别的步骤）就作废，不会串到别的盘面。
- * 只存在本机存储里，不进存档文件，也不在任何界面上显示裁决内容。
+ *
+ * 现在主记录跟着分支走（branches/<branchId>.json 的 pendingRebound），换 origin / 清站点数据都不会丢；
+ * 这里的 localStorage 只保留给旧数据迁移与「分支文件写不进去」的兜底，读到就回写分支并删掉本地键。
  */
+import type { PendingReboundSnapshot } from '../domain/checkpoint'
 import { getBrowserStorage, readRaw, removeRaw, writeRaw } from './browser-storage'
 import type { PendingVerdict } from './game-controller'
 
@@ -16,6 +19,38 @@ export interface StoredPendingRebound {
   /** 记下时分支最后一个检查点的 turnId；分支还没有检查点时为 null。 */
   anchorTurnId: string | null
   savedAt: number
+}
+
+/** 会话里的待写回弹 → 随分支落盘的快照。 */
+export function toPendingReboundSnapshot(pending: PendingVerdict, anchorTurnId: string | null, savedAt = Date.now()): PendingReboundSnapshot {
+  return {
+    rawText: pending.rawText,
+    targetText: pending.targetText,
+    conclusionText: pending.conclusionText,
+    citedEvidenceIds: [...pending.citedEvidenceIds],
+    unmappedQuotes: [...pending.unmappedQuotes],
+    verdict: pending.verdict,
+    ...(pending.loseReasonType ? { loseReasonType: pending.loseReasonType } : {}),
+    reason: pending.reason,
+    missingEvidenceIds: [...pending.missingEvidenceIds],
+    anchorTurnId,
+    savedAt,
+  }
+}
+
+/** 分支文件里的快照 → 会话里的待写回弹。 */
+export function pendingVerdictOf(record: PendingReboundSnapshot): PendingVerdict {
+  return {
+    rawText: record.rawText,
+    targetText: record.targetText ?? '',
+    conclusionText: record.conclusionText ?? '',
+    citedEvidenceIds: [...(record.citedEvidenceIds ?? [])],
+    unmappedQuotes: [...(record.unmappedQuotes ?? [])],
+    verdict: record.verdict,
+    ...(record.loseReasonType ? { loseReasonType: record.loseReasonType } : {}),
+    reason: record.reason,
+    missingEvidenceIds: [...(record.missingEvidenceIds ?? [])],
+  }
 }
 
 const KEY_PREFIX = 'mystery-pending-rebound-v1:'

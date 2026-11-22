@@ -46,7 +46,13 @@ import {
 } from './runtime/game-controller'
 import { loadLastPlayedCase, rememberLastPlayedCase } from './runtime/last-played'
 import { resolvePendingRestore } from './runtime/pending-state'
-import { clearPendingRebound, loadPendingRebound, savePendingRebound } from './runtime/pending-rebound-store'
+import {
+  clearPendingRebound,
+  loadPendingRebound,
+  pendingVerdictOf,
+  savePendingRebound,
+  toPendingReboundSnapshot,
+} from './runtime/pending-rebound-store'
 import { clearPendingTurn, loadPendingTurn, savePendingTurn } from './runtime/pending-turn-store'
 import { applyPrepDraft, clearPrepDraft, loadPrepDraft, savePrepDraft } from './runtime/prep-draft'
 import { updateSaveStatus } from './runtime/save-status'
@@ -305,27 +311,66 @@ export const useGameStore = create<StoreState>((set, get) => {
     return next
   }
 
-  /** 把「主张已确认、回弹待写」记到本地（没有就清掉）；锚点是当时分支最后一个检查点。 */
+  /** 把「主张已确认、回弹待写」写进分支文件（没有就清掉）；锚点是当时分支最后一个检查点。 */
   function rememberPendingRebound(session: GameSession): void {
     if (!session.caseInstanceId || !session.branchId) return
+    const anchorTurnId = session.checkpoints[session.checkpoints.length - 1]?.turnId ?? null
     if (!session.pendingRebound) {
+      try {
+        session.store.setBranchPendingRebound(session.caseInstanceId, session.branchId, null)
+      } catch {
+        /* 分支刚被删掉：没有可清理的记录 */
+      }
       clearPendingRebound(session.caseInstanceId, session.branchId)
       return
     }
-    savePendingRebound(session.caseInstanceId, session.branchId, {
-      pending: session.pendingRebound.pending,
-      anchorTurnId: session.checkpoints[session.checkpoints.length - 1]?.turnId ?? null,
-      savedAt: Date.now(),
-    })
+    const pending = session.pendingRebound.pending
+    try {
+      session.store.setBranchPendingRebound(session.caseInstanceId, session.branchId, toPendingReboundSnapshot(pending, anchorTurnId))
+      // 已经进了存档文件，本地缓存留着只会变成第二份真源。
+      clearPendingRebound(session.caseInstanceId, session.branchId)
+    } catch {
+      // 分支文件写不进去（存储不可用 / 分支刚被删）：退回本地缓存，至少同一 origin 刷新不丢。
+      savePendingRebound(session.caseInstanceId, session.branchId, { pending, anchorTurnId, savedAt: Date.now() })
+    }
   }
 
-  /** 读档 / 切回时恢复待写的回弹；分支之后又有了别的步骤（锚点对不上）就作废。 */
+  /**
+   * 读档 / 切回时恢复待写的回弹：分支文件是主真源，本地缓存只用于旧数据迁移。
+   * 分支之后又有了别的步骤（锚点对不上）或本局已经结束，就作废。
+   */
   function restorePendingReboundInto(session: GameSession): void {
     if (session.pendingRebound || !session.caseInstanceId || !session.branchId) return
-    const stored = loadPendingRebound(session.caseInstanceId, session.branchId)
-    if (!stored) return
     const anchor = session.checkpoints[session.checkpoints.length - 1]?.turnId ?? null
+    let stored: { pending: NonNullable<GameSession['pendingRebound']>['pending']; anchorTurnId: string | null } | null = null
+    try {
+      const record = session.store.getBranch(session.caseInstanceId, session.branchId).pendingRebound
+      if (record) stored = { pending: pendingVerdictOf(record), anchorTurnId: record.anchorTurnId ?? null }
+    } catch {
+      /* 分支读不到：按没有处理，后面再看本地缓存 */
+    }
+    if (!stored) {
+      const legacy = loadPendingRebound(session.caseInstanceId, session.branchId)
+      if (legacy) {
+        stored = { pending: legacy.pending, anchorTurnId: legacy.anchorTurnId }
+        // 锚点对得上才迁移，避免把过期的中间态写进存档。
+        if (legacy.anchorTurnId === anchor && session.state.phase === 'playing') {
+          try {
+            session.store.setBranchPendingRebound(session.caseInstanceId, session.branchId, toPendingReboundSnapshot(legacy.pending, legacy.anchorTurnId, legacy.savedAt))
+          } catch {
+            /* 写不进去就继续用本地缓存这一份 */
+          }
+        }
+      }
+      clearPendingRebound(session.caseInstanceId, session.branchId)
+    }
+    if (!stored) return
     if (stored.anchorTurnId !== anchor || session.state.phase !== 'playing') {
+      try {
+        session.store.setBranchPendingRebound(session.caseInstanceId, session.branchId, null)
+      } catch {
+        /* 分支已经不存在 */
+      }
       clearPendingRebound(session.caseInstanceId, session.branchId)
       return
     }

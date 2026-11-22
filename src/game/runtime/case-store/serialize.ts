@@ -34,6 +34,7 @@ export function serializeRecord(record: CaseRecord): StoredCase {
       manifest: { ...branch.manifest },
       status: branch.status,
       transcriptSeqs: [...(record.branchSeqs[branch.branchId] ?? [])],
+      ...(branch.pendingRebound ? { pendingRebound: { ...branch.pendingRebound } } : {}),
       checkpoints: branch.checkpoints.map((checkpoint) => {
         if (checkpoint.stateSeq === undefined) {
           // 不变量：落进仓库的 checkpoint 必须有状态指针，否则重建时无法回填 gameState
@@ -86,6 +87,7 @@ export function deserializeRecord(stored: StoredCase): CaseRecord {
       status: storedBranch.status,
       checkpoints,
       transcript,
+      ...(storedBranch.pendingRebound ? { pendingRebound: { ...storedBranch.pendingRebound } } : {}),
     }
     branchSeqs[storedBranch.branchId] = seqs
     titles[storedBranch.branchId] = storedBranch.title

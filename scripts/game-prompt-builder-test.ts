@@ -336,7 +336,14 @@ const turnLines = turnText.split('\n')
 
 check('16 盘面行数在 10~15 之间', turnLines.length >= 10 && turnLines.length <= 15)
 check('17 盘面含 risk / maxRisk', turnText.includes('警戒：1 / 3'))
-check('18 盘面含 NPC 实时态度', turnText.includes('老周（guarded') && turnText.includes('阿绫（cooperative'))
+check('18 盘面标出在场 / 不在场与实时态度', turnText.includes('老周（在场，guarded') && turnText.includes('阿绫（不在场，cooperative'))
+check(
+  '18c 已离场 NPC 标成已离场',
+  renderNarratorTurn({
+    ...turnView,
+    npcs: turnView.npcs.map((npc) => (npc.npcId === 'npc-ling' ? { ...npc, attitude: 'fled' as const } : npc)),
+  }).includes('阿绫（已离场，fled'),
+)
 check('18b 盘面含 NPC 口供锚点', turnText.includes('口供锚点') && turnText.includes('十点后没上过钟楼'))
 check('19 盘面含已发现证据 ID+标题', turnText.includes('ev-1 EV1-TITLE') && turnText.includes('ev-2 EV2-TITLE'))
 check('20 盘面只列未解决疑点', turnText.includes('SUSPICION-MARK') && !turnText.includes('SUSPICION-RESOLVED'))

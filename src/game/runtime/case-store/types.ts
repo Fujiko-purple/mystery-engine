@@ -9,6 +9,7 @@ import type {
   BranchStatus,
   CaseInstance,
   CheckpointStepType,
+  PendingReboundSnapshot,
   RunManifest,
 } from '../../domain/checkpoint'
 import type { GameState } from '../../domain/state'
@@ -56,6 +57,8 @@ export interface StoredBranch {
   status: BranchStatus
   transcriptSeqs: number[]
   checkpoints: StoredCheckpoint[]
+  /** 待补写的指认回弹（可选，旧档没有这个字段） */
+  pendingRebound?: PendingReboundSnapshot
 }
 
 /** 落盘后的单个案件（导出 JSON 里的 case 就是它） */
