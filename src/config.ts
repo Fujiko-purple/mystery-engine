@@ -19,6 +19,18 @@ export interface LlmModel {
   contextWindow?: number
   /** 临时停用：不出现在模型选择器与模型路由里；缺省/true = 启用。 */
   enabled?: boolean
+  /**
+   * 这个模型走哪种协议（可选）。缺省时按模型自动识别：地址含 anthropic 或模型 id 以 claude 开头走
+   * Anthropic，其余 OpenAI 兼容。中转把 Claude 包成 OpenAI 格式时，在这里改成 openai。
+   */
+  protocol?: LlmProtocol
+  /** 采样温度（可选）。缺省时：o 系列 / gpt-5 系列不发送，其余 0.7。 */
+  temperature?: number
+  /**
+   * 输出上限 max_tokens（可选）。缺省时 OpenAI 兼容协议不发送（用服务商默认值），
+   * Anthropic 协议必须发送，取该型号允许的最大值（未知型号先试 64000，超限时按报错自动降级）。
+   */
+  maxTokens?: number
 }
 
 /** 一套模型接入配置 */
@@ -33,7 +45,10 @@ export interface LlmProfile {
   apiKey: string
   /** 该配置的模型目录(顺序即展示顺序) */
   models: LlmModel[]
-  /** 接口协议(由 detectProtocol 自动识别) */
+  /**
+   * 站点级协议：只用于「获取可用模型」走哪个列表接口（地址含 anthropic，或目录里全是 Anthropic 模型时为 anthropic）。
+   * 真正发请求时按「当前选中的模型」判定，见 modelProtocolOf。
+   */
   protocol: LlmProtocol
   /** 临时停用整个站点：不出现在模型选择与路由里；缺省/true = 启用。 */
   enabled?: boolean
@@ -83,19 +98,86 @@ export function detectProtocol(baseUrl: string, model: string): LlmProtocol {
   return /anthropic/i.test(url) || /^claude/i.test(m) ? 'anthropic' : 'openai'
 }
 
+/** 某个模型实际走的协议：模型条目上显式设置的优先，否则按地址 + 模型 id 自动识别。 */
+export function modelProtocolOf(profile: { baseUrl: string; models?: LlmModel[] }, modelId: string): LlmProtocol {
+  const entry = profile.models?.find((item) => item.id === modelId)
+  if (entry?.protocol === 'anthropic' || entry?.protocol === 'openai') return entry.protocol
+  return detectProtocol(profile.baseUrl, modelId)
+}
+
+/** 某个模型条目上配置的生成参数（没配就是空对象）。 */
+export function modelParamsOf(profile: { models?: LlmModel[] }, modelId: string): LlmStageParams {
+  const entry = profile.models?.find((item) => item.id === modelId)
+  if (!entry) return {}
+  return {
+    ...(entry.temperature !== undefined ? { temperature: entry.temperature } : {}),
+    ...(entry.maxTokens !== undefined ? { maxTokens: entry.maxTokens } : {}),
+  }
+}
+
+/** 站点级协议（只决定「获取可用模型」用哪个接口）：地址含 anthropic，或目录里每个模型都走 Anthropic。 */
+function profileProtocolOf(baseUrl: string, models: LlmModel[]): LlmProtocol {
+  if (/anthropic/i.test(baseUrl)) return 'anthropic'
+  if (models.length === 0) return 'openai'
+  return models.every((model) => modelProtocolOf({ baseUrl, models }, model.id) === 'anthropic') ? 'anthropic' : 'openai'
+}
+
+/** 温度：0..2 之间的数字才算配置了，否则视为没配。 */
+export function cleanModelTemperature(value: unknown): number | undefined {
+  if (value === '' || value === null || value === undefined) return undefined
+  const n = Number(value)
+  if (!Number.isFinite(n) || n < 0 || n > 2) return undefined
+  return Math.round(n * 100) / 100
+}
+
+/** 输出上限：正整数才算配置了，否则视为没配（不替玩家设任何上限）。 */
+export function cleanModelMaxTokens(value: unknown): number | undefined {
+  if (value === '' || value === null || value === undefined) return undefined
+  const n = Math.floor(Number(value))
+  if (!Number.isFinite(n) || n < 1) return undefined
+  return n
+}
+
+/** 本机 / 局域网地址：不写协议时补 http://（Ollama、LM Studio、vLLM 默认都没有 TLS）。 */
+const LOCAL_HOST_PREFIX = /^(localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|[\w-]+\.local|host\.docker\.internal)(?::\d+)?(?:[/?#]|$)/i
+
 /**
  * 地址归一化(容错玩家直接粘贴各种形态的 URL):
- * - 自动补 https://
+ * - 没写协议时自动补：本机 / 局域网地址补 http://，其余补 https://
  * - 去掉末尾斜杠
  * - 粘贴完整端点(.../chat/completions、.../messages、.../completions)时剥回 base
  */
 export function normalizeBaseUrl(input: string): string {
   let url = String(input ?? '').trim()
   if (!url) return ''
-  if (!/^https?:\/\//i.test(url)) url = `https://${url}`
+  if (!/^https?:\/\//i.test(url)) url = (LOCAL_HOST_PREFIX.test(url) ? 'http://' : 'https://') + url
   url = url.replace(/\/+$/, '')
   url = url.replace(/\/(chat\/completions|messages|completions)$/i, '')
   return url
+}
+
+/** 零宽字符 / 软连字符：从聊天软件、网页复制 Key 时常被带进来，肉眼看不见。 */
+const INVISIBLE_CHARS = /[\u200B-\u200D\u2060\uFEFF\u00AD]/g
+
+/**
+ * Key 清洗：去掉首尾空白、换行、零宽字符和所有空格（Key 本身不含空格），再剥掉开头的「Bearer 」。
+ * 全角 / 中文字符没法替玩家猜回去，留给 apiKeyIssue 提示。
+ */
+export function sanitizeApiKey(raw: unknown): string {
+  let key = String(raw ?? '').replace(INVISIBLE_CHARS, '').trim()
+  key = key.replace(/^bearer\s+/i, '')
+  return key.replace(/\s+/g, '')
+}
+
+/** Key 里还有非 ASCII 字符时给一句人话（浏览器发请求头会直接报底层错误）；没问题返回 null。 */
+export function apiKeyIssue(raw: unknown): string | null {
+  const key = sanitizeApiKey(raw)
+  const bad = [...new Set([...key].filter((ch) => {
+    const code = ch.codePointAt(0) ?? 0
+    return code < 0x21 || code > 0x7e
+  }))]
+  if (bad.length === 0) return null
+  return 'Key 里有全角或中文字符（' + bad.slice(0, 3).join(' ') + '），多半是复制时带进来的：请到服务商后台重新复制一次'
 }
 
 /** 从地址取一个默认显示名(用户没填名称时):只取域名,不绑定任何厂商 */
@@ -133,7 +215,19 @@ export function normalizeLlmProfile(profile: StoredProfile): LlmProfile {
       ? Number((item as { contextWindow?: number }).contextWindow)
       : undefined
     const enabled = typeof item === 'object' && (item as { enabled?: boolean }).enabled === false ? false : undefined
-    models.push({ id, ...(label ? { label } : {}), ...(contextWindow ? { contextWindow } : {}), ...(enabled === false ? { enabled: false } : {}) })
+    const extra: Partial<LlmModel> = typeof item === 'object' && item ? item : {}
+    const protocol = extra.protocol === 'anthropic' || extra.protocol === 'openai' ? extra.protocol : undefined
+    const temperature = cleanModelTemperature(extra.temperature)
+    const maxTokens = cleanModelMaxTokens(extra.maxTokens)
+    models.push({
+      id,
+      ...(label ? { label } : {}),
+      ...(contextWindow ? { contextWindow } : {}),
+      ...(enabled === false ? { enabled: false } : {}),
+      ...(protocol ? { protocol } : {}),
+      ...(temperature !== undefined ? { temperature } : {}),
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+    })
   }
   // 旧版档案只有一个 model 字段:补进模型目录
   const legacyModel = String(profile.model ?? '').trim()
@@ -145,9 +239,9 @@ export function normalizeLlmProfile(profile: StoredProfile): LlmProfile {
     id: String(profile.id ?? '').trim() || newId(),
     name: String(profile.name ?? '').trim() || hostName(baseUrl),
     baseUrl,
-    apiKey: String(profile.apiKey ?? ''),
+    apiKey: sanitizeApiKey(profile.apiKey),
     models,
-    protocol: detectProtocol(baseUrl, models[0]?.id ?? ''),
+    protocol: profileProtocolOf(baseUrl, models),
     ...(profile.enabled === false ? { enabled: false } : {}),
   }
 }
@@ -210,14 +304,15 @@ export function loadLlmProfiles(): LlmProfilesState {
         provider?: string
         protocol?: string
       }
+      const legacyAnthropic = old.provider === 'anthropic' || old.protocol === 'anthropic'
       const migrated = normalizeLlmProfile({
         id: newId(),
         name: hostName(old.baseUrl ?? ''),
         baseUrl: old.baseUrl ?? '',
         apiKey: old.apiKey ?? '',
-        model: old.model ?? '',
-        models: old.model ? [old.model] : [],
-        protocol: old.provider === 'anthropic' || old.protocol === 'anthropic' ? 'anthropic' : 'openai',
+        // 旧版协议是档案上的显式选择：迁移成该模型条目上的显式协议，不被自动识别覆盖
+        models: old.model ? [{ id: old.model, ...(legacyAnthropic ? { protocol: 'anthropic' as const } : {}) }] : [],
+        protocol: legacyAnthropic ? 'anthropic' : 'openai',
       })
       const state: LlmProfilesState = {
         profiles: [migrated],
@@ -388,10 +483,67 @@ export function saveLlmRouting(routing: LlmRouting): void {
   }
 }
 
-/** 解析实际生效选择:stage > role > 顶部当前选择 */
-export function resolveLlmChoice(stage?: string): LlmModelChoice | null {
-  const state = loadLlmProfiles()
-  const routing = loadLlmRouting()
+/**
+ * 一次操作开始时拍下的模型配置（档案 + 路由）。
+ * 同一次操作里的后续调用（真相 → 审查 → 开场、行动 → 状态补全 → 格式修复）和后台分支都用这份，
+ * 中途在顶部 / API 面板换模型只影响之后新发起的操作。
+ */
+export interface LlmSnapshot {
+  profiles: LlmProfilesState
+  routing: LlmRouting
+}
+
+export function captureLlmSnapshot(): LlmSnapshot {
+  return { profiles: loadLlmProfiles(), routing: loadLlmRouting() }
+}
+
+/** 一条路由选择现在还能不能用（站点、模型都在且都启用）。 */
+export function isLlmChoiceUsable(profiles: LlmProfile[], choice: LlmModelChoice | null | undefined): boolean {
+  if (!choice) return false
+  const profile = profiles.find((item) => item.id === choice.profileId)
+  return !!profile && isProfileEnabled(profile) && profile.models.some((model) => model.id === choice.model && isModelEnabled(model))
+}
+
+/** 站点里第一个启用的模型 id（没有就是空串）；路由页选站点时自动填它。 */
+export function firstEnabledModelId(profile: LlmProfile | undefined): string {
+  return profile?.models.find((model) => isModelEnabled(model))?.id ?? ''
+}
+
+/**
+ * 「获取可用模型 → 应用」的合并规则：
+ * - 目录原有的模型保持原顺序；只有「出现在拉到的列表里、且被取消勾选」的才删除；
+ *   列表里没有的（手动添加的、列表不全、拉取失败）一律保留；
+ * - 新勾选的追加到末尾（按列表顺序），显示名 / 停用 / 参数这些本地设置原样保留。
+ */
+export function mergePickedModels(
+  existing: readonly LlmModel[],
+  selected: readonly string[],
+  listed: ReadonlyArray<{ id: string; contextWindow?: number }>,
+): LlmModel[] {
+  const listedById = new Map(listed.map((item) => [item.id, item]))
+  const picked = new Set(selected)
+  const out: LlmModel[] = []
+  const seen = new Set<string>()
+  for (const model of existing) {
+    const id = model.id.trim()
+    if (!id || seen.has(id)) continue
+    const info = listedById.get(id)
+    if (info && !picked.has(id)) continue
+    seen.add(id)
+    out.push(info?.contextWindow && !model.contextWindow ? { ...model, id, contextWindow: info.contextWindow } : { ...model, id })
+  }
+  for (const item of listed) {
+    if (!picked.has(item.id) || seen.has(item.id)) continue
+    seen.add(item.id)
+    out.push({ id: item.id, ...(item.contextWindow ? { contextWindow: item.contextWindow } : {}) })
+  }
+  return out
+}
+
+/** 解析实际生效选择:stage > role > 顶部当前选择（传 snapshot 时用操作开始时拍下的配置） */
+export function resolveLlmChoice(stage?: string, snapshot?: LlmSnapshot): LlmModelChoice | null {
+  const state = snapshot?.profiles ?? loadLlmProfiles()
+  const routing = snapshot?.routing ?? loadLlmRouting()
   const role = stage ? stageRoleOf(stage) : undefined
   // 逐级回退:阶段失效不会卡死整条路由;stage → role → 顶部 selection
   const candidates: Array<LlmModelChoice | null | undefined> = [
@@ -464,16 +616,19 @@ export function describeLlmStageRoute(stage: string): LlmStageRoute {
 }
 
 /** 阶段级生成参数(可选):temperature / maxTokens */
-export function getLlmStageParams(stage?: string): LlmStageParams {
+export function getLlmStageParams(stage?: string, snapshot?: LlmSnapshot): LlmStageParams {
   if (!stage) return {}
-  return loadLlmRouting().params[stage] ?? {}
+  return (snapshot?.routing ?? loadLlmRouting()).params[stage] ?? {}
 }
 
-/** 引擎读取当前选中的「档案 + 模型」;未选择时返回空配置 */
-export function getLlmConfig(stage?: string): LlmConfig {
-  const { profiles } = loadLlmProfiles()
-  const choice = resolveLlmChoice(stage)
+/**
+ * 引擎读取当前选中的「档案 + 模型」;未选择时返回空配置。
+ * protocol 按选中的这个模型判定（不是站点第一个模型）。
+ */
+export function getLlmConfig(stage?: string, snapshot?: LlmSnapshot): LlmConfig {
+  const { profiles } = snapshot?.profiles ?? loadLlmProfiles()
+  const choice = resolveLlmChoice(stage, snapshot)
   const profile = choice ? profiles.find((p) => p.id === choice.profileId) : undefined
   if (!profile || !choice) return { ...EMPTY_PROFILE, model: '' }
-  return { ...profile, model: choice.model }
+  return { ...profile, model: choice.model, protocol: modelProtocolOf(profile, choice.model) }
 }
