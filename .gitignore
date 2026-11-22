@@ -13,7 +13,6 @@ release/
 !.env.example
 
 # 运行时数据: 游玩记录 / 案件档案 / 截图 / 临时夹具(用户本地数据,不入库)
-# 注意: content/prompts 与 content/constraint-packs 是启动所需内容,必须入库。
 logs/
 saves/
 screenshots/
@@ -44,6 +43,15 @@ lerna-debug.log*
 MEMORY.md
 memory/
 .archify/
+
+# 内容目录里的个人内容: 提示词版本 / 生效指针 / 自建约束包
+# 程序自带的默认提示词在 src/game/prompts/(随代码走),这里只留约束包基线 default.json;
+# 从设置面板导入的提示词版本、切换 active、新建约束包都是本机数据,不该进版本库。
+content/prompts/**/*.md
+content/prompts/**/active.txt
+content/prompts/**/*.txt
+content/constraint-packs/*
+!content/constraint-packs/default.json
 
 # 临时提交信息
 .git-commit-msg.tmp

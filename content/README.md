@@ -12,7 +12,9 @@
 
 版本管理边界：
 
-- `content/prompts` 与 `content/constraint-packs` 是启动所需的内容，随仓库走，换机器后仍能按同一套提示词/约束开局。
-- 案件、分支、Journal、游玩日志、截图属于本机运行时数据，不进入仓库（见根目录 `.gitignore`）。
+- 仓库只跟踪**基线内容**：`content/constraint-packs/default.json` 与本文。程序自带的默认提示词在 `src/game/prompts/`，随代码走。
+- `content/prompts/**`（版本文件与 `active.txt`）和自建约束包属于**本机内容**：已经在 `.gitignore` 里忽略，从设置面板导入/改名/切换版本都不会再出现在 git 里。
+- 案件、分支、Journal、游玩日志、截图属于本机运行时数据，同样不进入仓库。
+- 代价：这些文件**不受 git 保护**——换机器要自己拷 `content/`，`git clean -xdf` 会把它们一起删掉。要长期保留请自己备份（或改造成外置内容目录）。
 
 约束包不决定 NPC 数量、证据数量或具体剧情；约束只提供创作边界。
