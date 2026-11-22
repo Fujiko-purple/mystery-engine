@@ -6,6 +6,7 @@
 import type { GameState } from '../../domain/state'
 import type { TranscriptEntry } from '../../domain/transcript'
 import {
+  parseContentTurnArgs,
   type ReasoningValue,
   type SubmitTurnValue,
   validateReasoningOutput,
@@ -13,6 +14,7 @@ import {
   validateSubmitTurnOutput,
 } from '../../engine/format-contracts'
 import { FormatRepairNeededError, singleToolArgs, stageOutputOf } from '../../engine/format-repair'
+import { stripInlineThinking } from '../../engine/inline-thinking'
 import { toNarratorStaticView, toNarratorTurnView, toPlayerView } from '../../engine/projection'
 import {
   buildNarratorMessages,
@@ -23,15 +25,15 @@ import {
   applyMindPalace,
   applyTurnPatch,
   clearTurnFlags,
-  isEvidenceUnlockable,
+  sanitizeTurnPatch,
   StateReducerError,
   type TurnPatch,
 } from '../../engine/state-reducer'
 import { auditTurnSubmission, buildStateSyncMessages, type StateSyncPatch } from '../../engine/state-sync'
 import { callStage } from '../llm-client'
 import { runInTransaction } from '../transaction'
-import { writeEpilogue } from './epilogue'
-import { normalizeNpcDeltas, normalizeRiskDelta, normalizeSuspicionKey, visibleLinkIdsOf } from './normalize'
+import { markBranchEnded, writeEpilogue } from './epilogue'
+import { assertNoPendingRebound, normalizeNpcDeltas, normalizeRiskDelta, normalizeSuspicionKey } from './normalize'
 import {
   appendTranscript,
   checkpoint,
@@ -43,6 +45,7 @@ import {
   persistStep,
   promptText,
   recordJournalTurn,
+  reportPatchAdjustments,
   reportStage,
   reportValidation,
   skeleton,
@@ -51,6 +54,27 @@ import {
 } from './session'
 import { attachStageResume, runStageValidation, runStageValidationSafe } from './stage-validation'
 import type { GameCallbacks, GameSession } from './types'
+
+/**
+ * reducer 在裁剪之后仍可能拒绝的「结构化字段」类错误：这类错误只丢结构化字段、保留正文提交。
+ * 阶段 / 结局 / 回合号 / 正文本身的错误不在此列，照常报错。
+ */
+const BODY_ONLY_FALLBACK_CODES: ReadonlySet<StateReducerError['code']> = new Set<StateReducerError['code']>([
+  'invalid_options',
+  'invalid_evidence_id',
+  'evidence_locked',
+  'invalid_scene_location',
+  'unreachable_location',
+  'invalid_note',
+  'invalid_suspicion',
+  'unknown_suspicion',
+  'invalid_link',
+  'invalid_npc',
+  'invalid_attitude',
+  'invalid_npc_delta',
+  'invalid_risk_delta',
+  'invalid_scene_image',
+])
 
 /* ------------------------------------------------------------------ */
 /* 普通行动                                                            */
@@ -73,7 +97,7 @@ function mergeSyncPatch(
   if (patch) {
     const existingEvidence = Array.isArray(next.unlockedEvidenceIds) ? next.unlockedEvidenceIds.map(String) : []
     // 证据 ID 做并集：主模型可能填了 ev-1 却漏了正文里的 ev-2；补丁的 ev-2 不能因为
-    // 已有任意 ID 就被丢掉。合并后仍会走 isEvidenceUnlockable 的 accessPath gate。
+    // 已有任意 ID 就被丢掉。合并后仍会走 sanitizeTurnPatch 的 accessPath gate。
     if (patch.unlockedEvidenceIds.length) {
       next.unlockedEvidenceIds = [...new Set([...existingEvidence, ...patch.unlockedEvidenceIds])]
     }
@@ -94,6 +118,7 @@ function mergeSyncPatch(
 
 async function syncTurnPatch(
   session: GameSession,
+  turnId: string,
   args: Record<string, unknown>,
   body: string,
   playerInput: string,
@@ -172,7 +197,8 @@ async function syncTurnPatch(
       session,
       stage: 'state_sync',
       promptId: 'state-sync',
-      turnId: session.runId + ':state_sync',
+      // 补登调用挂在它所属的那一回合上（按 stage=state_sync 区分），复盘里才能看出是哪一回合触发的
+      turnId,
       messages: messages.map((m) => ({ role: m.role, content: m.content })),
       tools: [],
       callbacks,
@@ -202,6 +228,7 @@ async function syncTurnPatch(
 export async function act(session: GameSession, playerInput: string, callbacks: GameCallbacks = {}): Promise<GameState> {
   if (!session.blueprint) throw new Error('尚未生成案件蓝图')
   if (session.state.phase !== 'playing') throw new Error('当前阶段不能行动')
+  assertNoPendingRebound(session)
   session.pendingVerdict = null
   const clean = String(playerInput ?? '').trim()
   if (!clean) throw new Error('玩家行动不能为空')
@@ -226,28 +253,22 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
   }))
   // 格式修复只能把已有正文搬进 submit_turn.body，绝不能新写正文。
   const primaryArgs = singleToolArgs(output, 'submit_turn')
-  const originalBody = String(primaryArgs?.body ?? output.content ?? '').trim()
+  // 模型把 submit_turn 参数整段写进 content 时，原正文是里面的 body，不是那段 JSON
+  const contentArgs = primaryArgs ? null : parseContentTurnArgs(output.content)
+  const originalBody = String(primaryArgs?.body ?? '').trim() ||
+    String(contentArgs?.body ?? '').trim() ||
+    (contentArgs ? '' : stripInlineThinking(String(output.content ?? '')).trim())
   const commitTurn = async (value: SubmitTurnValue, active: GameCallbacks): Promise<void> => {
+    // 「再修复一次」可能在很久以后才点：期间这条分支又提交过别的回合，就不能再把这一回合拼上去
+    // （回合数会倒退、turnId 重复）。只在盘面仍停在发起这一回合时的位置才提交。
+    if (session.turnSeq !== turnSeq - 1 || session.state.turnCount !== turnNumber - 1) {
+      throw new Error('这次修复已经过期（之后这条分支又有了新回合），请重新发送这句行动')
+    }
     const body = originalBody || value.body
     if (!body) throw new Error('本回合没有正文，无法提交')
-    const synced = await syncTurnPatch(session, { ...value.args, body }, body, clean, value.usedTool, active)
+    const synced = await syncTurnPatch(session, turnId, { ...value.args, body }, body, clean, value.usedTool, active)
     const options = Array.isArray(synced.options) ? synced.options.map(String).map((item) => item.trim()).filter(Boolean) : []
     if (options.length === 0) options.push('继续观察四周', '与在场人物交谈', '整理已有线索')
-    const requestedEvidenceIds = (Array.isArray(synced.unlockedEvidenceIds) ? synced.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id))
-    const gateLocationId = synced.sceneLocationId ? String(synced.sceneLocationId) : session.state.currentLocationId
-    const unlockedEvidenceIds = requestedEvidenceIds.filter((id) => isEvidenceUnlockable(session.state, session.blueprint!, id, gateLocationId))
-    if (unlockedEvidenceIds.length !== requestedEvidenceIds.length) {
-      console.warn('[game] 丢弃 ' + (requestedEvidenceIds.length - unlockedEvidenceIds.length) + ' 个当前 gate 不满足的 evidence ID')
-    }
-    // links 是风味补充：模型偶尔会链到 NPC/地点等非证据 ID，直接在 controller 丢弃，
-    // 不因此毁掉整回合正文。真正的 schema 校验仍在 reducer。
-    const visibleLinkIds = visibleLinkIdsOf(session.state, unlockedEvidenceIds)
-    const links = (Array.isArray(synced.links) ? synced.links as Array<Record<string, unknown> | null> : [])
-      .filter((link): link is Record<string, unknown> => !!link && typeof link === 'object')
-      .filter((link) => visibleLinkIds.has(String(link.fromId)) && visibleLinkIds.has(String(link.toId)))
-    if (Array.isArray(synced.links) && links.length !== synced.links.length) {
-      console.warn('[game] 丢弃 ' + (synced.links.length - links.length) + ' 条指向非证据/非笔记的 links')
-    }
     const visibleSuspicionKeys = new Set<string>([
       ...session.state.suspicions.flatMap((item) => [item.id, normalizeSuspicionKey(item.text)]),
       ...(suspicionInputs(synced.suspicions) as Array<{ text: string }>).map((item) => normalizeSuspicionKey(item.text)),
@@ -258,18 +279,24 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
     if (Array.isArray(synced.resolvedSuspicions) && resolvedSuspicions.length !== synced.resolvedSuspicions.length) {
       console.warn('[game] 丢弃 ' + (synced.resolvedSuspicions.length - resolvedSuspicions.length) + ' 条找不到目标的 resolvedSuspicions')
     }
-    const patch: TurnPatch = {
+    // 结构化字段的小越界（选项超 4 条、非法 relation / 态度 / 地点、riskDelta 非 0/1、移动到不直连地点、
+    // gate 不满足的证据）先在这里确定性裁剪并记备注，不让 reducer 因此把整回合正文作废。
+    // 证据 gate 用本回合 npcDeltas 应用后的 NPC 位置，与 reducer 一致。
+    const { patch, adjustments } = sanitizeTurnPatch(session.state, session.blueprint!, {
       body,
       options,
-      unlockedEvidenceIds,
+      unlockedEvidenceIds: Array.isArray(synced.unlockedEvidenceIds) ? synced.unlockedEvidenceIds.map(String) : [],
       notes: noteInputs(synced.notes) as TurnPatch['notes'],
       suspicions: suspicionInputs(synced.suspicions) as TurnPatch['suspicions'],
       resolvedSuspicions: resolvedSuspicions as unknown as TurnPatch['resolvedSuspicions'],
-      links: links as unknown as TurnPatch['links'],
-      npcDeltas: normalizeNpcDeltas(synced.npcDeltas).filter((item) => session.blueprint!.npcs.some((npc) => npc.id === item.npcId)),
+      links: (Array.isArray(synced.links) ? synced.links : []) as unknown as TurnPatch['links'],
+      npcDeltas: normalizeNpcDeltas(synced.npcDeltas),
       riskDelta: normalizeRiskDelta(synced.riskDelta),
       sceneLocationId: synced.sceneLocationId ? String(synced.sceneLocationId) : undefined,
       sceneImage: synced.sceneImage ? String(synced.sceneImage) : undefined,
+    })
+    if (adjustments.length > 0) {
+      for (const item of adjustments) console.warn('[game] 结构化字段裁剪：' + item.message)
     }
     // 提交段事务：LLM 已返回，apply + transcript 在草稿上完成；失败不碰真实 session。
     // 不把 LLM 调用包进事务，避免几分钟持锁。
@@ -280,12 +307,21 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
       turnId,
       callCount: 0,
     }
+    // 裁剪之后 reducer 仍拒绝结构化字段时（兜底，正常不该发生）：只保留正文与选项提交，
+    // 原因进过程面板并提示玩家，正文绝不因结构化字段被整回合丢掉。
+    const fallback: { reason: string | null } = { reason: null }
     let committed: { state: GameState; transcript: TranscriptEntry[] }
     try {
       committed = await runInTransaction(draft, turnId, () => {
-        draft.state = applyTurnPatch(clearTurnFlags(draft.state), session.blueprint!, patch, {
-          turnId, turnNumber, playerAction: clean,
-        })
+        const base = clearTurnFlags(draft.state)
+        const ctx = { turnId, turnNumber, playerAction: clean }
+        try {
+          draft.state = applyTurnPatch(base, session.blueprint!, patch, ctx)
+        } catch (error) {
+          if (!(error instanceof StateReducerError) || !BODY_ONLY_FALLBACK_CODES.has(error.code)) throw error
+          fallback.reason = error.message
+          draft.state = applyTurnPatch(base, session.blueprint!, { body, options: patch.options }, ctx)
+        }
         draft.transcript = [...draft.transcript, {
           turnId,
           stepType: 'action',
@@ -303,6 +339,17 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
     session.state = committed.state
     session.transcript = committed.transcript
     session.turnSeq = turnSeq
+    reportPatchAdjustments(active, 'turn', adjustments)
+    if (fallback.reason) {
+      reportValidation(active, {
+        stage: 'turn',
+        label: '结构化字段边界',
+        ok: false,
+        errors: [fallback.reason],
+        detail: '结构化字段没有通过程序校验，本回合只保留正文与选项',
+      })
+      active.onWarning?.('这一回合的线索 / 人物 / 位置等记录没能通过程序校验，已只保留正文；可以在下一回合继续调查。')
+    }
     const actionEntry = session.transcript[session.transcript.length - 1]
     persistStep(session, actionEntry, checkpoint(session, 'action', turnNumber, clean, turnId))
     logTurn(session, beforeTurn, session.state, clean, session.state.options)
@@ -313,15 +360,14 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
       stepType: 'turn',
       action: clean,
       body,
-      options,
+      options: patch.options ?? options,
       stateBefore: beforeTurn,
       stateAfter: session.state,
     })
     if (session.state.phase === 'ended' && session.state.ending?.outcome === 'social_fail') {
+      // 先把分支标成已结束再写后日谈：后日谈失败 / 取消时，这一局照样进总档案与避重历史
+      markBranchEnded(session)
       await writeEpilogue(session, active)
-      if (session.caseInstanceId && session.branchId) {
-        session.store.setBranchStatus(session.caseInstanceId, session.branchId, 'social_fail')
-      }
     }
   }
   try {
@@ -358,6 +404,7 @@ export async function submitHypothesis(
 ): Promise<GameState> {
   if (!session.blueprint) throw new Error('尚未生成案件蓝图')
   if (session.state.phase !== 'playing') throw new Error('当前阶段不能推理')
+  assertNoPendingRebound(session)
   session.pendingVerdict = null
   const clean = String(hypothesis ?? '').trim()
   if (!clean) throw new Error('推理内容不能为空')
@@ -372,8 +419,13 @@ export async function submitHypothesis(
     protocol: DEFAULT_REASONING_PROTOCOL,
   })
   const reasoningTurnId = session.runId + ':reasoning:' + (session.turnSeq + 1)
+  const seqAtStart = session.turnSeq
   const tools = stageTools('reasoning')
   const applyReasoning = (value: ReasoningValue, active: GameCallbacks): void => {
+    // 过期的「再修复一次」：之后这条分支又有了新步骤，再提交会让 turnId 重复
+    if (session.turnSeq !== seqAtStart) {
+      throw new Error('这次修复已经过期（之后这条分支又有了新回合），请重新提交这次推理')
+    }
     session.state = applyMindPalace(session.state, { mode: value.mode, feedback: value.feedback, turnId: reasoningTurnId, hypothesis: clean })
     const reasoningEntry = appendTranscript(session, 'reasoning', clean, value.feedback, reasoningTurnId)
     persistStep(session, reasoningEntry, checkpoint(session, 'reasoning', session.state.turnCount, '推理复盘', reasoningTurnId))

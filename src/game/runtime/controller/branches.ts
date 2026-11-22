@@ -9,7 +9,7 @@ import { createInitialGameState, type GameState } from '../../domain/state'
 import { toTruthRevealView } from '../../engine/truth-reveal'
 import { rebaseJournalRunId } from '../../governance/journal'
 import { loadGameJournal } from '../journal-store'
-import { id, inheritJournal, nowIso, recordJournalEvent } from './session'
+import { accusationSeqOf, id, inheritJournal, nowIso, recordJournalEvent } from './session'
 import type { GameSession } from './types'
 
 /* ------------------------------------------------------------------ */
@@ -37,7 +37,8 @@ export function branchFromOpening(session: GameSession, title = '开场重写'):
   const runId = id('run')
   const branch = session.store.forkRootBranch(session.caseInstanceId, runId, title)
   session.store.switchBranch(session.caseInstanceId, branch.branchId)
-  const difficulty = (session.state.difficulty ?? '标准') as Difficulty
+  // 难度优先取当前盘面，其次取建案时记在 manifest 上的（开场前读档时盘面里的难度是空的），最后才回退「标准」
+  const difficulty = (session.state.difficulty ?? branch.manifest.difficulty ?? session.manifest?.difficulty ?? '标准') as Difficulty
   const state = createInitialGameState(session.blueprint, difficulty)
   state.phase = 'difficulty-select'
   const branched: GameSession = {
@@ -54,6 +55,8 @@ export function branchFromOpening(session: GameSession, title = '开场重写'):
     manifest: { ...branch.manifest },
     // 重写开场是干净的新分支：只保留该分支自己的新调用，不继承父分支的回合过程。
     journal: { calls: [], turns: [], events: [] },
+    unsavedSteps: [],
+    persistError: null,
   }
   recordJournalEvent(branched, 'branch', title, {
     fromOpening: true,
@@ -98,6 +101,8 @@ export function branchFromCheckpoint(session: GameSession, checkpointId: string,
         checkpoints: [...branch.checkpoints],
         manifest: { ...branch.manifest },
         journal: inheritJournal(session.journal, source.createdAt, branch.runId),
+        unsavedSteps: [],
+        persistError: null,
       }
       recordJournalEvent(branched, 'branch', title, {
         fromCheckpointId: checkpointId,
@@ -105,7 +110,11 @@ export function branchFromCheckpoint(session: GameSession, checkpointId: string,
       })
       return branched
     } catch (error) {
-      console.warn('[game] 仓库分支失败，回退到本地快照：', error instanceof Error ? error.message : error)
+      // 以前这里会悄悄退回「本地快照」，造出一条仓库里根本不存在的幽灵分支，
+      // 界面还提示「已创建分支」，刷新后整条分支连同之后的回合全部消失。现在直接报错。
+      const message = error instanceof Error ? error.message : String(error)
+      console.warn('[game] 仓库分支失败：', message)
+      throw new Error('没能在存档里创建分支（' + message + '），原分支保持不变')
     }
   }
   const branchId = id('branch')
@@ -128,6 +137,8 @@ export function branchFromCheckpoint(session: GameSession, checkpointId: string,
     }],
     manifest: session.manifest ? { ...session.manifest, runId } : null,
     journal: inheritJournal(session.journal, source.createdAt, runId),
+    unsavedSteps: [],
+    persistError: null,
   }
   recordJournalEvent(next, 'branch', title, {
     fromCheckpointId: checkpointId,
@@ -142,6 +153,21 @@ export function truthRevealView(session: GameSession) {
   return toTruthRevealView(session.blueprint, true)
 }
 
+/**
+ * 还没写成开场的分支（没有检查点）该用哪个难度：
+ * manifest 上记的（新存档）→ 运行记录里最后一次「选难度」事件（旧存档兜底）→ null。
+ */
+function difficultyBeforeOpening(manifestDifficulty: Difficulty | null | undefined, journal: GameSession['journal']): Difficulty | null {
+  if (manifestDifficulty) return manifestDifficulty
+  for (let index = journal.events.length - 1; index >= 0; index--) {
+    const event = journal.events[index]
+    if (event.kind !== 'difficulty_select') continue
+    const raw = (event.detail as { difficulty?: unknown } | undefined)?.difficulty ?? event.label
+    if (raw === '简单' || raw === '标准' || raw === '困难') return raw
+  }
+  return null
+}
+
 /** 从 案件仓库恢复一个案件（刷新/档案继续）。优先 activeBranchId。 */
 export function resumeCase(session: GameSession, caseInstanceId: string, branchId?: string): GameSession {
   const instance = session.store.getCase(caseInstanceId)
@@ -149,10 +175,15 @@ export function resumeCase(session: GameSession, caseInstanceId: string, branchI
   const targetBranchId = branchId || instance.activeBranchId
   const branch = instance.branches[targetBranchId]
   if (!branch) throw new Error('分支不存在：' + targetBranchId)
+  // 旧分支的继承记录可能还留着父分支 runId：读入时统一改成本分支，复盘才能看到历史。
+  const journal: GameSession['journal'] = (() => {
+    const loaded = loadGameJournal(instance.caseInstanceId, branch.runId)
+    return loaded ? rebaseJournalRunId(loaded, branch.runId) : { calls: [], turns: [], events: [] }
+  })()
   const last = branch.checkpoints[branch.checkpoints.length - 1]
   const state = last
     ? JSON.parse(JSON.stringify(last.gameState)) as GameState
-    : createInitialGameState(instance.blueprint, null)
+    : createInitialGameState(instance.blueprint, difficultyBeforeOpening(branch.manifest.difficulty, journal))
   if (!last) state.phase = 'difficulty-select'
   return {
     ...session,
@@ -166,22 +197,27 @@ export function resumeCase(session: GameSession, caseInstanceId: string, branchI
     pendingVerdict: null,
     pendingRebound: null,
     turnSeq: branch.transcript.length,
-    accusationSeq: 0,
+    // 指认序号从已存的运行记录接上：否则刷新后再指认又是 accuse:1，把上一次指认的记录覆盖掉
+    accusationSeq: accusationSeqOf(branch.runId, journal),
     checkpoints: [...branch.checkpoints],
     manifest: { ...branch.manifest },
     historyTopics: '',
-    // 旧分支的继承记录可能还留着父分支 runId：读入时统一改成本分支，复盘才能看到历史。
-    journal: (() => {
-      const loaded = loadGameJournal(instance.caseInstanceId, branch.runId)
-      return loaded ? rebaseJournalRunId(loaded, branch.runId) : { calls: [], turns: [], events: [] }
-    })(),
+    journal,
+    unsavedSteps: [],
+    persistError: null,
   }
 }
 
-/** 恢复最近一局；没有存档返回 null。 */
-export function resumeLatestCase(session: GameSession): GameSession | null {
+/**
+ * 恢复最近一局；没有存档返回 null。
+ * preferredCaseId：上次在玩的案件（刷新前停在哪就回到哪）；不存在时退回最新创建的案件。
+ */
+export function resumeLatestCase(session: GameSession, preferredCaseId?: string | null): GameSession | null {
   const cases = session.store.listCases()
   if (!cases.length) return null
+  if (preferredCaseId && cases.some((item) => item.caseInstanceId === preferredCaseId)) {
+    return resumeCase(session, preferredCaseId)
+  }
   const latest = [...cases].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0]
   return resumeCase(session, latest.caseInstanceId)
 }

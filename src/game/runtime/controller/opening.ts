@@ -9,7 +9,7 @@ import { type StartGameValue, validateStartGameOutput } from '../../engine/forma
 import { FormatRepairNeededError, singleToolArgs, stageOutputOf } from '../../engine/format-repair'
 import { toNarratorStaticView } from '../../engine/projection'
 import { fillPromptVariables, renderNarratorStatic } from '../../engine/prompt-builder'
-import { applyStartGame } from '../../engine/state-reducer'
+import { applyStartGame, sanitizeStartGameInput } from '../../engine/state-reducer'
 import { callStage } from '../llm-client'
 import { runInTransaction } from '../transaction'
 import { generateBlueprint } from './prep'
@@ -24,6 +24,7 @@ import {
   promptText,
   recordJournalEvent,
   recordJournalTurn,
+  reportPatchAdjustments,
   reportStage,
   reportValidation,
   skeleton,
@@ -91,10 +92,23 @@ export async function startGame(
     return String(args?.body ?? output.content ?? '').trim()
   })()
   const applyOpening = async (value: StartGameValue, active: GameCallbacks): Promise<void> => {
+    // 过期的「再修复一次」：这条分支已经有开场了（例如之后又补写 / 重写过），不能再叠一段开场
+    if (session.transcript.length > 0) throw new Error('这条分支已经有开场了，这次修复已过期')
     const body = originalBody || value.body
-    const options = [...value.options]
     const beforeOpening = cloneState(session.state)
     const openingTurnSeq = session.turnSeq + 1
+    // 选项超 4 条、首批证据的开场 gate 不满足、起始地点不存在：确定性裁剪并记备注，
+    // 不让 reducer 因为一处小越界把整段开场作废
+    const { input: openingInput, adjustments } = sanitizeStartGameInput(session.state, session.blueprint!, {
+      body,
+      options: [...value.options],
+      unlockedEvidenceIds: Array.isArray(value.args.unlockedEvidenceIds) ? value.args.unlockedEvidenceIds.map(String) : [],
+      notes: noteInputs(value.args.notes),
+      suspicions: suspicionInputs(value.args.suspicions),
+      sceneLocationId: value.args.sceneLocationId ? String(value.args.sceneLocationId) : undefined,
+      sceneImage: value.args.sceneImage ? String(value.args.sceneImage) : undefined,
+    })
+    for (const item of adjustments) console.warn('[game] 开场结构化字段裁剪：' + item.message)
     const draft = {
       state: session.state,
       transcript: session.transcript,
@@ -103,15 +117,7 @@ export async function startGame(
       callCount: 0,
     }
     const committedOpening = await runInTransaction(draft, openingTurnId, () => {
-      draft.state = applyStartGame(draft.state, session.blueprint!, {
-        body,
-        options,
-        unlockedEvidenceIds: (Array.isArray(value.args.unlockedEvidenceIds) ? value.args.unlockedEvidenceIds.map(String) : []).filter((id) => session.blueprint!.keyEvidence.some((item) => item.id === id)),
-        notes: noteInputs(value.args.notes),
-        suspicions: suspicionInputs(value.args.suspicions),
-        sceneLocationId: value.args.sceneLocationId && session.blueprint!.locations.some((item) => item.id === String(value.args.sceneLocationId)) ? String(value.args.sceneLocationId) : undefined,
-        sceneImage: value.args.sceneImage ? String(value.args.sceneImage) : undefined,
-      })
+      draft.state = applyStartGame(draft.state, session.blueprint!, openingInput)
       draft.state = { ...draft.state, lastAction: '' }
       draft.transcript = [...draft.transcript, {
         turnId: openingTurnId,
@@ -126,6 +132,7 @@ export async function startGame(
     session.state = committedOpening.state
     session.transcript = committedOpening.transcript
     session.turnSeq = openingTurnSeq
+    reportPatchAdjustments(active, 'opening', adjustments)
     const openingEntry = session.transcript[session.transcript.length - 1]
     persistStep(session, openingEntry, checkpoint(session, 'opening', 0, '开场', openingTurnId))
     logTurn(session, beforeOpening, session.state, '开场', session.state.options)
@@ -172,6 +179,9 @@ export async function chooseDifficulty(
   callbacks: GameCallbacks = {},
 ): Promise<GameState> {
   if (session.state.phase !== 'difficulty-select') throw new Error('当前阶段不能选择难度')
+  // 真相已锁定（建案后开场失败仍停在难度页）：再走这里会重新生成整套真相、再建一个案件。
+  // 只差开场时必须走 startGame（「补写开场」），这里直接拒绝。
+  if (session.caseInstanceId) throw new Error('真相已经锁定，只差开场：请点「补写开场」，不会重新生成案件')
   session.state = { ...session.state, difficulty }
   recordJournalEvent(session, 'difficulty_select', difficulty, { difficulty })
   await generateBlueprint(session, difficulty, callbacks)

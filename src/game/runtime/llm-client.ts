@@ -12,13 +12,14 @@
 
 import {
   chatCompletion,
+  LlmCallError,
   type ChatResult,
   type LlmMessage,
   type LlmTool,
   type LlmToolChoice,
   type StreamCallbacks,
 } from './llm-http'
-import { getLlmConfig } from '../../config'
+import { getLlmConfig, type LlmSnapshot } from '../../config'
 import type { JournalCall, JournalRequest, JournalStreamTiming } from '../governance/journal'
 import type { PromptMessage } from '../engine/prompt-builder'
 import type { GameToolDef } from '../engine/tool-defs'
@@ -30,6 +31,11 @@ export interface CallHooks extends StreamCallbacks {
   onCall?: (call: JournalCall) => void
   /** UI 取消当前生成时由 store 传入；控制器会透传到 fetch。 */
   signal?: AbortSignal
+  /**
+   * 这次操作开始时拍下的模型配置（store 在每次 run 时传入）。
+   * 同一操作里的后续调用、后台分支都用它，中途在顶部换模型只影响之后新发起的操作。
+   */
+  llmSnapshot?: LlmSnapshot
 }
 
 export interface CallOptions {
@@ -78,9 +84,9 @@ interface ModelInfo {
   profileName?: string
 }
 
-function modelInfoOf(stage: string): ModelInfo {
+function modelInfoOf(stage: string, snapshot?: LlmSnapshot): ModelInfo {
   try {
-    const config = getLlmConfig(stage)
+    const config = getLlmConfig(stage, snapshot)
     const model = String(config.model ?? '').trim() || 'configured'
     const profileName = String(config.name ?? '').trim()
     return { model, ...(profileName ? { profileName } : {}) }
@@ -204,7 +210,8 @@ export async function callStage(
   const streamTiming = createStreamTiming()
   const turnId = String(options.turnId ?? options.runId + ':' + options.stage)
   const routeStage = options.routeStage ?? options.stage
-  const modelInfo = modelInfoOf(routeStage)
+  const llmSnapshot = options.callbacks?.llmSnapshot
+  const modelInfo = modelInfoOf(routeStage, llmSnapshot)
   const forceToolChoice = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GAME_FORCE_TOOL_CHOICE === '1'
     && tools.length === 1
     ? 'required' as const
@@ -257,13 +264,20 @@ export async function callStage(
         maxTokens: options.maxTokens,
         toolChoice: options.toolChoice ?? forceToolChoice,
         signal: options.signal ?? options.callbacks?.signal,
+        ...(llmSnapshot ? { llmSnapshot } : {}),
       },
       streamTiming.wrap(options.callbacks) ?? {},
     )
     const durationMs = Math.max(0, Date.now() - startMs)
     if (debug) console.error('[call] <- ' + options.stage + ' ' + durationMs + 'ms tools=' + result.toolCalls.map((call) => call.name).join(','))
     if (result.truncated) {
-      throw new Error('LLM 输出被截断（finish_reason=length），本回合不会落盘，请重试')
+      // 重试多半还是一样（输出上限没变）：指向真正能改的地方；半截输出挂在错误上，下面 catch 写进运行记录
+      throw new LlmCallError(
+        'truncated',
+        '模型输出达到了输出上限被截断（finish_reason=length），结果不完整，这次不会保存。直接重试多半还是一样：'
+          + '请在「API」设置里给这个模型调大「输出上限」（DeepSeek 等服务商不填时默认只有几千 token），或换一个输出上限更大的模型',
+        { partial: result },
+      )
     }
     emitCall(options, {
       runId: options.runId,
@@ -278,7 +292,8 @@ export async function callStage(
       ok: true,
       tools: result.toolCalls.map((call) => call.name),
       ...(toolSchema ? { toolSchema } : {}),
-      tokenUsage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0 },
+      // 服务商没返回用量时不写（以前写死 0，复盘导出里永远是 0）
+      ...(result.usage ? { tokenUsage: { ...result.usage } } : {}),
       charStats: {
         request: requestChars,
         tools: toolsChars,
@@ -298,6 +313,9 @@ export async function callStage(
     const durationMs = Math.max(0, Date.now() - startMs)
     const message = error instanceof Error ? error.message : String(error)
     if (debug) console.error('[call] !! ' + options.stage + ' ' + durationMs + 'ms ' + message)
+    // 截断 / 中途断开 / 审核拦截时已经收到的半截输出：写进运行记录方便排查（不进正文、不落盘到 transcript）
+    const partial = error instanceof LlmCallError ? error.partial : undefined
+    const partialToolCalls = partial ? partial.toolCalls.map((call) => ({ name: call.name, args: call.args })) : []
     emitCall(options, {
       runId: options.runId,
       turnId,
@@ -309,12 +327,21 @@ export async function callStage(
       durationMs,
       timing: streamTiming.snapshot(),
       ok: false,
-      tools: [],
+      tools: partialToolCalls.map((call) => call.name),
       ...(toolSchema ? { toolSchema } : {}),
-      tokenUsage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0 },
-      charStats: { request: requestChars, tools: toolsChars, response: 0 },
+      ...(partial?.usage ? { tokenUsage: { ...partial.usage } } : {}),
+      charStats: {
+        request: requestChars,
+        tools: toolsChars,
+        response: partial ? responseChars(partial.content, partial.reasoning, partialToolCalls) : 0,
+      },
       request,
-      response: { content: null, reasoning: null, toolCalls: [], error: message },
+      response: {
+        content: partial?.content ?? null,
+        reasoning: partial?.reasoning ?? null,
+        toolCalls: partialToolCalls,
+        error: message,
+      },
       attempt: 1,
       ...repairMeta,
     })

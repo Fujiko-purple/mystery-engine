@@ -34,7 +34,10 @@ export interface GameJournal {
   events: JournalEvent[]
 }
 
-/** 已确认但还没生成完的指认回弹；只存在于内存，刷新即丢（不做任何状态变更）。 */
+/**
+ * 已确认但还没生成完的指认回弹（不做任何状态变更）。
+ * 会话里只在内存；store 另把它按 案件+分支 记在本地存储，刷新后恢复成「待补写现场反应」。
+ */
 export interface PendingRebound {
   pending: PendingVerdict
 }
@@ -79,6 +82,19 @@ export interface GameSession {
   sceneIntroText?: string
   /** 人话运行记录：callStage 产出的调用 + 控制器写入的回合/事件 */
   journal: GameJournal
+  /**
+   * 还没写进案件仓库的步骤（按顺序）。仓库写入失败时留在这里，下一次落盘先补写它们，
+   * 父子链（parentTurnId）才不会断——以前失败一次，之后每回合都因 unknown_parent 静默存不进去。
+   */
+  unsavedSteps?: UnsavedStep[]
+  /** 最近一次步骤落盘失败的玩家可读原因；全部补写成功后清空。 */
+  persistError?: string | null
+}
+
+/** 一个待补写的步骤：正文（可没有，例如终局裁决检查点）+ 检查点。 */
+export interface UnsavedStep {
+  entry?: TranscriptEntry
+  checkpoint: TurnCheckpoint
 }
 
 export interface StageResult {

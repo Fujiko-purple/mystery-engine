@@ -50,6 +50,7 @@ import {
   type JournalViewEntry,
   type LoadReport,
   type StorageLike,
+  type StoredCase,
   type StoredDatabase,
   StoreError,
 } from './case-store/types'
@@ -58,6 +59,7 @@ import {
   makeId,
   messageOf,
   NARRATIVE_STEP_TYPES,
+  salvageStoredCase,
   stateKey,
   validateBlueprint,
   validateCheckpointCore,
@@ -112,6 +114,20 @@ function forkDescriptor(checkpoint: TurnCheckpoint): string {
   return `第${checkpoint.turnNumber}轮正文分支`
 }
 
+/** 作为副本导入：新的 caseInstanceId，分支 manifest 跟着改；正文、状态、分支结构原样保留。 */
+function asImportedCopy(stored: StoredCase): StoredCase {
+  const caseInstanceId = makeId('case')
+  return {
+    ...stored,
+    caseInstanceId,
+    caseName: stored.caseName + '（副本）',
+    branches: stored.branches.map((branch) => ({
+      ...branch,
+      manifest: { ...branch.manifest, caseInstanceId },
+    })),
+  }
+}
+
 function uniqueBranchTitle(record: CaseRecord, desired: string): string {
   const used = new Set(Object.values(record.instance.branches).map((branch) => record.titles[branch.branchId] ?? ''))
   if (!used.has(desired)) return desired
@@ -129,6 +145,11 @@ export class CaseStore {
   private persistBlocked = false
   private storageError: string | null = null
   private persistHook: ((database: StoredDatabase) => Promise<void>) | null = null
+  /** 本窗口只读的原因（存档已在另一个窗口打开等）；非空时一律不写。 */
+  private readOnly: string | null = null
+  private readonly storageListeners = new Set<(error: string | null) => void>()
+  /** 异步落盘的序号：只有最后一次写入成功才清掉「未保存」 */
+  private persistSeq = 0
 
   constructor(options: CaseStoreOptions = {}) {
     this.storage = options.storage === undefined ? defaultStorage() : options.storage
@@ -156,6 +177,35 @@ export class CaseStore {
     return { ...this.report, warnings: [...this.report.warnings] }
   }
 
+  /** 本窗口只读的原因；null = 可写。 */
+  get readOnlyReason(): string | null {
+    return this.readOnly
+  }
+
+  /**
+   * 设为只读（存档已在另一个窗口打开 / 连不上本地存档服务）：之后不再落盘，
+   * 建案、导入、改名、删除直接报错，免得玩家以为改动生效了。
+   */
+  setReadOnly(reason: string | null): void {
+    this.readOnly = reason && reason.trim() ? reason : null
+  }
+
+  /**
+   * 订阅「未保存」状态变化。异步写盘（文件 / IndexedDB）的失败发生在回合结束之后，
+   * 调用方当时读 lastStorageError 是读不到的，必须靠订阅才能显示出来。
+   */
+  onStorageErrorChange(listener: (error: string | null) => void): () => void {
+    this.storageListeners.add(listener)
+    return () => {
+      this.storageListeners.delete(listener)
+    }
+  }
+
+  /** 「重试保存」：把当前内存库完整再写一次（文件后端只重写有变化的文件）。 */
+  retryPersist(): boolean {
+    return this.persist()
+  }
+
   /** 切换到异步持久化（浏览器 IndexedDB）；之后 persist 不再写 localStorage。 */
   setPersistHook(hook: ((database: StoredDatabase) => Promise<void>) | null): void {
     this.persistHook = hook
@@ -170,33 +220,58 @@ export class CaseStore {
     }
   }
 
-  /** 从 IndexedDB 快照重建内存库；损坏案件逐条跳过。 */
+  /**
+   * 从文件 / IndexedDB 快照重建内存库。
+   * 整案坏了才跳过；只坏了几条分支时隔离那几条、其余照常加载（见 salvageStoredCase）。
+   */
   hydrateDatabase(database: StoredDatabase): number {
     const records = new Map<string, CaseRecord>()
     const warnings: string[] = []
+    let skipped = 0
     for (const [index, raw] of database.cases.entries()) {
       try {
-        const checked = validateStoredCase(raw)
-        if (!checked.ok) {
-          warnings.push('案件 #' + index + ' 损坏：' + checked.errors.slice(0, 3).join('；'))
+        const record = this.rebuildStoredCase(raw, '案件 #' + index, warnings)
+        if (!record) {
+          skipped++
           continue
         }
-        const record = deserializeRecord(checked.value)
         if (records.has(record.instance.caseInstanceId)) continue
         records.set(record.instance.caseInstanceId, record)
       } catch (error) {
+        skipped++
         warnings.push('案件 #' + index + ' 重建失败：' + messageOf(error))
       }
     }
+    if (warnings.length > 0) console.warn('[cases] 读档告警：' + warnings.join(' / '))
     this.records = records
     this.report = {
       storageKey: this.key,
       loaded: records.size,
-      skipped: warnings.length,
+      skipped,
       warnings,
       hasUnreadableStorage: false,
     }
     return records.size
+  }
+
+  /** 校验 + 重建一个落盘案件；整案无法挽救时返回 null（告警写进 warnings）。 */
+  private rebuildStoredCase(raw: unknown, label: string, warnings: string[]): CaseRecord | null {
+    const checked = validateStoredCase(raw)
+    if (checked.ok) return deserializeRecord(checked.value)
+    const salvaged = salvageStoredCase(raw)
+    if (!salvaged) {
+      warnings.push(label + ' 损坏，已跳过：' + checked.errors.slice(0, 3).join('；'))
+      return null
+    }
+    const name = salvaged.value.caseName
+    if (salvaged.dropped.length > 0) {
+      warnings.push(
+        '案件「' + name + '」有 ' + salvaged.dropped.length + ' 条分支读不出来，已暂时隔离，其余分支照常可玩（用本地文件存档时，原分支文件仍留在 saves/cases 里）：'
+          + checked.errors.slice(0, 2).join('；'),
+      )
+    }
+    for (const note of salvaged.repaired) warnings.push('案件「' + name + '」' + note)
+    return deserializeRecord(salvaged.value)
   }
 
   /* ---------------- 读 ---------------- */
@@ -704,6 +779,7 @@ export class CaseStore {
    * 删的正好是当前分支时，回退到任意剩余分支。
    */
   deleteBranch(handle: CaseHandle, branchId: string): CaseInstance {
+    this.assertWritable()
     const record = this.resolve(handle)
     const instance = record.instance
     const all = Object.values(instance.branches)
@@ -733,6 +809,7 @@ export class CaseStore {
   /** 删除整个案件（含全部分支、文本与状态记录）；不可撤销。 */
   deleteCase(caseInstanceId: string): void {
     if (!this.records.has(caseInstanceId)) throw new StoreError('case_not_found', '案件不存在或已删除')
+    this.assertWritable()
     this.records.delete(caseInstanceId)
     this.persist()
   }
@@ -743,12 +820,14 @@ export class CaseStore {
     const record = this.resolve(handle)
     const name = String(caseName ?? '').trim()
     if (!name) throw new StoreError('invalid_payload', '案件名不能为空')
+    this.assertWritable()
     record.instance.caseName = name
     this.persist()
     return record.instance
   }
 
   renameBranch(handle: CaseHandle, branchId: string, title: string): CaseInstance {
+    this.assertWritable()
     const record = this.resolve(handle)
     const instance = record.instance
     const target = this.branchOf(record, branchId)
@@ -827,7 +906,7 @@ export class CaseStore {
     if (!checked.ok) {
       throw new StoreError('invalid_payload', '导入案件不合法：' + checked.errors.join('；'), checked.errors)
     }
-    const stored = checked.value
+    const stored = options.asCopy ? asImportedCopy(checked.value) : checked.value
     if (this.records.has(stored.caseInstanceId) && !options.overwrite) {
       throw new StoreError('case_exists', `案件已存在：${stored.caseInstanceId}（需要覆盖请显式传 overwrite）`)
     }
@@ -889,13 +968,11 @@ export class CaseStore {
     }
     cases.forEach((rawCase, index) => {
       try {
-        const checked = validateStoredCase(rawCase)
-        if (!checked.ok) {
+        const record = this.rebuildStoredCase(rawCase, `案件 #${index}`, report.warnings)
+        if (!record) {
           report.skipped++
-          report.warnings.push(`案件 #${index} 损坏，已跳过：${checked.errors.slice(0, 3).join('；')}`)
           return
         }
-        const record = deserializeRecord(checked.value)
         if (this.records.has(record.instance.caseInstanceId)) {
           report.skipped++
           report.warnings.push(`案件 #${index} caseInstanceId 重复，已跳过：${record.instance.caseInstanceId}`)
@@ -929,6 +1006,7 @@ export class CaseStore {
   }
 
   private assertWritable(): void {
+    if (this.readOnly) throw new StoreError('storage_blocked', this.readOnly)
     if (!this.willBlockWrite()) return
     throw new StoreError(
       'storage_blocked',
@@ -936,42 +1014,63 @@ export class CaseStore {
     )
   }
 
+  private setStorageError(value: string | null): void {
+    if (this.storageError === value) return
+    this.storageError = value
+    for (const listener of [...this.storageListeners]) {
+      try {
+        listener(value)
+      } catch {
+        // 订阅方出错不影响落盘
+      }
+    }
+  }
+
   private persist(): boolean {
+    // 只读窗口：内存照常变化（可以浏览），但绝不写盘，避免覆盖另一个窗口的进度
+    if (this.readOnly) return false
     if (this.persistHook) {
       try {
         const database = this.exportDatabase()
         this.persistBlocked = false
-        this.storageError = null
-        void this.persistHook(database).catch((error) => {
-          this.storageError = '写入 IndexedDB 失败：' + messageOf(error)
-          console.warn('[cases] 写入 IndexedDB 失败：' + messageOf(error))
-        })
+        // 异步写：「未保存」要等写完才知道。失败保留到下一次写成功为止（以前在这里同步清空，
+        // 写失败又被吞掉，HUD 永远看不到）。只有最后一次写入成功才算存上。
+        const seq = ++this.persistSeq
+        void this.persistHook(database).then(
+          () => {
+            if (seq === this.persistSeq) this.setStorageError(null)
+          },
+          (error: unknown) => {
+            this.setStorageError('自动保存失败：' + messageOf(error))
+            console.warn('[cases] 存档写入失败：' + messageOf(error))
+          },
+        )
         return true
       } catch (error) {
-        this.storageError = '准备 IndexedDB 数据失败：' + messageOf(error)
+        this.setStorageError('准备存档数据失败：' + messageOf(error))
         return false
       }
     }
     const storage = this.storage
     if (!storage) {
-      this.storageError = '当前环境没有可用的本地存储，案件不会自动保存'
+      this.setStorageError('当前环境没有可用的本地存储，案件不会自动保存')
       return false
     }
     if (this.willBlockWrite()) {
       this.persistBlocked = true
-      this.storageError = '本地已有无法解析的案件数据，已拒绝覆盖；请先导出或清理后重试'
+      this.setStorageError('本地已有无法解析的案件数据，已拒绝覆盖；请先导出或清理后重试')
       console.error('[cases] 内存案件为空但本地已有数据，拒绝覆盖')
       return false
     }
     try {
       storage.setItem(this.key, JSON.stringify(this.exportDatabase()))
       this.persistBlocked = false
-      this.storageError = null
+      this.setStorageError(null)
       return true
     } catch (error) {
       // 配额/隐私模式失败：不阻塞游戏，但要让 UI 能看到「未保存」
       this.persistBlocked = false
-      this.storageError = '写入本地存储失败：' + messageOf(error)
+      this.setStorageError('写入本地存储失败：' + messageOf(error))
       console.warn('[cases] 写入本地存储失败：' + messageOf(error))
       return false
     }

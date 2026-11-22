@@ -67,6 +67,14 @@ let storageError: string | null = null
 /** 文件后端：caseInstanceId → saves/cases 下的目录名（由 case-store 启动时注册）。 */
 const caseFolders = new Map<string, string>()
 let fileMirror: ((record: StoredRunJournal, folder: string) => void) | null = null
+let fileRemover: ((record: { caseInstanceId: string; runId: string }, folder: string) => void) | null = null
+/**
+ * 启动时「列出来了但没读出来」的运行记录文件（<目录>/journals/<runId>.json）。
+ * 内存里没有它们 ≠ 它们是空的：这些 run 再写盘会把磁盘上的完整记录覆盖成只剩新调用，所以一律不写。
+ */
+const unreadableFiles = new Set<string>()
+/** 本窗口只读（存档已在另一个窗口打开）：运行记录只留在内存，不写任何存储。 */
+let journalReadOnly = false
 
 /** 注册「案件 → 目录」映射，运行记录才知道该镜像到哪个文件夹。 */
 export function setJournalCaseFolders(folders: Map<string, string>): void {
@@ -77,6 +85,22 @@ export function setJournalCaseFolders(folders: Map<string, string>): void {
 /** 注册文件镜像（写 saves/cases/<案件>/journals/<runId>.json）；传 null 关闭。 */
 export function setJournalFileMirror(mirror: ((record: StoredRunJournal, folder: string) => void) | null): void {
   fileMirror = mirror
+}
+
+/** 注册文件删除（删分支时一起删掉它的 journals/<runId>.json）；传 null 关闭。 */
+export function setJournalFileRemover(remover: ((record: { caseInstanceId: string; runId: string }, folder: string) => void) | null): void {
+  fileRemover = remover
+}
+
+/** 登记启动时读不出来的运行记录文件路径（整体替换）。 */
+export function markJournalFilesUnreadable(paths: readonly string[]): void {
+  unreadableFiles.clear()
+  for (const path of paths) unreadableFiles.add(path)
+}
+
+/** 本窗口只读时打开：saveGameJournal / clearGameJournal 只改内存。 */
+export function setJournalReadOnly(readOnly: boolean): void {
+  journalReadOnly = readOnly
 }
 
 /** 文件后端生效时，运行记录只写文件，不重复写浏览器存储。 */
@@ -92,7 +116,9 @@ export function exportJournalRecords(): StoredRunJournal[] {
 /** 用文件里的运行记录替换内存 cache（启动时在 case-store 初始化之后调用）。 */
 export function hydrateJournalRecords(records: readonly StoredRunJournal[]): number {
   const db: JournalDatabase = { version: 1, runs: {} }
-  for (const record of records) {
+  // 按保存时间排：内存里的先后顺序就是「最近写入」顺序（淘汰从最早的开始）
+  const ordered = [...records].sort((a, b) => String(a?.savedAt ?? '').localeCompare(String(b?.savedAt ?? '')))
+  for (const record of ordered) {
     if (!record || typeof record.caseInstanceId !== 'string' || typeof record.runId !== 'string') continue
     if (!Array.isArray(record.calls) || !Array.isArray(record.turns) || !Array.isArray(record.events)) continue
     db.runs[journalKey(record.caseInstanceId, record.runId)] = record
@@ -205,10 +231,14 @@ function readDb(storage: JournalStorage | null): JournalDatabase {
   }
 }
 
-function pruneRuns(db: JournalDatabase): string[] {
-  const keys = Object.keys(db.runs)
+/**
+ * 超过上限时从最早写入的开始淘汰（saveGameJournal 每次都把当前 run 挪到末尾，所以是 LRU）；
+ * keep（正在保存的 run）永远不淘汰——以前按「首次插入」顺序删，刚保存的当前 run 也可能被删掉。
+ */
+function pruneRuns(db: JournalDatabase, keep: string): string[] {
+  const keys = Object.keys(db.runs).filter((key) => key !== keep)
   const removed: string[] = []
-  while (keys.length > JOURNAL_MAX_RUNS) {
+  while (keys.length + 1 > JOURNAL_MAX_RUNS) {
     const oldest = keys.shift()
     if (!oldest) break
     delete db.runs[oldest]
@@ -363,22 +393,35 @@ export function saveGameJournal(
   if (options.storage !== undefined) {
     if (!storage) return false
     const db = readDb(storage)
+    delete db.runs[key]
     db.runs[key] = record
-    pruneRuns(db)
+    pruneRuns(db, key)
     return persistLocalDb(storage, db, key)
   }
 
   const db = cache ?? readDb(storage)
+  // 先删再插：挪到末尾，淘汰按「最近写入」而不是「最早插入」
+  delete db.runs[key]
   db.runs[key] = record
-  const removed = pruneRuns(db)
   cache = db
-  // 文件镜像：fire-and-forget，失败不影响内存
+  if (journalReadOnly) return true
   const folder = caseFolders.get(caseInstanceId)
   if (fileMirror && folder) {
+    // 文件后端不做条数淘汰：启动时已经把全部记录读进内存，淘汰掉的 run 下次再写，
+    // 就会用「只有新调用」的内容把磁盘上的完整记录覆盖掉（真实存档已有 12 份记录）。
+    const path = folder + '/journals/' + runId + '.json'
+    if (unreadableFiles.has(path)) {
+      storageError = '这条分支的过程记录文件启动时没能读出来，为了不覆盖它，本次过程记录没有写盘（原文件仍在 ' + folder + '/journals/ 下）'
+      return true
+    }
+    // 文件镜像：写入结果由镜像自己上报（case-store-idb 负责把失败显示出来）；
+    // 上面那条「没写盘」只针对那一个 run，别的 run 正常写时清掉，免得一直挂在每一回合后面
+    storageError = null
     try { fileMirror(record, folder) } catch { /* 镜像失败不影响主流程 */ }
     // 文件是权威存储：不再重复写 IndexedDB，省一次 1–2 MB 的写入
     if (fileBackendActive()) return true
   }
+  const removed = pruneRuns(db, key)
 
   const factory = defaultIndexedDb()
   if (!factory) {
@@ -429,6 +472,15 @@ export function clearGameJournal(
   const db = cache ?? readDb(defaultStorage())
   delete db.runs[key]
   cache = db
+  if (journalReadOnly) return
+  if (fileBackendActive()) {
+    // 文件后端：连同 journals/<runId>.json 一起删（以前删分支只删内存，文件越积越多）
+    const folder = caseFolders.get(caseInstanceId)
+    if (fileRemover && folder) {
+      try { fileRemover({ caseInstanceId, runId }, folder) } catch { /* 删除失败只留下一个孤儿文件 */ }
+    }
+    return
+  }
   const factory = defaultIndexedDb()
   if (factory) {
     writeChain = writeChain

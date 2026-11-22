@@ -121,6 +121,11 @@ export interface ForkBranchOptions {
 export interface ImportCaseOptions {
   /** 同 caseInstanceId 已存在时是否覆盖 */
   overwrite?: boolean
+  /**
+   * 作为副本导入：换一个新的 caseInstanceId（分支 manifest 一起改），原案件不动。
+   * 同一台机器上导回自己导出的案件/分支时用（否则必然撞上「案件已存在」）。
+   */
+  asCopy?: boolean
 }
 
 export interface CaseStoreOptions {

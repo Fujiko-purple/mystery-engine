@@ -376,6 +376,8 @@ function lockTruthBlueprint(session: GameSession, blueprint: CaseBlueprint, diff
     topologyHash: hashText('default'),
     blueprintHash: hashText(JSON.stringify(blueprint)),
     createdAt: nowIso(),
+    // 难度跟着案件存下来：开场写成之前没有检查点，补写开场 / 重写开场靠它拿回玩家选的难度
+    difficulty,
   }
   const instance = session.store.createCaseInstance(blueprint, {
     manifest,

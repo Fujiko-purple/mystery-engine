@@ -5,6 +5,7 @@
 
 import type { GameState } from '../../domain/state'
 import type { NpcDeltaInput, RiskDeltaInput } from '../../engine/state-reducer'
+import type { GameSession } from './types'
 
 export function normalizeNpcDeltas(value: unknown): NpcDeltaInput[] {
   if (!Array.isArray(value)) return []
@@ -34,4 +35,14 @@ export function visibleLinkIdsOf(state: GameState, extra: readonly string[] = []
     ...state.notes.map((note) => note.id),
     ...extra,
   ])
+}
+
+/**
+ * 上一次指认已经确认、现场反应（回弹）还没写完时，不允许继续行动 / 推理 / 再次指认。
+ * 否则刷新或回弹失败后直接继续玩，就等于零代价撤回了一次错误指认（经验 #75 的同类绕过）。
+ */
+export function assertNoPendingRebound(session: GameSession): void {
+  if (session.pendingRebound) {
+    throw new Error('上一次终局主张的现场反应还没写完：请先点「补写现场反应」，之后才能继续')
+  }
 }

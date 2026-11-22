@@ -37,6 +37,12 @@ export interface PrepDraft {
    * 存下来是为了「失败重试」能复用**同一份**约束——重试和换一批的区别就在这里。
    */
   sceneConstraintText: string | null
+  /**
+   * 写草稿的那次开局会话的 runId（可选，旧草稿没有）。
+   * 建案用的就是这个 runId：仓库里已经有分支是这个 runId，说明这份草稿对应的案件早就建好了
+   * （例如写开场时刷新、finally 没来得及清草稿），再从草稿恢复就会把同一份卷宗再建一次案。
+   */
+  runId?: string
 }
 
 /** 是否处于「还没建案」的准备期。 */
@@ -71,6 +77,7 @@ export function savePrepDraft(session: GameSession): void {
       sceneRejects: [...(session.sceneRejects ?? [])],
       sceneIntroText: session.sceneIntroText ?? (phase === 'scene-select' ? session.state.lastText : null),
       sceneConstraintText: session.sceneConstraintText ?? null,
+      runId: session.runId,
     }
     writeRaw(PREP_DRAFT_KEY, JSON.stringify(draft))
   } catch {
@@ -102,6 +109,7 @@ export function loadPrepDraft(): PrepDraft | null {
       sceneRejects: Array.isArray(parsed.sceneRejects) ? parsed.sceneRejects.map(String) : [],
       sceneConstraintText: typeof parsed.sceneConstraintText === 'string' ? parsed.sceneConstraintText : null,
       sceneIntroText: typeof parsed.sceneIntroText === 'string' ? parsed.sceneIntroText : null,
+      ...(typeof parsed.runId === 'string' && parsed.runId ? { runId: parsed.runId } : {}),
     }
   } catch {
     return null

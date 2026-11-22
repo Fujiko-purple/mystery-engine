@@ -15,9 +15,11 @@ export type {
   StageResult,
   ValidationReport,
   GameCallbacks,
+  UnsavedStep,
 } from './controller/types'
 export {
   appendJournalCall,
+  flushUnsavedSteps,
   recordJournalEvent,
   recordArchiveEvent,
   promptText,
@@ -33,8 +35,8 @@ export {
 } from './controller/prep'
 export { startGame, chooseDifficulty } from './controller/opening'
 export { act, submitHypothesis } from './controller/turn'
-export { prepareVerdict, confirmVerdict, discardPendingVerdict } from './controller/verdict'
-export { regenerateEpilogue, acceptEndingSummary } from './controller/epilogue'
+export { prepareVerdict, confirmVerdict, discardPendingVerdict, winEndingSummaryOf } from './controller/verdict'
+export { regenerateEpilogue, acceptEndingSummary, buildEpilogueRuntimeSummary } from './controller/epilogue'
 export {
   revealTruth,
   availableCheckpoints,

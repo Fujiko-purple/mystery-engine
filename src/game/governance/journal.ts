@@ -341,6 +341,11 @@ export interface RunKpi {
     cachedTokens: number
     totalTokens: number
     cacheHitRate: number
+    /**
+     * 有没有任何一次调用带回了真实用量。没有时（服务商不返回 / 旧记录写死的 0）导出写「未统计」，不写 0。
+     * 可选：旧调用方构造 RunKpi 时缺省按「已统计」处理。
+     */
+    recorded?: boolean
   }
   model: string
   provider: string
@@ -695,6 +700,9 @@ export function summarizeRun(run: RunJournal): RunKpi {
   let totalTokens = 0
   let failedCallCount = 0
   let retryCount = 0
+  let tokenRecorded = false
+  // 同一回合（turnId）同一阶段的主调用出现第二次及以后 = 重试（失败后重试 / 重新生成）
+  const primarySeen = new Set<string>()
 
   for (const call of run.calls) {
     const usage = call.tokenUsage
@@ -705,8 +713,15 @@ export function summarizeRun(run: RunJournal): RunKpi {
     completionTokens += completion
     cachedTokens += cached
     totalTokens += safeDuration(Number(usage?.totalTokens ?? prompt + completion))
+    if (prompt + completion > 0) tokenRecorded = true
     if (call.ok === false) failedCallCount++
-    if ((call.attempt ?? 1) > 1) retryCount++
+    // 以前只看 attempt>1，而调用层永远写 attempt=1，重试数恒为 0。现在三种情况都算一次重试：
+    // attempt>1（旧记录 / 外部导入）、格式修复 / 工具补调、同一回合同一阶段的主调用再次出现
+    const kind = call.kind ?? 'primary'
+    const key = call.turnId + '|' + call.stage
+    const repeatedPrimary = kind === 'primary' && primarySeen.has(key)
+    if (kind === 'primary') primarySeen.add(key)
+    if ((call.attempt ?? 1) > 1 || kind !== 'primary' || repeatedPrimary) retryCount++
   }
 
   let peakStep: RunKpi['peakStep'] = null
@@ -736,6 +751,7 @@ export function summarizeRun(run: RunJournal): RunKpi {
       cachedTokens,
       totalTokens,
       cacheHitRate: promptTokens > 0 ? cachedTokens / promptTokens : 0,
+      recorded: tokenRecorded,
     },
     model,
     provider: asText(run.manifest?.provider),
@@ -891,7 +907,9 @@ export function exportRunJournal(run: RunJournal, format: 'json' | 'markdown' = 
   lines.push('| 总耗时 | ' + formatDuration(kpi.totalDurationMs) + ' |')
   lines.push('| 峰值步骤 | ' + (kpi.peakStep ? kpi.peakStep.label + ' / ' + formatDuration(kpi.peakStep.durationMs) : '—') + ' |')
   lines.push('| 调用数 | ' + kpi.callCount + '（失败 ' + kpi.failedCallCount + '，重试 ' + kpi.retryCount + '） |')
-  lines.push('| Token | 输入 ' + kpi.tokenUsage.promptTokens + ' / 输出 ' + kpi.tokenUsage.completionTokens + ' / 缓存 ' + kpi.tokenUsage.cachedTokens + '（命中率 ' + (kpi.tokenUsage.cacheHitRate * 100).toFixed(1) + '%） |')
+  lines.push(kpi.tokenUsage.recorded === false
+    ? '| Token | 未统计（服务商没有返回用量，或是旧版本的记录） |'
+    : '| Token | 输入 ' + kpi.tokenUsage.promptTokens + ' / 输出 ' + kpi.tokenUsage.completionTokens + ' / 缓存 ' + kpi.tokenUsage.cachedTokens + '（命中率 ' + (kpi.tokenUsage.cacheHitRate * 100).toFixed(1) + '%） |')
   lines.push('| 环境指纹 | 模型 ' + markdownCell(kpi.model || '—') + ' · prompt ' + markdownCell(kpi.promptHash || '—') + ' · schema ' + markdownCell(kpi.schemaHash || '—') + ' · 拓扑 ' + markdownCell(kpi.topologyHash || '—') + ' |')
   lines.push('')
   lines.push('## 因果时间线')

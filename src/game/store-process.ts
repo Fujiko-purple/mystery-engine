@@ -38,6 +38,12 @@ export interface ProcessEntry {
 
 /** 格式修复失败后等待玩家选择的状态；只存在于内存，不进存档。 */
 export interface PendingFormatRepair {
+  /**
+   * 出错的那一局（run）。修复卡只在界面正停在这一局时显示，按钮也只作用于这一局的会话对象；
+   * 以前不记归属，切到别的分支后卡片跟着走，「再修复一次」会把调用记进别的分支、
+   * 「重跑本回合」重跑的是别的分支。
+   */
+  runId: string
   stage: string
   /** 人话校验名，例如「修正蓝图结构校验」。 */
   label: string

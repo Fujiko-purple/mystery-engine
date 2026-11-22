@@ -251,3 +251,60 @@ export function validateStoredCase(
   if (errors.length > 0) return { ok: false, errors: errors.slice(0, 20) }
   return { ok: true, value: raw as unknown as StoredCase }
 }
+
+/**
+ * 加载时的降级：整案校验失败时，尽量只隔离坏掉的分支，而不是把整个案件丢掉。
+ *
+ * - `activeBranchId` 指向不存在的分支（新分支文件没写完就关窗）→ 回退到任意可用分支；
+ * - `parentBranchId` 悬空 → 置空（分支互相独立，父分支只是出处）；
+ * - 某条分支自身引用越界 / 结构损坏 → 只把这条分支拿掉，其余分支照常加载；
+ * - 案件级的损坏（正文池 / 状态池 / 蓝图 / 头部字段）没法只隔离分支，返回 null。
+ *
+ * 只在内存里拿掉分支：调用方不会删除磁盘上的原文件，方便事后排查。
+ */
+export function salvageStoredCase(
+  raw: unknown,
+): { value: StoredCase; dropped: string[]; repaired: string[] } | null {
+  if (!isRecord(raw) || !Array.isArray(raw.branches)) return null
+  const rawBranches = raw.branches as unknown[]
+  const dropped: string[] = []
+  const repaired: string[] = []
+  let branches = rawBranches.filter((branch, index) => {
+    if (isRecord(branch)) return true
+    dropped.push('#' + index)
+    return false
+  }) as Record<string, unknown>[]
+  for (let round = 0; round <= rawBranches.length; round++) {
+    if (branches.length === 0) return null
+    const ids = new Set(branches.map((branch) => branch.branchId).filter(isNonEmptyString))
+    let detached = 0
+    const patched = branches.map((branch) => {
+      if (isNonEmptyString(branch.parentBranchId) && !ids.has(branch.parentBranchId)) {
+        detached += 1
+        return { ...branch, parentBranchId: null }
+      }
+      return branch
+    })
+    const firstId = patched.map((branch) => branch.branchId).find(isNonEmptyString)
+    const activeOk = isNonEmptyString(raw.activeBranchId) && ids.has(raw.activeBranchId)
+    const candidate = { ...raw, activeBranchId: activeOk ? raw.activeBranchId : firstId, branches: patched }
+    const checked = validateStoredCase(candidate)
+    if (checked.ok) {
+      if (!activeOk) repaired.push('当前分支指向的分支不存在，已回到另一条分支')
+      if (detached > 0) repaired.push(detached + ' 条分支的父分支已不存在，已改为独立分支')
+      return { value: checked.value, dropped, repaired }
+    }
+    const bad = new Set<number>()
+    for (const error of checked.errors) {
+      const match = /^branches\[(\d+)\]/.exec(error)
+      if (!match) return null
+      bad.add(Number(match[1]))
+    }
+    if (bad.size === 0) return null
+    branches.forEach((branch, index) => {
+      if (bad.has(index)) dropped.push(isNonEmptyString(branch.branchId) ? branch.branchId : '#' + index)
+    })
+    branches = branches.filter((_, index) => !bad.has(index))
+  }
+  return null
+}

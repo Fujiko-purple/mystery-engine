@@ -5,6 +5,7 @@
  */
 
 import { create } from 'zustand'
+import { captureLlmSnapshot } from '../config'
 import type { TurnCheckpoint } from './domain/checkpoint'
 import { stageProgress, TAG_META } from './domain/stage-meta'
 import type { TranscriptEntry } from './domain/transcript'
@@ -13,8 +14,7 @@ import { contractOf } from './engine/format-contracts'
 import { FormatRepairNeededError } from './engine/format-repair'
 import type { TruthRevealView } from './engine/truth-reveal'
 import { type AiOperation, createAiOperation } from './runtime/ai-operation'
-import { caseFolderOf, removeCaseFolder } from './runtime/case-store-file'
-import { syncCaseDeletionToBrowser } from './runtime/case-store-idb'
+import { removeCaseFiles, renameCaseWithFolder, resolveCaseFolder, syncCaseDeletionToBrowser } from './runtime/case-store-idb'
 import {
   acceptEndingSummary as acceptEndingSummaryController,
   act as actController,
@@ -26,6 +26,7 @@ import {
   chooseScene as chooseSceneController,
   confirmVerdict,
   discardPendingVerdict,
+  flushUnsavedSteps,
   type GameCallbacks,
   type GameJournal,
   type GameSession,
@@ -42,11 +43,13 @@ import {
   startCustomCase as startCustomCaseController,
   startGame,
   submitHypothesis as submitHypothesisController,
-  switchGameBranch,
 } from './runtime/game-controller'
+import { loadLastPlayedCase, rememberLastPlayedCase } from './runtime/last-played'
 import { resolvePendingRestore } from './runtime/pending-state'
+import { clearPendingRebound, loadPendingRebound, savePendingRebound } from './runtime/pending-rebound-store'
 import { clearPendingTurn, loadPendingTurn, savePendingTurn } from './runtime/pending-turn-store'
 import { applyPrepDraft, clearPrepDraft, loadPrepDraft, savePrepDraft } from './runtime/prep-draft'
+import { updateSaveStatus } from './runtime/save-status'
 import { extractStringField } from './runtime/stream-extract'
 import {
   callLabelOf,
@@ -61,7 +64,7 @@ import {
   type ProcessTagMeta,
   rememberLiveProcess,
 } from './store-process'
-import { safeSnapshot, snapshot } from './store-snapshot'
+import { liveSnapshot, safeSnapshot, snapshot } from './store-snapshot'
 
 export { processOrderRank } from './store-process'
 export type {
@@ -104,6 +107,11 @@ interface StoreState {
   /** 本轮 AI 操作开始时间；生成进度 UI 用它圈定本轮阶段条目 */
   busyStartedAt: number | null
   pendingUnderstanding: PendingUnderstanding | null
+  /**
+   * 终局主张已确认、现场反应（回弹）还没写完：输入框上方显示「补写现场反应」，补写前不能继续行动。
+   * 只有玩家自己写的对象，不带裁决内容。
+   */
+  reboundPending: { targetText: string } | null
   truthView: TruthRevealView | null
   checkpoints: TurnCheckpoint[]
   /** 当前 Run 的人话运行记录（calls/turns/events）；无记录时 UI 回退 transcript 时间线 */
@@ -116,7 +124,7 @@ interface StoreState {
   process: ProcessEntry[]
   /** 最近一次 AI 操作；用于统一重试 / 重新生成入口。 */
   lastOperation: AiOperation | null
-  /** 格式修复失败卡：再修复 / 重新生成 / 取消。 */
+  /** 格式修复失败卡：再修复 / 重新生成 / 取消。只显示「当前这一局」的那一张（按 runId 归属）。 */
   pendingRepair: PendingFormatRepair | null
   /** 行动回合的乐观回显：发出即显示在右侧，成功后由 transcript 接替。 */
   pendingTurn: PendingAction | null
@@ -148,6 +156,10 @@ interface StoreState {
   renameCase(caseInstanceId: string, name: string): Promise<void>
   /** 删除整个案件：所有分支、存档目录一起删。 */
   deleteCase(caseInstanceId: string): Promise<void>
+  /** 中断某个案件（或其中一条分支）上正在跑的生成，删除前调用；返回中断了几条。 */
+  abortTasksFor(caseInstanceId: string, branchId?: string): number
+  /** 「存档未保存」提示上的重试：补写没进仓库的回合，再把整库写一遍。 */
+  retrySave(): void
   /** 从上一回合前的检查点分叉，并用同一玩家输入重新生成；旧分支保留。 */
   regenerateLastTurn(): Promise<void>
   /** 从指定行动回合前的检查点分叉，并用该回合玩家输入重新生成；旧分支保留。 */
@@ -210,6 +222,14 @@ export const useGameStore = create<StoreState>((set, get) => {
     startedAt: number
     /** 大厅阶段任务记一下阶段 id，失败时能对上「哪一步」 */
     stage?: string
+    /** 任务开始时还没有案件（抽卷宗 / 建案）：结束提示按「案件」说，不按「分支」说。 */
+    startedInPrep: boolean
+    /** 建案后第一次看到 caseInstanceId 时清一次开局草稿（只做一次）。 */
+    caseSeen?: boolean
+    /** 所属分支 / 案件已被删除：请求已中断，结果丢弃，不再落盘、不再提示「切回即可看到」。 */
+    discarded?: boolean
+    /** 任务对应的操作；回到准备期页面时恢复「最近一次操作」用。 */
+    operation?: AiOperation
   }
 
   /**
@@ -217,6 +237,113 @@ export const useGameStore = create<StoreState>((set, get) => {
    * 每条任务带分支身份：切走分支不会中止，只有界面停在该分支时才把流式/过程状态写进 store。
    */
   const activeTasks: RunningTask[] = []
+
+  /**
+   * 按 run 归属的格式修复卡。界面上的 pendingRepair 只是「当前这一局」那一张：
+   * 切到别的分支 / 案件时隐藏，切回来再出现；后台分支修复失败也记在这里，不再只剩一句提示。
+   */
+  const repairsByRun = new Map<string, PendingFormatRepair>()
+
+  /**
+   * 离开某一局时把它的会话对象原样留着，切回同一局时接回来，而不是从仓库重建一个新对象。
+   *
+   * 重建会丢掉只在内存里的东西：理解卡（pendingVerdict）、待写的回弹、没存上的回合队列；
+   * 更糟的是格式修复的续跑闭包改的是旧对象，界面却换成了新对象——修好的回合看不见，
+   * 下一回合 turnId 与它重复、静默存不进去（审查 A1）。仓库里这条分支比留着的会话还新时（被别处改过）就不用它。
+   */
+  const parkedSessions = new Map<string, GameSession>()
+  const MAX_PARKED_SESSIONS = 24
+
+  function parkSession(session: GameSession): void {
+    if (!session.caseInstanceId || !session.branchId) return
+    parkedSessions.delete(session.runId)
+    parkedSessions.set(session.runId, session)
+    while (parkedSessions.size > MAX_PARKED_SESSIONS) {
+      const oldest = parkedSessions.keys().next().value
+      if (!oldest) break
+      parkedSessions.delete(oldest)
+    }
+  }
+
+  function takeParked(store: GameSession['store'], caseInstanceId: string, branchId: string): GameSession | null {
+    for (const [runId, parked] of parkedSessions) {
+      if (parked.caseInstanceId !== caseInstanceId || parked.branchId !== branchId) continue
+      parkedSessions.delete(runId)
+      try {
+        const branch = store.getCase(caseInstanceId)?.branches[branchId]
+        if (!branch || branch.runId !== parked.runId) return null
+        // 仓库里比留着的会话还多检查点：被别的会话写过，以仓库为准
+        if (branch.checkpoints.length > parked.checkpoints.length) return null
+        return parked
+      } catch {
+        return null
+      }
+    }
+    return null
+  }
+
+  /** 切到某一局：同一局留着的会话优先（原样接回），否则从仓库重建；顺带恢复「待补写的现场反应」。 */
+  function resumeForView(current: GameSession, caseInstanceId: string, branchId?: string): GameSession {
+    const targetBranchId = branchId || current.store.getCase(caseInstanceId)?.activeBranchId
+    const parked = targetBranchId ? takeParked(current.store, caseInstanceId, targetBranchId) : null
+    const resumed = parked ?? resumeCase(current, caseInstanceId, branchId)
+    restorePendingReboundInto(resumed)
+    return resumed
+  }
+
+  /** 界面上的修复卡跟着当前这一局走。 */
+  function syncPendingRepair(): void {
+    const next = repairsByRun.get(get().session.runId) ?? null
+    if (get().pendingRepair !== next) set({ pendingRepair: next })
+  }
+
+  /** 过程条目去掉「重试」：旧失败条目的闭包记着旧回合的输入和盘面，再点会把旧回合拼到当前盘面上。 */
+  function dropRetry(entry: ProcessEntry): ProcessEntry {
+    if (!entry.retry) return entry
+    const next = { ...entry }
+    delete next.retry
+    return next
+  }
+
+  /** 把「主张已确认、回弹待写」记到本地（没有就清掉）；锚点是当时分支最后一个检查点。 */
+  function rememberPendingRebound(session: GameSession): void {
+    if (!session.caseInstanceId || !session.branchId) return
+    if (!session.pendingRebound) {
+      clearPendingRebound(session.caseInstanceId, session.branchId)
+      return
+    }
+    savePendingRebound(session.caseInstanceId, session.branchId, {
+      pending: session.pendingRebound.pending,
+      anchorTurnId: session.checkpoints[session.checkpoints.length - 1]?.turnId ?? null,
+      savedAt: Date.now(),
+    })
+  }
+
+  /** 读档 / 切回时恢复待写的回弹；分支之后又有了别的步骤（锚点对不上）就作废。 */
+  function restorePendingReboundInto(session: GameSession): void {
+    if (session.pendingRebound || !session.caseInstanceId || !session.branchId) return
+    const stored = loadPendingRebound(session.caseInstanceId, session.branchId)
+    if (!stored) return
+    const anchor = session.checkpoints[session.checkpoints.length - 1]?.turnId ?? null
+    if (stored.anchorTurnId !== anchor || session.state.phase !== 'playing') {
+      clearPendingRebound(session.caseInstanceId, session.branchId)
+      return
+    }
+    session.pendingRebound = { pending: stored.pending }
+  }
+
+  /** 开局草稿对应的案件是否早就建好了（建案用的就是写草稿那次会话的 runId）。 */
+  function draftAlreadyBuilt(store: GameSession['store'], runId: string | undefined): boolean {
+    if (!runId) return false
+    try {
+      return store.listCases().some((item) => {
+        const instance = store.getCase(item.caseInstanceId)
+        return !!instance && Object.values(instance.branches).some((branch) => branch.runId === runId)
+      })
+    } catch {
+      return false
+    }
+  }
 
   /**
    * 某条分支是否已经有任务在跑（同一分支不允许并发两次）。
@@ -274,6 +401,28 @@ export const useGameStore = create<StoreState>((set, get) => {
     }
   }
 
+  /** 案件显示名；没有案件或取不到时返回 null。 */
+  function caseNameOf(session: GameSession): string | null {
+    if (!session.caseInstanceId) return null
+    try {
+      return session.store.getCase(session.caseInstanceId)?.caseName ?? session.blueprint?.caseName ?? null
+    } catch {
+      return session.blueprint?.caseName ?? null
+    }
+  }
+
+  /**
+   * 后台任务结束提示里的「谁」：开局任务说案件（任务开始时还没有分支，以前只能写成「分支「其他分支」」），
+   * 游戏内任务说分支；名字在结束时重新取（建案 / 改名都可能发生在任务中途）。
+   */
+  function taskLabelOf(task: RunningTask): string {
+    if (task.startedInPrep) {
+      const name = caseNameOf(task.session)
+      return name ? '案件《' + name + '》' : '开局准备'
+    }
+    return '分支「' + (branchTitleOf(task.session) ?? task.branchTitle ?? '其他分支') + '」'
+  }
+
   /** 刷新后恢复「已停止/失败」的玩家消息；状态 running 说明页面在生成中被刷新，按已停止处理。 */
   function restorePendingTurn(session: GameSession): PendingAction | null {
     const stored = loadPendingTurn(session.caseInstanceId, session.branchId)
@@ -290,6 +439,12 @@ export const useGameStore = create<StoreState>((set, get) => {
     }
   }
 
+  /** 回合落盘结果交给常驻的存档提示：有没写进仓库的回合就一直显示，直到补写成功。 */
+  function reportStepSave(session: GameSession): void {
+    if (session.persistError) updateSaveStatus({ stepError: session.persistError })
+    else if (get().session.runId === session.runId) updateSaveStatus({ stepError: null })
+  }
+
   /** 统一异步包装：busy/错误/流式状态，失败保留 controller 已回滚的状态。 */
   async function run(
     fn: (session: GameSession, callbacks: GameCallbacks) => Promise<unknown>,
@@ -297,10 +452,22 @@ export const useGameStore = create<StoreState>((set, get) => {
     options?: { pendingTurn?: PendingAction; session?: GameSession },
   ): Promise<void> {
     const target = options?.session ?? get().session
+    // 只读窗口（存档在另一个窗口打开 / 连不上存档服务）：生成的内容存不下来，干脆不发请求
+    if (target.store.readOnlyReason) {
+      // 原因已经常驻在顶部的存档提示里，这里只补一句「为什么按了没反应」
+      set({ notice: '本窗口只读，不能生成新内容（原因见顶部提示）' })
+      return
+    }
     // 同一条分支不允许并发两次；不同分支可以同时跑（各自有独立存档与流式缓冲）。
-    if (branchHasTask(target.branchId)) return
+    if (branchHasTask(target.branchId)) {
+      // 以前这里静默 return：玩家点了没反应，以为按钮坏了
+      set({ notice: target.branchId ? '这条分支还在生成，等它结束后再试' : '开局准备（抽卷宗 / 建案）还在进行，等它结束后再试' })
+      return
+    }
     const startedAt = Date.now()
     const viewing = viewingTask({ runId: target.runId })
+    // 这一局开始了新的操作：它之前的修复卡作废（续跑闭包记着的盘面已经不是现在的盘面）
+    repairsByRun.delete(target.runId)
     set((state) => ({
       ...(viewing ? {
         busy: true,
@@ -316,7 +483,8 @@ export const useGameStore = create<StoreState>((set, get) => {
         toolStream: '',
         streamStage: null,
         stageLabel: '准备中…',
-        process: state.process.map((entry) => entry.status === 'running' ? { ...entry, status: 'failed' as const, endedAt: Date.now() } : entry),
+        // 旧的失败条目一律不再提供「重试」：只有最近这一次失败、且之后没有别的操作时才可以重试
+        process: state.process.map((entry) => dropRetry(entry.status === 'running' ? { ...entry, status: 'failed' as const, endedAt: Date.now() } : entry)),
       } : {}),
       busyBranchIds: target.branchId
         ? [...new Set([...state.busyBranchIds, target.branchId])]
@@ -344,6 +512,8 @@ export const useGameStore = create<StoreState>((set, get) => {
       branchTitle,
       abort,
       startedAt,
+      startedInPrep: session.caseInstanceId === null,
+      ...(operation ? { operation } : {}),
       ...(session.branchId === null ? { stage: operation?.stage } : {}),
     }
     activeTasks.push(task)
@@ -352,8 +522,16 @@ export const useGameStore = create<StoreState>((set, get) => {
     const guardedSet = (partial: StoreState | Partial<StoreState> | ((state: StoreState) => StoreState | Partial<StoreState>)) => {
       if (viewingTask(task)) set(partial as never)
     }
+    // 这次操作开始时拍下模型配置：同一操作里的后续调用（真相 → 审查 → 开场、行动 → 状态补全 → 格式修复）
+    // 和切走后在后台继续跑的这一局都用它；中途在顶部 / API 面板换模型只影响之后新发起的操作
+    const llmSnapshot = captureLlmSnapshot()
+    // 当前正在流式输出的那次调用。State-Sync 补丁和格式修复调用的输出不是正文：
+    // 不写进故事区的 streamText（以前状态补全的 JSON 会拼到正文末尾，修复期间正文会被替换跳变）
+    let liveCall: { stage: string; kind: string } | null = null
+    const auxiliaryCall = (): boolean => !!liveCall && (liveCall.stage === 'state_sync' || liveCall.kind !== 'primary')
     const callbacks: GameCallbacks = {
       signal: abort.signal,
+      llmSnapshot,
       onWarning: (message) => guardedSet({ notice: message }),
       onValidation: (report) => {
         recordJournalEvent(session, 'validation', '程序校验 · ' + report.label, {
@@ -378,12 +556,20 @@ export const useGameStore = create<StoreState>((set, get) => {
           }],
         }))
       },
-      onText: (delta) => guardedSet((state) => ({ streamText: state.streamText + delta })),
+      onText: (delta) => {
+        if (auxiliaryCall()) return
+        guardedSet((state) => ({ streamText: state.streamText + delta }))
+      },
       onReasoning: (delta) => guardedSet((state) => ({ thinkingStream: state.thinkingStream + delta })),
-      onToolText: (delta) => guardedSet((state) => ({ streamText: state.streamText + delta })),
+      onToolText: (delta) => {
+        if (auxiliaryCall()) return
+        guardedSet((state) => ({ streamText: state.streamText + delta }))
+      },
       // onToolText 是增量回调；这里再从累计参数提取一次作为兜底，
       // 避免不同 provider 的 tool_call SSE 分片方式导致正文流不出来。
+      // 补丁 / 修复调用只更新过程面板的工具参数，故事区停在主调用的正文上（最终落盘的也是它）。
       onToolArgs: (argsText) => guardedSet(() => {
+        if (auxiliaryCall()) return { toolStream: argsText }
         const body = extractStringField(argsText, 'body')
         return {
           toolStream: argsText,
@@ -392,7 +578,15 @@ export const useGameStore = create<StoreState>((set, get) => {
       }),
       onStage: (stage) => {
         if (task.session.caseInstanceId === null) set({ lobbyStage: stage })
-    else if (get().lobbyBusy) syncViewBusy() // 建案后立刻撤掉「大厅生成中」标记，别再拦切换案件
+        else {
+          // 建案后第一次看到案件：开局草稿立即作废，不等 finally——写开场时刷新就到不了 finally，
+          // 草稿留着会让下次「新案件」回到这份已经建好的卷宗，再点「进入案件」就重复建案
+          if (task.startedInPrep && !task.caseSeen) {
+            task.caseSeen = true
+            clearPrepDraft()
+          }
+          if (get().lobbyBusy) syncViewBusy() // 建案后立刻撤掉「大厅生成中」标记，别再拦切换案件
+        }
         return guardedSet((state) => {
         // state_sync 是行动后的补丁调用，不应把刚流出来的正文清掉；
         // 其余阶段切换时清空上一阶段的流式文本，避免过程面板把上一阶段的
@@ -433,7 +627,9 @@ export const useGameStore = create<StoreState>((set, get) => {
         return { process: entries }
       }),
       onStateSync: () => guardedSet({}),
-      onCallStart: (call) => guardedSet((state) => {
+      onCallStart: (call) => {
+        liveCall = { stage: call.stage, kind: call.kind ?? 'primary' }
+        guardedSet((state) => {
         const entries = [...state.process]
         let index = -1
         const kind = call.kind ?? 'primary'
@@ -464,7 +660,8 @@ export const useGameStore = create<StoreState>((set, get) => {
           })
         }
         return { process: entries }
-      }),
+        })
+      },
       onCall: (call) => {
         appendJournalCall(session, call)
         guardedSet((state) => {
@@ -498,17 +695,31 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
       },
     }
+    const phaseBefore = session.state.phase
+    const transcriptBefore = session.transcript.length
     try {
-      const phaseBefore = session.state.phase
       await fn(session, callbacks)
+      if (task.discarded) {
+        // 分支 / 案件在生成途中被删掉了：结果不落盘、不写运行记录（否则留下孤儿 journal）
+        set({ notice: taskLabelOf(task) + '已删除，进行中的生成已中断，这次结果不会保存' })
+        return
+      }
       const journalError = persistJournal(session)
-      const storageError = session.store.lastStorageError ?? journalError
+      reportStepSave(session)
+      rememberPendingRebound(session)
+      const storageError = session.persistError ?? session.store.lastStorageError ?? journalError
       clearPendingTurn(session.caseInstanceId, session.branchId)
       if (viewingTask(task)) {
         set({ ...safeSnapshot(session), error: storageError, ...(task.session.caseInstanceId === null ? { prepError: null } : {}), thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' })
       } else {
-        // 别的分支跑完：不抢当前视图，只提示；busy 由 finally 按「当前分支是否还有任务」重算。
-        set({ notice: '分支「' + (branchTitle || '其他分支') + '」已完成，切回该分支即可看到新回合' })
+        // 别的分支跑完：不抢当前视图，只提示；会话原样留着，切回来时接回（理解卡 / 待写回弹都在它身上）。
+        // busy 由 finally 按「当前分支是否还有任务」重算。
+        parkSession(session)
+        set({
+          notice: task.startedInPrep
+            ? (session.caseInstanceId ? taskLabelOf(task) + '已建好，在侧栏点开它即可继续' : '开局准备已完成，点「新案件」回到候选页即可继续')
+            : taskLabelOf(task) + '已完成，切回该分支即可看到新内容',
+        })
       }
       // 一次 AI 操作可能新建分支/案件，通知侧栏重读清单。
       get().bumpCases()
@@ -517,14 +728,25 @@ export const useGameStore = create<StoreState>((set, get) => {
         set({ justEnded: { branchId: session.branchId, at: Date.now() } })
       }
     } catch (error) {
+      if (task.discarded) {
+        clearPendingTurn(session.caseInstanceId, session.branchId)
+        set({ notice: taskLabelOf(task) + '已删除，进行中的生成已中断，这次结果不会保存' })
+        return
+      }
       const journalError = persistJournal(session)
-      const storageError = session.store.lastStorageError ?? journalError
+      reportStepSave(session)
+      rememberPendingRebound(session)
+      const storageError = session.persistError ?? session.store.lastStorageError ?? journalError
       const message = error instanceof Error ? error.message : String(error)
       const canceled = message.includes('已取消本次生成')
       const repair = error instanceof FormatRepairNeededError ? error : null
       const contract = repair ? contractOf(repair.stage) : null
       const regenerateOperation = operation?.regenerate ?? operation?.retry
+      // 这一步其实已经提交了（例如行动打到 social_fail，之后后日谈才失败）：玩家消息已经进了正文，
+      // 不能再挂「生成失败 · 重新生成」气泡——再点就是把同一句行动执行第二遍。
+      const committed = session.transcript.length > transcriptBefore
       const pending: PendingFormatRepair | null = repair ? {
+        runId: task.runId,
         stage: repair.stage,
         label: repair.label,
         issues: repair.issues,
@@ -533,44 +755,49 @@ export const useGameStore = create<StoreState>((set, get) => {
         regenerateLabel: contract?.regenerateLabel ?? '重新生成这一阶段',
         cancelLabel: contract?.cancelLabel ?? '取消 / 返回',
         retry: async () => {
-          if (get().busy) return
+          // 用出错时的那个会话对象续跑：续跑闭包改的就是它，成功后界面也落在它身上。
+          // 以前用 get().session——切走再切回后那是另一个对象，修好的回合看不见、下一回合 turnId 重复。
           await run(async (_session, callbacks) => {
             repair.bindCallbacks?.(callbacks)
             if (!repair.resume) throw new Error('该阶段没有可续跑的修复入口，请选择重新生成这一阶段')
             await repair.resume(callbacks)
-          }, operation)
+          }, operation, { session })
         },
         regenerate: regenerateOperation ? async () => {
+          repairsByRun.delete(task.runId)
           set({ pendingRepair: null })
           await regenerateOperation()
         } : null,
         cancel: () => {
-          const current = get()
-          set({ pendingRepair: null, error: null })
-          // 回弹失败卡取消：不做任何状态变更，只丢掉待生成的回弹，回到主张修改。
+          repairsByRun.delete(task.runId)
+          set((state) => ({ pendingRepair: null, error: null, process: state.process.map(dropRetry) }))
+          // 回弹失败卡：主张已经确认，不丢待写的回弹（那等于零代价撤回），只收起卡片。
           if (repair.stage === 'accusation_rebound') {
-            current.session.pendingRebound = null
-            set({ ...snapshot(current.session), error: null })
+            set({ notice: '现场反应还没写完：输入框上方可以随时「补写现场反应」，补写之前不能继续行动或再次指认' })
             return
           }
           // 后日谈的「取消」语义是接受结局摘要，沿用现有出口，不调用模型。
-          if (repair.stage === 'epilogue' && current.session.state.ending) {
+          if (repair.stage === 'epilogue' && session.state.ending) {
             try {
-              acceptEndingSummaryController(current.session)
-              persistJournal(current.session)
-              set({ ...snapshot(current.session), error: null })
+              acceptEndingSummaryController(session)
+              persistJournal(session)
+              clearPendingTurn(session.caseInstanceId, session.branchId)
+              if (viewingTask(task)) set({ ...snapshot(session), error: null })
             } catch (err) {
               set({ error: err instanceof Error ? err.message : String(err) })
             }
           }
         },
       } : null
+      if (pending) repairsByRun.set(task.runId, pending)
       // pending 必须落在任务所属分支上：切走之后 get().pendingTurn 已经是另一个分支的消息了。
       const storedPending = loadPendingTurn(session.caseInstanceId, session.branchId)
       const taskPendingText = options?.pendingTurn?.text ?? storedPending?.text
       const taskPendingStartedAt = options?.pendingTurn?.startedAt ?? storedPending?.startedAt
       const currentPending = get().pendingTurn
-      if (taskPendingText) {
+      if (committed) {
+        clearPendingTurn(session.caseInstanceId, session.branchId)
+      } else if (taskPendingText) {
         savePendingTurn(session.caseInstanceId, session.branchId, {
           text: taskPendingText,
           startedAt: taskPendingStartedAt ?? Date.now(),
@@ -582,9 +809,20 @@ export const useGameStore = create<StoreState>((set, get) => {
         // 准备期（抽卷宗 / 建案，还没建案）：把原因留在「生成进度」那一屏就地重试
         set({ prepError: canceled ? null : { stage: task.stage ?? '', message } })
       }
+      // 结局已经落地（只是后日谈失败）：照样自动弹一次结局卡，「重新生成后日谈 / 使用结局摘要」都在那里
+      if (phaseBefore !== 'ended' && session.state.phase === 'ended' && session.branchId) {
+        set({ justEnded: { branchId: session.branchId, at: Date.now() } })
+      }
       if (!viewingTask(task)) {
-        // 失败发生在别的分支上：不动当前界面（也不清它的流式状态），只留提示。
-        set({ notice: '分支「' + (branchTitle || '其他分支') + '」' + (canceled ? '已停止' : '生成失败：' + message) + '，切回该分支可重新生成' })
+        // 失败发生在别的分支上：不动当前界面（也不清它的流式状态），只留提示；
+        // 会话和修复卡都按 run 留着，切回去还能接着修 / 重新生成。
+        parkSession(session)
+        const who = taskLabelOf(task)
+        set({
+          notice: repair
+            ? who + '的格式修复没通过，切回去可以在修复卡里继续'
+            : who + (canceled ? '已停止' : '生成失败：' + message) + '，切回去可以重新生成',
+        })
         return
       }
       set((state) => {
@@ -601,7 +839,8 @@ export const useGameStore = create<StoreState>((set, get) => {
             status: canceled ? 'stopped' as const : 'failed' as const,
             endedAt: process[index].endedAt ?? Date.now(),
             error: message,
-            retry: pending?.retry ?? operation?.retry,
+            // 已经提交的那一步不能「重试」（会把同一句行动再执行一遍）
+            retry: committed ? undefined : (pending?.retry ?? operation?.retry),
           }
         }
         return {
@@ -611,8 +850,8 @@ export const useGameStore = create<StoreState>((set, get) => {
           pendingRepair: pending,
           // 所有 AI 生成失败的原因都统一回到顶部居中提示（与游戏内一致）；
           // 横幅里不再放「重试」——重试就在出错的那个阶段旁边点。
-          error: currentPending ? null : (canceled ? null : (storageError ? message + '；' + storageError : message)),
-          pendingTurn: state.pendingTurn
+          error: currentPending && !committed ? null : (canceled ? null : (storageError ? message + '；' + storageError : message)),
+          pendingTurn: !committed && state.pendingTurn
             ? {
                 ...state.pendingTurn,
                 status: canceled ? 'stopped' as const : 'failed' as const,
@@ -632,7 +871,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       if (task.session.caseInstanceId === null) set({ lobbyStage: null })
       syncViewBusy()
       // 准备期的进度（候选 / 难度 / 生成完成）随手存一份草稿
-      savePrepDraft(session)
+      if (!task.discarded) savePrepDraft(session)
     }
   }
 
@@ -693,9 +932,44 @@ export const useGameStore = create<StoreState>((set, get) => {
     }
     try {
       const branched = branchFromCheckpoint(session, before.turnId, '第 ' + round + ' 轮' + input.branchSuffix)
+      parkSession(session)
       persistJournal(branched)
-      set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false, pendingTurn: null })
+      set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false, pendingTurn: null, pendingRepair: null })
       await get().act(nextText, { tag: input.tag, mode: input.mode })
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  /**
+   * 失败卡上的「从上一检查点重跑本回合（新分支）」：这一回合还没提交，
+   * 要从当前最后一个检查点分出新分支、重发的是**这次**的输入。
+   * 以前复用 regenerateLastTurn，重跑的是上一回合，这次的输入就丢了（审查 A3）。
+   */
+  async function rerunFromLatestCheckpoint(text: string, meta?: ProcessTagMeta): Promise<void> {
+    const session = get().session
+    if (branchHasTask(session.branchId)) {
+      set({ notice: '这条分支还在生成，等它结束后再试' })
+      return
+    }
+    if (session.state.ending) {
+      set({ notice: '本局已经结束，不能再重跑这一回合' })
+      return
+    }
+    const last = session.checkpoints[session.checkpoints.length - 1] ?? null
+    if (!last) {
+      set({ error: '这一回合之前没有可用的存档点，无法新建分支重跑；可以直接重新发送这句行动' })
+      return
+    }
+    try {
+      const round = session.state.turnCount + 1
+      const branched = branchFromCheckpoint(session, last.turnId, '第 ' + round + ' 轮正文分支')
+      parkSession(session)
+      // 这句话改到新分支上重发：原分支上那条「生成失败」气泡不用再挂着
+      clearPendingTurn(session.caseInstanceId, session.branchId)
+      persistJournal(branched)
+      set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false, pendingTurn: null, pendingRepair: null })
+      await get().act(text, { tag: meta?.tag ?? TAG_META.regenerate.label, mode: meta?.mode ?? 'regenerate' })
     } catch (error) {
       set({ error: error instanceof Error ? error.message : String(error) })
     }
@@ -737,6 +1011,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     pendingRepair: null,
     pendingTurn: null,
     pendingUnderstanding: null,
+    reboundPending: null,
     truthView: null,
     checkpoints: [],
     journal: journalOf(initialSession),
@@ -752,13 +1027,39 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     resumePrepPage() {
+      const current = get()
+      // 抽卷宗 / 建案还在跑：回到任务自己的会话（同一个 runId），不新建。
+      // 以前这里总是 newGameSession() 拿一个新 runId，而 busy 是按 runId 认任务的——
+      // 进度一下子消失、按钮又能点，再点「进入案件」就重复建案（审查 A4 / E6：经验 #89 的
+      // 「按 activeTasks 重算 busy」被 11-21 的 runId 改动绕过了）。
+      const lobbyTask = activeTasks.find((task) => task.session.caseInstanceId === null) ?? null
+      if (lobbyTask) {
+        if (current.session !== lobbyTask.session) {
+          parkSession(current.session)
+          set({
+            ...snapshot(lobbyTask.session),
+            process: liveProcessByRun.get(lobbyTask.runId) ?? [],
+            lastOperation: lobbyTask.operation ?? null,
+            error: null,
+            notice: null,
+          })
+        }
+        syncViewBusy()
+        syncPendingRepair()
+        return true
+      }
       const draft = loadPrepDraft()
       if (!draft) return false
-      const current = get()
+      // 草稿对应的案件早就建好了（写开场时刷新，没来得及清草稿）：作废，别把同一份卷宗再建一次
+      if (draftAlreadyBuilt(current.session.store, draft.runId)) {
+        clearPrepDraft()
+        return false
+      }
       // 还停在准备期（没有案件）时切走再切回：这是**同一次开局**，
       // 过程记录和「最近一次操作」都要留着，否则「查看过程」只剩一句空话，
       // 失败后切页面回来也没法就地重试。
       const samePrepRun = !current.session.caseInstanceId
+      parkSession(current.session)
       const session = newGameSession()
       applyPrepDraft(session, draft)
       set({
@@ -776,9 +1077,9 @@ export const useGameStore = create<StoreState>((set, get) => {
         busyStartedAt: null,
         pendingTurn: null,
       })
-      // 准备期的任务可能还在跑（换一批 / 建案）：按真实任务重算 busy，
-      // 别把「正在重新抽取」的进度条变成旧的候选列表。
+      // 后台可能还有分支任务：按真实任务重算 busy 与侧栏转圈
       syncViewBusy()
+      syncPendingRepair()
       return true
     },
 
@@ -787,20 +1088,29 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     init() {
+      // 离开的这一局原样留着（理解卡 / 待写回弹 / 后台任务都在它身上），切回来时接回
+      parkSession(get().session)
       const session = newGameSession()
-      set({ ...snapshot(session), process: [], lastOperation: null, pendingRepair: null, busy: false, busyBranchIds: [], error: null, notice: null, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '', busyStartedAt: null })
+      set({ ...snapshot(session), process: [], lastOperation: null, pendingRepair: null, error: null, notice: null, thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '', busyStartedAt: null })
+      // 后台可能还有分支在跑：busy / 侧栏转圈按真实任务重算，不直接清零（以前写死 busyBranchIds: []，转圈会消失）
+      syncViewBusy()
     },
 
     restoreLatest() {
       const current = get().session
       try {
-        const restored = resumeLatestCase(current)
+        // 写开场时刷新：草稿没来得及清，它对应的案件其实已经建好了——作废，免得「新案件」再建一次
+        const draft = loadPrepDraft()
+        if (draft && draftAlreadyBuilt(current.store, draft.runId)) clearPrepDraft()
+        // 优先回到上次在玩的案件（以前总是进入「最新创建」的那个）
+        const restored = resumeLatestCase(current, loadLastPlayedCase())
         if (!restored) {
           // 没有可恢复的案件：如果之前停在场景候选/难度，回到那一屏
           if (get().resumePrepPage()) return true
           return false
         }
-        set({ ...snapshot(restored), process: processForRun(restored), lastOperation: null, busy: false, error: null, notice: null, pendingTurn: restorePendingTurn(restored) })
+        restorePendingReboundInto(restored)
+        set({ ...snapshot(restored), process: processForRun(restored), lastOperation: null, pendingRepair: null, busy: false, error: null, notice: null, pendingTurn: restorePendingTurn(restored) })
         return true
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -818,7 +1128,9 @@ export const useGameStore = create<StoreState>((set, get) => {
       savePrepDraft(current)
       try {
         if (branchId) current.store.switchBranch(caseInstanceId, branchId)
-        const restored = resumeCase(current, caseInstanceId, branchId)
+        parkSession(current)
+        // 同一局切走再切回（或点一下侧栏里的当前分支）：接回原来的会话对象，不从仓库重建
+        const restored = resumeForView(current, caseInstanceId, branchId)
         const enteringTask = branchHasTask(restored.branchId)
         set({
           ...snapshot(restored),
@@ -830,6 +1142,7 @@ export const useGameStore = create<StoreState>((set, get) => {
           ...(enteringTask ? {} : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
         })
         syncViewBusy()
+        syncPendingRepair()
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -856,7 +1169,8 @@ export const useGameStore = create<StoreState>((set, get) => {
     chooseScene(index) {
       const session = get().session
       chooseSceneController(session, index)
-      set({ ...snapshot(session) })
+      // 换了卷宗：上一份的失败卡（以及它记着的旧难度重试）不能跟过来
+      set({ ...snapshot(session), prepError: null })
       savePrepDraft(session)
     },
 
@@ -864,7 +1178,8 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       try {
         backToSceneSelectController(session)
-        set({ ...snapshot(session), error: null })
+        // 难度页的失败卡不带回卷宗页：在卷宗页点它的「重试」只会报「当前阶段不能选择难度」
+        set({ ...snapshot(session), error: null, prepError: null })
         savePrepDraft(session)
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -875,7 +1190,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       // 自定义场景原文留在 session（新案件页会回填输入框），草稿也留着，刷新还能接着改
       session.state = { ...session.state, phase: 'lobby' }
-      set({ ...snapshot(session), error: null })
+      set({ ...snapshot(session), error: null, prepError: null })
       savePrepDraft(session)
     },
 
@@ -892,18 +1207,20 @@ export const useGameStore = create<StoreState>((set, get) => {
     },
 
     async chooseDifficulty(difficulty) {
+      // 真相已锁定、开场失败时（仍停在难度页），重试与重新生成都只重写开场，不重新生成案件。
+      // 以前只有 regenerate 有这个判断：过程面板里的「重试」走 retry，整套真相重跑、再建一个案件（审查 A5）。
+      const retryOrOpening = (): Promise<void> => {
+        const current = get().session
+        if (current.blueprint && current.caseInstanceId && current.transcript.length === 0 && current.state.phase === 'difficulty-select') {
+          return startOpeningRun()
+        }
+        return get().chooseDifficulty(difficulty)
+      }
       await run((session, callbacks) => chooseDifficultyController(session, difficulty as never, callbacks), createAiOperation({
         label: '生成案件真相并开局',
         stage: 'truth_generate',
-        retry: () => get().chooseDifficulty(difficulty),
-        // 真相已锁定、开场失败时，只重写开场，不重新生成案件。
-        regenerate: () => {
-          const current = get().session
-          if (current.blueprint && current.caseInstanceId && current.transcript.length === 0 && current.state.phase === 'difficulty-select') {
-            return startOpeningRun()
-          }
-          return get().chooseDifficulty(difficulty)
-        },
+        retry: retryOrOpening,
+        regenerate: retryOrOpening,
       }))
     },
 
@@ -944,11 +1261,13 @@ export const useGameStore = create<StoreState>((set, get) => {
         const forkCount = branches.filter((item) => item.parentBranchId === session.branchId && !item.forkFromTurnId).length
         const title = '开场分支' + (forkCount > 0 ? ' ' + (forkCount + 1) : '')
         const branched = branchFromOpening(session, title)
+        parkSession(session)
         persistJournal(branched)
         set({
           ...snapshot(branched),
           process: processFromJournal(branched.journal),
           lastOperation: null,
+          pendingRepair: null,
           error: null,
           busy: false,
         })
@@ -974,31 +1293,44 @@ export const useGameStore = create<StoreState>((set, get) => {
         ...(meta?.tag ? { tag: meta.tag } : {}),
         ...(meta?.mode ? { mode: meta.mode } : {}),
         retry: () => get().act(trimmed, meta),
-        regenerate: () => get().regenerateLastTurn(),
+        // 失败卡上的「从上一检查点重跑本回合（新分支）」：重发的是这次的输入，不是上一回合
+        regenerate: () => rerunFromLatestCheckpoint(trimmed, meta),
       }), { pendingTurn: pending })
     },
 
     /**
      * 改案件名：只改案件标题（蓝图里的原名不可变）。
-     * 存档目录名跟着案件名走，所以重命名后会把旧目录删掉，避免留下两个文件夹。
+     * 存档目录名跟着案件名走：先在服务端整目录改名（运行记录跟着走），成功后才改内存；
+     * 失败就保持原名并提示。以前是「先删旧目录、再异步写新目录」，运行记录必丢，写失败整案消失。
      */
     async renameCase(caseInstanceId: string, name: string) {
       const session = get().session
       const before = session.store.getCase(caseInstanceId)
       if (!before) { set({ error: '案件不存在' }); return }
-      const oldFolder = caseFolderOf({ caseName: before.caseName, caseInstanceId })
+      const trimmed = String(name ?? '').trim()
+      if (!trimmed) { set({ error: '案件名不能为空' }); return }
+      if (trimmed === before.caseName) return
+      const previousName = before.caseName
       try {
-        session.store.renameCase(caseInstanceId, name)
+        const result = await renameCaseWithFolder(caseInstanceId, trimmed, () => {
+          session.store.renameCase(caseInstanceId, trimmed)
+        })
+        if (!result.ok) {
+          set({ error: '改名没有成功，案件名仍是「' + previousName + '」：' + (result.error ?? '未知原因') })
+          get().bumpCases()
+          return
+        }
         const next = session.store.getCase(caseInstanceId)
-        const newFolder = next ? caseFolderOf({ caseName: next.caseName, caseInstanceId }) : oldFolder
-        if (session.caseInstanceId === caseInstanceId) {
-          session.selectedCaseName = next?.caseName ?? name
-          set({ ...snapshot(session) })
+        const current = get().session
+        if (current.caseInstanceId === caseInstanceId) {
+          current.selectedCaseName = next?.caseName ?? trimmed
+          // 只刷新视图，不碰乐观回显：生成中改名时，刚发出的那条消息不能消失
+          set({ ...liveSnapshot(current) })
         }
         get().bumpCases()
-        if (oldFolder !== newFolder) void removeCaseFolder(oldFolder)
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
+        get().bumpCases()
       }
     },
 
@@ -1006,16 +1338,51 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       const target = session.store.getCase(caseInstanceId)
       if (!target) { set({ error: '案件不存在' }); return }
-      const folder = caseFolderOf({ caseName: target.caseName, caseInstanceId })
+      const item = { caseName: target.caseName, caseInstanceId }
+      const folder = resolveCaseFolder(item)
       try {
         session.store.deleteCase(caseInstanceId)
-        void removeCaseFolder(folder)
-        void syncCaseDeletionToBrowser(caseInstanceId)
-        get().bumpCases()
-        if (session.caseInstanceId === caseInstanceId) get().init()
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
+        return
       }
+      // 这个案件上还在跑的生成一起中断：否则请求继续跑、继续计费，跑完还提示「切回即可看到」
+      get().abortTasksFor(caseInstanceId)
+      void syncCaseDeletionToBrowser(caseInstanceId)
+      get().bumpCases()
+      if (get().session.caseInstanceId === caseInstanceId) get().init()
+      // 目录删除排在写入队列里：不会被还没写完的快照重新建出来
+      const removed = await removeCaseFiles(item)
+      if (!removed) {
+        set({ notice: '案件已从档案里移除，但存档目录「' + folder + '」没能删掉（可能有文件正被占用），可以稍后到 saves/cases 里手动删除。' })
+      }
+    },
+
+    abortTasksFor(caseInstanceId, branchId) {
+      let count = 0
+      for (const task of activeTasks) {
+        if (task.session.caseInstanceId !== caseInstanceId) continue
+        if (branchId && task.session.branchId !== branchId) continue
+        task.discarded = true
+        if (!task.abort.signal.aborted) task.abort.abort()
+        count++
+      }
+      for (const [runId, parked] of parkedSessions) {
+        if (parked.caseInstanceId !== caseInstanceId) continue
+        if (branchId && parked.branchId !== branchId) continue
+        parkedSessions.delete(runId)
+        repairsByRun.delete(runId)
+      }
+      return count
+    },
+
+    retrySave() {
+      const session = get().session
+      flushUnsavedSteps(session)
+      reportStepSave(session)
+      session.store.retryPersist()
+      const journalError = persistJournal(session)
+      if (journalError) set({ error: journalError })
     },
 
     async regenerateLastTurn() {
@@ -1071,8 +1438,9 @@ export const useGameStore = create<StoreState>((set, get) => {
         const round = branchCheckpoint?.turnNumber ?? Math.max(1, entry.turnSeq - 2)
         const title = '第 ' + round + ' 轮推理分支'
         const branched = branchFromCheckpoint(session, before.turnId, title)
+        parkSession(session)
         persistJournal(branched)
-        set({ ...snapshot(branched), process: processFromJournal(branched.journal), error: null, busy: false })
+        set({ ...snapshot(branched), process: processFromJournal(branched.journal), pendingRepair: null, error: null, busy: false })
         await get().submitHypothesis(entry.playerInput, { tag: TAG_META.regenerate.label, mode: 'regenerate' })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -1123,7 +1491,13 @@ export const useGameStore = create<StoreState>((set, get) => {
         set({ notice: '本局已经结束；后日谈可以在结局卡里重新生成' })
         return
       }
-      await run((session, callbacks) => confirmVerdict(session, callbacks), createAiOperation({
+      await run(async (session, callbacks) => {
+        const running = confirmVerdict(session, callbacks)
+        // 进入回弹时，pendingRebound 在第一次 await 之前就已挂上：立刻记到本地。
+        // 回弹写完之前刷新 / 关窗，读档时也会恢复成「待补写现场反应」，不能零代价撤回这次指认（审查 D2）
+        rememberPendingRebound(session)
+        await running
+      }, createAiOperation({
         // 确认后可能是终局结算，也可能是指认回弹；实际阶段由 callStage 的 onStage 覆盖。
         label: '确认主张 · 结算或现场反应',
         stage: 'epilogue',
@@ -1145,6 +1519,9 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       try {
         acceptEndingSummaryController(session)
+        persistJournal(session)
+        // 打到结局的那一回合早已提交：残留的「生成失败」气泡一起清掉（否则每次打开这条分支都还在）
+        clearPendingTurn(session.caseInstanceId, session.branchId)
         set({ ...snapshot(session), error: null, notice: null, lastOperation: null })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -1154,14 +1531,14 @@ export const useGameStore = create<StoreState>((set, get) => {
     cancelAccusation() {
       const session = get().session
       discardPendingVerdict(session)
-      set({ ...snapshot(session) })
+      set({ ...liveSnapshot(session) })
     },
 
     revealTruth() {
       const session = get().session
       try {
         revealTruthController(session)
-        set({ ...snapshot(session) })
+        set({ ...liveSnapshot(session) })
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -1171,6 +1548,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       const session = get().session
       try {
         const branched = branchFromCheckpoint(session, checkpointId, title)
+        parkSession(session)
         persistJournal(branched)
         const branchTitle = session.caseInstanceId
           ? branched.store.listBranches(session.caseInstanceId).find((item) => item.branchId === branched.branchId)?.title
@@ -1179,9 +1557,13 @@ export const useGameStore = create<StoreState>((set, get) => {
           ...snapshot(branched),
           process: processFromJournal(branched.journal),
           lastOperation: null,
+          pendingRepair: null,
           error: null,
           notice: '已创建分支「' + (branchTitle || title || '新分支') + '」，当前已切换过去；原分支保留。',
         })
+        // 新分支上没有任务：按真实任务重算 busy。以前沿用旧分支的 busy=true，
+        // 趁旧分支生成时在「案件版本」里分出的新分支，输入框和推理 / 指认按钮会一直被锁
+        syncViewBusy()
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error), notice: null })
       }
@@ -1190,7 +1572,11 @@ export const useGameStore = create<StoreState>((set, get) => {
     switchBranch(branchId) {
       const session = get().session
       try {
-        const switched = switchGameBranch(session, branchId)
+        if (!session.caseInstanceId) throw new Error('当前没有案件')
+        session.store.switchBranch(session.caseInstanceId, branchId)
+        parkSession(session)
+        // 同一局切走再切回：接回原来的会话对象（理解卡 / 待写回弹 / 修复续跑都在它身上）
+        const switched = resumeForView(session, session.caseInstanceId, branchId)
         const enteringTask = branchHasTask(switched.branchId)
         set({
           ...snapshot(switched),
@@ -1202,6 +1588,7 @@ export const useGameStore = create<StoreState>((set, get) => {
           ...(enteringTask ? {} : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
         })
         syncViewBusy()
+        syncPendingRepair()
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
       }
@@ -1264,6 +1651,23 @@ useGameStore.subscribe((state, previous) => {
   rememberLiveProcess(state.session.runId, state.process)
 })
 
+/** 记住「上次在玩的案件」：刷新后回到它（restoreLatest 读取）。 */
+let rememberedCaseId: string | null = null
+useGameStore.subscribe((state) => {
+  const caseId = state.session.caseInstanceId
+  if (!caseId || caseId === rememberedCaseId) return
+  rememberedCaseId = caseId
+  rememberLastPlayedCase(caseId)
+})
+
+/**
+ * 有没有任何一局在生成：当前视图、后台分支、开局准备（抽卷宗 / 建案）都算。
+ * 以前关窗保护只看 busy（= 当前视图那一局），切到别的分支后关窗不会有任何确认，后台请求直接被杀。
+ */
+function anyGenerating(state: StoreState): boolean {
+  return state.busy || state.lobbyBusy || state.busyBranchIds.length > 0
+}
+
 /**
  * 桌面客户端：把「是否正在生成」同步给 Electron 主进程，关窗时才好弹
  * 「正在生成，退出会中断本次请求」的确认。浏览器里没有 window.desktop，这段整体跳过。
@@ -1277,8 +1681,22 @@ if (desktopBridge?.setBusy) {
     lastBusy = busy
     setBusy(busy)
   }
-  useGameStore.subscribe((state) => pushBusy(state.busy))
-  pushBusy(useGameStore.getState().busy)
+  useGameStore.subscribe((state) => pushBusy(anyGenerating(state)))
+  pushBusy(anyGenerating(useGameStore.getState()))
+}
+
+/**
+ * 浏览器端：有生成在跑时刷新 / 关标签页先问一句（浏览器自带的确认框）。
+ * 桌面客户端由主进程自己弹确认，这里不再注册——Electron 里 beforeunload 被拦下会静默取消关窗。
+ */
+const browserWindow = (globalThis as { window?: Window }).window
+if (!desktopBridge && browserWindow && typeof browserWindow.addEventListener === 'function') {
+  browserWindow.addEventListener('beforeunload', (event: BeforeUnloadEvent) => {
+    if (!anyGenerating(useGameStore.getState())) return
+    event.preventDefault()
+    // 旧版 Chrome / Edge 还要求设置 returnValue 才会弹确认
+    event.returnValue = true
+  })
 }
 
 /** 便捷选择器：只给 UI 的玩家视图。 */

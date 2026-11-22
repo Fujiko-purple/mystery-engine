@@ -25,14 +25,15 @@ import {
   applyTurnPatch,
   applyVerdict,
   clearTurnFlags,
+  REBOUND_RISK_REASON,
   StateReducerError,
   type TurnPatch,
 } from '../../engine/state-reducer'
 import { planVerdict } from '../../engine/verdict'
 import { callStage } from '../llm-client'
 import { runInTransaction } from '../transaction'
-import { branchStatusOfOutcome, writeEpilogue } from './epilogue'
-import { normalizeNpcDeltas, normalizeSuspicionKey, visibleLinkIdsOf } from './normalize'
+import { branchStatusOfOutcome, markBranchEnded, writeEpilogue } from './epilogue'
+import { assertNoPendingRebound, normalizeNpcDeltas, normalizeSuspicionKey, visibleLinkIdsOf } from './normalize'
 import {
   checkpoint,
   cloneState,
@@ -70,6 +71,8 @@ export async function prepareVerdict(
 ): Promise<PendingVerdict> {
   if (!session.blueprint) throw new Error('尚未生成案件蓝图')
   if (session.state.phase !== 'playing') throw new Error('当前阶段不能发起终局裁决')
+  // 上一次主张已确认、现场反应还没写完：先补写，不能换个说法重新指认（否则等于零代价撤回）
+  assertNoPendingRebound(session)
   const rawText = String(rawClaim ?? '').trim()
   if (!rawText) throw new Error('终局主张不能为空')
   const discovered = Object.keys(session.state.discoveredEvidence)
@@ -170,7 +173,8 @@ function reboundPlayerInput(pending: PendingVerdict): string {
  * 1. applyFailedAccusation 只加失败次数；
  * 2. applyTurnPatch 应用正文 / options / riskDelta，turnCount 只在这里 +1；
  * 3. consequenceType === case_closed 时再落 lose_wrong_target。
- * 模型失败/取消时不做任何状态变更，pendingRebound 保留，玩家可以重试或返回修改主张。
+ * 模型失败/取消时不做任何状态变更，pendingRebound 保留，玩家只能重试 / 重新生成这次回弹；
+ * 回弹写完之前行动、推理与再次指认都会被拒绝（assertNoPendingRebound），不能零代价撤回。
  */
 async function runAccusationRebound(session: GameSession, callbacks: GameCallbacks = {}): Promise<void> {
   if (!session.blueprint) throw new Error('尚未生成案件蓝图')
@@ -213,6 +217,10 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
   }))
 
   const commitRebound = async (value: ReboundValue, active: GameCallbacks): Promise<void> => {
+    // 过期的「再修复一次」：回弹已经由别的入口写完，或者这条分支之后又有了新步骤
+    if (!session.pendingRebound || session.turnSeq !== turnSeq - 1) {
+      throw new Error('这次修复已经过期（现场反应已经写过，或之后又有了新回合）')
+    }
     const body = value.body.trim()
     if (!body) throw new Error('回弹没有正文，无法提交')
     const options = value.options.length > 0 ? value.options : [...REBOUND_FALLBACK_OPTIONS]
@@ -244,7 +252,9 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
       resolvedSuspicions: resolvedSuspicions as unknown as TurnPatch['resolvedSuspicions'],
       links: links as unknown as TurnPatch['links'],
       npcDeltas,
-      riskDelta: { delta: value.riskDelta, reason: value.riskReason },
+      // 后果 AI 的 riskReason 是看着裁决说明写的，可能直接写出「冤枉了无辜的某某」：
+      // 只进 journal（logFlow / 过程面板），状态里只放中性理由（reducer 另有 riskReasonPrivate 兜底）。
+      riskDelta: { delta: value.riskDelta, reason: REBOUND_RISK_REASON },
       sceneImage: value.args.sceneImage ? String(value.args.sceneImage) : undefined,
       // 故意不传 unlockedEvidenceIds / sceneLocationId：回弹阶段没有这两个字段。
     }
@@ -266,6 +276,7 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
           playerAction: playerInput,
           // 回弹是本局唯一允许一次加多点的回合；上限仍是 maxRisk，客户端不写死语义。
           maxRiskDelta: session.state.maxRisk,
+          riskReasonPrivate: true,
         })
         if (value.consequenceType === 'case_closed' && next.phase === 'playing') {
           next = applyAccusationCaseClosed(next, session.blueprint!)
@@ -320,10 +331,9 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
       warnings: value.warnings.length > 0 ? [...value.warnings] : undefined,
     })
     if (session.state.phase === 'ended') {
+      // 结局先落成分支状态，再写后日谈：后日谈失败 / 取消时这一局也不会停在「进行中」
+      markBranchEnded(session)
       await writeEpilogue(session, active, pending)
-      if (session.caseInstanceId && session.branchId && session.state.ending) {
-        session.store.setBranchStatus(session.caseInstanceId, session.branchId, branchStatusOfOutcome(session.state.ending.outcome))
-      }
     }
   }
 
@@ -350,6 +360,24 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
     }
     throw error
   }
+}
+
+/**
+ * 胜利结局摘要：给玩家看的一句人话（档案回顾、后日谈的 endingSummary、「使用结局摘要」都会用它）。
+ * 裁决 reason 满是 verdictSpec / 路径1 / ev-1 等内部术语，只进 journal 与过程面板。
+ * 对象用裁决抽出的玩家指认对象，证据用玩家卡片上的标题，不出现任何 id。
+ */
+export function winEndingSummaryOf(pending: Pick<PendingVerdict, 'targetText' | 'citedEvidenceIds'>, state: GameState): string {
+  const titles = [...new Set(pending.citedEvidenceIds
+    .map((id) => String(state.discoveredEvidence[id]?.title ?? '').trim())
+    .filter(Boolean))]
+  const shown = titles.slice(0, 3)
+  const target = String(pending.targetText ?? '').trim()
+  const head = target ? '你指认了「' + target + '」' : '你给出了成立的结论'
+  if (shown.length === 0) return head + '，以完整的证据链还原了真相。'
+  const list = shown.map((title) => '「' + title + '」').join('、')
+  const more = titles.length > shown.length ? '等 ' + titles.length + ' 件证据' : ''
+  return head + '，凭' + list + more + '还原了真相。'
 }
 
 /**
@@ -434,7 +462,8 @@ export async function confirmVerdict(session: GameSession, callbacks: GameCallba
     const committedVerdict = await runInTransaction(draft, confirmTurnId, () => {
       draft.state = applyVerdict(draft.state, session.blueprint!, {
         outcome,
-        summary: pending.reason,
+        // 只有 win 会用调用方的 summary：给人话，不给裁决 reason（reason 仍记在下方 journal 里）
+        summary: outcome === 'win' ? winEndingSummaryOf(pending, draft.state) : '',
         missingEvidenceIds: pending.missingEvidenceIds,
         citedEvidenceIds: pending.citedEvidenceIds,
       })
@@ -444,12 +473,11 @@ export async function confirmVerdict(session: GameSession, callbacks: GameCallba
     // 先把“裁决已生效”落成检查点：即使后日谈失败/刷新，结局也不会丢。
     if (session.caseInstanceId && session.branchId) {
       const verdictCheckpoint = checkpoint(session, 'accuse', session.state.turnCount, '终局裁决', confirmTurnId)
-      try {
-        session.store.appendCheckpoint(session.caseInstanceId, session.branchId, verdictCheckpoint)
-      } catch (error) {
-        console.warn('[game] 终局检查点写入失败：', error instanceof Error ? error.message : error)
-      }
+      // 走统一的落盘队列：前面有没存上的回合时先补写它们，失败会显示成「未保存」而不是只打日志
+      persistStep(session, undefined, verdictCheckpoint)
     }
+    // 裁决一生效就记分支状态（后日谈另算）：后日谈失败或玩家直接离开，总档案与避重历史也要收录
+    markBranchEnded(session)
     const verdictState = cloneState(session.state)
     recordJournalTurn(session, {
       turnId: confirmTurnId,

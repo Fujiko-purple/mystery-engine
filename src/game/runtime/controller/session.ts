@@ -9,6 +9,7 @@ import type { TurnCheckpoint } from '../../domain/checkpoint'
 import { createInitialGameState, type GameState } from '../../domain/state'
 import type { TranscriptEntry } from '../../domain/transcript'
 import { toPlayerView } from '../../engine/projection'
+import type { PatchAdjustment } from '../../engine/state-reducer'
 import { type GameToolDef, getStageToolDefs } from '../../engine/tool-defs'
 import {
   diffJson,
@@ -20,8 +21,8 @@ import {
   type JournalTurn,
 } from '../../governance/journal'
 import { getPromptText } from '../../prompts/overrides'
-import { getCaseStore } from '../checkpoints'
-import type { GameCallbacks, GameJournal, GameSession, StageResult, ValidationReport } from './types'
+import { getCaseStore, StoreError } from '../checkpoints'
+import type { GameCallbacks, GameJournal, GameSession, StageResult, UnsavedStep, ValidationReport } from './types'
 
 export function reportStage(callbacks: GameCallbacks, stage: string, result: StageResult): void {
   try {
@@ -37,6 +38,27 @@ export function reportValidation(callbacks: GameCallbacks, report: ValidationRep
   } catch (error) {
     console.warn('[game] onValidation 回调失败：', error instanceof Error ? error.message : error)
   }
+}
+
+/**
+ * 结构化字段裁剪的备注：每一处都作为一条程序校验进过程面板；
+ * 涉及世界事实的（例如移动到不直连的地点）再给玩家一句平实的轻提示。
+ */
+export function reportPatchAdjustments(
+  callbacks: GameCallbacks,
+  stage: string,
+  adjustments: readonly PatchAdjustment[],
+): void {
+  if (adjustments.length === 0) return
+  reportValidation(callbacks, {
+    stage,
+    label: '结构化字段边界',
+    ok: true,
+    warnings: adjustments.map((item) => item.message),
+    detail: '已裁剪 ' + adjustments.length + ' 处越界字段，正文照常提交',
+  })
+  const notices = [...new Set(adjustments.map((item) => item.playerNotice ?? '').filter((item) => item.length > 0))]
+  if (notices.length > 0) callbacks.onWarning?.(notices.join(' '))
 }
 
 export function cloneState(state: GameState): GameState {
@@ -162,6 +184,27 @@ export function id(prefix: string): string {
   return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)
 }
 
+/**
+ * 这一局已经用过的最大指认序号（`<runId>:accuse:<N>` 里的 N）；没有就是 0。
+ *
+ * 读档 / 切回分支会重建会话，accusationSeq 如果从 0 开始，下一次指认又是 `accuse:1`，
+ * 运行记录按 turnId 归并时会把上一次指认整条覆盖（经验 #74 的跨刷新回归）。
+ * 所以从已经存下来的运行记录里把序号接上。
+ */
+export function accusationSeqOf(runId: string, journal: GameJournal): number {
+  const prefix = runId + ':accuse:'
+  let max = 0
+  const visit = (turnId: string | undefined): void => {
+    if (!turnId || !turnId.startsWith(prefix)) return
+    const seq = Number(turnId.slice(prefix.length))
+    if (Number.isInteger(seq) && seq > max) max = seq
+  }
+  for (const call of journal.calls) visit(call.turnId)
+  for (const turn of journal.turns) visit(turn.turnId)
+  for (const event of journal.events) visit(event.turnId)
+  return max
+}
+
 export function nowIso(): string {
   return new Date().toISOString()
 }
@@ -258,6 +301,8 @@ export function newGameSession(): GameSession {
     tropeHistory: [],
     historyTopics: '',
     journal: { calls: [], turns: [], events: [] },
+    unsavedSteps: [],
+    persistError: null,
   }
 }
 
@@ -301,12 +346,49 @@ export function checkpoint(session: GameSession, stepType: TurnCheckpoint['stepT
   return created
 }
 
-/** 本地 append 后同步到仓库；仓库失败只记日志，不破坏已提交的运行时状态。 */
-export function persistStep(session: GameSession, entry: TranscriptEntry, cp: TurnCheckpoint): void {
+/**
+ * 本地 append 后同步到仓库。仓库失败不破坏已提交的运行时状态，但**不再静默**：
+ * 失败的步骤排进 session.unsavedSteps，下一次落盘（或玩家点「重试保存」）按顺序先补写，
+ * 原因写进 session.persistError，store 把它显示成常驻的「未保存」提示。
+ */
+export function persistStep(session: GameSession, entry: TranscriptEntry | undefined, cp: TurnCheckpoint): void {
   if (!session.caseInstanceId || !session.branchId) return
-  try {
-    session.store.appendCheckpoint(session.caseInstanceId, session.branchId, cp, entry)
-  } catch (error) {
-    console.warn('[game] checkpoint 持久化失败：', error instanceof Error ? error.message : error)
+  const step: UnsavedStep = entry ? { entry, checkpoint: cp } : { checkpoint: cp }
+  session.unsavedSteps = [...(session.unsavedSteps ?? []), step]
+  flushUnsavedSteps(session)
+}
+
+/**
+ * 按顺序补写还没进仓库的步骤；遇到失败就停（后面的步骤依赖前面的父检查点）。
+ * 返回是否全部写入。已经在仓库里的（duplicate_turn）当作写过。
+ */
+export function flushUnsavedSteps(session: GameSession): boolean {
+  const queue = session.unsavedSteps ?? []
+  if (queue.length === 0) {
+    session.persistError = null
+    return true
   }
+  const caseInstanceId = session.caseInstanceId
+  const branchId = session.branchId
+  if (!caseInstanceId || !branchId) return false
+  const rest = [...queue]
+  while (rest.length > 0) {
+    const step = rest[0]
+    try {
+      session.store.appendCheckpoint(caseInstanceId, branchId, step.checkpoint, step.entry)
+    } catch (error) {
+      const duplicate = error instanceof StoreError && error.code === 'duplicate_turn'
+      if (!duplicate) {
+        const message = error instanceof Error ? error.message : String(error)
+        session.unsavedSteps = rest
+        session.persistError = '有 ' + rest.length + ' 个回合没能写进存档（' + message + '）。刷新前请先点「重试保存」，或导出案件备份。'
+        console.warn('[game] checkpoint 持久化失败：', message)
+        return false
+      }
+    }
+    rest.shift()
+  }
+  session.unsavedSteps = []
+  session.persistError = null
+  return true
 }
