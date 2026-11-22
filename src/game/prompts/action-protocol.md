@@ -17,6 +17,7 @@
 
 ## 2. submit_turn 字段
 
+- 所有会显示给玩家的文本字段（suspicions[].text、links[].note、npcDeltas[].reason、riskDelta.reason、resolvedSuspicions[].resolutionNote、sceneImage）只写玩家此刻能观察到的事实与变化：态度怎么变、看到了什么、气氛如何；不得写作案人、手法、动机、secret 结论、「谁在撒谎」这类判断，也不要点名玩家漏掉的线索——疑点与「上次警戒」面板对玩家可见，结论只能由玩家自己在指认里给出。
 - body：完整叙事正文，Schema 首位；先写完整正文，再填结构化字段。
 - options：1-4 条纯文本行动建议，不带代价字段；不得写进 body。按 GM 核心法则「选项纪律」：每条都要有正文锚点，不得指向未发现的证据、未出场的人物或真相；本回合正文没提到的方向不要写。
 - unlockedEvidenceIds：只有玩家本回合行动真实触发某条 keyEvidence 的 accessPaths.conditionText 时才填；填蓝图中的原始 ID。正文写了核心证据却漏填 ID，视为严重错误。没有触发就留空。

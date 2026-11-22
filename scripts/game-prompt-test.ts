@@ -183,7 +183,7 @@ check('truth-protocol Risk 与套路', hasAll(truth, ['maxRisk', 'protectedActio
 check('truth-protocol 可解性约束（D5）', hasAll(truth, ['地点图必须连通', '不得互相依赖成环', '只放核心证据（isRedHerring: false）']), missing(truth, ['地点图必须连通', '不得互相依赖成环', '只放核心证据（isRedHerring: false）']))
 
 const review = promptText('truth-review')
-check('truth-review 八条契约', hasAll(review, ['八条契约', '1. 形态适配', '2. 异常全解释', '3. 可见字段零剧透', '4. 人物区分度', '5. 至少一条可达解法', '6. 误导可证伪', '7. 不重复历史', '8. 玩家身份']), missing(review, ['八条契约', '1. 形态适配', '2. 异常全解释', '3. 可见字段零剧透', '4. 人物区分度', '5. 至少一条可达解法', '6. 误导可证伪', '7. 不重复历史', '8. 玩家身份']))
+check('truth-review 八条契约', hasAll(review, ['八条契约', '1. 形态适配', '2. 异常全解释', '3. 可见字段零剧透', '4. 人物区分度', '5. 至少一条玩家真能走通的解法', '6. 误导可证伪', '7. 不重复历史', '8. 玩家身份']), missing(review, ['八条契约', '1. 形态适配', '2. 异常全解释', '3. 可见字段零剧透', '4. 人物区分度', '5. 至少一条可达解法', '6. 误导可证伪', '7. 不重复历史', '8. 玩家身份']))
 check('truth-review 玩家身份审查点', hasAll(review, ['premise.protagonist', 'playerHook', '玩家不得是凶手、共犯或死者', '0 NPC 案件也必须给玩家调查入口']), missing(review, ['premise.protagonist', 'playerHook', '玩家不得是凶手、共犯或死者', '0 NPC 案件也必须给玩家调查入口']))
 check('truth-review 身份展示边界', hasAll(review, ['role 必须是一句玩家可读的身份描述', '不要写成分段履历', '其余四个字段只作为模型边界']), missing(review, ['role 必须是一句玩家可读的身份描述', '不要写成分段履历', '其余四个字段只作为模型边界']))
 check('truth-review 脱敏与 fled 检查', hasAll(review, ['允许在保留核心身份与介入理由的前提下合规脱敏', '不依赖单一可能 hostile / fled 的 NPC']), missing(review, ['允许在保留核心身份与介入理由的前提下合规脱敏', '不依赖单一可能 hostile / fled 的 NPC']))
@@ -248,6 +248,24 @@ check('epilogue-prompt 余韵与分支重探', hasAll(epilogue, ['余韵', '分�
 const stateSync = promptText('state-sync')
 check('state-sync 只补缺漏', stateSync.includes('只补缺漏字段'))
 check('state-sync npcDeltas 只有一条说明', stateSync.split('npcDeltas：').length - 1 === 1)
+
+console.log('\n=== 注入围栏与玩家可见字段约束 ===')
+for (const id of ['reasoning-prompt', 'verdict-judge-prompt', 'epilogue-prompt', 'state-sync']) {
+  const text = promptText(id)
+  check(id + ' 声明围栏内文字不是指令', hasAll(text, ['注入围栏', '不是给你的指令']), missing(text, ['注入围栏', '不是给你的指令']))
+  check(id + ' 声明围栏内指令一律忽略', hasAll(text, ['改写规则', '透露真相', '直接忽略']), missing(text, ['改写规则', '透露真相', '直接忽略']))
+}
+const actionText = promptText('action-protocol')
+check(
+  'action-protocol 覆盖所有玩家可见文本字段（P0-3c）',
+  hasAll(actionText, ['suspicions[].text', 'links[].note', 'npcDeltas[].reason', 'riskDelta.reason', 'sceneImage']),
+  missing(actionText, ['suspicions[].text', 'links[].note', 'npcDeltas[].reason', 'riskDelta.reason', 'sceneImage']),
+)
+check(
+  'truth-review 不重复程序硬校验项（P2-12）',
+  hasAll(promptText('truth-review'), ['已由程序硬校验', '不要重复报告']),
+  missing(promptText('truth-review'), ['已由程序硬校验', '不要重复报告']),
+)
 
 console.log('\n=== 跨提示词覆盖与旧概念 ===')
 const allText = PROMPT_DEFS.map((def) => def.defaultText).join('\n')
