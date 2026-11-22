@@ -145,49 +145,53 @@ LLM / 内容文件 / 本地存储
 
 ~~~text
 src/game/
-  domain/
-    blueprint.ts        CaseBlueprint / CharacterKernel / AccessPath / RiskRules / VerdictSpec
-    state.ts            GameState / NPC 四态 / 证据 / 笔记 / 疑点 / links / ending
-    views.ts            PlayerView / NarratorStaticView / NarratorTurnView / JudgeView（L2 由 truth-review 文件承担）
-    transcript.ts       玩家原文 + AI 正文的纯净流水
-    checkpoint.ts       CaseInstance / Branch / TurnCheckpoint / RunManifest
-    constraint-pack.ts  约束包类型、归一化、采样、渲染
-    risk.ts             Risk 夹取
-    migrate.ts          旧档迁移工具（当前不是产品主路径）
-  engine/
-    projection.ts       L0/L1/L3 白名单投影（L2 用原始蓝图 JSON + playerHook）
-    state-reducer.ts    applyStartGame / applyTurnPatch / applyMindPalace / applyVerdict
-    tool-defs.ts        6 工具 JSON Schema + 阶段白名单
-    blueprint-validation.ts 结构、引用、可达性、零剧透校验
-    prompt-builder.ts   稳定 system + 干净历史 + 当前盘面 + 围栏 + 自审
-    state-sync.ts       漏调/漏填审计、补丁请求、补丁解析
-    format-contracts.ts 11 个阶段的格式契约、校验器、失败选项
-    format-repair.ts    主调用 -> 校验 -> 自动修复 -> 再校验的通用执行器
-    truth-reveal.ts     失败后主动授权才可看的完整真相
+  domain/                 纯类型与纯函数
+    blueprint state views transcript checkpoint constraint-pack risk stage-meta outcome-meta migrate
+  engine/                 投影 / 归约 / 工具 Schema / 提示词组装 / 校验
+    projection          L0/L1/L3 白名单投影
+    state-reducer       applyStartGame / applyTurnPatch / applyMindPalace / applyVerdict
+                        + turnGateState / sanitizeTurnPatch / sanitizeStartGameInput（reducer 前的边界裁剪）
+    tool-defs           6 工具 JSON Schema + 阶段白名单
+    blueprint-validation  结构 / 引用 / 可达性 / 零剧透 + checkSolvability（连通性、前置成环、误导证据）
+    prompt-builder      稳定 system + 干净历史 + 当前盘面 + 围栏（player_action / player_claim / player_hypothesis）
+    state-sync          漏调/漏填审计、补丁请求、补丁解析
+    format-contracts    11 个阶段的格式契约与校验器（先剥 inline 思考段）
+    format-repair       主调用 -> 校验 -> 自动修复 -> 再校验
+    inline-thinking.ts  (新) 流式 think 标签分流状态机
+    truth-reveal / verdict
   runtime/
-    game-controller.ts  全链路编排
-    llm-http.ts         OpenAI/Anthropic 兼容 HTTP、流式、错误分类
-    llm-client.ts       stage 调用、工具调用提取
-    checkpoints.ts      案件 / 分支 / checkpoint 仓库（内存模型）
-    case-store-idb.ts   IndexedDB 持久化 + localStorage 旧库迁移/回退
-    transaction.ts      回合事务快照 / 回滚
-    journal-store.ts    IndexedDB Journal + localStorage 回退
-    content-client.ts   /api/content 客户端
-    prompt-content.ts   启动时加载 active.txt 指向的提示词
-    constraint-pack-store.ts 约束包文件读写
-    history.ts          档案历史 / 套路摘要
-    ai-operation.ts     统一重试 / 重新生成元数据
-    stream-extract.ts   流式正文抽取
-  governance/
-    journal.ts          人话 RunJournal / stateDiff / 时间线
-  prompts/
-    14 份默认 Markdown + prompts.generated.ts 镜像 + ids/overrides
+    game-controller.ts  对外入口（只做再导出；实现见 controller/）
+    controller/         阶段实现：types session stage-validation prep opening turn normalize verdict epilogue branches
+    checkpoints.ts      CaseStore（案件 / 分支 / checkpoint 仓库）
+    case-store/         记录形状 types / 校验 validate / 序列化 serialize
+    case-store-file.ts  文件后端（/api/saves）：写入队列、目录钉住、case.json 修订号、改名
+    case-store-idb.ts   IndexedDB 后端 + 旧库迁移 + 只读回退
+    save-status.ts      (新) 存档写入状态与订阅（顶部横幅 / 重试保存）
+    last-played.ts      (新) 上次在玩的案件
+    pending-rebound-store.ts (新) 待写回弹的本地记录（锚点 = 最后一个检查点）
+    journal-store.ts    Journal 读写（文件优先，不淘汰正在保存的 run）
+    llm-http.ts         HTTP/SSE/流式/空闲与总超时/错误分类/思考分流/Anthropic 流式
+    llm-client.ts       stage 调用、工具提取、截断与部分输出
+    ai-operation / transaction / prep-draft / pending-turn-store / pending-state
+    content-client / prompt-content / constraint-pack-store / constraint-pack-settings
+    history / history-settings / stream-extract / browser-storage
   store.ts              Zustand 唯一桥
+  store-process.ts      (新) 过程条目类型与工具（标签/排序/记录）
+  store-snapshot.ts     (新) 会话快照投影（snapshot / safeSnapshot / liveSnapshot）
   ui/
-    App.tsx / Hud.tsx / Game.tsx / Screens.tsx / Modals.tsx / RepairFailureDialog.tsx
-    TimelineParts.tsx（案件栏/分支树/快照轴） / StoryReviewModal.tsx（案件回顾） / CaseSummary.tsx / branch-display.ts / step-display.ts
-    ProcessPanel.tsx / SettingsModal.tsx / SettingsPanels.tsx
-    ConstraintPackPanel.tsx / ConfirmDialog.tsx / shell-store.ts
+    App / Game / Screens / Modals / ProcessPanel / StoryReviewModal / TimelineParts …
+    settings/           (新) 设置面板拆分：Overview/Appearance/Prompts/Versions/Routing/Flow/Schema/FinishedArchive + shared
+    lazy-ui.ts / lazy-boundary.tsx  (新) 分包懒加载与失败兜底（重试/刷新页面）
+    interaction.ts / spoiler-stages.ts / story-helpers.ts / content-id.ts / import-case.ts / unsaved-changes.ts  (新)
+  prompts/              14 份默认 md + prompts.generated.ts 镜像
+server/
+  api.mjs               /api 实现：health / log / wallpapers / content / saves / 模型代理；目录由调用方注入（dev 与客户端共用）
+  api.d.mts             上面的类型声明（改导出签名必须同步）
+electron/               桌面客户端
+  main.cjs              主进程：本地服务（固定 5173，被占用时询问）+ 窗口 + 单实例 + 关窗确认
+  preload.cjs           只暴露 window.desktop.setBusy
+  data-dir.mjs          运行形态（dev/安装/portable）、数据目录、首次铺内容、导入旧数据
+scripts/                game-*-test.ts（31 个，含 game-live-* 系列）
 ~~~
 
 ### 3.4 当前阶段
@@ -204,6 +208,13 @@ src/game/
 - 当前重点不是继续加机制，而是验收、提示词质量、失败恢复和文档对齐。
 
 ---
+
+- 2026-11-22 批量修复（89 项，六大块）：存档写入链（修订号冲突 / 整目录改名 / 原子写 / 未落盘回合队列 / 双开只读）、
+  会话身份与任务调度（按 runId 停放会话、待写回弹、修复卡归属、删除生成中任务先中断）、
+  剧透出口与注入围栏（thinking 分流、resolutionNote、proof 路径围栏、总档案二次确认）、
+  规则健壮性（越界字段裁剪而不是整回合作废、蓝图可解性校验）、
+  模型调用层（SSE 解析、中途断开不再当成功、参数化 temperature/maxTokens/协议、Anthropic 流式、空闲超时）、
+  界面交互（输入法与遮罩统一规则、草稿追加、剧透折叠、未保存确认、分包失败兜底）。详见 §16。
 
 ## 4. 领域模型与事实主权
 
@@ -415,6 +426,10 @@ lobby
 ## 7. 提示词与上下文
 
 ### 7.1 14 份静态提示词
+
+> 2026-11-22 变动：action-protocol（resolutionNote 只写亲眼所见、一回合最多解 2 条）、accusation-rebound-prompt（reason 只写现场严重度；输入围栏声明）、truth-protocol（地点图必须连通、不得前置成环、只放核心证据）。
+> 运行时来源仍是 content/prompts/<id>/active.txt 指向的版本；本机当前有 3 份指向自定义版本（engine-skeleton / gm-rules / scene-protocol），逐份正文见 docs/提示词全集-当前运行版.md。
+
 
 当前有 14 份提示词，每份是一个阶段文件夹：
 
@@ -644,10 +659,11 @@ content/constraint-packs/
 
 ### 11.1 自动化
 
-- npm run typecheck:all：通过。
-- npm test：22 个测试脚本全部通过 / 0 失败（domain、分支树、reducer、Prompt、流式、Journal、checkpoint、controller、格式修复、集成、约束包等）。
-- 2026-11-20 本轮重构后：typecheck:all / npm test（22 脚本）/ build 通过；浏览器 live 与真实模型 E2E 本轮未复跑。
-- npm run build：通过（2026-11-21 实测）。首屏是两块压缩前 271.5 KB + 308.1 KB 的 chunk（gzip 81.8 KB + 100.3 KB）：后者文件名来自共享入口 `branch-display`，实际装的是 React 运行时，不是页面代码；其余懒加载 chunk 均在 100 KB 以下。文件名会随构建变化，判断体积看这两块即可。
+- npm run typecheck:all：通过（0 error）。
+- npm test：31 个脚本、1827 条断言、0 失败（2026-11-22 实测）。新增两个脚本：game-session-identity-test.ts（会话身份/任务调度，78 条）、game-ui-interaction-test.ts（界面交互纯规则，63 条）。
+- npm run build：通过；首屏仍是两块共享入口 chunk（体积随构建变化，判断标准是主包 < 500 KB）。
+- npx tsx scripts/game-prompts-sync.ts --check：14 份提示词与 prompts.generated.ts 同源。
+- 说明：2026-11-21 记的 22 脚本 / 1181~1388 断言已被本轮覆盖；浏览器 live 脚本与真实模型 E2E 本轮未复跑。
 
 ### 11.2 真实模型 E2E
 
@@ -821,3 +837,35 @@ npx tsx scripts/game-live-full-e2e.ts
 | Constraint Pack | 场景创作边界包，独立词条桶 + 排除项 |
 | TropeFingerprint | 跨局套路指纹：设定/机制/反转 |
 | Journal | 人话运行记录：调用、回合、事件 |
+
+---
+
+## 16. 2026-11-22 批量修复摘要（89 项）
+
+这一轮是对着「玩家可见的坑」做的六批修复，全部有测试覆盖（1827 条断言）。给审查 AI 的用途：判断这些取舍是否合理，以及有没有引入新的不一致。
+
+### 16.1 六批主题与代表改动
+
+| 批次 | 主题 | 代表改动 |
+|---|---|---|
+| 1 | 存档写入链（丢档） | 多标签页用 Web Locks 只允许一个窗口写、其余只读并常驻提示；case.json 带 revision，跨 origin（dev + 客户端）写入冲突时不覆盖；改名改成服务端整目录 rename（journals 跟着走，只改大小写先改临时名）；写盘失败不再静默（SaveWriteError + 顶部「存档未写入磁盘·重试保存」）；落盘失败的回合进 unsavedSteps 队列，下次落盘或点重试按顺序补写；坏分支只隔离这一条；journal 不再按条数淘汰正在保存的 run；记住「上次在玩的案件」；导入旧数据以案件目录为单位跳过 |
+| 2 | 会话身份与任务调度 | 离开某一局时把会话对象按 runId 停放在内存（LRU 24），切回同一局接回同一个对象；修复卡/理解卡/待写回弹都按 runId 归属；删除生成中的分支/案件先中断并丢弃结果；后日谈失败即记分支已结束；回弹期间控制器层拒绝行动/推理/再指认 |
+| 3 | 剧透出口与提示注入 | 流式思考标签分流器（思考不进正文/存档；只有闭标签的形态实时流可能短暂可见）；历史回合玩家原文包 player_action、回弹与后日谈主张包 player_claim；回弹 riskReason 改中性文案；疑点备注结局前折叠；含真相的阶段展开前先给剧透提示；总档案必须选案件才能看预生成真相 |
+| 4 | 规则健壮性与公平性 | reducer 前加确定性裁剪层（sanitizeTurnPatch）：选项超 4 条、越界 riskDelta、非法关系/态度/NPC、不直连的移动都不再整回合作废，正文照常落地并轻提示；证据预过滤用「回合结束时的位置」；蓝图校验新增可解性检查（走不到的地点、前置成环、证明路径含误导证据）；模型把工具 JSON 写进正文时按工具参数解析 |
+| 5 | 模型调用层 | SSE 按空行切事件、最后一段不丢；「既没有 [DONE] 也没有 finish_reason」判为中途断开（不再把半截当成功落盘）；HTTP 200 的 JSON 错误体、内容审核、余额不足都给人话；temperature/maxTokens/协议可按模型配置（o/gpt-5 不再 400）；Anthropic 改流式；空闲 15 分钟（有过数据就续期）+ 总 60 分钟；一次操作开始时拍模型配置快照 |
+| 6 | 界面交互 | 输入法组字时 Enter/数字键不提交；遮罩按下与松开都在遮罩才关窗；草稿「手写过就追加」；修复卡改 body 级模态；结局后时间线/故事流可「从这里分支」；窄窗侧栏收起；字号走 --font-scale；分包失败右下角「重试 / 刷新页面」；总档案面板高度跟随窗口、案件回顾目录改为吸顶横向锚点条 |
+
+### 16.2 明确没做的（残余风险）
+
+- 导出单分支仍带整个案件的正文与运行记录（裁剪要重编号所有 checkpoint 指针，风险大）。
+- 分叉仍整份复制父分支 journal（改「引用父 run + 截止」要动三处读取）。
+- 待写回弹只记浏览器本地：清掉本地存储或换 origin 打开同一存档，仍能回到指认前。
+- 只有闭标签的思考形态在实时流里可能短暂可见（落盘内容已干净）。
+- 已存档的胜利结局摘要不回写（只修新结局）。
+- 「揭晓完整真相」没有持久化，刷新后总档案仍要二次确认。
+- 界面层 40+ 文件的改动只有纯函数级单测，没有浏览器自动化；输入法组字、日间主题原生控件需要实机确认。
+
+### 16.3 交付物与运行
+
+- 桌面客户端：server/api.mjs 抽成共用实现 + electron/ 主进程；安装包与 portable 在 release/；数据在 %APPDATA%\mystery-engine，卸载不删。
+- 打包要点：安装目录别放在带沙箱 ACL 的目录里（否则 Electron 静默退出）；构建时 TEMP/TMP 要指向可写的 ASCII 目录，否则 NSIS 生成 uninstaller 会卡住。
