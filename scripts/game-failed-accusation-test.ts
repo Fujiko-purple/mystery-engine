@@ -89,6 +89,16 @@ function blueprintWith(maxRisk = 3): CaseBlueprint {
         isRedHerring: false,
         accessPaths: [{ id: 'ap-2', sourceType: 'npc', sourceId: 'npc-1', conditionText: '向老周出示借书登记并追问', requiredNpcId: 'npc-1' }],
       },
+      {
+        // 误导证据：故意放在后巷，用来验证「只勾了误导证据」不该直接判死。
+        id: 'ev-3',
+        title: '后巷垃圾桶里的碎收据',
+        category: '物证',
+        evidence: '收据被撕成两半，金额与借书无关。',
+        pointsTo: '看上去像有人想掩盖借书时间（其实是别人扔的废纸）。',
+        isRedHerring: true,
+        accessPaths: [{ id: 'ap-3', sourceType: 'location', sourceId: 'loc-2', conditionText: '翻后巷的垃圾桶', requiredLocationId: 'loc-2' }],
+      },
     ],
     riskRules: { maxRisk, protectedActions: ['常规探索'], triggers: ['无据污蔑', '暴力威胁'] },
     verdictSpec: {
@@ -114,6 +124,27 @@ function playingState(blueprint: CaseBlueprint) {
     options: ['把登记推到老周面前'],
     unlockedEvidenceIds: ['ev-1'],
   }, { turnId: 'turn-1', turnNumber: 1, playerAction: '检查借书登记' })
+}
+
+/** 按顺序走到指定地点并解锁指定证据（每一步都走一次真实 applyTurnPatch）。 */
+function stateDiscovering(
+  blueprint: CaseBlueprint,
+  steps: Array<{ evidenceIds: string[]; locationId: string }>,
+) {
+  let next = applyStartGame(createInitialGameState(blueprint, '标准'), blueprint, {
+    body: '你推开门，雨水味和旧纸味一起涌上来。',
+    options: ['看看四周'],
+    sceneLocationId: 'loc-1',
+  })
+  steps.forEach((step, index) => {
+    next = applyTurnPatch(next, blueprint, {
+      body: '你把这一处翻了一遍。',
+      options: ['继续'],
+      unlockedEvidenceIds: step.evidenceIds,
+      sceneLocationId: step.locationId,
+    }, { turnId: 'turn-' + (index + 1), turnNumber: index + 1, playerAction: '翻查' })
+  })
+  return next
 }
 
 function reboundOutput(args: Record<string, unknown>): StageOutput {
@@ -151,6 +182,8 @@ const gateUnknown = evaluateEvidenceGate({ state, blueprint, citedEvidenceIds: [
 check('引用未发现证据直接不成立', !gateUnknown.evidenceOk && gateUnknown.invalidCited)
 const gateCoreOnly = evaluateEvidenceGate({ state, blueprint, citedEvidenceIds: ['ev-1'], requiresProof: false })
 check('lose 不要求证明路径', gateCoreOnly.evidenceOk)
+check('门控暴露三个分判定（查得够 / 勾得够 / 有引用）', gateWin.discoveredOk && gateWin.citedOk && gateWin.hasAnyCitation)
+check('空引用：hasAnyCitation=false', !gateNone.hasAnyCitation && !gateNone.citedOk)
 
 console.log('\n── 2. planVerdict 三选一 ──')
 check(
@@ -179,15 +212,74 @@ check(
   planVerdict({ state, blueprint, verdict: 'lose', loseReasonType: 'wrong_target', citedEvidenceIds: [] }).kind ===
     'lose_insufficient',
 )
+// 裁决的 insufficient_evidence 标签不再单独决定生死：查够且援引过 → 回弹；空手才判死。
 check(
-  '裁决自判证据不足 → lose_insufficient',
+  '裁决自判证据不足 + 查够且援引过 → rebound',
   planVerdict({
     state,
     blueprint,
     verdict: 'lose',
     loseReasonType: 'insufficient_evidence',
     citedEvidenceIds: ['ev-1'],
+  }).kind === 'rebound',
+)
+check(
+  '裁决自判证据不足 + 空手 → lose_insufficient',
+  planVerdict({
+    state,
+    blueprint,
+    verdict: 'lose',
+    loseReasonType: 'insufficient_evidence',
+    citedEvidenceIds: [],
   }).kind === 'lose_insufficient',
+)
+
+console.log('\n── 2b. 证据门分叉：引用不足只降级、不判死（P0-2） ──')
+// 核心证据 ev-1 与误导证据 ev-3 都入手：查得够（discoveredCore=1 ≥ floor=1），但引用的只有误导证据。
+const redHerringState = stateDiscovering(blueprint, [
+  { evidenceIds: ['ev-1'], locationId: 'loc-1' },
+  { evidenceIds: ['ev-3'], locationId: 'loc-2' },
+])
+const redHerringGate = evaluateEvidenceGate({ state: redHerringState, blueprint, citedEvidenceIds: ['ev-3'] })
+check('只引误导证据：算「有引用」，但不算「勾得够」', redHerringGate.hasAnyCitation && !redHerringGate.citedOk)
+check('只引误导证据：查得够、但不到 win 门槛', redHerringGate.discoveredOk && !redHerringGate.evidenceOk)
+check(
+  '① 只引误导证据 → rebound（不再直接判死）',
+  planVerdict({ state: redHerringState, blueprint, verdict: 'lose', loseReasonType: 'wrong_target', citedEvidenceIds: ['ev-3'] }).kind === 'rebound',
+)
+const emptyGate = evaluateEvidenceGate({ state: redHerringState, blueprint, citedEvidenceIds: [] })
+check('空手：一条已入卷证据都没援引', !emptyGate.hasAnyCitation)
+check(
+  '空手 → lose_insufficient',
+  planVerdict({ state: redHerringState, blueprint, verdict: 'lose', loseReasonType: 'wrong_target', citedEvidenceIds: [] }).kind ===
+    'lose_insufficient',
+)
+check(
+  '③ 引用未发现证据 → lose_insufficient',
+  planVerdict({ state: redHerringState, blueprint, verdict: 'lose', loseReasonType: 'wrong_target', citedEvidenceIds: ['ev-1', 'ev-404'] }).kind ===
+    'lose_insufficient',
+)
+// 下限抬到 2：用来区分「没查够」和「查够但没勾够」。
+const floor2 = { ...blueprintWith(3), verdictSpec: { ...blueprintWith(3).verdictSpec, minEvidenceFloor: 2 } }
+const onlyOneCore = stateDiscovering(floor2, [
+  { evidenceIds: ['ev-1'], locationId: 'loc-1' },
+  { evidenceIds: ['ev-3'], locationId: 'loc-2' },
+])
+check(
+  '② 没查够（discoveredCore < floor）→ lose_insufficient',
+  planVerdict({ state: onlyOneCore, blueprint: floor2, verdict: 'lose', loseReasonType: 'wrong_target', citedEvidenceIds: ['ev-1'] }).kind ===
+    'lose_insufficient',
+)
+const twoCoreState = stateDiscovering(floor2, [
+  { evidenceIds: ['ev-1'], locationId: 'loc-1' },
+  { evidenceIds: ['ev-2'], locationId: 'loc-1' },
+])
+const oneCited = planVerdict({ state: twoCoreState, blueprint: floor2, verdict: 'lose', loseReasonType: 'wrong_target', citedEvidenceIds: ['ev-1'] })
+check('查得够但只援引 1 条（floor=2）→ rebound', oneCited.kind === 'rebound')
+check('该分叉的理由点明「援引不足」', oneCited.reason.includes('援引'))
+check(
+  'win 门槛没有放宽：floor=2 只援引 1 条 → lose_insufficient',
+  planVerdict({ state: twoCoreState, blueprint: floor2, verdict: 'win', citedEvidenceIds: ['ev-1'] }).kind === 'lose_insufficient',
 )
 
 console.log('\n── 3. validateReboundOutput：合法输出 ──')

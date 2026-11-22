@@ -90,6 +90,10 @@ const scenes = [
 ]
 let truthUserMessage = ''
 let reviewSystem = ''
+// P1-4：抓三处 system，验证 opening / turn / epilogue 共用同一个骨架前缀。
+let openingSystem = ''
+let turnSystem = ''
+let epilogueSystem = ''
 
 __setChatTransportForTest(async (messages, _tools, opts) => {
   const raw = (name: string, args: Record<string, unknown>) => ({
@@ -106,6 +110,7 @@ __setChatTransportForTest(async (messages, _tools, opts) => {
       reviewSystem = String(messages.find((item) => item.role === 'system')?.content ?? '')
       return { content: '**审查结论**：PASS\n**修改意见**：', reasoning: null, toolCalls: [] }
     case 'opening':
+      openingSystem = String(messages.find((item) => item.role === 'system')?.content ?? '')
       return raw('start_game', {
         body: '你推开门,雨水味和旧纸味一起涌上来。老周站在柜台后,手指压着一张借书登记。',
         options: ['检查柜台下的借书登记', '问老周车票的事', '去后巷看看'],
@@ -113,6 +118,7 @@ __setChatTransportForTest(async (messages, _tools, opts) => {
         suspicions: ['登记上为什么有涂改痕迹?'], sceneLocationId: 'loc-1',
       })
     case 'turn':
+      turnSystem = String(messages.find((item) => item.role === 'system')?.content ?? '')
       return raw('submit_turn', {
         body: '你俯身检查柜台下的借书登记。第七行与第八行明显写反了,墨迹还新。老周的手停在半空,慢慢收了回去。',
         options: ['把登记推到老周面前', '继续翻找车票', '去后巷看看'],
@@ -127,6 +133,7 @@ __setChatTransportForTest(async (messages, _tools, opts) => {
         verdict: 'win', reason: '登记错行与车票日期相互印证。', missingEvidenceIds: [],
       })
     case 'epilogue':
+      epilogueSystem = String(messages.find((item) => item.role === 'system')?.content ?? '')
       return { content: '雨停时,老周把登记本合上,低声说了一句「是我写错了」。你把车票放回书页,门外的水洼映着天光。', reasoning: null, toolCalls: [] }
     default:
       return { content: 'ok', reasoning: null, toolCalls: [] }
@@ -188,6 +195,9 @@ check('确认后结局 win', session.state.ending?.outcome === 'win')
 check('确认后 phase ended', session.state.phase === 'ended')
 check('后日谈非空', (session.state.ending?.epilogueText ?? '').length > 20)
 check('后日谈 transcript 4 条', session.transcript.length === 4)
+// P1-4：后日谈曾从 gm-rules 起头，长局进后日谈时前缀缓存全断。三处 system 必须是同一骨架。
+check('开场与后日谈 system 逐字节一致', openingSystem.length > 1000 && openingSystem === epilogueSystem)
+check('后日谈 system 是回合 system 的严格前缀', turnSystem.startsWith(epilogueSystem) && turnSystem.length > epilogueSystem.length)
 // D13：胜利结局摘要是人话，不是裁决 reason（reason 里常有 verdictSpec / 路径1 / ev-1）
 const winSummary = session.state.ending?.summary ?? ''
 check('胜利摘要不是裁决 reason', !winSummary.includes('相互印证'))

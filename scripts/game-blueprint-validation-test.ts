@@ -76,6 +76,27 @@ console.log('\n── 2. 结构错误 ──')
   check('证据无 accessPath 拒绝', !r.ok)
 }
 {
+  // document 路径（第 5 节补规范后）：sourceId 必须是已知地点，且必须写 requiredLocationId。
+  const b = base(); (b.keyEvidence as Array<Record<string, unknown>>)[0].accessPaths = [{ id: 'ap-1', sourceType: 'document', sourceId: 'loc-404', conditionText: '翻报案卷' }]
+  const r = validateCaseBlueprint(b)
+  check('document 的 sourceId 必须是已知地点', !r.ok && r.errors.some((e) => e.includes('accessPaths[0].sourceId 指向不存在的地点')))
+}
+{
+  const b = base(); (b.keyEvidence as Array<Record<string, unknown>>)[0].accessPaths = [{ id: 'ap-1', sourceType: 'document', sourceId: 'loc-1', conditionText: '在柜台翻到这份登记' }]
+  const r = validateCaseBlueprint(b)
+  check('document 必须写 requiredLocationId', !r.ok && r.errors.some((e) => e.includes('document 路径必须指向具体地点')))
+}
+{
+  const b = base(); (b.keyEvidence as Array<Record<string, unknown>>)[0].accessPaths = [{ id: 'ap-1', sourceType: 'document', sourceId: 'loc-1', conditionText: '在柜台翻到这份登记', requiredLocationId: 'loc-1' }]
+  const r = validateCaseBlueprint(b)
+  check('document 补齐地点门槛后通过', r.ok && r.blueprint?.keyEvidence[0]?.accessPaths[0]?.sourceType === 'document')
+}
+{
+  const b = base(); (b.keyEvidence as Array<Record<string, unknown>>)[0].accessPaths = [{ id: 'ap-1', sourceType: 'document', sourceId: 'loc-1', conditionText: '别人口头转述给他看', allowProxy: true }]
+  const r = validateCaseBlueprint(b)
+  check('allowProxy 仍可豁免 document 的地点门槛', r.ok)
+}
+{
   const b = base(); (b.verdictSpec as Record<string, unknown>).validProofPaths = [{ description: 'x', requiredEvidenceIds: ['ev-x'] }]
   const r = validateCaseBlueprint(b)
   check('证明路径引用不存在证据拒绝', !r.ok)

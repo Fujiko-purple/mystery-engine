@@ -90,7 +90,13 @@ export function VerdictModal({ open, onClose }: { open: boolean; onClose: () => 
                 {pending.unmappedQuotes.length > 0 && <div><dt className="text-[10px] text-slate-500">未匹配原句</dt><dd className="mt-1 text-[11px] leading-5 text-slate-400">{pending.unmappedQuotes.join(' / ')}</dd></div>}
               </dl>
             </div>
-            <p className="text-[11px] leading-6 text-slate-500">确认前不会显示胜负。返回修改会重新整理主张，不记失败次数。对照上面的引用清单核对一遍：漏勾的证据现在还能补。</p>
+            {pending.citedEvidenceIds.length === 0 ? (
+              <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-6 text-amber-200">
+                你还没有勾选任何证据：确认后若一条已入卷证据都援引不上，会被直接判为证据不足。返回修改可以补勾。
+              </p>
+            ) : (
+              <p className="text-[11px] leading-6 text-slate-500">确认前不会显示胜负。返回修改会重新整理主张，不记失败次数。对照上面的引用清单核对一遍：漏勾的证据现在还能补。</p>
+            )}
             <div className="flex justify-end gap-2">
               <button type="button" disabled={busy} onClick={() => { cancel(); }} className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40">返回修改</button>
               <button type="button" disabled={busy} onClick={confirmClaim} className="rounded-lg bg-amber-500 px-5 py-2 text-xs font-semibold on-amber transition hover:bg-amber-400 disabled:opacity-50">{busy ? '正在裁决…' : '确认主张'}</button>

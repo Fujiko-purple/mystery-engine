@@ -254,6 +254,8 @@ function normalizeAccessPaths(value: unknown, evidenceId: string, locationIds: S
     const sourceId = text(raw.sourceId)
     if (sourceType === 'location' && !locationIds.has(sourceId)) errors.push(field + '.sourceId 指向不存在的地点: ' + sourceId)
     if (sourceType === 'npc' && !npcIds.has(sourceId)) errors.push(field + '.sourceId 指向不存在的 NPC: ' + sourceId)
+    // document 的 sourceId 指「这份文档放在哪个地点」：不校验就等于允许「瞬移文档」。
+    if (sourceType === 'document' && !locationIds.has(sourceId)) errors.push(field + '.sourceId 指向不存在的地点: ' + sourceId)
     if (!sourceId) errors.push(field + '.sourceId 不能为空')
     const conditionText = text(raw.conditionText)
     if (!conditionText) errors.push(field + '.conditionText 不能为空')
@@ -270,10 +272,11 @@ function normalizeAccessPaths(value: unknown, evidenceId: string, locationIds: S
     }
     const requiredEvidenceIds = stringList(raw.requiredEvidenceIds)
     const allowProxy = bool(raw.allowProxy)
-    // 硬 gate：物理地点证据必须写 requiredLocationId；当面 NPC / 对峙证据必须写 requiredNpcId。
+    // 硬 gate：物理地点证据 / 文档必须写 requiredLocationId；当面 NPC / 对峙证据必须写 requiredNpcId。
+    // document 与 location 同等对待：文档只有在某个地点被翻到才算拿到，不允许「凭空在案卷里查到」。
     // 不自动补齐，避免程序替 AI 编世界事实；不满足就退回重提交。
-    if (sourceType === 'location' && !requiredLocationId && !allowProxy) {
-      errors.push(field + '.requiredLocationId 不能为空：location 路径必须指向具体地点，或显式 allowProxy: true')
+    if ((sourceType === 'location' || sourceType === 'document') && !requiredLocationId && !allowProxy) {
+      errors.push(field + '.requiredLocationId 不能为空：' + sourceType + ' 路径必须指向具体地点，或显式 allowProxy: true')
     }
     if ((sourceType === 'npc' || sourceType === 'confront') && !requiredNpcId && !allowProxy) {
       errors.push(field + '.requiredNpcId 不能为空：npc/confront 路径必须指向在场 NPC，或显式 allowProxy: true')

@@ -7,7 +7,7 @@ import type { EndingOutcome, GameState } from '../../domain/state'
 import { validateEpilogueOutput } from '../../engine/format-contracts'
 import { FormatRepairNeededError } from '../../engine/format-repair'
 import { toNarratorStaticView } from '../../engine/projection'
-import { buildHistoryMessages, fencePlayerText, fillPromptVariables, PLAYER_CLAIM_TAG, renderNarratorStatic } from '../../engine/prompt-builder'
+import { buildHistoryMessages, buildNarratorSystemMessage, fencePlayerText, fillPromptVariables, PLAYER_CLAIM_TAG } from '../../engine/prompt-builder'
 import {
   appendTranscript,
   checkpoint,
@@ -18,6 +18,7 @@ import {
   recordJournalTurn,
   reportStage,
   reportValidation,
+  skeleton,
 } from './session'
 import { attachStageResume, runStageValidation } from './stage-validation'
 import type { GameCallbacks, GameSession, PendingVerdict } from './types'
@@ -109,8 +110,10 @@ export async function writeEpilogue(
   // 后日谈要回收细节，必须拿到完整正文：玩家原文 -> AI 正文，和叙事回合同一份干净历史，不裁剪。
   const history = buildHistoryMessages(session.transcript)
   const messages = [
-    // 后日谈不需要回合规则；用世界观规则 + 人类可读静态蓝图 + 完整历史 + 运行时事实收尾。
-    { role: 'system' as const, content: promptText('gm-rules') + '\n\n' + renderNarratorStatic(staticView) },
+    // system 前缀必须与 opening / turn 逐字节一致（skeleton() = engine-skeleton + gm-rules）：
+    // 少了 engine-skeleton，长局进后日谈时前缀缓存全断，首字延迟与输入费用按全价算。
+    // 后日谈不需要回合协议（action-protocol），所以只到静态蓝图为止 —— 正好是 turn 前缀。
+    buildNarratorSystemMessage({ skeleton: skeleton(), staticView }),
     ...history,
     { role: 'user' as const, content: prompt + '\n\n' + runtimeSummary },
   ]

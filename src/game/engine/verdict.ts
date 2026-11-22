@@ -30,12 +30,21 @@ export interface EvidenceGate {
   proofCovered: boolean
   /** 本局生效的最小证据下限（至少 1） */
   floor: number
+  /** 玩家「查得够不够」：已发现的核心证据数 ≥ floor。 */
+  discoveredOk: boolean
+  /** 玩家「勾得够不够」：援引的核心证据数 ≥ floor。只用于 win 门槛，不决定回弹资格。 */
+  citedOk: boolean
+  /** 是否援引了任意一条已入卷证据（含误导证据）：false = 空手，连回弹都不给。 */
+  hasAnyCitation: boolean
   /**
-   * 证据面是否足够：
+   * 证据面是否达到 win 门槛：
    * - 没有引用未发现证据；
    * - 引用的核心证据数 ≥ floor；
    * - 已发现的核心证据数 ≥ floor；
    * - win 还必须覆盖至少一条合法证明路径。
+   *
+   * 注意：这只是「能不能判胜」的标准。lose 侧的分叉看 discoveredOk / hasAnyCitation /
+   * invalidCited（见 planVerdict）：惩罚要与错误程度匹配，引用不足只降级为回弹。
    */
   evidenceOk: boolean
 }
@@ -74,9 +83,12 @@ export function evaluateEvidenceGate(input: EvidenceGateInput): EvidenceGate {
     return required.length > 0 && required.every((evidenceId) => coreCited.includes(evidenceId))
   })
 
+  const discoveredOk = discoveredCoreCount >= floor
+  const citedOk = coreCited.length >= floor
+  const hasAnyCitation = validCited.length > 0
   const evidenceOk = !invalidCited &&
-    coreCited.length >= floor &&
-    discoveredCoreCount >= floor &&
+    citedOk &&
+    discoveredOk &&
     (input.requiresProof !== true || proofCovered)
 
   return {
@@ -86,6 +98,9 @@ export function evaluateEvidenceGate(input: EvidenceGateInput): EvidenceGate {
     coreCited,
     proofCovered,
     floor,
+    discoveredOk,
+    citedOk,
+    hasAnyCitation,
     evidenceOk,
   }
 }
@@ -93,10 +108,12 @@ export function evaluateEvidenceGate(input: EvidenceGateInput): EvidenceGate {
 /**
  * 裁决分叉：win / lose_insufficient / rebound。
  *
- * - 语义成立 + 证据面成立 → win；
- * - 证据面不成立（引用未发现、低于下限、win 没有覆盖任何合法路径）→ lose_insufficient；
- * - 裁决自己判成 insufficient_evidence → lose_insufficient（v1 不做「免费预检」，玩家在理解卡上自查引用）；
- * - 语义不成立但证据面成立 → rebound（交给后果 AI 写现场反应与 Risk）。
+ * - 语义成立 + 证据面达到 win 门槛 → win；
+ * - 语义不成立时，只有三种「没资格回弹」才判死（lose_insufficient）：
+ *   引用了未入卷证据、已发现的核心证据没到下限、一条已入卷证据都没援引（空手蒙混）；
+ *   「裁决说证据不足」也走这条规则：查够且援引过，就降级为回弹，不按裁决标签判死；
+ * - 其余（查得够、至少援引了一条、没有引用幻觉）→ rebound：引用不足只是「没勾够」，
+ *   交给后果 AI 写现场反应与 Risk，不直接判死。惩罚要与错误程度匹配。
  */
 export type VerdictPlanKind = 'win' | 'lose_insufficient' | 'rebound'
 
@@ -115,6 +132,11 @@ export interface PlanVerdictInput {
   verdict: 'win' | 'lose'
   loseReasonType?: 'wrong_target' | 'wrong_mechanism' | 'insufficient_evidence'
   citedEvidenceIds?: readonly string[]
+}
+
+/** 有资格进入指认回弹：查得够、至少援引了一条已入卷证据、没有引用幻觉。 */
+function reboundEligible(gate: EvidenceGate): boolean {
+  return !gate.invalidCited && gate.discoveredOk && gate.hasAnyCitation
 }
 
 export function planVerdict(input: PlanVerdictInput): VerdictPlan {
@@ -136,18 +158,43 @@ export function planVerdict(input: PlanVerdictInput): VerdictPlan {
         }
   }
 
-  if (input.loseReasonType === 'insufficient_evidence') {
+  // 「裁决说证据不足」不等于玩家做得不够：裁决只看主张与真相的对应关系，看不到玩家查了多少。
+  // 只有当玩家真的没资格回弹（引用幻觉 / 没查够 / 空手）时才判死，否则一律按回弹处理。
+  if (input.loseReasonType === 'insufficient_evidence' && !reboundEligible(gate)) {
     return { kind: 'lose_insufficient', outcome: 'lose_insufficient', gate, reason: '裁决判定为证据不足' }
   }
 
-  if (!gate.evidenceOk) {
+  // 下面三条才是「真没资格回弹」：引用幻觉、没查够、空手蒙混。
+  // 只是「勾选的核心证据没凑够下限」不算——那是漏勾，不该直接判死。
+  if (gate.invalidCited) {
     return {
       kind: 'lose_insufficient',
       outcome: 'lose_insufficient',
       gate,
-      reason: '引用未达到证据下限，不能进入回弹',
+      reason: '引用了未入卷或编造的证据 ID，不能进入回弹',
+    }
+  }
+  if (!gate.discoveredOk) {
+    return {
+      kind: 'lose_insufficient',
+      outcome: 'lose_insufficient',
+      gate,
+      reason: '已发现的核心证据未达证据下限，不能进入回弹',
+    }
+  }
+  if (!gate.hasAnyCitation) {
+    return {
+      kind: 'lose_insufficient',
+      outcome: 'lose_insufficient',
+      gate,
+      reason: '没有援引任何已入卷证据，不能进入回弹',
     }
   }
 
-  return { kind: 'rebound', outcome: null, gate, reason: '语义不成立但证据面成立，进入指认回弹' }
+  return {
+    kind: 'rebound',
+    outcome: null,
+    gate,
+    reason: gate.citedOk ? '语义不成立但证据面成立，进入指认回弹' : '语义不成立且援引的核心证据不足，按指认回弹处理',
+  }
 }

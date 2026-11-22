@@ -152,9 +152,9 @@
 ## 5. accessPaths 可达性
 
 - 每条 keyEvidence 至少有一个 accessPath；sourceType 只能是 location、npc、confront、document。
-- sourceId 必须指向真实存在的 location 或 npc；document 类型指向真实文档来源。
+- sourceId 必须指向真实存在的 location 或 npc；document 类型必须填该文档所属的地点 ID（必须存在于 locations，不存在会被校验拒绝）——文档也要有「在哪里被翻到」。
 - conditionText 必须是具体玩家行动，例如「在书房检查抽屉夹层」「向老周出示 ev-1 并追问时间线」，不能写「调查现场」这种空话。
-- 硬门槛（不满足会被 save_case_outline 校验拒绝）：location 路径必须填 requiredLocationId；npc/confront 路径必须填 requiredNpcId；只有确实允许转述/间接获得时才设 allowProxy: true 来豁免地点/NPC 门槛。requiredEvidenceIds 是可选的前置实锤（AND）。不要依赖“不填就按软路径”的旧行为。
+- 硬门槛（不满足会被 save_case_outline 校验拒绝）：location 与 document 路径必须填 requiredLocationId（document 也必须在具体地点被翻到，不允许凭空「在案卷里查到」）；npc/confront 路径必须填 requiredNpcId；只有确实允许转述/间接获得时才设 allowProxy: true 来豁免地点/NPC 门槛。requiredEvidenceIds 是可选的前置实锤（AND）。不要依赖“不填就按软路径”的旧行为。
 - 至少有一条路径能从初始地点通过正常探索到达；不得依赖不存在的地点、未定义的人物、玩家的特殊能力或场外信息。
 - 地点图必须连通：从 premise.initialLocationId 出发沿 connectedIds 要能走到每一个地点（走不到会被校验拒绝）；连接尽量双向（A 连 B 就让 B 也连回 A），单向连接会让玩家走过去就回不来。
 - requiredEvidenceIds 不得互相依赖成环（ev-2 要先有 ev-3、ev-3 又要先有 ev-2 会被校验拒绝）：每条证据都要存在一个能拿到它的先后顺序。

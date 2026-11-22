@@ -229,7 +229,7 @@ const accessPathSchema = objectSchema(
   {
     id: stringSchema('路径 ID', { minLength: 1 }),
     sourceType: stringSchema('来源类型', { enum: ['location', 'npc', 'confront', 'document'] }),
-    sourceId: stringSchema('locationId / npcId / 文档 ID', { minLength: 1 }),
+    sourceId: stringSchema('locationId / npcId / 文档所属 locationId', { minLength: 1 }),
     conditionText: stringSchema('解锁所需玩家行动', { minLength: 1 }),
     requiredLocationId: stringSchema('纯物理证据：必须在该地点（可选）'),
     requiredNpcId: stringSchema('当面询问/对峙：NPC 必须在该地点且未 fled（可选）'),

@@ -8,7 +8,7 @@ import type { GameState } from '../../domain/state'
 import { type StartGameValue, validateStartGameOutput } from '../../engine/format-contracts'
 import { FormatRepairNeededError, singleToolArgs, stageOutputOf } from '../../engine/format-repair'
 import { toNarratorStaticView } from '../../engine/projection'
-import { fillPromptVariables, renderNarratorStatic } from '../../engine/prompt-builder'
+import { buildNarratorSystemMessage, fillPromptVariables } from '../../engine/prompt-builder'
 import { applyStartGame, sanitizeStartGameInput } from '../../engine/state-reducer'
 import { callStage } from '../llm-client'
 import { runInTransaction } from '../transaction'
@@ -51,7 +51,8 @@ export async function startGame(
     '{{difficulty}}': session.state.difficulty ?? '标准',
   })
   const messages = [
-    { role: 'system' as const, content: skeleton() + '\n\n' + renderNarratorStatic(staticView) },
+    // 与 turn / epilogue 共用同一个装配函数：system 前缀必须逐字节一致，长局才有前缀缓存。
+    buildNarratorSystemMessage({ skeleton: skeleton(), staticView }),
     { role: 'user' as const, content: prompt },
   ]
   const openingTurnId = session.runId + ':opening:1'
