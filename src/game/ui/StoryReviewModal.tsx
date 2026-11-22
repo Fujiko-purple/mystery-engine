@@ -226,33 +226,33 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-40 shrink-0 flex-col border-r border-slate-800 bg-slate-950/40 px-2.5 py-4 sm:flex">
-          <div className="px-2 text-[10px] font-semibold tracking-[0.16em] text-slate-600">目录</div>
-          <nav className="mt-2 space-y-0.5">
-            {NAV.map((item) => {
-              const enabled = item.id !== 'ending' || !!ending
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  disabled={!enabled}
-                  onClick={() => jump(item.id)}
-                  className="w-full rounded-md px-2 py-1.5 text-left text-[11px] text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200 disabled:cursor-default disabled:opacity-30"
-                >
-                  {item.label}
-                </button>
-              )
-            })}
-          </nav>
-          <div className="mt-auto px-2 text-[9px] leading-4 text-slate-700">只含开案设定与正文，不含证据/态度等过程数据。</div>
-        </aside>
-
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+          {/* 目录改成「吸顶的横向锚点条」：不再单占一列挤正文，滚到任何位置都还看得见。
+              宽度对齐正文的 max-w-2xl，长局靠它跳章节（原来一竖栏在最左边，滚下去就跟着走了）。 */}
+          <div className="sticky top-0 z-10 border-b border-slate-800 bg-slate-950/95 px-5 py-2 backdrop-blur sm:px-8">
+            <nav className="mx-auto flex max-w-2xl flex-wrap items-center gap-1">
+              {NAV.map((item) => {
+                const enabled = item.id !== 'ending' || !!ending
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!enabled}
+                    onClick={() => jump(item.id)}
+                    className="rounded-md px-2 py-1 text-[11px] text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200 disabled:cursor-default disabled:opacity-30"
+                  >
+                    {item.label}
+                  </button>
+                )
+              })}
+              <span className="ml-auto hidden text-[9px] text-slate-700 lg:inline">只含开案设定与正文，不含证据/态度等过程数据。</span>
+            </nav>
+          </div>
           <div className="cinema-story mx-auto max-w-2xl px-5 py-6 sm:px-8">
             {ending && (
               <section
                 ref={(node) => { sectionRefs.current.ending = node }}
-                className="scroll-mt-4 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3.5"
+                className="scroll-mt-14 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3.5"
               >
                 <div className="text-[10px] font-semibold tracking-[0.18em] text-amber-300/90">结案 · {branchStatusLabel(branch.status, ending?.outcome)}</div>
                 <h2 className="mt-1 text-lg font-medium text-amber-100">{ending.title}</h2>
@@ -260,7 +260,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
               </section>
             )}
 
-            <section ref={(node) => { sectionRefs.current.setup = node }} className="mt-8 scroll-mt-4">
+            <section ref={(node) => { sectionRefs.current.setup = node }} className="mt-8 scroll-mt-14">
               <SectionTitle index="01" label="开局" accent="sky" />
               <div className={cx('mt-3 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3.5', SECTION_ACCENT.sky.card)}>
                 <dl className="grid grid-cols-2 gap-2">
@@ -302,7 +302,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
             </section>
 
             {blueprint.npcs.length > 0 && (
-              <section ref={(node) => { sectionRefs.current.people = node }} className="mt-8 scroll-mt-4">
+              <section ref={(node) => { sectionRefs.current.people = node }} className="mt-8 scroll-mt-14">
                 <SectionTitle index="02" label="人物" hint={String(blueprint.npcs.length)} accent="violet" />
                 <div className="mt-3 space-y-3">
                   {blueprint.npcs.map((npc) => (
@@ -332,7 +332,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
             )}
 
             {blueprint.locations.length > 0 && (
-              <section ref={(node) => { sectionRefs.current.places = node }} className="mt-8 scroll-mt-4">
+              <section ref={(node) => { sectionRefs.current.places = node }} className="mt-8 scroll-mt-14">
                 <SectionTitle index="03" label="地点" hint={String(blueprint.locations.length)} accent="emerald" />
                 <ul className={cx('mt-3 divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-slate-950/40', SECTION_ACCENT.emerald.card)}>
                   {blueprint.locations.map((location) => (
@@ -345,7 +345,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
               </section>
             )}
 
-            <section ref={(node) => { sectionRefs.current.truth = node }} className="mt-8 scroll-mt-4">
+            <section ref={(node) => { sectionRefs.current.truth = node }} className="mt-8 scroll-mt-14">
               <SectionTitle index="04" label="案件真相" spoiler accent="rose" />
               <details className={cx('mt-3 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3', SECTION_ACCENT.rose.card)}>
                 <summary className="cursor-pointer text-[10px] text-slate-500">展开（剧透）</summary>
@@ -357,7 +357,7 @@ export function StoryReviewModal({ open, onClose, caseId, branchId, backLabel, o
               </details>
             </section>
 
-            <section ref={(node) => { sectionRefs.current.story = node }} className="mt-8 scroll-mt-4">
+            <section ref={(node) => { sectionRefs.current.story = node }} className="mt-8 scroll-mt-14">
               <SectionTitle index="05" label="正文" hint={actions.length + ' 回合'} accent="amber" />
               <div className="mt-3">
 

@@ -61,11 +61,11 @@ export function SettingsFinishedArchive() {
   )
 
   return (
-    <div>
+    // 面板根节点本身就是「占满内容区」的 flex 列：h-full 要先有确定高度的父级才算数，
+    // 原来是普通 block、height:auto，h-full 拿不到高度，整页（连吸顶目录条）就跟着外层滚走。
+    <div className="flex h-full min-h-0 flex-col">
       <PanelHeader title="总档案" desc="只记录玩到结局的案件；点开案件文件夹，选一个分支直接看完整回顾。" icon="book" />
-      {/* 高度跟着设置面板走（h-full），不再写死 88vh-170px：
-          写死时窗口一高，面板比内容区矮，下面就是一大块空的背景色（看起来像黑色浪费）。 */}
-      <div className="flex h-full min-h-[440px]">
+      <div className="flex min-h-0 flex-1">
         <div className="flex w-[268px] shrink-0 flex-col overflow-y-auto border-r border-[var(--line)] pr-2">
           {rows.length === 0 ? (
             <p className="px-2 py-4 text-[11.5px] leading-6 text-[var(--text-3)]">还没有玩到结局的案件。玩完一局后，这里会出现它的记录；未结束的对局在「档案」里看。</p>
@@ -131,7 +131,9 @@ export function SettingsFinishedArchive() {
             )
           })}
         </div>
-        <div className="flex min-w-0 flex-1 flex-col pl-3">
+        {/* min-h-0 是让「文档区自己滚」的关键：缺了它，flex 子项撑到内容高度，
+            整个设置页就开始滚（吸顶的目录条也就跟着滚走了）。 */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col pl-3">
           <div className="mb-2 flex shrink-0 items-center gap-1">
             <button
               type="button"
