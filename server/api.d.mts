@@ -22,3 +22,5 @@ export type StaticHandler = (req: IncomingMessage, res: ServerResponse) => Promi
 export declare function createApiHandler(options: ApiHandlerOptions): ApiHandler
 export declare function createStaticHandler(options: { root: string }): StaticHandler
 export declare function isLocalOrigin(origin: string): boolean
+/** /api/saves 的路径规则：合法返回规范化路径，否则 null（前端 caseFolderOf 的测试用它核对）。 */
+export declare function normalizeSavesRelPath(raw: unknown): string | null

@@ -18,7 +18,8 @@ export interface ResolvePathsResult {
 export interface PrepareDataRootResult {
   root: string
   seeded: string[]
-  imported: { from: string; copied: string[] } | null
+  /** skipped：目标里已有同名案件目录、整目录跳过的那些（相对数据目录） */
+  imported: { from: string; copied: string[]; skipped: string[] } | null
 }
 
 export declare function resolvePaths(options: ResolvePathsOptions): ResolvePathsResult

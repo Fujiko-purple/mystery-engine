@@ -173,7 +173,13 @@ function tryListen(port) {
   })
 }
 
-/** 5173 起顺延找空端口；全被占了就让系统随机给一个。 */
+/**
+ * 页面的 origin（http://127.0.0.1:<端口>）决定了 localStorage / IndexedDB 存在哪：
+ * 模型配置、API Key、开局草稿都在里面。端口一变，看起来就像「配置全没了」。
+ */
+const PREFERRED_PORT = 5173
+
+/** 从 base 起顺延找空端口；全被占了就让系统随机给一个（只在玩家明确同意换端口时用）。 */
 async function listenFrom(base) {
   for (let port = base; port < base + 20; port++) {
     try {
@@ -185,6 +191,38 @@ async function listenFrom(base) {
   }
   await tryListen(0)
   return server.address().port
+}
+
+/**
+ * 固定用 5173。以前被占用（例如同时开着 npm run dev）就悄悄换到 5174，
+ * 玩家看到的是设置页空空如也、要重填 Key；关掉 dev 再开，刚填的又不见了。
+ * 现在被占用时先问：重试 / 明确知情地换端口 / 退出。返回 null 表示玩家选择退出。
+ */
+async function listenPreferred() {
+  for (;;) {
+    try {
+      await tryListen(PREFERRED_PORT)
+      return PREFERRED_PORT
+    } catch (error) {
+      if (!error || error.code !== 'EADDRINUSE') throw error
+    }
+    const choice = dialog.showMessageBoxSync({
+      type: 'warning',
+      title: '端口被占用',
+      message: '本地端口 ' + PREFERRED_PORT + ' 被别的程序占用了（常见原因：同时开着 npm run dev，或者另一个客户端）。',
+      detail:
+        '客户端的模型配置、API Key 和开局草稿都按「127.0.0.1:' + PREFERRED_PORT + '」保存。'
+        + '换用别的端口打开时，设置页会像是空的——原来的配置并没有丢，关掉占用端口的程序后重新打开客户端就回来了。'
+        + '存档文件（saves）不受影响。',
+      buttons: ['重试', '换个端口打开（配置会显示为空）', '退出'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    })
+    if (choice === 0) continue
+    if (choice === 1) return listenFrom(PREFERRED_PORT + 1)
+    return null
+  }
 }
 
 async function start() {
@@ -199,6 +237,9 @@ async function start() {
   if (report.seeded.length) console.log('[app] 首次铺入内容: ' + report.seeded.join(', '))
   if (report.imported) {
     console.log('[app] 已导入旧数据: ' + report.imported.from + ' -> ' + report.imported.copied.join(', '))
+    if (report.imported.skipped && report.imported.skipped.length) {
+      console.log('[app] 目标里已有同名案件目录，整目录跳过: ' + report.imported.skipped.join(', '))
+    }
   }
 
   const api = createApiHandler({
@@ -230,7 +271,11 @@ async function start() {
     serveStatic(req, res).catch(fail)
   })
 
-  const port = await listenFrom(5173)
+  const port = await listenPreferred()
+  if (port === null) {
+    app.quit()
+    return
+  }
   localBase = 'http://127.0.0.1:' + port
   console.log('[app] 本地服务: ' + localBase)
 

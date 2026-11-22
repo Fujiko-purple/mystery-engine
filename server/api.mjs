@@ -36,6 +36,77 @@ import { spawn } from 'node:child_process'
 
 export const DEFAULT_LLM_BASE = 'https://api.deepseek.com'
 
+/**
+ * 模型代理的超时：空闲 16 分钟（比前端的 15 分钟略长，让前端先给出带原因的提示）+ 总时长 61 分钟。
+ * 以前是从请求开始算的 900 秒总时长：模型还在持续输出也会被掐断。
+ */
+const PROXY_IDLE_MS = 16 * 60_000
+const PROXY_TOTAL_MS = 61 * 60_000
+
+/** 空闲计时：每收到一块上游数据就 touch() 续期。 */
+function createIdleAbort(idleMs, totalMs) {
+  const controller = new AbortController()
+  let reason = ''
+  const fire = (why) => {
+    if (controller.signal.aborted) return
+    reason = why
+    controller.abort(new Error(why))
+  }
+  const armIdle = () => {
+    const timer = setTimeout(() => fire('空闲超时：' + Math.round(idleMs / 60_000) + ' 分钟没有收到上游数据'), idleMs)
+    timer.unref?.()
+    return timer
+  }
+  let idleTimer = armIdle()
+  const totalTimer = setTimeout(() => fire('超过总时长上限 ' + Math.round(totalMs / 60_000) + ' 分钟'), totalMs)
+  totalTimer.unref?.()
+  return {
+    signal: controller.signal,
+    reason: () => reason,
+    touch() {
+      if (controller.signal.aborted) return
+      clearTimeout(idleTimer)
+      idleTimer = armIdle()
+    },
+    dispose() {
+      clearTimeout(idleTimer)
+      clearTimeout(totalTimer)
+    },
+  }
+}
+
+/**
+ * Node 全局 fetch（undici）默认 headersTimeout / bodyTimeout 都是 300 秒：模型思考超过 5 分钟不吐字节、
+ * 或非流式长生成要等全部写完才有响应头时，会在中途被掐断（报 fetch failed / terminated）。
+ * 能加载到 undici 包时改用它的 fetch + 不设这两个超时的 Agent，统一由上面的空闲超时管理；
+ * 加载不到（打包后的客户端没带这个包）就退回全局 fetch（前端已改成流式，Anthropic 也流式，影响只剩「上游 5 分钟一个字节都不发」）。
+ */
+let longFetchPromise = null
+function loadLongFetch() {
+  if (!longFetchPromise) {
+    longFetchPromise = import('undici')
+      .then((mod) => {
+        if (typeof mod.fetch !== 'function' || typeof mod.Agent !== 'function') throw new Error('undici 不可用')
+        const dispatcher = new mod.Agent({ headersTimeout: 0, bodyTimeout: 0 })
+        return (url, init) => mod.fetch(url, { ...init, dispatcher })
+      })
+      .catch(() => (url, init) => fetch(url, init))
+  }
+  return longFetchPromise
+}
+
+/** undici 的错误永远是「fetch failed」，真正原因在 cause 里（ENOTFOUND / ECONNREFUSED / 证书 / 超时…）：一起带出来。 */
+function describeFetchError(error) {
+  const message = error instanceof Error ? error.message : String(error)
+  const cause = error && typeof error === 'object' ? error.cause : undefined
+  const code = cause && typeof cause === 'object' ? String(cause.code || '') : ''
+  const causeMessage = cause instanceof Error ? cause.message : cause ? String(cause) : ''
+  const parts = [message]
+  if (code && !message.includes(code)) parts.push(code)
+  if (causeMessage && !parts.some((part) => part.includes(causeMessage))) parts.push(causeMessage)
+  return parts.filter(Boolean).join(' · ')
+}
+
 /** 只放行本机来源：dev 是 http://localhost:5173，客户端是 http://127.0.0.1:<port>。 */
 export function isLocalOrigin(origin) {
   if (!origin) return true
@@ -74,8 +145,53 @@ function contentExtension(type) {
   return '.md'
 }
 
+/**
+ * Windows 保留设备名：CON.md / NUL.md 这类文件在部分 Windows 上会被当成设备，
+ * 「保存成功」但文件根本不存在（列表里也看不到）。一律拒绝，提示换个名字。
+ */
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i
+
 function validContentId(id) {
-  return /^[\p{L}\p{N}_\- ]{1,80}$/u.test(id)
+  return /^[\p{L}\p{N}_\- ]{1,80}$/u.test(id) && !WINDOWS_RESERVED_NAME.test(String(id).trim())
+}
+
+/**
+ * /api/saves 的路径规则（纯函数，前端 caseFolderOf 的测试也用它核对）：
+ * 只允许相对路径，不允许 `..`、盘符、Windows 文件名非法字符。合法返回规范化后的路径，否则 null。
+ */
+export function normalizeSavesRelPath(raw) {
+  const value = String(raw ?? '').replace(/\\/g, '/').trim()
+  if (!value || value.includes('..') || value.startsWith('/')) return null
+  if (!/^[^\/\\:*?"<>|]+(\/[^\/\\:*?"<>|]+)*$/.test(value)) return null
+  return value
+}
+
+/**
+ * 原子写：先写 .tmp 再改名，避免断电/并发留下半截文件。
+ * Windows 上杀软/索引器会短暂占用目标文件，rename 会抛 EIO(Win32 1175)；
+ * 这里重试 3 次（20/50/120ms），仍失败返回最后一次的错误（成功返回 null）。
+ */
+function writeFileAtomic(target, data) {
+  const tmp = target + '.tmp'
+  const delays = [0, 20, 50, 120]
+  let lastError = null
+  for (const delay of delays) {
+    if (delay) sleepSync(delay)
+    try {
+      mkdirSync(join(target, '..'), { recursive: true })
+      writeFileSync(tmp, data, 'utf-8')
+      renameSync(tmp, target)
+      return null
+    } catch (error) {
+      lastError = error
+    }
+  }
+  try {
+    rmSync(tmp, { force: true })
+  } catch {
+    /* ignore */
+  }
+  return lastError instanceof Error ? lastError : new Error(String(lastError ?? '写入失败'))
 }
 
 export function createApiHandler(options = {}) {
@@ -200,11 +316,20 @@ export function createApiHandler(options = {}) {
           return
         }
         const activeWrite = type === 'prompt-active'
+        if (!activeWrite && WINDOWS_RESERVED_NAME.test(id)) {
+          text(res, 400, '名字不能用 Windows 保留名（CON / NUL / AUX / COM1 这类），请换一个')
+          return
+        }
         if (!validContentId(activeWrite ? 'active' : id) || !value || value.length > 2_000_000) {
           text(res, 400, '非法内容')
           return
         }
-        writeFileSync(join(dir, (activeWrite ? 'active' : id) + contentExtension(type)), value, 'utf-8')
+        // 与存档一样走原子写：写到一半被打断不会留下半截提示词
+        const failure = writeFileAtomic(join(dir, (activeWrite ? 'active' : id) + contentExtension(type)), value)
+        if (failure) {
+          text(res, 500, '内容保存失败：' + failure.message)
+          return
+        }
         json(res, 200, { id, saved: true })
       } catch {
         text(res, 500, '内容保存失败')
@@ -355,8 +480,10 @@ export function createApiHandler(options = {}) {
       text(res, 404, '未知端点')
       return
     }
+    let idle = null
     try {
-      const headerKey = String(req.headers['x-api-key'] ?? '').trim()
+      // 玩家粘贴了「Bearer sk-…」时不要拼成「Bearer Bearer …」
+      const headerKey = String(req.headers['x-api-key'] ?? '').trim().replace(/^bearer\s+/i, '').trim()
       const rawBase = String(req.headers['x-api-base'] ?? '').trim().replace(/\/+$/, '')
       const headerBase = /^https?:\/\//i.test(rawBase) ? rawBase : ''
       const apiBase = headerBase || llmBase
@@ -381,12 +508,15 @@ export function createApiHandler(options = {}) {
         if (!res.writableEnded) clientClosed.abort()
       }
       res.on('close', onClose)
-      const upstream = await fetch(url, {
+      idle = createIdleAbort(PROXY_IDLE_MS, PROXY_TOTAL_MS)
+      const longFetch = await loadLongFetch()
+      const upstream = await longFetch(url, {
         method,
         headers,
         ...(body ? { body } : {}),
-        signal: AbortSignal.any([clientClosed.signal, AbortSignal.timeout(900_000)]),
+        signal: AbortSignal.any([clientClosed.signal, idle.signal]),
       })
+      idle.touch()
       let model = '?'
       try {
         model = JSON.parse(body).model ?? '?'
@@ -400,30 +530,51 @@ export function createApiHandler(options = {}) {
         for (;;) {
           const { done, value } = await reader.read()
           if (done) break
+          idle.touch()
           res.write(Buffer.from(value))
         }
       }
       res.end()
       console.log('[llm-proxy] ' + method + ' ' + path + ' model=' + model + ' -> ' + upstream.status + ' (' + (Date.now() - started) + 'ms)')
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = (idle && idle.reason()) || describeFetchError(error)
       console.error('[llm-proxy] 转发异常: ' + message)
       if (res.destroyed) return
       if (res.headersSent) {
-        res.end()
+        // 头已经发出、上游中途断开：绝不能 res.end()——浏览器会读到正常的结束块，把半截结果当成功。
+        // SSE 先补一条 error 事件（前端按流内错误显示原因），再销毁连接；其它类型直接销毁（前端读流时报连接中断）。
+        const kill = () => {
+          if (!res.destroyed) res.destroy()
+        }
+        let isSse = false
+        try {
+          isSse = /event-stream/i.test(String(res.getHeader('Content-Type') ?? ''))
+        } catch {
+          isSse = false
+        }
+        if (isSse && !res.writableEnded) {
+          const payload = 'data: ' + JSON.stringify({ error: { message: '与模型服务的连接中途断开（' + message + '），结果不完整' } }) + '\n\n'
+          try {
+            res.write(payload, kill)
+          } catch {
+            kill()
+          }
+          setTimeout(kill, 1000).unref?.()
+        } else {
+          kill()
+        }
         return
       }
       json(res, 502, { error: { message: '代理转发失败: ' + message } })
+    } finally {
+      if (idle) idle.dispose()
     }
   }
 
   /* ---------------- /api/saves：案件存档落成 saves/cases 下的本地文件 ---------------- */
 
   function savesRelPath(raw) {
-    const value = String(raw ?? '').replace(/\\/g, '/').trim()
-    if (!value || value.includes('..') || value.startsWith('/')) return null
-    if (!/^[^\/\\:*?"<>|]+(\/[^\/\\:*?"<>|]+)*$/.test(value)) return null
-    return value
+    return normalizeSavesRelPath(raw)
   }
 
   function savesDirList(dir) {
@@ -442,34 +593,68 @@ export function createApiHandler(options = {}) {
     }
   }
 
-  /**
-   * 原子写：先写 .tmp 再改名，避免断电/并发留下半截 JSON。
-   * Windows 上杀软/索引器会短暂占用目标文件，rename 会抛 EIO(Win32 1175)；
-   * 这里重试 3 次（20/50/120ms），仍失败才返回 false。
-   */
+  /** 原子写一个存档文件（重试见 writeFileAtomic）；失败返回 false 并打日志。 */
   function savesWriteFile(rel, data) {
-    const target = join(savesCasesDir, rel)
-    const tmp = target + '.tmp'
-    const delays = [0, 20, 50, 120]
+    const failure = writeFileAtomic(join(savesCasesDir, rel), data)
+    if (!failure) return true
+    console.error('[saves] 写入失败 ' + rel + ': ' + failure.message)
+    return false
+  }
+
+  /**
+   * case.json 的修订号：写在信封的第二个键（`{"kind":"mystery-engine-case","revision":N,…`），
+   * 只看文件开头即可，不用整份解析。老存档没有这个键，按 0 算。
+   * 返回 null = 文件不存在；读不出来时抛错（调用方按写入失败处理，不冒险覆盖）。
+   */
+  function savesReadRevision(rel) {
+    const file = join(savesCasesDir, rel)
+    if (!existsSync(file)) return null
+    const head = readFileSync(file, 'utf-8').slice(0, 200)
+    const match = head.match(/^\{"kind":"mystery-engine-case","revision":(\d+),/)
+    return match ? Number(match[1]) : 0
+  }
+
+  /**
+   * 整个案件目录改名（journals/ 跟着一起走）。目标已存在就拒绝，绝不合并两个目录。
+   * Windows 只改大小写时两个名字指向同一个目录：先改成临时名再改成目标名。
+   */
+  function savesRenameDir(from, to) {
+    if (from === to) return { ok: true, moved: false }
+    const source = join(savesCasesDir, from)
+    const target = join(savesCasesDir, to)
+    // 还没写过盘的新案件：没有可搬的目录，直接算成功
+    if (!existsSync(source)) return { ok: true, moved: false }
+    const caseOnly = from.toLowerCase() === to.toLowerCase()
+    if (!caseOnly && existsSync(target)) return { ok: false, error: '目标目录已存在：' + to }
+    const delays = [0, 50, 150, 400]
     let lastError = null
     for (const delay of delays) {
       if (delay) sleepSync(delay)
       try {
-        mkdirSync(join(target, '..'), { recursive: true })
-        writeFileSync(tmp, data, 'utf-8')
-        renameSync(tmp, target)
-        return true
+        if (caseOnly) {
+          const temp = join(savesCasesDir, from + '.renaming-' + Date.now().toString(36))
+          renameSync(source, temp)
+          try {
+            renameSync(temp, target)
+          } catch (error) {
+            try {
+              renameSync(temp, source)
+            } catch {
+              /* 回滚失败：临时目录仍在 saves/cases 下，启动时照样能读到 */
+            }
+            throw error
+          }
+        } else {
+          renameSync(source, target)
+        }
+        return { ok: true, moved: true }
       } catch (error) {
         lastError = error
       }
     }
-    try {
-      rmSync(tmp, { force: true })
-    } catch {
-      /* ignore */
-    }
-    console.error('[saves] 写入失败 ' + rel + ': ' + (lastError instanceof Error ? lastError.message : String(lastError)))
-    return false
+    const message = lastError instanceof Error ? lastError.message : String(lastError)
+    console.error('[saves] 目录改名失败 ' + from + ' -> ' + to + ': ' + message)
+    return { ok: false, error: '目录改名失败（可能有文件正被占用）：' + message }
   }
 
   function openInExplorer(target) {
@@ -536,7 +721,26 @@ export function createApiHandler(options = {}) {
       const rel = savesRelPath(body.path)
       if (action === 'write') {
         if (!rel || typeof body.data !== 'string') return json(res, 400, { error: '路径或内容非法' })
+        // 带 expectedRevision 的写入（case.json）：磁盘上的修订号对不上 = 别的窗口/进程写过，
+        // 拒绝覆盖并告诉前端，避免两个窗口互相把对方的进度冲掉。
+        if (typeof body.expectedRevision === 'number') {
+          let current
+          try {
+            current = savesReadRevision(rel)
+          } catch (error) {
+            console.error('[saves] 读取修订号失败 ' + rel + ': ' + (error instanceof Error ? error.message : String(error)))
+            return json(res, 200, { ok: false })
+          }
+          const expected = body.expectedRevision
+          const conflict = current === null ? expected > 0 : current !== expected
+          if (conflict) return json(res, 200, { ok: false, conflict: true, revision: current })
+        }
         return json(res, 200, { ok: savesWriteFile(rel, body.data) })
+      }
+      if (action === 'rename') {
+        const to = savesRelPath(body.to)
+        if (!rel || !to || rel.includes('/') || to.includes('/')) return json(res, 400, { error: '路径非法' })
+        return json(res, 200, savesRenameDir(rel, to))
       }
       if (action === 'delete') {
         if (!rel) return json(res, 400, { error: '路径非法' })
