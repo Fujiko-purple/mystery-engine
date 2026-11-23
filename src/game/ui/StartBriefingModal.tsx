@@ -12,6 +12,7 @@ import { ModalFrame } from '../../ui/ModalFrame'
 import { cx } from '../../ui/cx'
 import { describeLlmStageRoute, type LlmRouteSource, type LlmStageRoute } from '../../config'
 import { PROMPT_IDS, type PromptId } from '../prompts/ids'
+import { getPrompt } from '../prompts/index'
 import { getContentPromptDefault, getPromptContentMeta, isPromptContentAvailable } from '../runtime/prompt-content'
 import { listContentFiles, readContentFile } from '../runtime/content-client'
 import { loadActiveConstraintPackId } from '../runtime/constraint-pack-settings'
@@ -91,7 +92,8 @@ interface PromptRow {
 }
 
 interface WarningRow {
-  tone: 'amber' | 'red'
+  /** info = 只是说明（例如用内置默认），不算待办；amber = 建议处理；red = 阻塞开局。 */
+  tone: 'info' | 'amber' | 'red'
   text: string
   action?: string
   tab?: ShellSettingsTab
@@ -291,6 +293,9 @@ export function StartBriefingModal({
   ).values()]
   const customCount = promptRows.filter((row) => row.custom).length
   const missingContent = promptRows.filter((row) => !row.hasContent)
+  // 没有 content 版本 ≠ 缺失：只要内置里有正文，运行时就用内置默认（这正是 default 的语义）。
+  // 只有「content 没有 + 内置也没有」才是真缺。
+  const missingBuiltin = missingContent.filter((row) => !(getPrompt(row.id)?.defaultText ?? '').trim())
   const packEmpty = !pack || pack.pack.buckets.every((bucket) => bucket.entries.length === 0)
   const ready = !!pack && missingModels.length === 0
 
@@ -312,15 +317,35 @@ export function StartBriefingModal({
     })
   }
   if (!isPromptContentAvailable()) {
-    warnings.push({ tone: 'amber', text: '没有读到 content/prompts，14 份提示词都会用内置默认；不影响开局。' })
+    warnings.push({ tone: 'info', text: '没有读到 content/prompts：14 份提示词都用程序内置默认，不影响开局。' })
+  } else if (missingBuiltin.length > 0) {
+    warnings.push({
+      tone: 'red',
+      text: missingBuiltin.length + ' 份提示词既没有 content 版本也没有内置正文：' + missingBuiltin.map((row) => row.label).join('、') + '。',
+      action: '去提示词',
+      tab: 'prompts',
+    })
   } else if (missingContent.length > 0) {
-    warnings.push({ tone: 'amber', text: missingContent.length + ' 份提示词没有 content 正文，将回退内置默认。', action: '去提示词', tab: 'prompts' })
+    warnings.push({
+      tone: 'info',
+      text: missingContent.length + ' 份提示词使用程序内置默认（content 里没有覆盖版本）。',
+      action: '去提示词',
+      tab: 'prompts',
+    })
   }
   if (packEmpty) {
     warnings.push({ tone: 'amber', text: '约束包没有词条，本次抽取不会带场景约束。', action: '去编辑约束包', tab: 'constraints' })
   }
-  const statusTone: 'green' | 'amber' | 'red' = missingModels.length > 0 ? 'red' : warnings.length > 0 ? 'amber' : 'green'
-  const statusText = missingModels.length > 0 ? '缺 ' + missingModels.length + ' 项配置' : warnings.length > 0 ? '有提醒' : '就绪'
+  const blockers = warnings.filter((warning) => warning.tone === 'red').length
+  const notices = warnings.filter((warning) => warning.tone === 'amber').length
+  const statusTone: 'green' | 'amber' | 'red' = missingModels.length > 0 || blockers > 0 ? 'red' : notices > 0 ? 'amber' : 'green'
+  const statusText = missingModels.length > 0
+    ? '缺 ' + missingModels.length + ' 项配置'
+    : blockers > 0
+      ? '有阻塞项'
+      : notices > 0
+        ? '有提醒'
+        : '就绪'
 
   useEffect(() => {
     if (!open) return
@@ -556,8 +581,14 @@ export function StartBriefingModal({
         {warnings.length > 0 && (
           <ul className="mb-2.5 space-y-1">
             {warnings.map((warning) => (
-              <li key={warning.text} className={cx('flex flex-wrap items-start gap-1.5 text-[11px] leading-5', warning.tone === 'red' ? 'text-red-300' : 'text-amber-200')}>
-                <Icon name="alert" size={11} className="mt-1 shrink-0" />
+              <li
+                key={warning.text}
+                className={cx(
+                  'flex flex-wrap items-start gap-1.5 text-[11px] leading-5',
+                  warning.tone === 'red' ? 'text-red-300' : warning.tone === 'amber' ? 'text-amber-200' : 'text-slate-500',
+                )}
+              >
+                {warning.tone !== 'info' && <Icon name="alert" size={11} className="mt-1 shrink-0" />}
                 <span className="min-w-0">{warning.text}</span>
                 {warning.action && warning.tab && (
                   <button type="button" onClick={() => openSettings(warning.tab as ShellSettingsTab)} className="shrink-0 underline decoration-dotted hover:text-white">
