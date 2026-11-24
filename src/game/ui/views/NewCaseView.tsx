@@ -119,7 +119,9 @@ export function NewCaseView() {
     <div className="mx-auto w-full max-w-[880px] px-2 py-8">
       <p className="text-[10px] tracking-[0.24em] text-[var(--text-3)]">新案件</p>
       <h1 className="mt-1 text-[24px] font-semibold leading-snug text-[var(--text)]">你想玩什么样的案子？</h1>
-      <p className="mt-2 max-w-[64ch] text-[13px] leading-7 text-[var(--text-2)]">
+      {/* 中文 1em ≈ 13px，54 个字 ≈ 700px，容器 880px 放得下：别用 ch 限宽（ch 是「0」的宽度，
+          中文下只有 ~6.5px，会把句子在「跳过候／选」这种地方硬折断）。窄窗口靠 text-pretty 收尾。 */}
+      <p className="mt-2 text-[13px] leading-7 text-pretty text-[var(--text-2)]">
         留空就让程序随机抽三份卷宗；写一段场景，就直接用这段开庭——跳过候选，案件名、人物、手法全部由真相阶段设计。
       </p>
 
