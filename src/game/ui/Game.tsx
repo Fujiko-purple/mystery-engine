@@ -8,6 +8,7 @@ import { ElapsedTime } from './ElapsedTime'
 import { LoadingSpinner } from './LoadingSpinner'
 import { ConfirmDialog } from './ConfirmDialog'
 import { useComposerStore } from './composer-store'
+import { ModelSwitcher } from './ModelSwitcher'
 import { useShellStore } from './shell-store'
 import { Suspense } from 'react'
 import { loadProcessPanel } from './lazy-ui'
@@ -671,14 +672,20 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
                 disabled={locked}
                 placeholder="自由行动：描述你想做的事（检查、追问、移动、对峙……）"
               />
-              <button
-                type="button"
-                onClick={submit}
-                disabled={locked || !draft.trim()}
-                className="shrink-0 rounded-md bg-[var(--accent)] px-3 py-1.5 text-[11.5px] font-semibold text-white transition disabled:opacity-50"
-              >
-                {busy ? '等待…' : '执行'}
-              </button>
+              <div className="composer-bar">
+                <ModelSwitcher busy={locked} />
+                <span className="flex-1" />
+                <button
+                  type="button"
+                  onClick={submit}
+                  disabled={locked || !draft.trim()}
+                  aria-label={busy ? '正在生成' : '发送行动'}
+                  title={busy ? '本回合还在生成，等它结束再发下一条' : '发送（Enter）· 换行（Shift+Enter）'}
+                  className="composer-send"
+                >
+                  <Icon name="arrow-up" size={15} strokeWidth={2} />
+                </button>
+              </div>
             </div>
           </>
         )}

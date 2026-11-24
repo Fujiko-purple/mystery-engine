@@ -238,6 +238,12 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M15 3v6h6" />
     </>
   ),
+  'arrow-up': (
+    <>
+      <path d="M12 19V5" />
+      <path d="m5 12 7-7 7 7" />
+    </>
+  ),
   'arrow-right': (
     <>
       <path d="M5 12h14" />

@@ -651,21 +651,28 @@ html[data-theme='dark'] [class*='text-slate-600'] { color: #94a3b8 !important; }
   color: var(--text-3);
 }
 
-/* ===== 底部输入：不铺底色，只留浮在壁纸上的对话框 ===== */
+/* ===== 底部输入：不铺底色，只留浮在壁纸上的对话框 =====
+   结构（从上到下）：多行正文 → 底栏（模型切换器 … 圆形发送键） */
 .composer-input {
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  padding: 7px 8px 7px 12px;
+  border-radius: 14px;
+  padding: 9px 9px 8px 12px;
   background: color-mix(in srgb, var(--bg-hover) 82%, transparent);
   backdrop-filter: blur(10px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
 }
+.composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
 .composer-input input,
 .composer-input textarea {
-  flex: 1;
+  width: 100%;
   min-width: 0;
   border: 0;
   outline: 0;
@@ -688,6 +695,27 @@ html[data-theme='dark'] [class*='text-slate-600'] { color: #94a3b8 !important; }
 .composer-input input::placeholder,
 .composer-input textarea::placeholder {
   color: var(--text-3);
+}
+/* 圆形发送键：贴在输入框右下角，和下拉的模型切换器同一行 */
+.composer-send {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  transition: filter 0.15s ease, opacity 0.15s ease;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.composer-send:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.composer-send:disabled {
+  opacity: 0.4;
+  box-shadow: none;
+  cursor: not-allowed;
 }
 
 
