@@ -35,11 +35,11 @@ try {
   await browser.goto('http://127.0.0.1:5199/')
   await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-cases-v1', ${JSON.stringify(fixture)}); true`)
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
   await browser.shoot(join(outDir, '01-before.png'))
 
   const before = await browser.evaluate<string>(`localStorage.getItem('mystery-cases-v1') || ''`)
-  await browser.fill('input[placeholder*="自由行动"]', '我俯身检查柜台下的借书登记，逐行核对。')
+  await browser.fill('[placeholder*="自由行动"]', '我俯身检查柜台下的借书登记，逐行核对。')
   const clicked = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').replace(/\\s+/g, ' ').trim()).includes('执行')); if (!b) return false; b.click(); return true })()`)
   if (!clicked) throw new Error('找不到执行按钮')
 
@@ -57,7 +57,7 @@ try {
   const hasError = /失败|错误|重试|请求|LLM/.test(text)
 
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待刷新恢复')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 20_000, '等待刷新恢复')
   const refreshedText = await browser.evaluate<string>('document.body.innerText')
   // fixture 的落盘点是 opening（turn 0）；失败行动不应把它推进到 turn 1，未提交消息应保留。
   const refreshed = refreshedText.includes('老周') && refreshedText.includes('检查柜台下的借书登记') && !refreshedText.includes('第 1 回合')

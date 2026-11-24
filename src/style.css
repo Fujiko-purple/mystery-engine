@@ -654,7 +654,7 @@ html[data-theme='dark'] [class*='text-slate-600'] { color: #94a3b8 !important; }
 /* ===== 底部输入：不铺底色，只留浮在壁纸上的对话框 ===== */
 .composer-input {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
@@ -663,7 +663,8 @@ html[data-theme='dark'] [class*='text-slate-600'] { color: #94a3b8 !important; }
   backdrop-filter: blur(10px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
 }
-.composer-input input {
+.composer-input input,
+.composer-input textarea {
   flex: 1;
   min-width: 0;
   border: 0;
@@ -673,7 +674,19 @@ html[data-theme='dark'] [class*='text-slate-600'] { color: #94a3b8 !important; }
   font-size: 13px;
   line-height: 1.6;
 }
-.composer-input input::placeholder {
+/* 多行输入：高度由 JS 按 scrollHeight 撑开（最多 160px），超出后内部纵向滚动；
+   自动换行 + 保留换行，玩家能看清自己写了什么，而不是一行横向塞进去。 */
+.composer-input textarea {
+  font-family: inherit;
+  resize: none;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 2px 0;
+  max-height: 160px;
+}
+.composer-input input::placeholder,
+.composer-input textarea::placeholder {
   color: var(--text-3);
 }
 

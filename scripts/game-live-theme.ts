@@ -15,7 +15,7 @@ try {
   await browser.goto('http://127.0.0.1:5199/')
   await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-cases-v1', ${JSON.stringify(fixture)}); localStorage.setItem('mystery-theme', 'light'); true`)
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
   await sleep(500)
   await browser.shoot(join(outDir, '01-light-game.png'))
   const light = await browser.evaluate<{ theme: string; background: string; body: string }>(`({ theme: document.documentElement.dataset.theme || '', background: getComputedStyle(document.documentElement).backgroundColor, body: getComputedStyle(document.body).backgroundColor })`)
@@ -55,7 +55,7 @@ try {
 
   await browser.evaluate("localStorage.setItem('mystery-theme', 'dark'); true")
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待夜间主题')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 20_000, '等待夜间主题')
   await sleep(500)
   await browser.shoot(join(outDir, '04-dark-game.png'))
   const dark = await browser.evaluate<{ theme: string; background: string; body: string }>(`({ theme: document.documentElement.dataset.theme || '', background: getComputedStyle(document.documentElement).backgroundColor, body: getComputedStyle(document.body).backgroundColor })`)

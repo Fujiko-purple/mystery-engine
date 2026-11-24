@@ -56,7 +56,7 @@ try {
   if (!(await clickText('标准'))) throw new Error('找不到标准难度')
   if (!(await clickText('进入案件'))) throw new Error('找不到进入案件')
   try {
-    await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 900_000, '等待真相生成/开局')
+    await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 900_000, '等待真相生成/开局')
   } catch (error) {
     const pageText = await browser.evaluate<string>('document.body.innerText').catch(() => '')
     console.log('PAGE_TEXT_ON_TIMEOUT', pageText.slice(0, 2000).replace(/\s+/g, ' '))
@@ -66,7 +66,7 @@ try {
   await sleep(1000)
   await browser.shoot(join(outDir, '04-game.png'))
 
-  await browser.fill('input[placeholder*="自由行动"]', '先观察四周，再问在场的人这里发生了什么。')
+  await browser.fill('[placeholder*="自由行动"]', '先观察四周，再问在场的人这里发生了什么。')
   if (!(await clickText('执行'))) throw new Error('找不到执行按钮')
   await waitFor(async () => {
     const busy = await browser.evaluate<boolean>(`document.body.innerText.includes('AI 思考中')`)

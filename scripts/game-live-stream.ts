@@ -287,7 +287,7 @@ try {
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("重新生成开场？")'), 5_000, '等待重新生成确认')
   await browser.evaluate<boolean>(`(() => { const dialog = document.querySelector('[aria-label="重新生成开场？"]'); const b = dialog && [...dialog.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "重新生成"); if (!b) return false; b.click(); return true })()`)
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")'), 20_000, '等待新开场生成')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]') && document.body.innerText.includes("蓝漆")`), 20_000, '等待新开场提交')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]') && document.body.innerText.includes("蓝漆")`), 20_000, '等待新开场提交')
   const openingRewriteVisible = await browser.evaluate<boolean>('document.body.innerText.includes("蓝漆")')
   await browser.click('button[title*="推理过程"]')
   await waitFor(async () => browser.evaluate<boolean>(`[...document.querySelectorAll("aside")].some((item) => (item.innerText || "").includes("推理过程") && (item.innerText || "").includes("新分支"))`), 5_000, '等待重写后的过程面板')
@@ -297,7 +297,7 @@ try {
 
   // 刷新后应恢复新分支，再从 HUD 返回大厅。
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]') && document.body.innerText.includes("蓝漆")`), 20_000, '刷新后恢复新分支')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]') && document.body.innerText.includes("蓝漆")`), 20_000, '刷新后恢复新分支')
   await browser.click('button[title*="推理过程"]')
   await waitFor(async () => browser.evaluate<boolean>(`[...document.querySelectorAll("aside")].some((item) => (item.innerText || "").includes("分支：") && (item.innerText || "").includes("生成案件真相"))`), 10_000, '刷新后打开过程面板')
   const restoredProcess = await browser.evaluate<string>(`(() => { const panel = [...document.querySelectorAll("aside")].find((item) => (item.innerText || "").includes("推理过程")); return panel ? panel.innerText : "" })()`)
@@ -306,7 +306,7 @@ try {
   await browser.shoot(join(outDir, '04b-restored-branch-process.png'))
   // 再刷新一次关闭面板，回到 HUD 可点击状态。
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '再次刷新恢复游戏')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 20_000, '再次刷新恢复游戏')
   await browser.click('button[title*="返回大厅"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("返回大厅？")'), 10_000, '等待返回大厅确认')
   await browser.evaluate<boolean>(`(() => { const dialog = document.querySelector('[aria-label="返回大厅？"]'); const b = dialog && [...dialog.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "返回大厅"); if (!b) return false; b.click(); return true })()`)
@@ -339,7 +339,7 @@ try {
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "查看分支"); if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("继续此分支")'), 5_000, '等待重新展开分支')
   await browser.evaluate<boolean>('(() => { const buttons = [...document.querySelectorAll("button")].filter((x) => (x.textContent || "").trim() === "继续此分支"); const b = buttons[buttons.length - 1]; if (!b) return false; b.click(); return true })()')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 10_000, '等待进入分支')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 10_000, '等待进入分支')
   await waitFor(async () => browser.evaluate<boolean>('!document.body.innerText.includes("案件档案")'), 5_000, '等待档案关闭')
   await browser.evaluate<boolean>('(() => { const b = [...document.querySelectorAll("button")].find((x) => (x.textContent || "").trim() === "时间线"); if (!b) return false; b.click(); return true })()')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("案件时间线")'), 10_000, '等待案件时间线')

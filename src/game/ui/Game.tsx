@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useGameStore, type ProcessEntry } from '../store'
 import { formatDuration } from '../governance/journal'
 import { Icon } from '../../ui/Icon'
@@ -547,7 +547,7 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
   const confirmAccusation = useGameStore((s) => s.confirmAccusation)
   const switchScope = useComposerStore((s) => s.switchScope)
   const draftScope = useGameStore((s) => (s.session.caseInstanceId ?? '') + ':' + (s.session.branchId ?? ''))
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
 
   // 草稿按「案件:分支」分槽：换案 / 换分支时收起这边写了一半的话、换上那边的，不会带到别处。
   useEffect(() => { switchScope(draftScope) }, [draftScope, switchScope])
@@ -574,6 +574,15 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
     if (active && active !== document.body) return
     inputRef.current?.focus()
   }, [lockedNow, endedNow])
+
+  // 输入框随内容长高（最多 6 行左右，再长就内部滚动）：
+  // 以前是单行 input，长行动被挤成一行横向滚动，玩家看不见自己写了什么。
+  useLayoutEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = Math.min(el.scrollHeight, 160) + 'px'
+  }, [draft])
 
   if (!view) return null
   const ended = view.phase === 'ended' || !!view.ending
@@ -647,11 +656,18 @@ export function Dock({ onReasoning, onVerdict, onTimeline, onEnding, onLog }: { 
 
             </div>
             <div className="composer-input">
-              <input
+              <textarea
                 ref={inputRef}
+                rows={1}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Enter' && !isComposingKey(event)) submit() }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') return
+                  // Shift+Enter 换行；输入法选词中（isComposingKey）的回车交给输入法
+                  if (event.shiftKey || isComposingKey(event)) return
+                  event.preventDefault()
+                  submit()
+                }}
                 disabled={locked}
                 placeholder="自由行动：描述你想做的事（检查、追问、移动、对峙……）"
               />

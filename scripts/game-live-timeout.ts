@@ -67,12 +67,12 @@ try {
   await browser.goto('http://127.0.0.1:5199/')
   await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-cases-v1', ${JSON.stringify(fixture)}); true`)
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector(\'input[placeholder*="自由行动"]\')'), 20_000, '等待 fixture 进入游戏')
+  await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector(\'[placeholder*="自由行动"]\')'), 20_000, '等待 fixture 进入游戏')
   // 只在本页缩短超时，生产默认仍是 15 分钟。
   await browser.evaluate('window.__GAME_REQUEST_TIMEOUT_MS__ = 700; true')
   await browser.shoot(join(outDir, '01-before.png'))
 
-  await browser.fill('input[placeholder*="自由行动"]', '你检查柜台下的借书登记。')
+  await browser.fill('[placeholder*="自由行动"]', '你检查柜台下的借书登记。')
   const clicked = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').replace(/\s+/g, ' ').trim()).includes('执行')); if (!b) return false; b.click(); return true })()`)
   if (!clicked) throw new Error('找不到执行按钮')
 

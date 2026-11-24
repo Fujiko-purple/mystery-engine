@@ -23,7 +23,7 @@ try {
   await browser.goto('http://127.0.0.1:5199/')
   await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-cases-v1', ${JSON.stringify(db)}); true`)
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
 
   async function clickText(text: string): Promise<boolean> {
     return browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').replace(/\\s+/g, ' ').trim()).includes(${JSON.stringify(text)})); if (!b) return false; b.click(); return true })()`)

@@ -10,7 +10,7 @@ try {
   await browser.evaluate(`localStorage.removeItem('mystery-llm-profiles'); localStorage.setItem('mystery-cases-v1', ${JSON.stringify(db)}); true`)
   await browser.goto('http://127.0.0.1:5199/')
   try {
-    await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
+    await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
   } catch (error) {
     console.log('PAGE_TEXT', (await browser.evaluate<string>('document.body.innerText')).slice(0, 2000).replace(/\s+/g, ' '))
     throw error

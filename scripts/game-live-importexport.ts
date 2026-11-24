@@ -15,7 +15,7 @@ try {
   await browser.goto('http://127.0.0.1:5199/')
   await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-cases-v1', ${JSON.stringify(fixture)}); true`)
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector(\'input[placeholder*="自由行动"]\')'), 20_000, '等待 fixture 进入游戏')
+  await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector(\'[placeholder*="自由行动"]\')'), 20_000, '等待 fixture 进入游戏')
   await browser.shoot(join(outDir, '01-before-export.png'))
 
   async function openArchive(): Promise<void> {
@@ -83,13 +83,13 @@ try {
 
   const continueClicked = await browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').trim()) === '继续此分支'); if (!b) return false; b.click(); return true })()`)
   if (!continueClicked) throw new Error('找不到继续此分支')
-  await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector(\'input[placeholder*="自由行动"]\')'), 15_000, '等待导入分支继续游戏')
+  await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector(\'[placeholder*="自由行动"]\')'), 15_000, '等待导入分支继续游戏')
   const afterContinue = await browser.evaluate<string>('document.body.innerText')
   const continued = afterContinue.includes('第 0 回合') && afterContinue.includes(importedCaseName)
 
   // 刷新后仍能恢复导入的案件与分支。
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector(\'input[placeholder*="自由行动"]\')'), 20_000, '等待刷新恢复导入案件')
+  await waitFor(async () => browser.evaluate<boolean>('!!document.querySelector(\'[placeholder*="自由行动"]\')'), 20_000, '等待刷新恢复导入案件')
   const afterRefresh = await browser.evaluate<string>('document.body.innerText')
   const persisted = afterRefresh.includes(importedCaseName) && afterRefresh.includes('第 0 回合')
   await browser.shoot(join(outDir, '05-after-refresh.png'))

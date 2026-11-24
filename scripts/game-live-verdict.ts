@@ -17,13 +17,13 @@ try {
   await browser.goto('http://127.0.0.1:5199/')
   await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-cases-v1', ${JSON.stringify(db)}); true`)
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
   await browser.shoot(join(outDir, '01-opening.png'))
 
   async function clickText(text: string): Promise<boolean> {
     return browser.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').replace(/\\s+/g, ' ').trim()).includes(${JSON.stringify(text)})); if (!b) return false; b.click(); return true })()`)
   }
-  await browser.fill('input[placeholder*="自由行动"]', '我俯身检查柜台下的借书登记，逐行核对。')
+  await browser.fill('[placeholder*="自由行动"]', '我俯身检查柜台下的借书登记，逐行核对。')
   if (!(await clickText('执行'))) throw new Error('找不到执行')
   await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[data-game-busy]')`), 10_000, '等待行动开始')
   await waitFor(async () => browser.evaluate<boolean>(`!document.querySelector('[data-game-busy]')`), 300_000, '等待行动回合')

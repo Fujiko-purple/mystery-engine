@@ -14,7 +14,7 @@ try {
   await browser.goto('http://127.0.0.1:5199/')
   await browser.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-cases-v1', ${JSON.stringify(fixture)}); true`)
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 20_000, '等待 fixture 进入游戏')
 
   await browser.click('button[title*="推理过程"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("推理过程")'), 15_000, '等待过程面板')
@@ -24,7 +24,7 @@ try {
 
   // 重新加载后打开统一档案。
   await browser.goto('http://127.0.0.1:5199/')
-  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待重新加载')
+  await waitFor(async () => browser.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 20_000, '等待重新加载')
   await browser.click('button[title*="案件档案"]')
   await waitFor(async () => browser.evaluate<boolean>('document.body.innerText.includes("案件档案")'), 15_000, '等待档案弹窗')
   await browser.shoot(join(outDir, '02-archive.png'))
@@ -72,7 +72,7 @@ try {
     await mobile.goto('http://127.0.0.1:5199/')
     await mobile.evaluate(`localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); localStorage.setItem('mystery-cases-v1', ${JSON.stringify(fixture)}); true`)
     await mobile.goto('http://127.0.0.1:5199/')
-    await waitFor(async () => mobile.evaluate<boolean>(`!!document.querySelector('input[placeholder*="自由行动"]')`), 20_000, '等待手机端进入游戏')
+    await waitFor(async () => mobile.evaluate<boolean>(`!!document.querySelector('[placeholder*="自由行动"]')`), 20_000, '等待手机端进入游戏')
     await mobile.evaluate<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((x) => ((x.textContent || '').trim() === '时间线')); if (!b) return false; b.click(); return true })()`)
     await waitFor(async () => mobile.evaluate<boolean>('document.body.innerText.includes("案件时间线")'), 10_000, '等待手机端时间线')
     await sleep(900)
