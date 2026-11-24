@@ -259,16 +259,42 @@ export const useGameStore = create<StoreState>((set, get) => {
    */
   const parkedSessions = new Map<string, GameSession>()
   const MAX_PARKED_SESSIONS = 24
+  /**
+   * 准备期（还没有案件）的界面状态。过程条目在 liveProcessByRun 里，这两个只存在 store 上，
+   * 跟着会话一起留，切回准备期时才能把失败卡与「最近一次操作」一起还原。
+   */
+  const parkedPrepUi = new Map<string, { lastOperation: AiOperation | null; prepError: { stage: string; message: string } | null }>()
 
   function parkSession(session: GameSession): void {
-    if (!session.caseInstanceId || !session.branchId) return
+    if (!session.runId) return
+    // 准备期（场景候选 / 难度）没有 case/branch，但一样要留：否则切到别的案件再点「新案件」回来时，
+    // 过程记录、失败卡、待重试的那一步全没了（经验 #102）。
+    if (!session.caseInstanceId || !session.branchId) {
+      parkedPrepUi.set(session.runId, { lastOperation: get().lastOperation, prepError: get().prepError })
+    } else {
+      parkedPrepUi.delete(session.runId)
+    }
     parkedSessions.delete(session.runId)
     parkedSessions.set(session.runId, session)
     while (parkedSessions.size > MAX_PARKED_SESSIONS) {
       const oldest = parkedSessions.keys().next().value
       if (!oldest) break
       parkedSessions.delete(oldest)
+      parkedPrepUi.delete(oldest)
     }
+  }
+
+  /** 按 runId 取回准备期会话（草稿里记着写它那次会话的 runId）。 */
+  function takeParkedPrep(runId: string): {
+    session: GameSession
+    ui: { lastOperation: AiOperation | null; prepError: { stage: string; message: string } | null }
+  } | null {
+    const parked = parkedSessions.get(runId)
+    if (!parked || parked.caseInstanceId || parked.branchId) return null
+    parkedSessions.delete(runId)
+    const ui = parkedPrepUi.get(runId) ?? { lastOperation: null, prepError: null }
+    parkedPrepUi.delete(runId)
+    return { session: parked, ui }
   }
 
   function takeParked(store: GameSession['store'], caseInstanceId: string, branchId: string): GameSession | null {
@@ -1104,12 +1130,38 @@ export const useGameStore = create<StoreState>((set, get) => {
       // 过程记录和「最近一次操作」都要留着，否则「查看过程」只剩一句空话，
       // 失败后切页面回来也没法就地重试。
       const samePrepRun = !current.session.caseInstanceId
+      // 从别的案件切回来：把原来那份准备期会话原样接回来（runId 一样 → 过程记录、
+      // 失败卡、「再修复一次」的续跑闭包都还在）。以前这里总是重建新会话，runId 一变，
+      // liveProcessByRun 里的记录就取不到了，「查看过程」只剩空话。
+      const parkedPrep = !samePrepRun && draft.runId ? takeParkedPrep(draft.runId) : null
+      if (parkedPrep) {
+        parkSession(current.session)
+        set({
+          ...snapshot(parkedPrep.session),
+          process: processForRun(parkedPrep.session),
+          lastOperation: parkedPrep.ui.lastOperation,
+          prepError: parkedPrep.ui.prepError,
+          pendingRepair: null,
+          busy: false,
+          busyBranchIds: [],
+          error: null,
+          notice: null,
+          ...(current.lobbyBusy ? {} : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
+          busyStartedAt: null,
+          pendingTurn: null,
+        })
+        syncViewBusy()
+        syncPendingRepair()
+        return true
+      }
       parkSession(current.session)
       const session = newGameSession()
       applyPrepDraft(session, draft)
       set({
         ...snapshot(session),
-        process: samePrepRun ? current.process : [],
+        // 接不回原会话（刷新过 / 被淘汰）：至少把那次开局的过程记录从 liveProcessByRun 里捞回来。
+        // 条目上的 retry 闭包属于旧会话，先剥掉，免得点了重试打到已废弃的会话上。
+        process: samePrepRun ? current.process : (draft.runId ? (liveProcessByRun.get(draft.runId) ?? []).map(dropRetry) : []),
         lastOperation: samePrepRun ? current.lastOperation : null,
         prepError: samePrepRun ? current.prepError : null,
         pendingRepair: null,

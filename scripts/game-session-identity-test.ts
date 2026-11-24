@@ -405,6 +405,34 @@ console.log('\n=== 8. 建案生成中点「新案件」：回到任务自己的�
   check('建案正常收尾', g().session.state.phase === 'playing' && g().busy === false)
 }
 
+console.log('\n=== 8b. 准备期切到别的案件再点「新案件」回来：过程记录与失败卡都还在（经验 #102） ===')
+{
+  // 先造一个可选中的案件，再回到准备期抽一次卷宗，然后切走／切回。
+  const { caseId, branchId } = await bootCase()
+  g().init()
+  await g().requestScenes()
+  const prepSession = g().session
+  const prepRunId = prepSession.runId
+  const processBefore = g().process.length
+  check(
+    '前置：准备期已经有了过程记录',
+    processBefore > 0 && g().process.some((entry) => entry.stage === 'scene_generate'),
+    String(processBefore),
+  )
+  useGameStore.setState({ prepError: { stage: 'truth_generate', message: '模拟：真相生成失败' } })
+
+  // 切到案件（准备期会话被 park 起来）
+  g().loadCase(caseId, branchId)
+  check('切到案件：界面已经是那一局', !!g().session.caseInstanceId)
+
+  // 点「新案件」回来
+  check('切回准备期：命中同一份准备期会话', g().resumePrepPage() === true)
+  check('切回准备期：会话对象就是原来那份（runId 不变）', g().session === prepSession && g().session.runId === prepRunId)
+  check('切回准备期：过程记录还在', g().process.length === processBefore, g().process.length + ' / ' + processBefore)
+  check('切回准备期：失败卡还在', g().prepError?.message === '模拟：真相生成失败')
+  check('切回准备期：还停在卷宗候选那一屏', g().session.state.phase === 'scene-select' && g().session.state.sceneOptions.length === 3)
+}
+
 console.log('\n=== 9. 结局一落地就记分支状态：后日谈失败也进总档案（C-P2-8） ===')
 {
   const { caseId, branchId } = await bootCase()
