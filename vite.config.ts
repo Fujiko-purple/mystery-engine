@@ -22,7 +22,17 @@ function apiPlugin(defaultKey: string): Plugin {
       })
       server.middlewares.use('/api', (req, res) => {
         // connect 已经把 '/api' 前缀从 req.url 上去掉，这里只取路径、查询串留给处理函数解析。
-        void handler(req, res, (req.url ?? '').split('?')[0])
+        // Connect 不接管返回的 Promise：必须自己 catch，任何异步拒绝都不能变成未处理拒绝杀掉 dev server。
+        void handler(req, res, (req.url ?? '').split('?')[0]).catch((error: unknown) => {
+          console.error('[api] 请求处理异常:', error)
+          if (!res.headersSent) {
+            res.statusCode = 500
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify({ error: '本地服务内部错误' }))
+          } else if (!res.writableEnded) {
+            res.destroy()
+          }
+        })
       })
     },
   }

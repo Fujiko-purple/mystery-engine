@@ -6,12 +6,12 @@
  * 重点覆盖三件事：目录必须由调用方注入（不是模块常量）、路径校验、静态服务不越界。
  */
 
-import { createServer } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createApiHandler, createStaticHandler, isLocalOrigin, normalizeSavesRelPath } from '../server/api.mjs'
+import { createApiHandler, createStaticHandler, isLocalHostHeader, isLocalOrigin, normalizeSavesRelPath } from '../server/api.mjs'
 
 let pass = 0
 let fail = 0
@@ -61,8 +61,9 @@ async function main() {
     }
     return { status: response.status, body: body as Record<string, never> | unknown, raw, headers: response.headers }
   }
+  // 写入类请求模拟浏览器同源 fetch：带与本次 Host 精确一致的 Origin。
   const post = (path: string, value: unknown) =>
-    req(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) })
+    req(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify(value) })
   const q = (value: string) => encodeURIComponent(value)
 
   console.log('\n=== 1. 健康检查与来源校验 ===')
@@ -70,8 +71,28 @@ async function main() {
   check('health 返回 app 标识', (health.body as { app?: string } | null)?.app === 'mystery-engine', health.raw)
   const crossOrigin = await req('/api/health', { headers: { Origin: 'http://evil.example.com' } })
   check('跨源请求被拒绝', crossOrigin.status === 403, String(crossOrigin.status))
-  const localOrigin = await req('/api/health', { headers: { Origin: 'http://127.0.0.1:5173' } })
-  check('本机来源放行', localOrigin.status === 200, String(localOrigin.status))
+  const sameOrigin = await req('/api/health', { headers: { Origin: base } })
+  check('与 Host 精确同源的请求放行', sameOrigin.status === 200, String(sameOrigin.status))
+  const otherLocal = await req('/api/health', { headers: { Origin: 'http://127.0.0.1:5173' } })
+  check('其它 localhost 端口的网页来源不再放行', otherLocal.status === 403, String(otherLocal.status))
+  const crossSiteGet = await req('/api/health', { headers: { 'Sec-Fetch-Site': 'cross-site' } })
+  check('浏览器标注跨站的 GET 被拒绝（防 no-cors 读取/副作用）', crossSiteGet.status === 403, String(crossSiteGet.status))
+  const noOriginPost = await req('/api/saves', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"action":"list"}' })
+  check('缺省 Origin 的写入请求被拒绝（防 CSRF）', noOriginPost.status === 403, String(noOriginPost.status))
+  check('缺省 Origin 的 GET 仍可用于命令行/健康检查', (await req('/api/health')).status === 200)
+  const evilHost = await new Promise<{ status: number; raw: string }>((resolve, reject) => {
+    const target = new URL(base)
+    const r = httpRequest({ hostname: target.hostname, port: target.port, path: '/api/health', method: 'GET', headers: { Host: 'rebind.evil.example:' + target.port } }, (res) => {
+      let raw = ''
+      res.setEncoding('utf8')
+      res.on('data', (chunk) => { raw += chunk })
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, raw }))
+    })
+    r.on('error', reject)
+    r.end()
+  })
+  check('伪造 Host（DNS rebinding）被拒绝', evilHost.status === 403, String(evilHost.status))
+  check('Host 校验只认回环主机名', isLocalHostHeader('localhost:5173') && isLocalHostHeader('127.0.0.1:65000') && isLocalHostHeader('[::1]:5173') && !isLocalHostHeader('evil.example:5173') && !isLocalHostHeader('127.0.0.1.evil.example'))
   check(
     'isLocalOrigin 认 localhost / 127.0.0.1 / [::1]',
     isLocalOrigin('http://localhost:5173') && isLocalOrigin('http://127.0.0.1:65000') && isLocalOrigin('http://[::1]:5173'),
@@ -133,6 +154,27 @@ async function main() {
   check('拒绝绝对路径', absolute.status === 400, String(absolute.status))
   const drive = await post('/api/saves', { action: 'write', path: 'C:/x.json', data: 'x' })
   check('拒绝带盘符路径', drive.status === 400, String(drive.status))
+  // 安全回归："." 曾被当成合法相对路径，delete 时 join(casesRoot,'.') 等于整个案件根目录。
+  const seedKeep = await post('/api/saves', { action: 'write', path: '保留案-keep/case.json', data: '{"keep":true}' })
+  check('安全回归前先写入一个保留案件', (seedKeep.body as { ok?: boolean } | null)?.ok === true, seedKeep.raw)
+  for (const badPath of ['.', './.', 'foo/.', '保留案-keep/.', '保留案-keep.']) {
+    const badDelete = await post('/api/saves', { action: 'delete', path: badPath })
+    const badWrite = await post('/api/saves', { action: 'write', path: badPath, data: 'x' })
+    check('拒绝点段/尾随点路径：' + JSON.stringify(badPath), badDelete.status === 400 && badWrite.status === 400 && existsSync(join(savesDir, 'cases', '保留案-keep', 'case.json')), badDelete.raw + ' / ' + badWrite.raw)
+  }
+  check('normalizeSavesRelPath 拒绝 . / ./. / 尾随点', normalizeSavesRelPath('.') === null && normalizeSavesRelPath('./.') === null && normalizeSavesRelPath('foo/.') === null && normalizeSavesRelPath('foo.') === null)
+  const nullJson = await post('/api/saves', null)
+  check('JSON null 请求体返回 400 而不是打崩进程', nullJson.status === 400, String(nullJson.status))
+  const arrayJson = await post('/api/saves', [])
+  check('JSON 数组请求体返回 400', arrayJson.status === 400, String(arrayJson.status))
+  check('坏请求后服务仍存活', (await req('/api/health')).status === 200)
+  const hugeLog = await post('/api/log', { action: 'append-turn', entry: { blob: 'x'.repeat(9 * 1024 * 1024) } })
+  check('超限请求体返回 413（不会无限读入内存）', hugeLog.status === 413, String(hugeLog.status))
+  check('超限请求后服务仍存活', (await req('/api/health')).status === 200)
+  const tinyPng = 'data:image/png;base64,' + Buffer.from('tiny').toString('base64')
+  const hugeThumb = 'data:image/png;base64,' + Buffer.alloc(5 * 1024 * 1024 + 1024).toString('base64')
+  const badThumb = await post('/api/wallpapers', { data: tinyPng, thumb: hugeThumb })
+  check('壁纸缩略图超 5MB 返回 413 且不留下半套文件', badThumb.status === 413 && (!existsSync(join(savesDir, 'wallpapers')) || readdirSync(join(savesDir, 'wallpapers')).length === 0), String(badThumb.status) + ' ' + badThumb.raw)
   const deleted = await post('/api/saves', { action: 'delete', path: '一声入水-abc123' })
   check(
     '删除案件目录',
@@ -249,7 +291,7 @@ async function main() {
     folders.raw,
   )
   const deletedVersion = await req('/api/content?type=prompt-versions&promptId=engine-skeleton&id=' + q('我的版本'), {
-    method: 'DELETE',
+    method: 'DELETE', headers: { Origin: base },
   })
   check(
     '删除版本',
@@ -294,7 +336,7 @@ async function main() {
   const upBase = 'http://127.0.0.1:' + (upstream.address() as AddressInfo).port + '/v1'
   const proxyPost = (model: string, apiKey: string, apiBase: string) => fetch(base + '/api/chat/completions', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Api-Key': apiKey, 'X-Api-Base': apiBase },
+    headers: { 'Content-Type': 'application/json', Origin: base, 'X-Api-Key': apiKey, 'X-Api-Base': apiBase },
     body: JSON.stringify({ model }),
   })
   const authEcho = (await (await proxyPost('echo', 'Bearer sk-proxy', upBase)).json()) as { authorization?: string }

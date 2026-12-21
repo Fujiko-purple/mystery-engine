@@ -107,19 +107,94 @@ function describeFetchError(error) {
   return parts.filter(Boolean).join(' · ')
 }
 
-/** 只放行本机来源：dev 是 http://localhost:5173，客户端是 http://127.0.0.1:<port>。 */
+/** 语法上是否为本机来源（localhost / 127.0.0.1 / [::1]）。仅作工具函数；接口鉴权还会校验 Host 与精确同源。 */
 export function isLocalOrigin(origin) {
   if (!origin) return true
   return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin)
 }
 
-function readBody(req) {
+/** Host 头只接受本机回环主机名（可带端口）：阻断 DNS rebinding 把外部域名解析到 127.0.0.1。 */
+export function isLocalHostHeader(host) {
+  return /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(String(host ?? '').trim())
+}
+
+/** 浏览器带 Origin 时必须与本次请求的 Host 完全同源（含协议与端口），不能是任意 localhost 端口。 */
+export function isSameOriginRequest(origin, host) {
+  try {
+    const parsed = new URL(String(origin))
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    const expected = new URL('http://' + String(host ?? '').trim()).origin.toLowerCase()
+    return parsed.origin.toLowerCase() === expected
+  } catch {
+    return false
+  }
+}
+
+const MB = 1024 * 1024
+export class BodyTooLargeError extends Error {
+  constructor(limit) {
+    super('请求体超过上限（' + Math.round(limit / MB) + 'MB）')
+    this.name = 'BodyTooLargeError'
+    this.code = 'BODY_TOO_LARGE'
+  }
+}
+
+/** 全局限长读取：Content-Length 快速拒绝 + 流式累计，绝不能等整个 body 读完才检查。 */
+function readBody(req, maxBytes = 64 * MB) {
   return new Promise((resolve, reject) => {
+    const declared = Number(req.headers?.['content-length'])
+    // 声明已超限：不缓存任何字节，只把入站流排空后返回 413（立刻断连会让正常上传的客户端只看到 ECONNRESET）。
+    let tooLarge = Number.isFinite(declared) && declared > maxBytes
+    const hardBytes = maxBytes * 4
     const chunks = []
-    req.on('data', (chunk) => chunks.push(chunk))
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    req.on('error', reject)
+    let total = 0
+    let settled = false
+    const cleanup = () => {
+      req.removeListener('data', onData)
+      req.removeListener('end', onEnd)
+      req.removeListener('error', onError)
+    }
+    const onData = (chunk) => {
+      if (settled) return
+      total += chunk.length
+      if (tooLarge || total > maxBytes) {
+        tooLarge = true
+        chunks.length = 0
+        // 远超上限（4 倍）仍不结束的恶意流：及时断开，避免无限占用连接与带宽。
+        if (total > hardBytes) {
+          settled = true
+          cleanup()
+          req.pause?.()
+          reject(new BodyTooLargeError(maxBytes))
+        }
+        return
+      }
+      chunks.push(chunk)
+    }
+    const onEnd = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      if (tooLarge) reject(new BodyTooLargeError(maxBytes))
+      else resolve(Buffer.concat(chunks).toString('utf8'))
+    }
+    const onError = (error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(error)
+    }
+    req.on('data', onData)
+    req.on('end', onEnd)
+    req.on('error', onError)
   })
+}
+
+function sendBodyTooLarge(req, res) {
+  res.setHeader('Connection', 'close')
+  json(res, 413, { error: '请求体过大' })
+  // 连接已要求关闭：把剩余入站数据丢弃，不留在内存里，也不让套接字半开。
+  req.resume?.()
 }
 
 function json(res, status, value) {
@@ -163,6 +238,11 @@ export function normalizeSavesRelPath(raw) {
   const value = String(raw ?? '').replace(/\\/g, '/').trim()
   if (!value || value.includes('..') || value.startsWith('/')) return null
   if (!/^[^\/\\:*?"<>|]+(\/[^\/\\:*?"<>|]+)*$/.test(value)) return null
+  // 拒绝 "."、尾随点/空格（Windows 会去掉它们，"foo." 与 "foo" 指向同一目录）。
+  // 否则 path 为 "." 时 join(savesCasesDir, '.') 就是整个案件根目录，delete 会清空全部存档。
+  for (const segment of value.split('/')) {
+    if (!segment || segment === '.' || /[ .]$/.test(segment)) return null
+  }
   return value
 }
 
@@ -250,7 +330,12 @@ export function createApiHandler(options = {}) {
       return
     }
     try {
-      const body = JSON.parse(await readBody(req))
+      const parsed = JSON.parse(await readBody(req, 8 * MB))
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        text(res, 400, '请求体必须是 JSON 对象')
+        return
+      }
+      const body = parsed
       const action = String(body.action ?? '')
       if (action === 'clear') {
         clearLogs()
@@ -274,6 +359,7 @@ export function createApiHandler(options = {}) {
       }
       res.end('OK')
     } catch (error) {
+      if (error instanceof BodyTooLargeError) { sendBodyTooLarge(req, res); return }
       text(res, 500, '写入失败: ' + (error instanceof Error ? error.message : String(error)))
     }
   }
@@ -300,7 +386,12 @@ export function createApiHandler(options = {}) {
     const q = (key) => new URL(req.url ?? '', 'http://localhost').searchParams.get(key) ?? ''
     if (method === 'POST') {
       try {
-        const body = JSON.parse(await readBody(req))
+        const parsed = JSON.parse(await readBody(req, 16 * MB))
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          text(res, 400, '请求体必须是 JSON 对象')
+          return
+        }
+        const body = parsed
         const type = String(body.type ?? q('type'))
         const promptId = promptIdOf(body.promptId ?? q('promptId') ?? '')
         const dir = typeDir(type, promptId)
@@ -331,7 +422,8 @@ export function createApiHandler(options = {}) {
           return
         }
         json(res, 200, { id, saved: true })
-      } catch {
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) { sendBodyTooLarge(req, res); return }
         text(res, 500, '内容保存失败')
       }
       return
@@ -432,7 +524,12 @@ export function createApiHandler(options = {}) {
     }
     if (method === 'POST') {
       try {
-        const body = JSON.parse(await readBody(req))
+        const parsed = JSON.parse(await readBody(req, 20 * MB))
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          text(res, 400, '请求体必须是 JSON 对象')
+          return
+        }
+        const body = parsed
         const data = String(body.data ?? '')
         const thumb = String(body.thumb ?? data)
         const match = data.match(/^data:image\/(png|jpe?g|webp);base64,(.+)$/i)
@@ -449,9 +546,19 @@ export function createApiHandler(options = {}) {
         mkdirSync(wallpapersDir, { recursive: true })
         writeFileSync(join(wallpapersDir, id + '.jpg'), buf)
         const thumbMatch = thumb.match(/^data:image\/(png|jpe?g|webp);base64,(.+)$/i)
-        if (thumbMatch) writeFileSync(join(wallpapersDir, id + '-thumb.jpg'), Buffer.from(thumbMatch[2], 'base64'))
+        if (thumbMatch) {
+          const thumbBuf = Buffer.from(thumbMatch[2], 'base64')
+          if (thumbBuf.length > 5 * 1024 * 1024) {
+            // 主图已写：缩略图超限时一并删掉，避免留下没有缩略图的半套壁纸。
+            try { rmSync(join(wallpapersDir, id + '.jpg'), { force: true }) } catch { /* ignore */ }
+            text(res, 413, '缩略图过大(上限 5MB)')
+            return
+          }
+          writeFileSync(join(wallpapersDir, id + '-thumb.jpg'), thumbBuf)
+        }
         json(res, 200, { id })
-      } catch {
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) { sendBodyTooLarge(req, res); return }
         text(res, 500, '保存失败')
       }
       return
@@ -490,7 +597,7 @@ export function createApiHandler(options = {}) {
       const isDefaultEndpoint = /^https:\/\/api\.deepseek\.com(\/v1)?$/i.test(apiBase)
       const apiKey = headerKey || (isDefaultEndpoint ? defaultKey : '')
       const method = (req.method ?? 'POST').toUpperCase()
-      const body = method === 'GET' ? '' : await readBody(req)
+      const body = method === 'GET' ? '' : await readBody(req, 64 * MB)
       let path = rawPath
       if (path.startsWith('/anthropic')) path = '/v1' + path.replace(/^\/anthropic/, '')
       const url = apiBase + path
@@ -537,6 +644,7 @@ export function createApiHandler(options = {}) {
       res.end()
       console.log('[llm-proxy] ' + method + ' ' + path + ' model=' + model + ' -> ' + upstream.status + ' (' + (Date.now() - started) + 'ms)')
     } catch (error) {
+      if (error instanceof BodyTooLargeError) { sendBodyTooLarge(req, res); return }
       const message = (idle && idle.reason()) || describeFetchError(error)
       console.error('[llm-proxy] 转发异常: ' + message)
       if (res.destroyed) return
@@ -710,12 +818,15 @@ export function createApiHandler(options = {}) {
       return json(res, 400, { error: '未知 action' })
     }
     if (req.method === 'POST') {
-      const raw = await readBody(req)
+      const raw = await readBody(req, 64 * MB)
       let body
       try {
         body = JSON.parse(raw || '{}')
       } catch {
         return json(res, 400, { error: '请求体不是 JSON' })
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return json(res, 400, { error: '请求体必须是 JSON 对象' })
       }
       const action = String(body.action ?? 'write')
       const rel = savesRelPath(body.path)
@@ -767,22 +878,52 @@ export function createApiHandler(options = {}) {
   /* ---------------- 总入口 ---------------- */
 
   return async function apiHandler(req, res, pathname) {
-    const origin = String(req.headers.origin ?? '')
-    if (!isLocalOrigin(origin)) {
-      text(res, 403, '跨源请求被拒绝')
-      return
+    try {
+      // 第一道门：Host 必须是本机回环地址。阻断 DNS rebinding 把外部域名解析到 127.0.0.1 后同源读数据。
+      const host = String(req.headers.host ?? '').trim()
+      if (!isLocalHostHeader(host)) {
+        text(res, 403, '仅允许本机地址访问')
+        return
+      }
+      // 第二道门：浏览器标注跨站/同站其他端口的请求一律拒绝（含无 Origin 的 no-cors GET）。
+      const fetchSite = String(req.headers['sec-fetch-site'] ?? '').trim().toLowerCase()
+      if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+        text(res, 403, '跨站请求被拒绝')
+        return
+      }
+      // 第三道门：带 Origin 必须与本服务协议+主机+端口完全相同；写入类请求不允许缺省 Origin（防 CSRF）。
+      const origin = String(req.headers.origin ?? '').trim()
+      const method = String(req.method ?? 'GET').toUpperCase()
+      if (origin) {
+        if (!isSameOriginRequest(origin, host)) {
+          text(res, 403, '跨源请求被拒绝')
+          return
+        }
+      } else if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+        text(res, 403, '写入请求必须来自同源页面')
+        return
+      }
+      const sub = pathname || (req.url ?? '').split('?')[0]
+      if (sub === '/health') {
+        // 启动脚本用它确认这个端口上跑的是本游戏，而不是别的程序/别的项目。
+        json(res, 200, { app: 'mystery-engine' })
+        return
+      }
+      if (sub === '/log') return await handleLog(req, res)
+      if (sub === '/wallpapers') return await handleWallpapers(req, res)
+      if (sub === '/content') return await handleContent(req, res)
+      if (sub === '/saves') return await handleSaves(req, res)
+      return await handleLlmProxy(req, res, sub)
+    } catch (error) {
+      // 任何未捕获异常都必须落成响应（dev 的 Vite 包装不接 Promise 拒绝；未处理拒绝会直接杀进程）。
+      if (res.headersSent) {
+        if (!res.writableEnded) res.destroy()
+        return
+      }
+      if (error instanceof BodyTooLargeError) { sendBodyTooLarge(req, res); return }
+      console.error('[api] 未处理异常: ' + (error instanceof Error ? error.stack || error.message : String(error)))
+      json(res, 500, { error: '本地服务内部错误' })
     }
-    const sub = pathname || (req.url ?? '').split('?')[0]
-    if (sub === '/health') {
-      // 启动脚本用它确认这个端口上跑的是本游戏，而不是别的程序/别的项目。
-      json(res, 200, { app: 'mystery-engine' })
-      return
-    }
-    if (sub === '/log') return handleLog(req, res)
-    if (sub === '/wallpapers') return handleWallpapers(req, res)
-    if (sub === '/content') return handleContent(req, res)
-    if (sub === '/saves') return handleSaves(req, res)
-    return handleLlmProxy(req, res, sub)
   }
 }
 
