@@ -156,8 +156,8 @@ npm run build
 
 最近记录的基线：
 
-- npm test：29 个测试脚本（`scripts/` 下所有 `*-test.ts` 都已接入）。2026-11-21 全量 1388 项通过，之后桌面客户端又新增 `game-api-test`（现 37 条）与 `game-app-data-test`（17 条）；断言总数以最新一次输出为准。
-- npm run build：主包须低于 500 KB 警告线（2026-11-18 为 479.82 KB）；ProcessPanel / ArchiveModal / Modals / SettingsModal 独立拆包。
+- npm test：33 个测试脚本全部通过（2026-12-22 本机 Windows + Node 22.23 实测 exit 0）；新增了实时模型配置、内联思考/开场投影守卫、IndexedDB journal 迁移等回归用例，断言总数以最新一次输出为准。
+- npm run build：通过（Vite 8.2.6，主包 324.81 kB，未触发 500 KB 警告线）；ProcessPanel / ArchiveModal / Modals / SettingsModal 独立拆包。
 - 真实模型已通过：完整生成 → 5 回合 → win → 后日谈；0 NPC 日常 win；连续鲁莽 social_fail；错误主张「结论有误」；单 NPC 激怒后转物证。
 - 浏览器已通过：过程面板（含程序校验节点）/阶段实时进度/流式正文/失败重试/档案/时间线/分支管理/IndexedDB；故事流玩家发言独立气泡、回复结尾分支/重新生成图标、右侧无文字发言跳转轨；断网/500/超时回滚；State-Sync 漏调与漏填；分支导出 → 清库 → 导入 → 刷新继续。
 - 长局已签收：真实模型 25 回合 + Turn 3 分支 PASS（25 回合、26 条 transcript、23 个 checkpoint、state 28.9KB，父分支不变）；真实模型推理复盘 PASS（过程面板可见程序校验）。
@@ -218,7 +218,7 @@ npx tsx scripts/game-live-full-e2e.ts
 - 生成慢：真相/审查/修正都是推理调用，一局可能数分钟；可以取消当前请求，但不会自动换模型。
 - `/api`（存档、提示词、约束包、日志）由 `server/api.mjs` 提供，dev server 与桌面客户端共用；纯静态部署没有这层服务，只能读内置默认、存档退回浏览器 IndexedDB。
 - 设置里的「输出 Schema」只是只读查看器；不打算做 Schema 编辑 UI。Schema 是代码契约，需要调整时直接改 `tool-defs.ts` 并跑测试，比让玩家在 UI 里改更安全。
-- 设置页/过程抽屉/档案页已拆包；主包接近 500 KB，新增主包 UI 需要留意体积。
+- 设置页/过程抽屉/档案页已拆包；主包约 325 KB，新增主包 UI 需要留意体积。
 
 ## 许可证
 
