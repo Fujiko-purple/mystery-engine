@@ -26,6 +26,7 @@ import {
   applyVerdict,
   clearTurnFlags,
   REBOUND_RISK_REASON,
+  sanitizeTurnPatch,
   StateReducerError,
   type TurnPatch,
 } from '../../engine/state-reducer'
@@ -45,6 +46,7 @@ import {
   promptText,
   recordJournalEvent,
   recordJournalTurn,
+  reportPatchAdjustments,
   reportStage,
   reportValidation,
   skeleton,
@@ -258,6 +260,11 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
       sceneImage: value.args.sceneImage ? String(value.args.sceneImage) : undefined,
       // 故意不传 unlockedEvidenceIds / sceneLocationId：回弹阶段没有这两个字段。
     }
+    // 与普通行动共用同一层确定性裁剪：可选字段的小越界（如 links.relation 非法、sceneImage 过长）
+    // 只丢该字段并记一条程序校验，不能因为已通过阶段校验就整条回弹提交失败。
+    const { patch: safePatch, adjustments } = sanitizeTurnPatch(session.state, session.blueprint!, patch, {
+      maxRiskDelta: session.state.maxRisk,
+    })
     const draft = {
       state: cloneState(session.state),
       transcript: [...session.transcript],
@@ -270,7 +277,7 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
     try {
       committed = await runInTransaction(draft, turnId, () => {
         let next = applyFailedAccusation(clearTurnFlags(draft.state))
-        next = applyTurnPatch(next, session.blueprint!, patch, {
+        next = applyTurnPatch(next, session.blueprint!, safePatch, {
           turnId,
           turnNumber,
           playerAction: playerInput,
@@ -300,6 +307,7 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
     session.transcript = committed.transcript
     session.turnSeq = turnSeq
     session.pendingRebound = null
+    reportPatchAdjustments(active, 'accusation_rebound', adjustments)
     const reboundEntry = session.transcript[session.transcript.length - 1]
     persistStep(session, reboundEntry, checkpoint(session, 'failed_accusation', turnNumber, '指认失败 · ' + (pending.targetText || '现场反应'), turnId))
     logTurn(session, beforeTurn, session.state, '指认失败', session.state.options)

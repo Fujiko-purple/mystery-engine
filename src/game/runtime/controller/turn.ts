@@ -26,6 +26,7 @@ import {
   applyTurnPatch,
   clearTurnFlags,
   sanitizeTurnPatch,
+  STATE_SYNC_RISK_REASON,
   StateReducerError,
   type TurnPatch,
 } from '../../engine/state-reducer'
@@ -110,7 +111,11 @@ function mergeSyncPatch(
         next.npcDeltas = [...byId.values()]
       }
     }
-    if (patch.riskDelta && next.riskDelta === undefined) next.riskDelta = patch.riskDelta
+    // State-Sync 为了补字段能看到未解锁证据；它写的 riskDelta.reason 原文只留在模型调用 journal。
+    // 落到状态里的理由一律换成中性文案，避免 HUD「上次警戒」/社交失败结局摘要剧透。
+    if (patch.riskDelta && next.riskDelta === undefined) {
+      next.riskDelta = { ...patch.riskDelta, reason: STATE_SYNC_RISK_REASON }
+    }
     if (patch.sceneLocationId && !next.sceneLocationId) next.sceneLocationId = patch.sceneLocationId
   }
   return next
@@ -151,6 +156,7 @@ async function syncTurnPatch(
     unlockedEvidenceIds: Array.isArray(args.unlockedEvidenceIds) ? args.unlockedEvidenceIds.map(String) : [],
     npcDeltas: normalizeNpcDeltas(args.npcDeltas),
     riskDelta: normalizeRiskDelta(args.riskDelta) as never,
+    sceneLocationId: typeof args.sceneLocationId === 'string' ? args.sceneLocationId : null,
     availableEvidence: available,
     npcs: npcCandidates,
     riskRules: session.blueprint.riskRules.triggers.map((text) => ({ text })),

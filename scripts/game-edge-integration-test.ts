@@ -22,6 +22,7 @@ import {
 import { createCaseStore } from '../src/game/runtime/checkpoints'
 import { defaultUiTerminology, type CaseBlueprint, type Difficulty } from '../src/game/domain/blueprint'
 import type { GameState } from '../src/game/domain/state'
+import { STATE_SYNC_RISK_REASON } from '../src/game/engine/state-reducer'
 
 let passed = 0
 let failed = 0
@@ -686,6 +687,36 @@ async function testStateSync(): Promise<void> {
   check('部分漏填：主模型已填证据保留', Boolean(partialState.discoveredEvidence['ev-1']))
   check('部分漏填：补丁证据并入而不是丢弃', Boolean(partialState.discoveredEvidence['ev-2']))
   checkEqual('部分漏填只触发一次 state_sync', partialMock.counts.state_sync, 1)
+
+  console.log('\n=== 5f. State-Sync 的 riskDelta.reason 不得把未解锁真相带进玩家视图 ===')
+  const sentinel = 'UNLOCKED_TRUTH_SENTINEL'
+  const dangerBody = '你一把掀翻木桌，砸碎了柜台玻璃，揪住老周的衣领逼问他说出全部真相。'
+  const { session: leakSession, mock: leakMock } = await boot({
+    blueprint: singleNpcBlueprint(5),
+    opening: openingFor(blueprint),
+    turn: () => textResult(dangerBody),
+    stateSync: () => textResult(JSON.stringify({ riskDelta: { delta: 1, reason: sentinel + '：老周把借书登记写错行' } })),
+  })
+  const leakState = await act(leakSession, '我掀翻木桌，砸碎玻璃逼问老周')
+  const leakView = playerView(leakSession)
+  checkEqual('风险理由来自 State-Sync 时 Risk 仍正常 +1', leakState.risk, 1)
+  check('State-Sync 原文不进 PlayerView.lastRiskReason', !(leakView?.lastRiskReason ?? '').includes(sentinel))
+  check('State-Sync 原文不进 state 快照', !JSON.stringify(leakState).includes(sentinel))
+  check('玩家可见的是中性风险理由', leakView?.lastRiskReason === STATE_SYNC_RISK_REASON)
+  checkEqual('补 risk 的用例只触发一次 state_sync', leakMock.counts.state_sync, 1)
+
+  console.log('\n=== 5g. 主模型漏填 sceneLocationId：玩家明确去相邻地点时触发 State-Sync ===')
+  const gapBody = '你走进后巷，雨声一下子变得很近，垃圾桶旁散落着撕碎的收据。'
+  const { session: gapSession, mock: gapMock } = await boot({
+    blueprint: singleNpcBlueprint(5),
+    opening: openingFor(blueprint),
+    turn: () => toolResult('submit_turn', turnArgs(gapBody)),
+    stateSync: () => textResult(JSON.stringify({ sceneLocationId: 'loc-2' })),
+  })
+  const gapMoved = await act(gapSession, '我去后巷看看')
+  checkEqual('漏填地点时补丁把玩家移到相邻地点', gapMoved.currentLocationId, 'loc-2')
+  checkEqual('漏填地点时触发一次 state_sync', gapMock.counts.state_sync, 1)
+  checkEqual('漏填地点时正文仍保留', gapMoved.lastText, gapBody)
 }
 
 // ---------------------------------------------------------------------
@@ -811,6 +842,9 @@ async function testReboundDailyZeroNpc(): Promise<void> {
       consequenceType: 'reaction',
       riskDelta: { delta: 1, reason: '把自然老化说成人為破坏，自己也开始不踏实' },
       npcDeltas: [],
+      // 可选字段的小越界：必须被确定性裁剪并记过程校验，不能把已经写完的回弹整条拒收。
+      links: [{ fromId: 'ev-1', toId: 'ev-1', relation: '支持' }],
+      sceneImage: '图'.repeat(201),
     }),
   })
   await act(session, '检查陶罐碎片和展柜底座')
@@ -834,6 +868,7 @@ async function testReboundDailyZeroNpc(): Promise<void> {
   check('daily 回弹写 transcript', session.transcript.some((entry) => entry.stepType === 'failed_accusation'))
   check('daily 回弹写 checkpoint', session.checkpoints.some((cp) => cp.stepType === 'failed_accusation'))
   check('daily 回弹正文进入 lastText', session.state.lastText.includes('温湿度记录'))
+  check('daily 回弹非法 links/sceneImage 只裁剪不丢正文', session.state.links.length === 0 && session.transcript.some((entry) => entry.stepType === 'failed_accusation'))
   checkNoLegacy('daily 回弹', session.state, playerView(session))
 }
 

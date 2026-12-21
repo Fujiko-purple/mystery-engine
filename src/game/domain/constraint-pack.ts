@@ -55,7 +55,9 @@ export function normalizeConstraintPack(raw: unknown): SceneConstraintPack {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fallback
   const value = raw as Record<string, unknown>
   const buckets: SceneConstraintBucket[] = []
-  for (const item of Array.isArray(value.buckets) ? value.buckets : []) {
+  // 区分「没提供 buckets」与「显式给出空数组/全非法项」：前者回退内置默认，后者是玩家明确要的空约束包。
+  const bucketsProvided = Array.isArray(value.buckets)
+  for (const item of bucketsProvided ? value.buckets as unknown[] : []) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue
     const bucket = item as Record<string, unknown>
     const id = text(bucket.id, 40)
@@ -69,7 +71,7 @@ export function normalizeConstraintPack(raw: unknown): SceneConstraintPack {
     schemaVersion: 1,
     name: text(value.name, 80) || fallback.name,
     enabled: value.enabled !== false,
-    buckets: buckets.length > 0 ? buckets.slice(0, 12) : fallback.buckets,
+    buckets: bucketsProvided ? buckets.slice(0, 12) : fallback.buckets,
     exclusions,
   }
 }

@@ -169,6 +169,13 @@ export interface TurnContext {
  */
 export const REBOUND_RISK_REASON = '当众提出的主张没有被现场接受，气氛骤然紧张'
 
+/**
+ * State-Sync 补写 Risk 时给玩家看的中性理由。
+ * State-Sync 为了补字段能看到未解锁证据全文；它写出的 riskDelta.reason 只能进 journal，
+ * 不能进 HUD「上次警戒」或社交失败结局摘要。
+ */
+export const STATE_SYNC_RISK_REASON = '玩家的鲁莽行动触发了现场警戒'
+
 export interface MindPalaceInput {
   mode: Exclude<MindPalaceState['mode'], null>
   feedback: string
@@ -924,13 +931,15 @@ export function applyStartGame(state: GameState, blueprint: CaseBlueprint, input
     asArray(input?.suspicions ?? [], 'invalid_suspicion', 'suspicions') as SuspicionInput[],
     'susp-open',
   )
-  const visitedLocationIds = uniqueStrings([...base.visitedLocationIds, currentLocationId])
+  // base 以 premise.initialLocationId 为起点推导过 visited/met；开场若显式选了另一个地点，
+  // 必须从「实际开场地点」重新推导，不能把没去过的初始地点与那里的 NPC 带进玩家视图。
+  const visitedLocationIds = [currentLocationId]
   const npcStates: Record<string, NpcRuntimeState> = {}
   for (const [npcId, runtime] of Object.entries(base.npcStates)) {
     npcStates[npcId] = {
       ...runtime,
       recentNotes: [...runtime.recentNotes],
-      met: runtime.met === true || runtime.locationId === currentLocationId,
+      met: runtime.locationId === currentLocationId,
     }
   }
 

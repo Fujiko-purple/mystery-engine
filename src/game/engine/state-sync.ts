@@ -15,6 +15,7 @@ export type StateSyncIssueCode =
   | 'missing_unlocked_evidence'
   | 'missing_npc_delta'
   | 'missing_risk_delta'
+  | 'missing_scene_location'
 
 export interface StateSyncAuditIssue {
   code: StateSyncIssueCode
@@ -97,6 +98,8 @@ export interface StateSyncInput {
   unlockedEvidenceIds?: string[]
   npcDeltas?: StateSyncNpcDelta[]
   riskDelta?: StateSyncRiskDelta | null
+  /** 主模型本轮已提交的目标地点；缺省/空串表示没填。用于发现「正文已移动但漏填」。 */
+  sceneLocationId?: string | null
   /** 未解锁/候选核心证据。 */
   availableEvidence?: StateSyncEvidenceCandidate[]
   npcs?: StateSyncNpcCandidate[]
@@ -215,6 +218,32 @@ export function auditTurnSubmission(input: StateSyncInput): StateSyncAuditIssue[
       }
     }
 
+    // 主模型已调用 submit_turn 但漏了 sceneLocationId：玩家明确说要去相邻地点时，
+    // 交给 State-Sync 结合正文决定是否补目标地点，避免「正文/transcript 已走过去，状态还留在原地」。
+    const submittedLocation = asString(input.sceneLocationId).trim()
+    if (hasSubmit(input) && !submittedLocation && input.currentLocationId) {
+      const current = (input.locations ?? []).find((location) => location.id === input.currentLocationId)
+      const normalizedInput = normalizeForMatch(asString(input.playerInput))
+      const MOVEMENT_CUE = /去|到|往|回|进|入|来|过|走向|跑向|赶往|冲向|离开/
+      if (current && MOVEMENT_CUE.test(normalizedInput)) {
+        const target = (current.connectedIds ?? [])
+          .map((id) => (input.locations ?? []).find((location) => location.id === id))
+          .find((location) => {
+            if (!location) return false
+            const name = normalizeForMatch(location.name)
+            return name.length >= 2 && normalizedInput.includes(name)
+          })
+        if (target) {
+          issues.push({
+            code: 'missing_scene_location',
+            severity: 'warning',
+            message: `玩家明确前往相邻地点「${target.name}」，但 submit_turn 缺 sceneLocationId`,
+            matchedText: target.name,
+          })
+        }
+      }
+    }
+
     if (!input.riskDelta) {
       const ruleHit = (input.riskRules ?? [])
         .flatMap((rule) => [rule.text, ...(rule.keywords ?? [])])
@@ -288,6 +317,7 @@ export function buildStateSyncMessages(input: StateSyncInput): StateSyncMessage[
     '证据只有在 playerInput 明确做出该 accessPath.conditionText 的行动、且地点/NPC/前置 gate 满足时才可补；仅在 body 里提到标题、相似词或戏剧性描写，不得解锁。',
     'riskDelta 只有 playerInput 本身明确触发 riskRules，且不属于 protectedActions 时才可补；NPC 自己动手、旁白描写危险、玩家只是被卷入，一律不得给玩家加 risk。',
     '绝不改写、续写或评价正文；绝不发明候选资料之外的证据/NPC/地点。',
+    '玩家可见字段（options、riskDelta.reason、npcDeltas.reason 等）不得写作案人、手法、动机、secret 或未解锁证据的结论；riskDelta.reason 只描述玩家本轮做了什么，不解释背后真相。',
     '只输出一个 JSON 对象，不要 Markdown 代码块或解释。',
     '允许字段：unlockedEvidenceIds（字符串数组）、options（1-4 条纯文本数组）、npcDeltas（{npcId,attitude?,locationId?,reason?} 数组）、riskDelta（{delta,reason}，delta 只能是 0/1；Risk 不可降）、sceneLocationId（仅当正文明确移动到某个候选地点时填目标地点 ID；不要瞬移）。',
   ].join('\n')

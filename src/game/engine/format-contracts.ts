@@ -13,7 +13,7 @@ import { isRiskInBand, riskBandForDifficulty, riskBandText } from '../domain/blu
 import { containsLikelySpoiler, validateCaseBlueprint } from './blueprint-validation'
 import { stripInlineThinking } from './inline-thinking'
 import { parseStateSyncResult, type StateSyncAllowed, type StateSyncPatch } from './state-sync'
-import { singleToolArgs, toolCallIssue, type FailureOption, type FormatIssue, type FormatValidation, type StageOutput } from './format-repair'
+import { sanitizeStageOutput, singleToolArgs, toolCallIssue, type FailureOption, type FormatIssue, type FormatValidation, type StageOutput } from './format-repair'
 import type { ToolName } from './tool-defs'
 import type { StageId } from '../domain/stage-meta'
 
@@ -482,12 +482,13 @@ export function parseContentTurnArgs(content: string | null | undefined): Record
 }
 
 export function validateSubmitTurnOutput(output: StageOutput): FormatValidation<SubmitTurnValue> {
-  const toolCalls = output.toolCalls.filter((call) => call.name === 'submit_turn')
+  const cleanOutput = sanitizeStageOutput(output)
+  const toolCalls = cleanOutput.toolCalls.filter((call) => call.name === 'submit_turn')
   // 没有工具调用、但 content 整段是 submit_turn 参数 JSON：按工具参数解析
-  const contentArgs = toolCalls.length === 0 ? parseContentTurnArgs(output.content) : null
+  const contentArgs = toolCalls.length === 0 ? parseContentTurnArgs(cleanOutput.content) : null
   const args = toolCalls.length === 1 ? toolCalls[0].args : contentArgs
   // 兜底：适配层已分流内联思考，这里再剥一次，思考段绝不能成为本回合正文
-  const contentBody = contentArgs ? '' : stripInlineThinking(output.content).trim()
+  const contentBody = contentArgs ? '' : stripInlineThinking(cleanOutput.content).trim()
   const toolBody = args ? String(args.body ?? '').trim() : ''
   const body = toolBody || contentBody
   const issues: FormatIssue[] = []

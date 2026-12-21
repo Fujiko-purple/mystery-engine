@@ -16,6 +16,7 @@
 
 import type { PromptMessage } from './prompt-builder'
 import type { GameToolDef, ToolName } from './tool-defs'
+import { stripInlineThinking, stripInlineThinkingDeep } from './inline-thinking'
 
 /** 修复失败后的统一选项；顺序也是 UI 展示顺序。 */
 export type FailureOption = 'retry_repair' | 'regenerate' | 'cancel'
@@ -56,13 +57,29 @@ export function stageOutputOf(result: {
 }
 
 /**
+ * 统一清洗阶段输出：内联思考既不能留在 content，也不能藏在工具参数的任何字符串字段里。
+ * 正常输出没有标签时原样返回；发现标签才复制修改，不污染调用方对象。
+ */
+export function sanitizeStageOutput(output: StageOutput): StageOutput {
+  const content = stripInlineThinking(output.content)
+  let changed = content !== output.content
+  const toolCalls = output.toolCalls.map((call) => {
+    const args = stripInlineThinkingDeep(call.args)
+    if (args === call.args) return call
+    changed = true
+    return { ...call, args }
+  })
+  return changed ? { ...output, content, toolCalls } : output
+}
+
+/**
  * 没有任何可交付内容：正文为空，且没有工具调用。
  *
  * 只有思考、没有正文也没有工具调用时同样算空——叙事正文只能来自 content 或工具参数，
  * 这类返回没有任何可搬运的素材，属于生成失败，不是格式错误。
  */
 export function isEmptyStageOutput(output: StageOutput): boolean {
-  return String(output.content ?? '').trim().length === 0 && output.toolCalls.length === 0
+  return stripInlineThinking(output.content).trim().length === 0 && output.toolCalls.length === 0
 }
 
 /** 空返回统一错误码，供过程面板与失败提示复用。 */
@@ -77,7 +94,7 @@ export function emptyOutputIssue(stage: string): FormatIssue {
 /** 恰好一个指定工具调用才返回参数；没有或多个都返回 null。 */
 export function singleToolArgs(output: StageOutput, name: ToolName): Record<string, unknown> | null {
   const calls = output.toolCalls.filter((call) => call.name === name)
-  return calls.length === 1 ? calls[0].args : null
+  return calls.length === 1 ? stripInlineThinkingDeep(calls[0].args) : null
 }
 
 /** 工具调用缺失/重复时的统一错误；ok=true 表示恰好一个。 */
@@ -356,7 +373,7 @@ async function repairOnce<T>(
     attempt,
     illegal,
   })
-  const output = await req.callRepair(messages, req.tools, attempt, issues)
+  const output = sanitizeStageOutput(await req.callRepair(messages, req.tools, attempt, issues))
   const impossible = repairImpossible(output)
   if (impossible.impossible) {
     return {
@@ -416,7 +433,7 @@ function neededError<T>(
  */
 export async function runWithFormatRepair<T>(req: FormatRepairRequest<T>): Promise<FormatRepairRun<T>> {
   if (req.signal?.aborted) throw new Error('已取消')
-  const primaryOutput = await req.primary()
+  const primaryOutput = sanitizeStageOutput(await req.primary())
   // 空返回不进格式修复：修复模型没有可搬运的正文，只会替叙事模型新写一回合。
   if (isEmptyStageOutput(primaryOutput)) {
     const issue = emptyOutputIssue(req.stage)

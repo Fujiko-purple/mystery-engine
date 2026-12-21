@@ -149,6 +149,34 @@ export function stripInlineThinking(raw: string | null | undefined): string {
   return splitInlineThinking(source).content
 }
 
+/**
+ * 深度清洗 JSON 值里的所有字符串（工具参数兜底用）：只去掉内联思考标签，其他值原样保留。
+ * 没有任何字符串变化时返回原引用，避免给正常路径增加无谓拷贝。
+ */
+export function stripInlineThinkingDeep<T>(value: T): T {
+  if (typeof value === 'string') return stripInlineThinking(value) as T
+  if (Array.isArray(value)) {
+    let changed = false
+    const next = value.map((item) => {
+      const cleaned = stripInlineThinkingDeep(item)
+      if (cleaned !== item) changed = true
+      return cleaned
+    })
+    return (changed ? next : value) as T
+  }
+  if (value && typeof value === 'object') {
+    let changed = false
+    const next: Record<string, unknown> = {}
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      const cleaned = stripInlineThinkingDeep(item)
+      if (cleaned !== item) changed = true
+      next[key] = cleaned
+    }
+    return (changed ? next : value) as T
+  }
+  return value
+}
+
 /** 把分流出的思考并进已有思考（两者都有时换行拼接）。 */
 export function mergeReasoning(existing: string | null | undefined, extra: string): string | null {
   const a = String(existing ?? '')

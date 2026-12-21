@@ -32,6 +32,14 @@ check('normalize 保留 enabled=false', normalized.enabled === false)
 const noEntries = normalizeConstraintPack({ buckets: [{ id: 'setting', label: '场景', entries: [] }] })
 check('显式空桶保持为空', noEntries.buckets.length === 1 && noEntries.buckets[0].entries.length === 0)
 
+const emptyBuckets = normalizeConstraintPack({ schemaVersion: 1, name: '空约束', enabled: true, buckets: [], exclusions: [] })
+check('显式空 buckets 数组保持为空，不回填默认桶', emptyBuckets.buckets.length === 0 && emptyBuckets.name === '空约束')
+check('空 buckets 包采样结果为空', sampleSceneConstraints(emptyBuckets, 3).length === 0)
+const invalidBuckets = normalizeConstraintPack({ name: '全非法桶', buckets: [null, {}, { id: 'only-id' }] })
+check('显式 buckets 全非法时不回填默认桶', invalidBuckets.buckets.length === 0)
+const missingBuckets = normalizeConstraintPack({ name: '缺 buckets 字段' })
+check('缺少 buckets 字段时仍回退默认桶', missingBuckets.buckets.length === pack.buckets.length)
+
 const noExclusions = normalizeConstraintPack({ ...pack, exclusions: [] })
 check('排除项可以清空保存', noExclusions.exclusions.length === 0)
 
