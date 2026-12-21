@@ -73,6 +73,14 @@ let fileRemover: ((record: { caseInstanceId: string; runId: string }, folder: st
  * 内存里没有它们 ≠ 它们是空的：这些 run 再写盘会把磁盘上的完整记录覆盖成只剩新调用，所以一律不写。
  */
 const unreadableFiles = new Set<string>()
+/** 目录级列表失败用结尾的 / 表示：该目录下所有运行记录都不得被内存镜像覆盖。 */
+function isUnreadableJournalPath(path: string): boolean {
+  if (unreadableFiles.has(path)) return true
+  for (const item of unreadableFiles) {
+    if (item.endsWith('/') && path.startsWith(item)) return true
+  }
+  return false
+}
 /** 本窗口只读（存档已在另一个窗口打开）：运行记录只留在内存，不写任何存储。 */
 let journalReadOnly = false
 
@@ -355,14 +363,28 @@ export async function initializeJournalStore(options: {
       if (typeof run.caseInstanceId !== 'string' || typeof run.runId !== 'string') continue
       db.runs[key] = run
     }
-    cache = db
-    storageError = null
     if (options.clearLegacyStorage !== false) {
+      // IndexedDB 可用之前可能已在 localStorage 写过记录：先读出旧数据，补齐 IDB 中缺失/更旧的 run，
+      // 只有 IDB 写入成功后才清旧 key。空 IDB + 非空 localStorage 时这一步就是迁移，绝不能直接 remove。
+      const legacy = readDb(storage)
+      const puts: StoredRunRecord[] = []
+      for (const [key, run] of Object.entries(legacy.runs)) {
+        const existing = db.runs[key]
+        if (existing && String(existing.savedAt ?? '') >= String(run.savedAt ?? '')) continue
+        db.runs[key] = run
+        puts.push({ ...run, key })
+      }
+      if (puts.length > 0) await idbApply(factory, puts, [])
+      cache = db
+      storageError = null
       try {
         storage?.removeItem(JOURNAL_STORAGE_KEY)
       } catch {
         // 清理旧 key 失败不影响新存储
       }
+    } else {
+      cache = db
+      storageError = null
     }
   } catch (error) {
     cache = readDb(storage)
@@ -410,7 +432,7 @@ export function saveGameJournal(
     // 文件后端不做条数淘汰：启动时已经把全部记录读进内存，淘汰掉的 run 下次再写，
     // 就会用「只有新调用」的内容把磁盘上的完整记录覆盖掉（真实存档已有 12 份记录）。
     const path = folder + '/journals/' + runId + '.json'
-    if (unreadableFiles.has(path)) {
+    if (isUnreadableJournalPath(path)) {
       storageError = '这条分支的过程记录文件启动时没能读出来，为了不覆盖它，本次过程记录没有写盘（原文件仍在 ' + folder + '/journals/ 下）'
       return true
     }

@@ -362,7 +362,8 @@ async function runAccusationRebound(session: GameSession, callbacks: GameCallbac
     })
     await commitRebound(run.value, callbacks)
   } catch (error) {
-    if (error instanceof FormatRepairNeededError) {
+    // 回弹提交段可能嵌套写后日谈：只接管 accusation_rebound 自己的格式失败，保留 epilogue 的续跑闭包。
+    if (error instanceof FormatRepairNeededError && error.stage === 'accusation_rebound') {
       reportStage(callbacks, 'accusation_rebound', { status: 'failed', error: error.message })
       attachStageResume<ReboundValue>(error, callbacks, commitRebound)
     }

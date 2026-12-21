@@ -166,7 +166,8 @@ export type GuardedWriteOutcome = 'ok' | 'conflict' | 'failed'
 export interface SavesApi {
   /** 顶层案件目录；服务不可用（网络失败 / 非 2xx / 返回格式不对）时返回 null。 */
   listDirs(): Promise<string[] | null>
-  listFiles(dir: string): Promise<string[]>
+  /** 目录不存在时返回 []；请求失败/服务不可用返回 null（不能与空目录混为一谈）。 */
+  listFiles(dir: string): Promise<string[] | null>
   read(path: string): Promise<string | null>
   write(path: string, data: string): Promise<boolean>
   remove(path: string): Promise<boolean>
@@ -200,7 +201,7 @@ export function fetchSavesApi(): SavesApi {
     },
     async listFiles(dir) {
       const data = await call(() => '?action=list&path=' + encodeURIComponent(dir))
-      return data && Array.isArray(data.files) ? (data.files as unknown[]).map(String) : []
+      return data && Array.isArray(data.files) ? (data.files as unknown[]).map(String) : null
     },
     async read(path) {
       const data = await call(() => '?action=read&path=' + encodeURIComponent(path))
@@ -297,6 +298,10 @@ export async function loadDatabaseFromFiles(api: SavesApi = fetchSavesApi(), inf
       continue
     }
     const files = await api.listFiles(dir + '/branches')
+    if (files === null) {
+      info?.warnings.push('存档目录「' + dir + '」的分支列表读取失败（本地存档服务暂时不可用），这个案件本次没有加载；磁盘文件未被改动')
+      continue
+    }
     const branches: unknown[] = []
     let unreadable = 0
     for (const name of files) {
@@ -334,6 +339,11 @@ export async function loadJournalsFromFiles(api: SavesApi, folders: readonly str
   const records: unknown[] = []
   for (const folder of folders) {
     const files = await api.listFiles(folder + '/journals')
+    if (files === null) {
+      // 目录级读取失败：不知道里面有哪些 run，标记整个目录不可覆盖（以 / 结尾的前缀）。
+      unreadable?.push(folder + '/journals/')
+      continue
+    }
     for (const name of files) {
       if (!name.endsWith('.json')) continue
       const path = folder + '/journals/' + name
@@ -445,15 +455,25 @@ export function createFileWriter(api: SavesApi = fetchSavesApi(), options: FileW
         else failed.push('《' + item.caseName + '》' + (file.path.split('/').pop() ?? file.path))
       }
       for (const path of stale) {
-        if (path.includes('/branches/')) await api.remove(path)
-        written.delete(path)
+        if (path.includes('/branches/')) {
+          // 删除失败（文件被占用/权限等）时保留 written 记录，下一次写入继续重试，并把失败上报给玩家；
+          // 否则被删分支的旧文件留在磁盘，下次启动会被重新读回来“复活”。
+          if (await api.remove(path)) written.delete(path)
+          else failed.push('《' + item.caseName + '》' + (path.split('/').pop() ?? path) + '（删除失败）')
+        } else {
+          written.delete(path)
+        }
       }
     }
     // 整个案件已经不在库里（删除）：清掉它写过的分支文件
     for (const stale of [...written.keys()]) {
       if (next.has(stale)) continue
-      if (stale.endsWith('.json') && stale.includes('/branches/')) await api.remove(stale)
-      written.delete(stale)
+      if (stale.endsWith('.json') && stale.includes('/branches/')) {
+        if (await api.remove(stale)) written.delete(stale)
+        else failed.push(stale + '（旧分支文件删除失败）')
+      } else {
+        written.delete(stale)
+      }
     }
     if (conflicts.length > 0) {
       throw new SaveWriteError(

@@ -17,6 +17,7 @@ import {
   fileBackendAvailable,
   joinCase,
   loadDatabaseFromFiles,
+  loadJournalsFromFiles,
   mergeCases,
   SaveWriteError,
   splitDatabase,
@@ -213,6 +214,47 @@ console.log('\n=== 3. 增量写入与陈旧文件清理 ===')
   const branchFiles = [...files.keys()].filter((path) => path.includes('/branches/'))
   check('删掉的分支文件被清理', branchFiles.length === 1, String(branchFiles.length))
   check('删除走的是 remove 而不是留垃圾', [...files.keys()].every((path) => !path.includes('b-branch2')))
+}
+
+console.log('\n=== 3aa. 删除旧分支文件失败：报错且下次重试，不让分支复活 ===')
+{
+  const { api, files } = serverLikeApi()
+  let failRemove = true
+  const realRemove = api.remove.bind(api)
+  api.remove = async (path) => failRemove ? false : realRemove(path)
+  const writer = createFileWriter(api)
+  await writer.write(fixtureDatabase())
+  const next = fixtureDatabase()
+  next.cases[0].branches = next.cases[0].branches.slice(0, 1)
+  let error: unknown = null
+  try { await writer.write(next) } catch (caught) { error = caught }
+  check('旧分支删除失败会报 SaveWriteError', error instanceof SaveWriteError && !error.conflict, String(error))
+  check('删除失败时旧分支文件仍在磁盘（尚未删除）', [...files.keys()].some((path) => path.includes('b-branch2')))
+  failRemove = false
+  await writer.write(next)
+  check('恢复后同一快照会重试删除', [...files.keys()].every((path) => !path.includes('b-branch2')))
+  const reloaded = await loadDatabaseFromFiles(api)
+  check('重载后已删分支不复活', reloaded?.cases[0]?.branches.length === 1)
+}
+
+console.log('\n=== 3ab. 目录列表失败不能当作空目录：不覆盖历史 journal、不静默跳过分支 ===')
+{
+  const { api, files } = fakeApi()
+  const folder = caseFolderOf(fixtureCase())
+  await createFileWriter(api).write(fixtureDatabase())
+  files.set(folder + '/journals/run-1.json', JSON.stringify({ version: 1, caseInstanceId: fixtureCase().caseInstanceId, runId: 'run-1', savedAt: 'x', calls: [], turns: [], events: [] }))
+  const realList = api.listFiles.bind(api)
+  api.listFiles = async (dir) => dir.endsWith('/journals') ? null : realList(dir)
+  const unreadable: string[] = []
+  const records = await loadJournalsFromFiles(api, [folder], unreadable)
+  check('journals 列表失败时没有伪造成空记录集后正常返回', records.length === 0)
+  check('列表失败的目录被标成不可覆盖前缀', unreadable.includes(folder + '/journals/'))
+  api.listFiles = async (dir) => dir.endsWith('/branches') ? null : realList(dir)
+  const info = createFileLoadInfo()
+  const loaded = await loadDatabaseFromFiles(api, info)
+  check('branches 列表失败时案件不会被静默当成无分支加载', loaded !== null && loaded.cases.length === 0)
+  check('branches 列表失败会给出可读告警', info.warnings.some((warning) => warning.includes('分支列表读取失败')))
+  check('磁盘上的分支文件仍原样保留', [...files.keys()].some((path) => path.includes('/branches/')))
 }
 
 console.log('\n=== 3b. 并发写会排队（两条分支同时生成时）===')

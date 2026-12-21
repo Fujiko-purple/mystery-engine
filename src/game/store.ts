@@ -236,6 +236,8 @@ export const useGameStore = create<StoreState>((set, get) => {
     discarded?: boolean
     /** 任务对应的操作；回到准备期页面时恢复「最近一次操作」用。 */
     operation?: AiOperation
+    /** 任务自己的流式缓冲：每个 run 独立，切分支时只显示当前 run 的快照，绝不复用别的分支的文本。 */
+    stream: { streamText: string; thinkingStream: string; toolStream: string; streamStage: string | null; stageLabel: string }
   }
 
   /**
@@ -351,14 +353,16 @@ export const useGameStore = create<StoreState>((set, get) => {
       return
     }
     const pending = session.pendingRebound.pending
+    const snapshot = { pending, anchorTurnId, savedAt: Date.now() }
     try {
       session.store.setBranchPendingRebound(session.caseInstanceId, session.branchId, toPendingReboundSnapshot(pending, anchorTurnId))
-      // 已经进了存档文件，本地缓存留着只会变成第二份真源。
-      clearPendingRebound(session.caseInstanceId, session.branchId)
     } catch {
-      // 分支文件写不进去（存储不可用 / 分支刚被删）：退回本地缓存，至少同一 origin 刷新不丢。
-      savePendingRebound(session.caseInstanceId, session.branchId, { pending, anchorTurnId, savedAt: Date.now() })
+      // 分支已删/不可写：仍写本地缓存，至少同一 origin 刷新不丢。
     }
+    // 分支文件是主真源，但 setBranchPendingRebound 的落盘是异步的（可能稍后才失败，且失败不抛异常）。
+    // 因此这里同步写一份本地备份；下次成功加载到分支里的 pendingRebound 后才清掉备份。
+    // 只写分支再立即清本地会出现：写盘失败 → 刷新后主/备都没有 → 可零代价重新指认。
+    savePendingRebound(session.caseInstanceId, session.branchId, snapshot)
   }
 
   /**
@@ -379,7 +383,8 @@ export const useGameStore = create<StoreState>((set, get) => {
       const legacy = loadPendingRebound(session.caseInstanceId, session.branchId)
       if (legacy) {
         stored = { pending: legacy.pending, anchorTurnId: legacy.anchorTurnId }
-        // 锚点对得上才迁移，避免把过期的中间态写进存档。
+        // 锚点对得上才迁移，避免把过期的中间态写进存档；迁移写盘同样是异步的，先保留本地备份，
+        // 等下一次加载确实从分支读到 pendingRebound 时再清。
         if (legacy.anchorTurnId === anchor && session.state.phase === 'playing') {
           try {
             session.store.setBranchPendingRebound(session.caseInstanceId, session.branchId, toPendingReboundSnapshot(legacy.pending, legacy.anchorTurnId, legacy.savedAt))
@@ -387,7 +392,11 @@ export const useGameStore = create<StoreState>((set, get) => {
             /* 写不进去就继续用本地缓存这一份 */
           }
         }
+      } else {
+        clearPendingRebound(session.caseInstanceId, session.branchId)
       }
+    } else {
+      // 分支文件已经带了主真源，本地备份可以安全清理。
       clearPendingRebound(session.caseInstanceId, session.branchId)
     }
     if (!stored) return
@@ -586,6 +595,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       startedInPrep: session.caseInstanceId === null,
       ...(operation ? { operation } : {}),
       ...(session.branchId === null ? { stage: operation?.stage } : {}),
+      stream: { streamText: '', thinkingStream: '', toolStream: '', streamStage: null, stageLabel: '准备中…' },
     }
     activeTasks.push(task)
     if (viewing) set({ busyBranchId: task.session.branchId, busyBranchTitle: branchTitle })
@@ -629,24 +639,29 @@ export const useGameStore = create<StoreState>((set, get) => {
       },
       onText: (delta) => {
         if (auxiliaryCall()) return
-        guardedSet((state) => ({ streamText: state.streamText + delta }))
+        task.stream.streamText += delta
+        guardedSet({ streamText: task.stream.streamText })
       },
-      onReasoning: (delta) => guardedSet((state) => ({ thinkingStream: state.thinkingStream + delta })),
+      onReasoning: (delta) => {
+        task.stream.thinkingStream += delta
+        guardedSet({ thinkingStream: task.stream.thinkingStream })
+      },
       onToolText: (delta) => {
         if (auxiliaryCall()) return
-        guardedSet((state) => ({ streamText: state.streamText + delta }))
+        task.stream.streamText += delta
+        guardedSet({ streamText: task.stream.streamText })
       },
       // onToolText 是增量回调；这里再从累计参数提取一次作为兜底，
       // 避免不同 provider 的 tool_call SSE 分片方式导致正文流不出来。
       // 补丁 / 修复调用只更新过程面板的工具参数，故事区停在主调用的正文上（最终落盘的也是它）。
-      onToolArgs: (argsText) => guardedSet(() => {
-        if (auxiliaryCall()) return { toolStream: argsText }
+      onToolArgs: (argsText) => {
+        // 工具参数累计值也按任务分桶：另一分支的 partial JSON 不能覆盖当前分支的 toolStream / streamText。
+        task.stream.toolStream = argsText
+        if (auxiliaryCall()) { guardedSet({ toolStream: argsText }); return }
         const body = extractStringField(argsText, 'body')
-        return {
-          toolStream: argsText,
-          ...(body !== null ? { streamText: body } : {}),
-        }
-      }),
+        if (body !== null) task.stream.streamText = body
+        guardedSet(body !== null ? { toolStream: argsText, streamText: body } : { toolStream: argsText })
+      },
       onStage: (stage) => {
         if (task.session.caseInstanceId === null) set({ lobbyStage: stage })
         else {
@@ -658,18 +673,31 @@ export const useGameStore = create<StoreState>((set, get) => {
           }
           if (get().lobbyBusy) syncViewBusy() // 建案后立刻撤掉「大厅生成中」标记，别再拦切换案件
         }
-        return guardedSet((state) => {
-        // state_sync 是行动后的补丁调用，不应把刚流出来的正文清掉；
-        // 其余阶段切换时清空上一阶段的流式文本，避免过程面板把上一阶段的
-        // 工具参数/正文错挂到当前阶段。
+        // state_sync 是行动后的补丁调用，不应把刚流出来的正文清掉；其余阶段切换时清空上一阶段的流式文本。
         const auxiliary = stage === 'state_sync'
+        if (!viewingTask(task)) {
+          // 后台任务只更新自己的槽，绝不写当前界面的流式字段；切回来时整槽恢复。
+          task.stream.stageLabel = stageProgress(stage)
+          if (!auxiliary) {
+            if (task.stream.streamStage !== stage) { task.stream.streamText = ''; task.stream.thinkingStream = ''; task.stream.toolStream = '' }
+            task.stream.streamStage = stage
+          }
+          return
+        }
+        guardedSet((state) => {
         const hasRunningSameStage = state.process.some((entry) => entry.status === 'running' && entry.stage === stage)
         // 同阶段重试（上一轮已失败）也要清空，避免新条目录到上一轮的参数。
         const reset = !auxiliary && (state.streamStage !== stage || !hasRunningSameStage)
+        const label = stageProgress(stage)
+        task.stream.stageLabel = label
+        if (!auxiliary) task.stream.streamStage = stage
+        if (reset) { task.stream.streamText = ''; task.stream.thinkingStream = ''; task.stream.toolStream = '' }
         return {
-          stageLabel: stageProgress(stage),
-          ...(auxiliary ? {} : { streamStage: stage }),
-          ...(reset ? { streamText: '', thinkingStream: '', toolStream: '' } : {}),
+          stageLabel: label,
+          streamStage: task.stream.streamStage,
+          streamText: task.stream.streamText,
+          thinkingStream: task.stream.thinkingStream,
+          toolStream: task.stream.toolStream,
           process: [...state.process, {
             id: stage + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
             stage,
@@ -813,6 +841,21 @@ export const useGameStore = create<StoreState>((set, get) => {
       const repair = error instanceof FormatRepairNeededError ? error : null
       const contract = repair ? contractOf(repair.stage) : null
       const regenerateOperation = operation?.regenerate ?? operation?.retry
+      // 后日谈的「重新生成」必须真的重跑后日谈：外层 act/confirmAccusation 的 retry 已被结局挡回，
+      // 复用它会让失败卡按钮静默失效并关闭卡片。
+      const regenerateRepair: (() => Promise<void>) | null = repair?.stage === 'epilogue'
+        ? async () => {
+          repairsByRun.delete(task.runId)
+          set({ pendingRepair: null })
+          await get().regenerateEpilogue()
+        }
+        : regenerateOperation
+          ? async () => {
+            repairsByRun.delete(task.runId)
+            set({ pendingRepair: null })
+            await regenerateOperation()
+          }
+          : null
       // 这一步其实已经提交了（例如行动打到 social_fail，之后后日谈才失败）：玩家消息已经进了正文，
       // 不能再挂「生成失败 · 重新生成」气泡——再点就是把同一句行动执行第二遍。
       const committed = session.transcript.length > transcriptBefore
@@ -834,11 +877,7 @@ export const useGameStore = create<StoreState>((set, get) => {
             await repair.resume(callbacks)
           }, operation, { session })
         },
-        regenerate: regenerateOperation ? async () => {
-          repairsByRun.delete(task.runId)
-          set({ pendingRepair: null })
-          await regenerateOperation()
-        } : null,
+        regenerate: regenerateRepair,
         cancel: () => {
           repairsByRun.delete(task.runId)
           set((state) => ({ pendingRepair: null, error: null, process: state.process.map(dropRetry) }))
@@ -1207,7 +1246,20 @@ export const useGameStore = create<StoreState>((set, get) => {
           return false
         }
         restorePendingReboundInto(restored)
-        set({ ...snapshot(restored), process: processForRun(restored), lastOperation: null, pendingRepair: null, busy: false, error: null, notice: null, pendingTurn: restorePendingTurn(restored) })
+        // 恢复正在生成的分支时不能写死 busy:false：要按真实任务恢复流式读数、输入锁与停止按钮。
+        const activeStream = activeTasks.find((task) => task.runId === restored.runId)?.stream
+        set({
+          ...snapshot(restored),
+          process: processForRun(restored),
+          lastOperation: null,
+          pendingRepair: repairsByRun.get(restored.runId) ?? null,
+          error: null,
+          notice: null,
+          pendingTurn: restorePendingTurn(restored),
+          ...(activeStream ? { ...activeStream } : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
+        })
+        syncViewBusy()
+        syncPendingRepair()
         return true
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) })
@@ -1228,7 +1280,8 @@ export const useGameStore = create<StoreState>((set, get) => {
         parkSession(current)
         // 同一局切走再切回（或点一下侧栏里的当前分支）：接回原来的会话对象，不从仓库重建
         const restored = resumeForView(current, caseInstanceId, branchId)
-        const enteringTask = branchHasTask(restored.branchId)
+        // 回到正在生成的分支：从该任务自己的槽恢复流式读数，绝不能沿用上一个分支的全局文本。
+        const activeStream = activeTasks.find((task) => task.runId === restored.runId)?.stream
         set({
           ...snapshot(restored),
           process: processForRun(restored),
@@ -1236,7 +1289,7 @@ export const useGameStore = create<StoreState>((set, get) => {
           error: null,
           notice: null,
           pendingTurn: restorePendingTurn(restored),
-          ...(enteringTask ? {} : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
+          ...(activeStream ? { ...activeStream } : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
         })
         syncViewBusy()
         syncPendingRepair()
@@ -1674,15 +1727,15 @@ export const useGameStore = create<StoreState>((set, get) => {
         parkSession(session)
         // 同一局切走再切回：接回原来的会话对象（理解卡 / 待写回弹 / 修复续跑都在它身上）
         const switched = resumeForView(session, session.caseInstanceId, branchId)
-        const enteringTask = branchHasTask(switched.branchId)
+        // 每个运行中的任务有自己的流式槽：进入时恢复的是该 run 的文本；离开/回到空闲分支则清空。
+        const activeStream = activeTasks.find((task) => task.runId === switched.runId)?.stream
         set({
           ...snapshot(switched),
           process: processForRun(switched),
           lastOperation: null,
           error: null,
           pendingTurn: restorePendingTurn(switched),
-          // 离开正在生成的分支时清掉流式残留；回到正在生成的分支则保留，接着显示这一段。
-          ...(enteringTask ? {} : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
+          ...(activeStream ? { ...activeStream } : { thinkingStream: '', streamText: '', toolStream: '', streamStage: null, stageLabel: '' }),
         })
         syncViewBusy()
         syncPendingRepair()

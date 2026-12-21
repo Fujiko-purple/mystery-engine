@@ -704,6 +704,7 @@ export class CaseStore {
     title?: string,
     options: ForkBranchOptions = {},
   ): Branch {
+    this.assertWritable()
     const record = this.resolve(handle)
     const instance = record.instance
     const runId = newRunId?.trim()
@@ -763,6 +764,7 @@ export class CaseStore {
     title?: string,
     options: ForkBranchOptions = {},
   ): Branch {
+    this.assertWritable()
     const record = this.resolve(handle)
     const instance = record.instance
     const runId = newRunId?.trim()

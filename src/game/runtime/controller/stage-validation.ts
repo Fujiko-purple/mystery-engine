@@ -120,7 +120,8 @@ export function attachStageResume<T>(
       const value = await target.retry!() as T
       await apply(value, active)
     } catch (retryError) {
-      if (retryError instanceof FormatRepairNeededError) {
+      // 仅接管同一阶段再次格式失败；嵌套的其他阶段错误保留它自己的 resume。
+      if (retryError instanceof FormatRepairNeededError && retryError.stage === target.stage) {
         retryError.bindCallbacks = target.bindCallbacks
         retryError.resume = make(retryError)
       }

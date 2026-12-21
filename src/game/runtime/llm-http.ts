@@ -1354,10 +1354,13 @@ export async function chatCompletion(
   }
 }
 
-/** 解析 JSON 参数(容错:解析失败给空对象,让引擎报错回传 AI 修正) */
+/** 解析 JSON 参数(容错:解析失败或不是对象都给空对象,让引擎走结构化校验/修复,不能返回 null 等 falsy 值) */
 function safeParse(text: string): Record<string, unknown> {
   try {
-    return JSON.parse(text)
+    const parsed: unknown = JSON.parse(text)
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {}
   } catch {
     return {}
   }

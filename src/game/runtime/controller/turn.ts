@@ -390,7 +390,9 @@ export async function act(session: GameSession, playerInput: string, callbacks: 
     })
     await commitTurn(run.value, callbacks)
   } catch (error) {
-    if (error instanceof FormatRepairNeededError) {
+    // 只接管本阶段的格式失败；提交段内部的后日谈若抛 FormatRepairNeededError(stage=epilogue)，
+    // 它已经由 writeEpilogue 绑定好后日谈续跑入口，不能被外层改写成“重试这一回合”。
+    if (error instanceof FormatRepairNeededError && error.stage === 'turn') {
       reportStage(callbacks, 'turn', { status: 'failed', error: error.message })
       attachStageResume<SubmitTurnValue>(error, callbacks, commitTurn)
     }

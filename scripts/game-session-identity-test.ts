@@ -128,6 +128,8 @@ const control = {
   release: null as null | (() => void),
   openingFail: 0,
   epilogueFail: 0,
+  /** 接下来多少次 epilogue 调用返回“合法 JSON 但不是纯正文”，触发后日谈格式失败卡。 */
+  epilogueInvalidJson: 0,
   reboundFail: 0,
   accuseVerdict: 'win' as 'win' | 'lose',
 }
@@ -192,6 +194,7 @@ __setChatTransportForTest(async (_messages, _tools, opts) => {
       })
     case 'epilogue':
       if (control.epilogueFail > 0) { control.epilogueFail--; throw new Error('模拟：写后日谈时网络断了') }
+      if (control.epilogueInvalidJson > 0) { control.epilogueInvalidJson--; return { content: '{"x":1}', reasoning: null, toolCalls: [] } }
       return { content: '雨停时,老周把登记本合上,低声说了一句「是我写错了」。你把车票放回书页,门外的水洼映着天光。', reasoning: null, toolCalls: [] }
     default:
       return { content: 'ok', reasoning: null, toolCalls: [] }
@@ -447,6 +450,28 @@ console.log('\n=== 9. 结局一落地就记分支状态：后日谈失败也进�
   check('后日谈失败时也自动弹一次结局卡', g().justEnded?.branchId === branchId)
 }
 
+
+console.log('\n=== 9b. 后日谈格式失败卡：重新生成必须真的重跑后日谈，不能复用外层 confirmAccusation ===')
+{
+  const { caseId, branchId } = await bootCase()
+  await g().act('检查柜台下的借书登记')
+  control.accuseVerdict = 'win'
+  await g().prepareAccusation('登记错行导致常客误拿，车票是当天落下的', ['ev-1'])
+  control.epilogueInvalidJson = 2 // 主调用 + 自动修复各返回一次非正文 JSON
+  await g().confirmAccusation()
+  const failed = g()
+  check('后日谈格式失败：出现 epilogue 的修复卡', failed.pendingRepair?.stage === 'epilogue', String(failed.pendingRepair?.stage))
+  check('后日谈格式失败：结局已落地但正文为空', failed.session.state.ending?.outcome === 'win' && !(failed.session.state.ending?.epilogueText ?? '').trim())
+  const accuseBefore = calls.truth
+  control.epilogueInvalidJson = 0
+  await failed.pendingRepair!.regenerate!()
+  const after = g()
+  check('后日谈失败卡点「重新生成」：正文被写入', (after.session.state.ending?.epilogueText ?? '').includes('雨停时'), after.error ?? '')
+  check('后日谈失败卡点「重新生成」：卡片消失', after.pendingRepair === null)
+  check('重新生成后日谈没有重走裁决/真相准备', calls.truth === accuseBefore)
+  check('后日谈重新生成后分支仍是已结束', after.session.store.getCase(caseId)?.branches[branchId]?.status === 'win')
+}
+
 console.log('\n=== 10. 回弹待写：不能继续行动或再指认；刷新后恢复成「待补写现场反应」（D2） ===')
 {
   const { caseId, branchId } = await bootCase()
@@ -463,7 +488,7 @@ console.log('\n=== 10. 回弹待写：不能继续行动或再指认；刷新后
     '回弹失败：待写的回弹写进分支文件',
     before.store.getBranch(caseId, branchId).pendingRebound?.anchorTurnId === before.checkpoints[before.checkpoints.length - 1]?.turnId,
   )
-  check('回弹失败：本地缓存不再留第二份真源', loadPendingRebound(caseId, branchId) === null)
+  check('回弹失败：本地保留兜底备份，防分支异步落盘失败后刷新就丢', loadPendingRebound(caseId, branchId) !== null)
   check('回弹失败：失败次数还没加（状态没动）', before.state.failedAccusationCount === 0)
   await g().act('先不管了，去后巷看看')
   // 行动失败的原因显示在那条玩家消息气泡下（顶部横幅不重复）
@@ -474,6 +499,7 @@ console.log('\n=== 10. 回弹待写：不能继续行动或再指认；刷新后
   check('刷新：重新读档成功', g().restoreLatest())
   check('刷新：读回来的是重建的会话', g().session !== before)
   check('刷新：仍是「待补写现场反应」，不能零代价撤回', !!g().reboundPending && !!g().session.pendingRebound)
+  check('刷新：已从分支主真源恢复后，本地备份才清理', loadPendingRebound(caseId, branchId) === null)
   await g().prepareAccusation('换个说法再指一次', ['ev-1'])
   check('刷新后也不能换个说法重新指认', String(g().error ?? '').includes('现场反应还没写完'), String(g().error))
 

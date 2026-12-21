@@ -16,10 +16,12 @@ import {
   runWithFormatRepair,
   sanitizeStageOutput,
   singleToolArgs,
+  stageOutputOf,
   type StageOutput,
 } from '../src/game/engine/format-repair'
 import { toPlayerView } from '../src/game/engine/projection'
 import { applyStartGame } from '../src/game/engine/state-reducer'
+import { parseOpenAiResponse } from '../src/game/runtime/llm-http'
 
 let passed = 0
 const SENTINEL = 'SECRET_SOLUTION_SENTINEL'
@@ -136,6 +138,33 @@ check('深度清洗覆盖数组/嵌套对象，正常输出返回原引用', () 
     assert.deepEqual(view.locations.map((item) => item.id), ['loc-2'])
     assert.deepEqual(view.npcs.map((item) => item.id), ['npc-2'])
     assert.ok(!JSON.stringify(view).includes('前厅人物'))
+  })
+}
+
+// 合法 JSON 的非对象工具参数（arguments:"null"/[]/123）不得把校验器打成 TypeError
+{
+  const parsed = parseOpenAiResponse({ choices: [{ message: { content: null, tool_calls: [{ id: 'tc-1', type: 'function', function: { name: 'start_game', arguments: 'null' } }] }, finish_reason: 'tool_calls' }] })
+  check('OpenAI 响应里 arguments=null 归一为对象参数，而不是 falsy 值', () => {
+    assert.deepEqual(parsed.toolCalls[0].args, {})
+    const validation = validateStartGameOutput(stageOutputOf(parsed))
+    assert.equal(validation.ok, false)
+    assert.ok(validation.issues.length > 0 && validation.issues.every((issue) => typeof issue.code === 'string'))
+  })
+  const invalid: StageOutput = { content: '', toolCalls: [{ name: 'start_game', args: null as unknown as Record<string, unknown> }] }
+  let repaired: Awaited<ReturnType<typeof runWithFormatRepair<ReturnType<typeof validateStartGameOutput> extends never ? never : any>>> | null = null
+  let repairCalls = 0
+  try {
+    repaired = await runWithFormatRepair({
+      stage: 'opening', label: '开场', title: '开场', tools: [], messages: [], systemPrompt: '', preserveFields: [], autoRepairLimit: 1,
+      primary: async () => invalid,
+      callRepair: async () => { repairCalls += 1; return { content: '', toolCalls: [{ name: 'start_game', args: { body: '开场正文', options: ['看看周围'] } }] } },
+      validate: validateStartGameOutput,
+    })
+  } catch (error) { console.error(error); throw error }
+  check('非对象工具参数走结构化校验并可由修复模型修回（不抛 TypeError）', () => {
+    assert.equal(repairCalls, 1)
+    assert.equal(repaired!.status, 'repaired')
+    assert.equal(repaired!.value.body, '开场正文')
   })
 }
 

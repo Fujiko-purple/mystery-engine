@@ -94,7 +94,11 @@ export function emptyOutputIssue(stage: string): FormatIssue {
 /** 恰好一个指定工具调用才返回参数；没有或多个都返回 null。 */
 export function singleToolArgs(output: StageOutput, name: ToolName): Record<string, unknown> | null {
   const calls = output.toolCalls.filter((call) => call.name === name)
-  return calls.length === 1 ? stripInlineThinkingDeep(calls[0].args) : null
+  if (calls.length !== 1) return null
+  // 适配层/自建适配器可能给出 null、数组等非对象 args：归一为 {}，让校验器报可修复的字段缺失，
+  // 而不是 falsy 被误当成“没有工具调用”并在格式化 issue 时崩掉。
+  const args: unknown = stripInlineThinkingDeep(calls[0].args)
+  return args !== null && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : {}
 }
 
 /** 工具调用缺失/重复时的统一错误；ok=true 表示恰好一个。 */

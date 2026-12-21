@@ -1037,6 +1037,14 @@ async function saveSafetySection(): Promise<void> {
   }
   check('只读:改名直接报错', errorCode(readOnlyError) === 'store:storage_blocked')
   check('只读:原因可读', storeR.readOnlyReason === '存档已经在另一个窗口打开')
+  let forkError: unknown
+  let forkRootError: unknown
+  try { storeR.forkBranch(caseR, 'turn-any', 'run-ro-fork') } catch (error) { forkError = error }
+  try { storeR.forkRootBranch(caseR, 'run-ro-root') } catch (error) { forkRootError = error }
+  check('只读:从检查点分叉直接报错，不建幽灵分支', errorCode(forkError) === 'store:storage_blocked')
+  check('只读:重开开场分支直接报错', errorCode(forkRootError) === 'store:storage_blocked')
+  check('只读:失败的分叉没有改动内存记录', Object.keys(storeR.getCase(caseR.caseInstanceId)!.branches).length === 1)
+  check('只读:分支创建失败也未写盘', storageR.getItem(CASE_STORAGE_KEY) === beforeReadOnly)
   storeR.setReadOnly(null)
   check('取消只读后恢复可写', storeR.readOnlyReason === null && storeR.renameCase(caseR, '改名').caseName === '改名')
 

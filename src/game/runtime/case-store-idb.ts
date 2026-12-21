@@ -296,6 +296,7 @@ async function useFileBackend(
   const unreadable: string[] = []
   const records = (await loadJournalsFromFiles(api, [...new Set(folders.values())], unreadable)) as Array<{ caseInstanceId: string; runId: string }>
   markJournalFilesUnreadable(unreadable)
+  const failedJournalDirs = new Set(unreadable.filter((path) => path.endsWith('/')))
   if (unreadable.length > 0) {
     extraWarnings.push('有 ' + unreadable.length + ' 份过程记录文件读不出来，已跳过；这些文件不会被覆盖（' + unreadable.slice(0, 2).join('、') + (unreadable.length > 2 ? '…' : '') + '）')
   }
@@ -305,7 +306,8 @@ async function useFileBackend(
   if (!readOnly) {
     for (const record of exportJournalRecords()) {
       const folder = folders.get(record.caseInstanceId)
-      if (!folder || knownRun.has(record.caseInstanceId + ':' + record.runId)) continue
+      // 列表失败的目录里不知道有哪些文件，绝不能拿浏览器里的旧/残缺副本去补写覆盖。
+      if (!folder || failedJournalDirs.has(folder + '/journals/') || knownRun.has(record.caseInstanceId + ':' + record.runId)) continue
       if (await writer.writeJournal(record.caseInstanceId, record.runId, JSON.stringify(record), folder)) {
         records.push(record)
         knownRun.add(record.caseInstanceId + ':' + record.runId)

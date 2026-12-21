@@ -9,6 +9,7 @@ import {
   setJournalFileMirror,
   setJournalFileRemover,
   setJournalReadOnly,
+  initializeJournalStore,
   JOURNAL_STORAGE_KEY,
   JOURNAL_MAX_RUNS,
   JOURNAL_MAX_TEXT,
@@ -32,6 +33,52 @@ function fakeStorage(): JournalStorage {
     setItem: (key, value) => { map.set(key, value) },
     removeItem: (key) => { map.delete(key) },
   }
+}
+
+
+/** 极简内存 IndexedDB：只实现 initializeJournalStore 用到的 open/getAll/put/delete。 */
+function fakeJournalIdb(initial: Array<Record<string, unknown>> = []) {
+  const store = new Map<string, Record<string, unknown>>()
+  for (const row of initial) store.set(String(row.key), structuredClone(row))
+  const factory = {
+    open() {
+      const request: Record<string, unknown> = {}
+      setTimeout(() => {
+        const db = {
+          objectStoreNames: { contains: (name: string) => name === 'runs' },
+          close() {},
+          transaction() {
+            let pending = 0
+            const tx: Record<string, unknown> = { oncomplete: null, onerror: null, onabort: null, error: null }
+            const finish = () => { if (pending === 0) setTimeout(() => (tx.oncomplete as (() => void) | null)?.(), 0) }
+            const schedule = (work: () => void) => {
+              pending += 1
+              setTimeout(() => {
+                try { work() } catch (error) { tx.error = error; (tx.onerror as (() => void) | null)?.() }
+                pending -= 1
+                finish()
+              }, 0)
+            }
+            tx.objectStore = () => ({
+              getAll() {
+                const req: Record<string, unknown> = {}
+                schedule(() => { req.result = [...store.values()].map((row) => structuredClone(row)); (req.onsuccess as (() => void) | null)?.() })
+                return req
+              },
+              put(value: Record<string, unknown>) { pending += 1; store.set(String(value.key), structuredClone(value)); pending -= 1 },
+              delete(key: string) { pending += 1; store.delete(key); pending -= 1 },
+            })
+            setTimeout(finish, 0)
+            return tx
+          },
+        }
+        request.result = db
+        ;(request.onsuccess as (() => void) | null)?.()
+      }, 0)
+      return request
+    },
+  }
+  return { factory: factory as unknown as IDBFactory, rows: () => [...store.values()] }
 }
 
 function bundle(prefix = 'a'): JournalBundle {
@@ -177,6 +224,12 @@ console.log('\n── 6. 文件后端：不按条数淘汰、读不出的文件�
   saveGameJournal(bundle('x'), 'case-f', 'run-broken')
   check('启动时读不出来的记录文件不会被覆盖', mirrored.length === 0)
   check('并且告诉玩家为什么没写', (getJournalStorageError() ?? '').includes('没能读出来'))
+  markJournalFilesUnreadable(['文件案-abc/journals/'])
+  mirrored.length = 0
+  saveGameJournal(bundle('dirfail'), 'case-f', 'run-any-unknown')
+  check('目录列表失败时该目录下所有 run 都不写盘（包括内存里原本没有的 run）', mirrored.length === 0)
+  check('目录级不可读同样告诉玩家原因', (getJournalStorageError() ?? '').includes('没能读出来'))
+  markJournalFilesUnreadable(['文件案-abc/journals/run-broken.json'])
   clearGameJournal('case-f', 'run-f1')
   check('删分支时连记录文件一起删', removed.includes('文件案-abc/run-f1') && loadGameJournal('case-f', 'run-f1') === null)
   setJournalReadOnly(true)
@@ -188,6 +241,23 @@ console.log('\n── 6. 文件后端：不按条数淘汰、读不出的文件�
   setJournalFileMirror(null)
   setJournalFileRemover(null)
   setJournalCaseFolders(new Map())
+}
+
+console.log('\n── 7. IndexedDB 初始化：先迁移 localStorage 旧 journal，成功后才清旧 key ──')
+{
+  const legacyStorage = fakeStorage()
+  saveGameJournal(bundle('legacy-only'), 'case-legacy', 'run-legacy', { storage: legacyStorage })
+  check('旧 localStorage 里确有 journal', (legacyStorage.getItem(JOURNAL_STORAGE_KEY) ?? '').includes('legacy-only'))
+  const idb = fakeJournalIdb()
+  await initializeJournalStore({ storage: legacyStorage, indexedDB: idb.factory })
+  const migrated = loadGameJournal('case-legacy', 'run-legacy')
+  check('空 IDB + 非空 localStorage：旧 journal 被迁移并仍可读取', !!migrated && migrated.calls.length === 1)
+  check('IDB 中已有迁移后的记录', idb.rows().some((row) => row.key === journalKey('case-legacy', 'run-legacy')))
+  check('确认迁移写入后旧 localStorage key 才被清理', legacyStorage.getItem(JOURNAL_STORAGE_KEY) === null)
+  // 再启动一次（IDB 已有、localStorage 为空）不丢数据
+  const again = fakeJournalIdb(idb.rows())
+  await initializeJournalStore({ storage: fakeStorage(), indexedDB: again.factory })
+  check('再次启动从 IDB 读回迁移记录', !!loadGameJournal('case-legacy', 'run-legacy'))
 }
 
 console.log('\n========== 结果 ==========')
