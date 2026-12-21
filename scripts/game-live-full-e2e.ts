@@ -6,18 +6,19 @@
  *   npx tsx scripts/game-live-full-e2e.ts
  *
  * 环境变量：
- *   V4_KEY_FILE       wb2api key 文件，默认 D:/ai_ds/workbuddy2api-panel/data/api_keys.json
- *   LLM_ENDPOINT      覆盖端点（旧脚本同名变量）
- *   LLM_MODEL         覆盖模型（默认 cn:deepseek-v4.1-flash）
- *   V4_LLM_ENDPOINT / V4_LLM_MODEL  兼容 v4-live-node.ts 的命名
+ *   LLM_API_KEY       模型端点 API Key（推荐）；也可用 V4_KEY_FILE 指向本地 keys JSON 文件
+ *   LLM_ENDPOINT      完整请求地址（OpenAI 兼容，通常以 /chat/completions 结尾）
+ *   LLM_MODEL         端点支持的模型 ID
+ *   V4_KEY_FILE       可选：{ "keys": [{ "secret": "...", "enabled": true }] } 格式的本地文件，不随仓库提交
+ *   V4_LLM_ENDPOINT / V4_LLM_MODEL  兼容旧脚本的命名，优先级低于 LLM_*
  *   V4_DIFFICULTY     简单/标准/困难，默认标准
  *   V4_E2E_TIMEOUT_MS 单场景软超时提示（不强制杀进程）
  *
  * 输出：logs/e2e-final/v4-full.json
  * 规则：不打印 key；不伪造结果；失败也写完整报告并返回非 0。
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import {
   newGameSession,
   requestSceneOptions,
@@ -31,10 +32,8 @@ import {
   type GameSession,
 } from '../src/game/runtime/game-controller'
 import type { AccessPath, CaseBlueprint, Difficulty, KeyEvidence } from '../src/game/domain/blueprint'
+import { applyLiveModelConfig, loadLiveModelConfig } from './live-llm-config'
 
-const DEFAULT_KEY_FILE = 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json'
-const DEFAULT_ENDPOINT = 'http://127.0.0.1:7863/v1/chat/completions'
-const DEFAULT_MODEL = 'cn:deepseek-v4.1-flash'
 const REPORT_PATH = process.env.V4_REPORT_PATH
   ? join(process.cwd(), process.env.V4_REPORT_PATH)
   : join(process.cwd(), 'logs', 'e2e-final', 'v4-full.json')
@@ -190,51 +189,6 @@ async function stage<T>(name: string, fn: () => Promise<T> | T): Promise<T> {
   }
 }
 
-function loadWb2ApiKey(): { secret: string; source: string } {
-  const file = (process.env.V4_KEY_FILE || DEFAULT_KEY_FILE).trim()
-  let text: string
-  try {
-    text = readFileSync(file, 'utf8')
-  } catch {
-    throw new Error('E2E_KEY_FILE_UNREADABLE: ' + file)
-  }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    throw new Error('E2E_KEY_FILE_INVALID_JSON: ' + file)
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('E2E_KEY_FILE_INVALID_SHAPE: ' + file)
-  }
-  const keys = (parsed as { keys?: unknown }).keys
-  if (!Array.isArray(keys)) throw new Error('E2E_KEY_FILE_MISSING_KEYS_ARRAY: ' + file)
-  for (const item of keys) {
-    if (!item || typeof item !== 'object') continue
-    const record = item as Record<string, unknown>
-    const secret = typeof record.secret === 'string' ? record.secret.trim() : ''
-    if (record.enabled === true && secret) return { secret, source: basename(file) }
-  }
-  throw new Error('E2E_KEY_FILE_NO_ENABLED_SECRET: ' + file)
-}
-
-function configureLlm(secret: string): { endpoint: string; model: string; endpointHost: string } {
-  const endpoint = (process.env.LLM_ENDPOINT || process.env.V4_LLM_ENDPOINT || DEFAULT_ENDPOINT).trim()
-  const model = (process.env.LLM_MODEL || process.env.V4_LLM_MODEL || DEFAULT_MODEL).trim()
-  if (!endpoint) throw new Error('E2E_ENDPOINT_EMPTY')
-  if (!model) throw new Error('E2E_MODEL_EMPTY')
-  process.env.LLM_ENDPOINT = endpoint
-  process.env.LLM_MODEL = model
-  process.env.LLM_API_KEY = secret
-  let endpointHost = 'invalid-endpoint'
-  try {
-    endpointHost = new URL(endpoint).host
-  } catch {
-    // 报告只记录 host；URL 非法时明确标注，不打印完整 endpoint 的敏感部分
-  }
-  return { endpoint, model, endpointHost }
-}
-
 function difficultyFromEnv(): Difficulty {
   const raw = (process.env.V4_DIFFICULTY || '标准').trim()
   return (DIFFICULTIES as readonly string[]).includes(raw) ? raw as Difficulty : '标准'
@@ -335,15 +289,18 @@ function buildReportPlaceholder(): Report {
 
 async function main(): Promise<void> {
   report = buildReportPlaceholder()
-  const key = await stage('key', () => loadWb2ApiKey())
-  const llm = configureLlm(key.secret)
+  const llm = await stage('key', () => {
+    const config = loadLiveModelConfig()
+    applyLiveModelConfig(config)
+    return config
+  })
   report.env = {
     endpointHost: llm.endpointHost,
     model: llm.model,
-    keySource: key.source,
+    keySource: llm.keySource,
     difficulty: difficultyFromEnv(),
   }
-  log('LLM endpoint host=' + llm.endpointHost + ' model=' + llm.model + ' keySource=' + key.source)
+  log('LLM endpoint host=' + llm.endpointHost + ' model=' + llm.model + ' keySource=' + llm.keySource)
 
   const callbacks: GameCallbacks = {
     onStage: (stageName) => log('  · LLM call stage=' + stageName),

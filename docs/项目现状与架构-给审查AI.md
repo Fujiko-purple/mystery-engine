@@ -758,7 +758,7 @@ content/constraint-packs/
 
 - 31 个 npm 测试脚本、2389 条断言，覆盖领域/分支树/归约/Prompt/流式/Journal/checkpoint/controller/集成/约束包/API/应用数据/会话身份/UI 交互。
 - 浏览器 fixture、CDP 截图、真实 E2E 不在 npm test 中，需要显式运行。
-- 真实模型 E2E 依赖本地 wb2api key；仓库不保存 Key。
+- 真实模型 E2E 依赖本机配置的模型端点与 Key；仓库不保存 Key。
 - State-Sync 的 mock 覆盖在 engine 集成测试里；浏览器级漏调/漏填、超时回滚、取消、导入导出已签收（`game-live-statesync.ts` / `game-live-timeout.ts` / `game-live-cancel.ts` / `game-live-importexport.ts`）。
 
 ---

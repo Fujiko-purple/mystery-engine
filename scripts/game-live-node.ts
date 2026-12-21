@@ -1,10 +1,6 @@
-import { readFileSync } from 'node:fs'
-const keyData = JSON.parse(readFileSync(process.env.V4_KEY_FILE ?? 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json', 'utf8')) as { keys?: Array<{ secret?: string; enabled?: boolean }> }
-const secret = keyData.keys?.find((item) => item.enabled && item.secret)?.secret
-if (!secret) throw new Error('no key')
-process.env.LLM_ENDPOINT = process.env.V4_LLM_ENDPOINT ?? 'http://127.0.0.1:7863/v1/chat/completions'
-process.env.LLM_MODEL = process.env.V4_LLM_MODEL ?? 'cn:deepseek-v4.1-flash'
-process.env.LLM_API_KEY = secret
+import { applyLiveModelConfig, loadLiveModelConfig } from './live-llm-config'
+
+applyLiveModelConfig(loadLiveModelConfig())
 process.env.GAME_DEBUG_CALLS = '1'
 const controller = await import('../src/game/runtime/game-controller')
 const session = controller.newGameSession()

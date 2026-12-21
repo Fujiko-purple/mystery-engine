@@ -179,11 +179,16 @@ npx tsx scripts/game-live-importexport.ts # 分支导出 / 清库 / 导入 / 刷
 
 其余 `scripts/game-live-*.ts`（长局、推理、裁决、回弹、社交失败等）同样需要先起 dev server；其中不需要浏览器、只调真实模型的见 AGENTS.md「验证」一节。
 
-真实模型 E2E（需要本机 Key，仓库不保存 Key）：
+真实模型 E2E（需要自备模型端点与 Key，仓库不保存 Key）：
 
-~~~bash
+~~~powershell
+$env:LLM_ENDPOINT = "https://你的模型服务/v1/chat/completions"
+$env:LLM_MODEL    = "你的模型 ID"
+$env:LLM_API_KEY  = "你的 API Key"
 npx tsx scripts/game-live-full-e2e.ts
 ~~~
+
+`scripts/game-live-*.ts` 共用 `scripts/live-llm-config.ts`：优先读取 `LLM_API_KEY`；也兼容用 `V4_KEY_FILE` 指向本地 `{ "keys": [{ "secret": "...", "enabled": true }] }` 格式的 JSON 文件。`LLM_ENDPOINT` / `LLM_MODEL` 未设置时默认连接本地开发网关（`127.0.0.1:7863`），可按需覆盖。不要把 Key 文件或 `.env` 提交进仓库。
 
 ## 数据与 Git 边界
 

@@ -11,10 +11,11 @@
  * - 回弹正文进入 lastText / transcript，写 failed_accusation；
  * - 过程面板记录到「回弹门控与 Risk 落地」这条程序校验。
  */
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInitialGameState } from '../src/game/domain/state'
 import type { CaseBlueprint } from '../src/game/domain/blueprint'
+import { applyLiveModelConfig, loadLiveModelConfig } from './live-llm-config'
 import {
   act,
   confirmVerdict,
@@ -24,12 +25,7 @@ import {
   startGame,
 } from '../src/game/runtime/game-controller'
 
-const keyData = JSON.parse(readFileSync(process.env.V4_KEY_FILE ?? 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json', 'utf8')) as { keys?: Array<{ secret?: string; enabled?: boolean }> }
-const secret = keyData.keys?.find((item) => item.enabled && item.secret)?.secret
-if (!secret) throw new Error('no key')
-process.env.LLM_ENDPOINT = process.env.LLM_ENDPOINT ?? 'http://127.0.0.1:7863/v1/chat/completions'
-process.env.LLM_MODEL = process.env.LLM_MODEL ?? 'cn:deepseek-v4.1-flash'
-process.env.LLM_API_KEY = secret
+applyLiveModelConfig(loadLiveModelConfig())
 
 const bp: CaseBlueprint = {
   caseId: 'case-daily-zero-npc',

@@ -5,10 +5,10 @@
  *       -> 从第 3 回合 checkpoint 分支 -> 分支继续到 25 回合。
  *
  * 输出：logs/e2e-final/v4-long-run.json
- * 运行前需本地端点可用；脚本自己读取 key 文件，不打印 secret。
+ * 运行前需配置模型端点与凭据（LLM_ENDPOINT / LLM_MODEL / LLM_API_KEY，或 V4_KEY_FILE）；脚本不打印 secret。
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import {
   newGameSession,
   requestSceneOptions,
@@ -18,10 +18,8 @@ import {
   branchFromCheckpoint,
   type GameSession,
 } from '../src/game/runtime/game-controller'
+import { applyLiveModelConfig, loadLiveModelConfig } from './live-llm-config'
 
-const DEFAULT_KEY_FILE = 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json'
-const DEFAULT_ENDPOINT = 'http://127.0.0.1:7863/v1/chat/completions'
-const DEFAULT_MODEL = 'cn:deepseek-v4.1-flash'
 const REPORT_PATH = process.env.V4_REPORT_PATH
   ? join(process.cwd(), process.env.V4_REPORT_PATH)
   : join(process.cwd(), 'logs', 'e2e-final', 'v4-long-run.json')
@@ -41,26 +39,6 @@ function log(message: string): void { console.log('[' + new Date().toTimeString(
 function check(id: string, ok: boolean, detail: string): void {
   checks.push({ id, ok, detail })
   if (!ok) throw new Error(id + ': ' + detail)
-}
-
-function loadKey(): { secret: string; source: string } {
-  const file = (process.env.V4_KEY_FILE || DEFAULT_KEY_FILE).trim()
-  const parsed = JSON.parse(readFileSync(file, 'utf8')) as { keys?: Array<Record<string, unknown>> }
-  const keys = Array.isArray(parsed.keys) ? parsed.keys : []
-  for (const item of keys) {
-    const secret = typeof item.secret === 'string' ? item.secret.trim() : ''
-    if (item.enabled === true && secret) return { secret, source: basename(file) }
-  }
-  throw new Error('E2E_KEY_FILE_NO_ENABLED_SECRET: ' + file)
-}
-
-function configureLlm(secret: string): { host: string; model: string } {
-  const endpoint = (process.env.LLM_ENDPOINT || process.env.V4_LLM_ENDPOINT || DEFAULT_ENDPOINT).trim()
-  const model = (process.env.LLM_MODEL || process.env.V4_LLM_MODEL || DEFAULT_MODEL).trim()
-  process.env.LLM_ENDPOINT = endpoint
-  process.env.LLM_MODEL = model
-  process.env.LLM_API_KEY = secret
-  return { host: new URL(endpoint).host, model }
 }
 
 async function stage<T>(name: string, fn: () => Promise<T> | T): Promise<T> {
@@ -142,10 +120,10 @@ let model = 'invalid'
 let keySource = 'invalid'
 
 async function main(): Promise<void> {
-  const key = loadKey()
-  keySource = key.source
-  const cfg = configureLlm(key.secret)
-  host = cfg.host
+  const cfg = loadLiveModelConfig()
+  applyLiveModelConfig(cfg)
+  keySource = cfg.keySource
+  host = cfg.endpointHost
   model = cfg.model
   log('LLM endpoint host=' + host + ' model=' + model + ' keySource=' + keySource)
 

@@ -1,15 +1,11 @@
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInitialGameState } from '../src/game/domain/state'
 import type { CaseBlueprint } from '../src/game/domain/blueprint'
 import { newGameSession, startGame, act, prepareVerdict, confirmVerdict, playerView } from '../src/game/runtime/game-controller'
+import { applyLiveModelConfig, loadLiveModelConfig } from './live-llm-config'
 
-const keyData = JSON.parse(readFileSync(process.env.V4_KEY_FILE ?? 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json', 'utf8')) as { keys?: Array<{ secret?: string; enabled?: boolean }> }
-const secret = keyData.keys?.find((item) => item.enabled && item.secret)?.secret
-if (!secret) throw new Error('no key')
-process.env.LLM_ENDPOINT = process.env.LLM_ENDPOINT ?? 'http://127.0.0.1:7863/v1/chat/completions'
-process.env.LLM_MODEL = process.env.LLM_MODEL ?? 'cn:deepseek-v4.1-flash'
-process.env.LLM_API_KEY = secret
+applyLiveModelConfig(loadLiveModelConfig())
 
 const bp: CaseBlueprint = {
   caseId: 'case-daily-zero-npc', caseType: 'daily', caseName: '迟到的那把伞', scale: 'micro',

@@ -1,14 +1,13 @@
 import { readFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { launch, sleep, waitFor } from './cdp'
+import { loadLiveModelConfig } from './live-llm-config'
 
 const db = readFileSync(join(process.cwd(), 'tmp', 'v4-fixture-opening.json'), 'utf8')
-const keyData = JSON.parse(readFileSync(process.env.V4_KEY_FILE ?? 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json', 'utf8')) as { keys?: Array<{ secret?: string; enabled?: boolean }> }
-const secret = keyData.keys?.find((item) => item.enabled && item.secret)?.secret
-if (!secret) throw new Error('no key')
+const live = loadLiveModelConfig()
 const profile = {
-  id: 'wb2api-local', name: 'wb2api', baseUrl: 'http://127.0.0.1:7863/v1', apiKey: secret,
-  models: [{ id: 'cn:deepseek-v4.1-flash', label: 'deepseek-v4.1-flash' }], protocol: 'openai', model: 'cn:deepseek-v4.1-flash',
+  id: 'live-local', name: 'live', baseUrl: live.baseUrl, apiKey: live.apiKey,
+  models: [{ id: live.model, label: live.model }], protocol: 'openai', model: live.model,
 }
 const outDir = join(process.cwd(), 'screenshots', 'v4-live-verdict-' + new Date().toISOString().replace(/[:.]/g, '-'))
 mkdirSync(outDir, { recursive: true })

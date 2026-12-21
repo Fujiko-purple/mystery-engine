@@ -2,16 +2,14 @@
  * V4 真实 UI 冒烟：真实模型 + 真实点击。
  * 只用于开发期；不打印任何 API Key。
  */
-import { readFileSync, mkdirSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { launch, sleep, waitFor } from './cdp'
+import { loadLiveModelConfig } from './live-llm-config'
 
 const ROOT = join(import.meta.dirname, '..')
 const BASE = process.env.V4_UI_URL ?? 'http://127.0.0.1:5199/'
-const KEY_FILE = process.env.V4_KEY_FILE ?? 'D:/ai_ds/workbuddy2api-panel/data/api_keys.json'
-const keyData = JSON.parse(readFileSync(KEY_FILE, 'utf8')) as { keys?: Array<{ secret?: string; enabled?: boolean }> }
-const secret = keyData.keys?.find((item) => item.enabled && item.secret)?.secret
-if (!secret) throw new Error('没有可用的 wb2api enabled key')
+const live = loadLiveModelConfig()
 const outDir = join(ROOT, 'screenshots', 'v4-live-' + new Date().toISOString().replace(/[:.]/g, '-'))
 mkdirSync(outDir, { recursive: true })
 
@@ -19,13 +17,13 @@ const { session: browser } = await launch({ width: 1440, height: 960 })
 try {
   await browser.goto(BASE)
   const profile = {
-    id: 'wb2api-local',
-    name: 'wb2api',
-    baseUrl: process.env.V4_LLM_BASE ?? 'http://127.0.0.1:7863/v1',
-    apiKey: secret,
-    models: [{ id: process.env.V4_LLM_MODEL ?? 'cn:deepseek-v4.1-flash', label: 'deepseek-v4.1-flash' }],
+    id: 'live-local',
+    name: 'live',
+    baseUrl: live.baseUrl,
+    apiKey: live.apiKey,
+    models: [{ id: live.model, label: live.model }],
     protocol: 'openai',
-    model: process.env.V4_LLM_MODEL ?? 'cn:deepseek-v4.1-flash',
+    model: live.model,
   }
   await browser.evaluate(`localStorage.removeItem('mystery-cases-v1'); localStorage.setItem('mystery-llm-profiles', ${JSON.stringify(JSON.stringify({ profiles: [profile], selection: { profileId: profile.id, model: profile.models[0].id } }))}); true`)
   await browser.goto(BASE)
