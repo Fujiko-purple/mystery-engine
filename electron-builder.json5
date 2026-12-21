@@ -6,7 +6,7 @@
 {
   appId: 'com.mystery.engine',
   productName: 'Mystery Engine',
-  copyright: 'Copyright © 2026 Mystery Engine',
+  copyright: 'Copyright © 2026 Fujiko-purple',
   // buildResources 指向 assets：图标只有一份（assets/mystery-engine.ico），不再复制到 build/
   directories: { output: 'release', buildResources: 'assets' },
   // 只把 undici 这一个运行时依赖带进包：server/api.mjs 用它绕开 Node fetch 的 300 秒头/体超时。

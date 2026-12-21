@@ -35,8 +35,25 @@
     "zustand": "^5.0.14"
   },
   "main": "electron/main.cjs",
-  "keywords": [],
-  "author": "Mystery Engine",
+  "keywords": [
+    "llm",
+    "text-adventure",
+    "mystery",
+    "reasoning-game",
+    "electron"
+  ],
+  "author": "Fujiko-purple",
   "license": "ISC",
-  "description": "LLM 驱动的文字推理游戏（本地客户端）"
+  "description": "LLM 驱动的文字推理游戏（本地客户端）",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Fujiko-purple/mystery-engine.git"
+  },
+  "homepage": "https://github.com/Fujiko-purple/mystery-engine#readme",
+  "bugs": {
+    "url": "https://github.com/Fujiko-purple/mystery-engine/issues"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
 }

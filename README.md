@@ -214,3 +214,11 @@ npx tsx scripts/game-live-full-e2e.ts
 - `/api`（存档、提示词、约束包、日志）由 `server/api.mjs` 提供，dev server 与桌面客户端共用；纯静态部署没有这层服务，只能读内置默认、存档退回浏览器 IndexedDB。
 - 设置里的「输出 Schema」只是只读查看器；不打算做 Schema 编辑 UI。Schema 是代码契约，需要调整时直接改 `tool-defs.ts` 并跑测试，比让玩家在 UI 里改更安全。
 - 设置页/过程抽屉/档案页已拆包；主包接近 500 KB，新增主包 UI 需要留意体积。
+
+## 许可证
+
+本项目以 [ISC License](LICENSE) 开源，Copyright (c) 2026 Fujiko-purple。
+
+你可以自由使用、复制、修改、分发本项目，包括用于商业用途，但需保留版权声明与许可声明；软件按「现状」提供，不附带任何明示或暗示的担保。
+
+第三方依赖（React、Vite、Electron 等）遵循各自仓库的许可证。
