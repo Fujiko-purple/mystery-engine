@@ -52,6 +52,9 @@ export function SettingsPrompts() {
   // 加载请求序号：快速连点两个提示词时，先发出的请求晚回来也不能把 A 的正文写进 B 的编辑区
   // （loadPrompt 里有三次串行请求，以前谁后回来谁赢，接着点「保存」就写进了错的文件）
   const loadSeq = useRef(0)
+  /** 同步的当前选中 id：异步操作在任何 await 后都要核对，旧提示词的结果绝不能写进新提示词的编辑区。 */
+  const selectedRef = useRef(selected)
+  selectedRef.current = selected
   const def = PROMPT_DEFS.find((item) => item.id === selected) ?? PROMPT_DEFS[0]
   // 「内置默认」= 打包进程序的那份（PROMPT_TEXTS），不是 content 里的文件副本；
   // 两者不一样时，面板上就能看出来（以前两处都读副本，永远显示相等）。
@@ -78,7 +81,7 @@ export function SettingsPrompts() {
     const prompt = PROMPT_DEFS.find((item) => item.id === promptId)
     if (!prompt) return
     const seq = ++loadSeq.current
-    const stale = (): boolean => seq !== loadSeq.current
+    const stale = (): boolean => seq !== loadSeq.current || selectedRef.current !== promptId
     const files = await listPromptVersions(promptId)
     if (stale()) return
     setVersions(files)
@@ -122,8 +125,9 @@ export function SettingsPrompts() {
     const promptId = def.id
     // 与 loadPrompt 共用请求序号：玩家已经切到别的提示词时，这次的结果不再写进编辑区
     const seq = ++loadSeq.current
-    const current = (): boolean => seq === loadSeq.current
+    const current = (): boolean => seq === loadSeq.current && selectedRef.current === promptId
     const text = await readPromptVersion(promptId, version)
+    if (selectedRef.current !== promptId) return
     if (text === null) { if (current()) setMsg('✗ 版本文件不存在'); return }
     const ok = await writePromptActive(promptId, version)
     if (!ok) { if (current()) setMsg('✗ 写入 active.txt 失败'); return }
@@ -140,60 +144,81 @@ export function SettingsPrompts() {
 
   async function createVersion(): Promise<void> {
     if (!def) return
+    const promptId = def.id
+    const current = (): boolean => selectedRef.current === promptId
     const name = versionName.trim()
     if (!name) { setMsg('✗ 请先输入版本文件名'); return }
     if (!isValidContentId(name)) { setMsg('✗ ' + VERSION_NAME_HINT); return }
     if (versions.some((version) => version.id === name)) { setMsg('✗ 版本名「' + name + '」已存在'); return }
     // 新建 = 把当前编辑区正文写成一份新版本（内容一样，之后在新版本里微调）
-    const ok = await writePromptVersion(def.id, name, draft)
-    if (!ok) { setMsg('✗ 新建版本文件失败：' + (getLastContentError() || '未知原因')); return }
+    const ok = await writePromptVersion(promptId, name, draft)
+    if (!ok) { if (current()) setMsg('✗ 新建版本文件失败：' + (getLastContentError() || '未知原因')); return }
+    if (!current()) return // 已切到别的提示词：版本已写进 A，不要拿 A 的激活/加载结果去覆盖 B 的编辑区
     await activateVersion(name)
-    await loadPrompt(def.id)
+    if (!current()) return
+    await loadPrompt(promptId)
+    if (!current()) return
     setVersionName('')
     setMsg('✓ 已新建并切换到「' + name + '」（内容是你刚才编辑的那份）')
   }
 
   async function renameCurrentVersion(): Promise<void> {
     if (!def) return
+    const promptId = def.id
+    const previousVersion = activeVersion
+    const current = (): boolean => selectedRef.current === promptId
     const target = renameDraft.trim()
     if (!target) { setMsg('✗ 请输入新的版本文件名'); return }
-    if (target === activeVersion) { setRenaming(false); return }
+    if (target === previousVersion) { setRenaming(false); return }
     if (!isValidContentId(target)) { setMsg('✗ ' + VERSION_NAME_HINT); return }
     if (versions.some((version) => version.id === target)) { setMsg('✗ 版本文件名已存在'); return }
-    const text = await readPromptVersion(def.id, activeVersion)
-    if (text === null) { setMsg('✗ 当前版本文件不存在'); return }
-    const ok = await writePromptVersion(def.id, target, text)
-    if (!ok) { setMsg('✗ 重命名版本失败：' + (getLastContentError() || '未知原因')); return }
-    await writePromptActive(def.id, target)
-    notePromptActiveVersion(def.id, target)
-    setContentPromptDefault(def.id, text)
-    await deletePromptVersion(def.id, activeVersion)
-    await loadPrompt(def.id)
+    const text = await readPromptVersion(promptId, previousVersion)
+    if (text === null) { if (current()) setMsg('✗ 当前版本文件不存在'); return }
+    const ok = await writePromptVersion(promptId, target, text)
+    if (!ok) { if (current()) setMsg('✗ 重命名版本失败：' + (getLastContentError() || '未知原因')); return }
+    const activeOk = await writePromptActive(promptId, target)
+    if (!activeOk) { if (current()) setMsg('✗ 新版本文件已写，但切换 active.txt 失败；旧版本保留未删'); return }
+    notePromptActiveVersion(promptId, target)
+    setContentPromptDefault(promptId, text)
+    await deletePromptVersion(promptId, previousVersion)
+    if (!current()) return
+    await loadPrompt(promptId)
+    if (!current()) return
     setMsg('✓ 已重命名为「' + target + '」')
   }
 
   async function saveVersion(): Promise<void> {
     if (!def) return
-    const ok = await writePromptVersion(def.id, activeVersion, draft)
-    if (!ok) { setMsg('✗ 保存版本文件失败：' + (getLastContentError() || '未知原因')); return }
-    setContentPromptDefault(def.id, draft)
-    setSavedDraft(draft)
+    const promptId = def.id
+    const version = activeVersion
+    const text = draft
+    const ok = await writePromptVersion(promptId, version, text)
+    if (!ok) { if (selectedRef.current === promptId) setMsg('✗ 保存版本文件失败：' + (getLastContentError() || '未知原因')); return }
+    // 落盘成功属于被保存的 A：全局缓存按 A 更新；共享编辑区状态只在仍查看 A 时更新。
+    setContentPromptDefault(promptId, text)
+    if (selectedRef.current !== promptId) return
+    setSavedDraft(text)
     setSavedFlash(true)
-    setMsg('✓ 已保存到 content/prompts/' + def.id + '/' + activeVersion + '.md')
+    setMsg('✓ 已保存到 content/prompts/' + promptId + '/' + version + '.md')
   }
 
   async function importVersion(file: File): Promise<void> {
     if (!def) return
+    const promptId = def.id
+    const current = (): boolean => selectedRef.current === promptId
     // 文件名按服务端规则清洗（浏览器重复下载得到的「turn-protocol (1).md」、带中文标点的名字以前直接导入失败）；
     // 已有同名版本时另存为「名字-2」，不再静默覆盖已有版本（导入 default.md 会把 default 整个换掉）
     const rawName = file.name.replace(/\.md$/i, '')
     const cleaned = toContentId(rawName, '导入版本', 72)
     const name = uniqueContentId(cleaned, versions.map((version) => version.id))
     const text = await file.text()
-    const ok = await writePromptVersion(def.id, name, text)
-    if (!ok) { setMsg('✗ 导入文件失败：' + (getLastContentError() || '未知原因')); return }
+    const ok = await writePromptVersion(promptId, name, text)
+    if (!ok) { if (current()) setMsg('✗ 导入文件失败：' + (getLastContentError() || '未知原因')); return }
+    if (!current()) return
     await activateVersion(name)
-    await loadPrompt(def.id)
+    if (!current()) return
+    await loadPrompt(promptId)
+    if (!current()) return
     const notes: string[] = []
     if (cleaned !== rawName) notes.push('文件名里有不能用的字符，已改成「' + cleaned + '」')
     if (name !== cleaned) notes.push('已有同名版本「' + cleaned + '」，原版本未改动，另存为「' + name + '」')
@@ -202,17 +227,29 @@ export function SettingsPrompts() {
 
   async function deleteVersion(version: string): Promise<void> {
     if (!def) return
-    const ok = await deletePromptVersion(def.id, version)
-    setPendingDelete('')
-    if (!ok) { setMsg('✗ 删除版本失败'); return }
-    if (version === activeVersion) {
+    const promptId = def.id
+    const wasActive = version === activeVersion
+    const hadDefaultFile = versions.some((item) => item.id === 'default')
+    const current = (): boolean => selectedRef.current === promptId
+    const ok = await deletePromptVersion(promptId, version)
+    if (!ok) { if (current()) { setPendingDelete(''); setMsg('✗ 删除版本失败') } return }
+    if (wasActive) {
       // 生效版本被删掉：指针回到 default；如果 default 文件也没了，运行时自动用内置默认
-      await writePromptActive(def.id, 'default')
-      notePromptActiveVersion(def.id, 'default')
-      setContentPromptDefault(def.id, '')
+      const resetOk = await writePromptActive(promptId, 'default')
+      if (resetOk) {
+        notePromptActiveVersion(promptId, 'default')
+        setContentPromptDefault(promptId, '')
+      }
+      if (!resetOk) {
+        if (current()) { setPendingDelete(''); setMsg('✗ 版本已删除，但重置 active.txt 失败；请重新选择生效版本') }
+        return
+      }
     }
-    await loadPrompt(def.id)
-    setMsg('✓ 已删除版本「' + version + '」' + (version === activeVersion && !versions.some((item) => item.id === 'default') ? '；现在使用内置默认（只读，想改就新建一个版本）' : ''))
+    if (!current()) return
+    setPendingDelete('')
+    await loadPrompt(promptId)
+    if (!current()) return
+    setMsg('✓ 已删除版本「' + version + '」' + (wasActive && !hadDefaultFile ? '；现在使用内置默认（只读，想改就新建一个版本）' : ''))
   }
 
   function resetDraft(): void {

@@ -229,6 +229,10 @@ export function SettingsFlow() {
   const [modelId, setModelId] = useState('')
   const [promptMsg, setPromptMsg] = useState('')
   const [modelMsg, setModelMsg] = useState('')
+  const [promptBusy, setPromptBusy] = useState(false)
+  /** 当前选中节点 id 与请求序号：所有跨 await 的编辑操作回来时必须仍属于同一节点，否则丢弃。 */
+  const selectedIdRef = useRef<string | null>(null)
+  const loadSeqRef = useRef(0)
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const scale = Math.min(1.5, Math.max(0.35, zoom))
@@ -283,53 +287,103 @@ export function SettingsFlow() {
     setPan({ x: 0, y: 0 })
   }
 
-  async function selectNode(node: FlowNodeDef): Promise<void> {
+  function closeNode(): void {
+    loadSeqRef.current += 1
+    selectedIdRef.current = null
+    setSelectedId(null)
+    setPromptBusy(false)
+  }
+
+  function selectNode(node: FlowNodeDef): void {
+    const seq = ++loadSeqRef.current
+    selectedIdRef.current = node.id
     setSelectedId(node.id)
     setPromptMsg('')
     setModelMsg('')
-    const prompt = PROMPT_DEFS.find((item) => item.stage === (node.stage ?? node.id)) ?? null
-    if (prompt) {
-      const files = await listPromptVersions(prompt.id)
-      const active = (await readPromptActive(prompt.id)) || 'default'
-      const text = await readPromptVersion(prompt.id, active)
-      setPromptVersions(files)
-      setPromptVersionId(active)
-      setPromptDraft(text ?? getContentPromptDefault(prompt.id) ?? prompt.defaultText)
-    } else {
-      setPromptVersions([])
-      setPromptVersionId('default')
-      setPromptDraft('')
-    }
+    // 立刻清空上一个节点的编辑区并置忙：加载完成前既不显示 A 的文本，也不允许误保存进 B。
+    setPromptBusy(true)
+    setPromptVersions([])
+    setPromptVersionId('default')
+    setPromptDraft('')
+    setProfileId('')
+    setModelId('')
     const route = loadLlmRouting().stages[node.stage ?? node.id]
     setProfileId(route?.profileId ?? '')
     setModelId(route?.model ?? '')
+    const prompt = PROMPT_DEFS.find((item) => item.stage === (node.stage ?? node.id)) ?? null
+    if (!prompt) { setPromptBusy(false); return }
+    const stillCurrent = (): boolean => seq === loadSeqRef.current && selectedIdRef.current === node.id
+    void (async () => {
+      try {
+        const files = await listPromptVersions(prompt.id)
+        const active = (await readPromptActive(prompt.id)) || 'default'
+        const text = await readPromptVersion(prompt.id, active)
+        if (!stillCurrent()) return
+        setPromptVersions(files)
+        setPromptVersionId(active)
+        setPromptDraft(text ?? getContentPromptDefault(prompt.id) ?? prompt.defaultText)
+      } catch (error) {
+        if (!stillCurrent()) return
+        setPromptDraft(getContentPromptDefault(prompt.id) ?? prompt.defaultText)
+        setPromptMsg('✗ 读取提示词失败：' + (error instanceof Error ? error.message : String(error)))
+      } finally {
+        if (stillCurrent()) setPromptBusy(false)
+      }
+    })()
   }
 
   async function changePromptVersion(value: string): Promise<void> {
-    if (!selectedPrompt) return
-    const text = await readPromptVersion(selectedPrompt.id, value)
-    if (text === null) { setPromptMsg('✗ 版本文件不存在'); return }
-    const ok = await writePromptActive(selectedPrompt.id, value)
-    if (!ok) { setPromptMsg('✗ 写入 active.txt 失败'); return }
-    setContentPromptDefault(selectedPrompt.id, text)
-    notePromptActiveVersion(selectedPrompt.id, value)
-    setPromptVersionId(value)
-    setPromptDraft(text)
-    setPromptMsg('✓ 已切换并启用文件版本「' + value + '」')
+    const prompt = selectedPrompt
+    const nodeId = selectedIdRef.current
+    if (!prompt || !nodeId) return
+    const seq = ++loadSeqRef.current
+    const stillCurrent = (): boolean => seq === loadSeqRef.current && selectedIdRef.current === nodeId
+    setPromptBusy(true)
+    setPromptMsg('')
+    try {
+      const text = await readPromptVersion(prompt.id, value)
+      if (!stillCurrent()) return
+      if (text === null) { setPromptMsg('✗ 版本文件不存在'); return }
+      const ok = await writePromptActive(prompt.id, value)
+      if (!ok) { if (stillCurrent()) setPromptMsg('✗ 写入 active.txt 失败'); return }
+      // 文件指针已切到 A 的版本：缓存按捕获的 prompt.id 更新；编辑区只在仍查看 A 时更新。
+      setContentPromptDefault(prompt.id, text)
+      notePromptActiveVersion(prompt.id, value)
+      if (!stillCurrent()) return
+      setPromptVersionId(value)
+      setPromptDraft(text)
+      setPromptMsg('✓ 已切换并启用文件版本「' + value + '」')
+    } finally {
+      if (stillCurrent()) setPromptBusy(false)
+    }
   }
 
   async function savePrompt(): Promise<void> {
-    if (!selectedPrompt) return
+    const prompt = selectedPrompt
+    const nodeId = selectedIdRef.current
+    if (!prompt || !nodeId) return
+    // 捕获发起保存时的节点/版本/草稿：后续 await 期间即使用户切到别的节点，也只会写回原节点，绝不把 A 的正文写进 B。
     const version = promptVersionId || '节点编辑版本'
-    const ok = await writePromptVersion(selectedPrompt.id, version, promptDraft)
-    if (!ok) { setPromptMsg('✗ 保存提示词文件失败'); return }
-    await writePromptActive(selectedPrompt.id, version)
-    setContentPromptDefault(selectedPrompt.id, promptDraft)
-    notePromptActiveVersion(selectedPrompt.id, version)
-    setPromptVersionId(version)
-    const files = await listPromptVersions(selectedPrompt.id)
-    setPromptVersions(files)
-    setPromptMsg('✓ 已写入 content/prompts/' + selectedPrompt.id + '/' + version + '.md')
+    const draft = promptDraft
+    const seq = ++loadSeqRef.current
+    const stillCurrent = (): boolean => seq === loadSeqRef.current && selectedIdRef.current === nodeId
+    setPromptBusy(true)
+    setPromptMsg('')
+    try {
+      const ok = await writePromptVersion(prompt.id, version, draft)
+      if (!ok) { if (stillCurrent()) setPromptMsg('✗ 保存提示词文件失败'); return }
+      const activeOk = await writePromptActive(prompt.id, version)
+      if (!activeOk) { if (stillCurrent()) setPromptMsg('✗ 提示词文件已写，但写入 active.txt 失败，当前生效版本未切换'); return }
+      setContentPromptDefault(prompt.id, draft)
+      notePromptActiveVersion(prompt.id, version)
+      const files = await listPromptVersions(prompt.id)
+      if (!stillCurrent()) return
+      setPromptVersions(files)
+      setPromptVersionId(version)
+      setPromptMsg('✓ 已写入 content/prompts/' + prompt.id + '/' + version + '.md')
+    } finally {
+      if (stillCurrent()) setPromptBusy(false)
+    }
   }
 
   function saveModel(): void {
@@ -522,7 +576,7 @@ export function SettingsFlow() {
                 <div className="text-sm font-semibold text-slate-100">{selectedNode.label}</div>
                 <div className="mt-0.5 flex flex-wrap gap-1 text-[9px] text-slate-500"><code>{selectedNode.stage ?? selectedNode.id}</code><span>·</span><span>{selectedNode.phase || (selectedNode.kind ?? '阶段')}</span></div>
               </div>
-              <button type="button" onClick={() => setSelectedId(null)} className="rounded p-1 text-slate-500 hover:text-slate-200"><Icon name="x" size={12} /></button>
+              <button type="button" onClick={closeNode} className="rounded p-1 text-slate-500 hover:text-slate-200"><Icon name="x" size={12} /></button>
             </div>
             <p className="mt-1 text-[10px] leading-4 text-slate-500">{selectedNode.desc}</p>
             {hasModel ? (
@@ -569,7 +623,8 @@ export function SettingsFlow() {
                   <select
                     value={promptVersionId}
                     onChange={(event) => { void changePromptVersion(event.target.value) }}
-                    className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none"
+                    disabled={promptBusy}
+                    className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[10px] text-slate-300 outline-none disabled:opacity-50"
                   >
                     <option value="default">default（内置）</option>
                     {promptVersions.filter((version) => version.id !== 'default').map((version) => <option key={version.id} value={version.id}>{version.id}</option>)}
@@ -581,11 +636,13 @@ export function SettingsFlow() {
                 <textarea
                   value={promptDraft}
                   onChange={(event) => setPromptDraft(event.target.value)}
+                  disabled={promptBusy}
+                  placeholder={promptBusy ? '正在载入该节点的提示词…' : undefined}
                   spellCheck={false}
-                  className="mt-1 h-[150px] w-full resize-y rounded border border-slate-700 bg-slate-900 p-2 font-mono text-[10px] leading-4 text-slate-300 outline-none focus:border-violet-500"
+                  className="mt-1 h-[150px] w-full resize-y rounded border border-slate-700 bg-slate-900 p-2 font-mono text-[10px] leading-4 text-slate-300 outline-none focus:border-violet-500 disabled:opacity-50"
                 />
                 <div className="mt-1 text-[9px] text-slate-600">正文 {promptDraft.length} 字符</div>
-                <button type="button" onClick={() => { void savePrompt() }} className="mt-1 rounded bg-violet-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-violet-500">保存提示词</button>
+                <button type="button" disabled={promptBusy} onClick={() => { void savePrompt() }} className="mt-1 rounded bg-violet-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-40">保存提示词</button>
                 {promptMsg && <div className={'mt-1 text-[9px] ' + (promptMsg.startsWith('✗') ? 'text-red-400' : 'text-emerald-400')}>{promptMsg}</div>}
               </div>
             ) : (
